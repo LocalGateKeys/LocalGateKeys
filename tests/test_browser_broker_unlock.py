@@ -229,6 +229,8 @@ def test_the_agent_dispatches_it_only_for_a_browser_launched_host(monkeypatch):
 
 def test_app_host_shows_its_unlock_prompt_and_answers_unlocked(env):  # noqa: F811
     env.controller.lock()
+    # Long enough that a slow Argon2 unlock on a loaded machine still lands inside the wait.
+    env.host._unlock_timeout = 30
     threading.Timer(0.2, lambda: env.controller.unlock(MASTER)).start()
     reply = request(env.host, "unlock_browser", user_gesture=True)
     assert reply == {"ok": True, "unlocked": True}

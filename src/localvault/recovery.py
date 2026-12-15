@@ -34,7 +34,7 @@ from .backup import (
     restore_full_backup,
     without_share_records,
 )
-from .config import atomic_write_json
+from .config import atomic_write_json, rename_with_retry
 from .i18n import t
 from .secret_text import SecretText, secrets_match
 from .session_guard import StaleSession
@@ -814,7 +814,7 @@ def restore_as_new_profile(
             nonlocal published
             if destination_path.exists():
                 raise RecoveryError(t("recovery.restoreDestinationAppearedWhileThe"))
-            os.rename(stage, destination_path)
+            rename_with_retry(stage, destination_path)
             published = True
             return destination_path / "vault.json"
 

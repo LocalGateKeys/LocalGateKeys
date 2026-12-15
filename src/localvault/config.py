@@ -406,6 +406,21 @@ def replace_with_retry(source: Path, target: Path) -> None:
             delay = min(delay * 2, 0.2)
 
 
+def rename_with_retry(source: Path, target: Path) -> None:
+    """``os.rename`` (never replaces an existing target) that rides out a brief Windows sharing refusal."""
+    deadline = time.monotonic() + REPLACE_RETRY_SECONDS
+    delay = 0.02
+    while True:
+        try:
+            os.rename(source, target)
+            return
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline or os.path.lexists(target):
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.2)
+
+
 def atomic_write_json(path: Path, value: Any) -> None:
     """Owner-only unique temporary file; failed writes never replace the target."""
     payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
