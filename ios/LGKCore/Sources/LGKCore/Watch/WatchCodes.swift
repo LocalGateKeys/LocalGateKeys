@@ -136,15 +136,35 @@ public enum WatchPins {
         return pins + [id]
     }
 
+    /// The pins whose item is live and still has 2FA (plain or sealed): a sealed code skipped while the 2FA codes are
+    /// locked stays pinned.
+    public static func pinsWithTOTP(pins: [String], snapshot: StoreSnapshot) -> Set<String> {
+        Set(pins.filter { id in
+            guard snapshot.meta[id]?.deleted != true, !CollectionStates.isReserved(id, snapshot.records[id]),
+                  case .object(let w)? = snapshot.records[id], case .object(let r)? = w["record"] else { return false }
+            return TOTPLock.hasTOTP(Self.totp(of: r))
+        })
+    }
+
+    /// A login's record-level `totp`, or an app login's `payload.totp`.
+    static func totp(of r: [String: JSONValue]) -> JSONValue? {
+        guard r["kind"] == .string("app_login") else { return r["totp"] }
+        if case .object(let p)? = r["payload"] { return p["totp"] }
+        return nil
+    }
+
     /// The codes for the pins, from a snapshot: live items with a `totp.secret`, in pin order. Deleted
     /// items and items whose 2FA was removed are dropped (the next `replace` removes them from the watch).
-    public static func codes(pins: [String], snapshot: StoreSnapshot) -> [WatchCode] {
+    /// 2FA lock: a sealed secret is opened only with `totpKeys` (the unlocked 2FA key); while locked (nil) the item is
+    /// skipped, so the watch never gets a sealed or a locked secret.
+    public static func codes(pins: [String], snapshot: StoreSnapshot, totpKeys: TOTPLockKeys? = nil) -> [WatchCode] {
         pins.prefix(WatchMessage.maxPins).compactMap { id in
             if snapshot.meta[id]?.deleted == true { return nil }
             // A collection state is never an item (`StoreSnapshot.itemRecords`).
             guard !CollectionStates.isReserved(id, snapshot.records[id]),
                   case .object(let w)? = snapshot.records[id], case .object(let r)? = w["record"],
-                  case .object(let t)? = r["totp"], case .string(let secret)? = t["secret"], !secret.isEmpty else { return nil }
+                  case .object(let t)? = Self.totp(of: r),
+                  let secret = try? TOTPLock.secretOf(t, keys: totpKeys), !secret.isEmpty else { return nil }
             func str(_ k: String) -> String { if case .string(let s)? = r[k] { return s }; return "" }
             func int(_ k: String, _ d: Int) -> Int { if case .int(let n)? = t[k] { return Int(n) }; return d }
             var alg = "SHA1"

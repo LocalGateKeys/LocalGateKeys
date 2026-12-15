@@ -4,9 +4,12 @@ import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Bundle;
+import android.os.Process;
 import android.provider.DocumentsContract;
 import java.io.File;
 import java.io.FileInputStream;
@@ -35,6 +38,13 @@ public final class TestDocumentsControl extends ContentProvider {
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
         Context ctx = getContext();
+        // Exported (the app under test calls it from its own uid), so only a caller signed like this test package (the
+        // debug app and its tests) may seed files or hand out grants; any other app on the device is refused.
+        int caller = Binder.getCallingUid();
+        if (caller != Process.myUid()
+                && ctx.getPackageManager().checkSignatures(caller, Process.myUid()) != PackageManager.SIGNATURE_MATCH) {
+            throw new SecurityException("test control: caller not signed like the test package");
+        }
         File docs = TestDocumentsProvider.docsDir(ctx);
         Bundle out = new Bundle();
         try {

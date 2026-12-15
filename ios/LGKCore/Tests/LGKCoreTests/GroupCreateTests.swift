@@ -147,6 +147,11 @@ final class GroupCreateTests: XCTestCase {
         for file in ["keyring_created.lgkkeys", "keyring_existing.lgkkeys", "folder/LocalGateKeys Sync/keyring.lgkkeys"] {
             XCTAssertNoThrow(try Keyring.parse(Array(try Data(contentsOf: dir.appendingPathComponent(file)))), file)
         }
+        // ...and are what create / createForExistingGroup write today (up to the hedged proof), so they cannot go stale.
+        for (file, made) in [("keyring_created.lgkkeys", ring), ("keyring_existing.lgkkeys", first)] {
+            let committed = try Keyring.parse(Array(try Data(contentsOf: dir.appendingPathComponent(file))))
+            XCTAssertEqual(Self.withoutProof(committed, a.deviceID), Self.withoutProof(made, a.deviceID), "\(file) is stale")
+        }
     }
 
     // MARK: folder groups
@@ -264,6 +269,90 @@ final class GroupCreateTests: XCTestCase {
         XCTAssertEqual(store.snapshot.sync!.groupID, removed.groupID)
     }
 
+    /// Remove without a new sync password (spec 2026-11-26): a plain Wi-Fi removal (a `drop` record) needs no fresh
+    /// key for a folder added later; a lost device in a Wi-Fi-only group (`keyKnown`, desktop `lan_removed`) does,
+    /// and the fresh key clears the mark.
+    func testLostWiFiPeerMakesAFolderAddedLaterUseAFreshKey() throws {
+        var group = try SyncGroup.createWiFi(installID: "mac-install", random: DetRand("wifi3"))
+        let kept = "a1b2c3d4-0000-4000-8000-000000000001", lost = "a1b2c3d4-0000-4000-8000-000000000002"
+        for id in [kept, lost] {
+            group.lanPeers.append(LanPeer(deviceID: id, groupID: group.groupID, signingPublic: Array(repeating: 1, count: 32),
+                                          exchangePublic: Array(repeating: 2, count: 32)))
+        }
+        let plain = try LanRemoval.droppingPeers([kept], in: group, now: Self.now)
+        XCTAssertFalse(plain.lanRemoved)
+        XCTAssertFalse(FolderSync.needsFreshKey(plain), "a plain removal record is no reason for a new key")
+        let marked = try LanRemoval.droppingPeers([lost], in: plain, now: Self.now, keyKnown: true)
+        XCTAssertTrue(marked.lanRemoved)
+        XCTAssertEqual(marked.lanPeers.first { $0.deviceID == lost }?.revoked, true)
+        XCTAssertTrue(RemovalRecords.removedDeviceIDs(marked).contains(lost))
+        XCTAssertTrue(FolderSync.needsFreshKey(marked))
+        XCTAssertEqual(try LanRemoval.droppingPeers([lost], in: marked, now: Self.now, keyKnown: true), marked,
+                       "already revoked: nothing changes")
+        var withFolder = plain
+        withFolder.hasFolder = true
+        XCTAssertFalse(try LanRemoval.droppingPeers([lost], in: withFolder, now: Self.now, keyKnown: true).lanRemoved,
+                       "a group with a folder changes the key instead")
+
+        let store = MemoryStore(StoreSnapshot(sync: marked))
+        let fs = try FolderSync(access: try TempDirFolder(), installID: "mac-install")
+        XCTAssertEqual(reason { try fs.addFolder(toGroup: store, password: Self.password, deviceName: "Mac", freshKey: false,
+                                                 random: DetRand("x"), clock: FixedClock(now: Self.now), derive: Self.cheapKDF) },
+                       "lan-peer-removed")
+        XCTAssertEqual(store.commits, 0)
+        _ = try fs.addFolder(toGroup: store, password: Self.password, deviceName: "Mac", freshKey: true,
+                             random: DetRand("fresh"), clock: FixedClock(now: Self.now), derive: Self.cheapKDF)
+        let after = try XCTUnwrap(store.snapshot.sync)
+        XCTAssertEqual(after.epoch, marked.epoch + 1)
+        XCTAssertNotEqual(after.key, marked.key)
+        XCTAssertFalse(after.lanRemoved, "the new key is not known to the removed device")
+        // Its rotation note lists the removed peers, never a member of the new key file (only this device), so it has
+        // authority (re-review R6-M1).
+        let held = try XCTUnwrap(RemovalRecords.heldNote(after))
+        XCTAssertTrue(after.noteBound)
+        XCTAssertEqual(Set(held.removed), [kept, lost])
+        XCTAssertEqual(RemovalRecords.ringMembers(after, epoch: after.epoch), [after.deviceID])
+        XCTAssertTrue(RemovalRecords.noteAuthority(after, held, members: RemovalRecords.ringMembers(after, epoch: after.epoch)))
+    }
+
+    /// A rotation another device made drops the members it removed from this device's Wi-Fi peers (desktop
+    /// run_once); a re-join of the same group keeps the Wi-Fi peers (desktop join).
+    func testOtherDeviceRotationDropsRemovedLanPeersAndRejoinKeepsThem() throws {
+        let folder = try TempDirFolder()
+        let mac = MemoryStore(), phone = MemoryStore(), laptop = MemoryStore()
+        let fsMac = try FolderSync(access: folder, installID: "mac-install")
+        _ = try fsMac.create(store: mac, password: Self.password, deviceName: "Mac", random: DetRand("m"),
+                             clock: FixedClock(now: Self.now), derive: Self.cheapKDF)
+        let fsPhone = try FolderSync(access: folder, installID: "phone-install")
+        _ = try fsPhone.join(store: phone, deviceName: "iPhone", random: DetRand("p"), clock: FixedClock(now: Self.now + 1),
+                             passwordKey: Self.cheapKey(Self.password))
+        let fsLaptop = try FolderSync(access: folder, installID: "laptop-install")
+        _ = try fsLaptop.join(store: laptop, deviceName: "Laptop", random: DetRand("l"), clock: FixedClock(now: Self.now + 2),
+                              passwordKey: Self.cheapKey(Self.password))
+        let m = mac.snapshot.sync!.deviceID, p = phone.snapshot.sync!.deviceID, l = laptop.snapshot.sync!.deviceID
+        XCTAssertEqual(Set(laptop.snapshot.sync!.members), [m, p, l])
+        func peer(_ id: String) -> LanPeer {
+            LanPeer(deviceID: id, groupID: mac.snapshot.sync!.groupID, signingPublic: Array(repeating: 1, count: 32),
+                    exchangePublic: Array(repeating: 2, count: 32))
+        }
+        laptop.snapshot.sync!.lanPeers = [peer(m), peer(p)]
+
+        // The Mac removes the phone; the laptop picks up the new keyring from the folder.
+        _ = fsMac.runOnce(store: mac, random: DetRand("m1"), clock: FixedClock(now: Self.now + 3))
+        _ = try fsMac.rotate(store: mac, newPassword: Self.newPassword, remove: [p], keep: [l], random: DetRand("rot"),
+                             clock: FixedClock(now: Self.now + 4), derive: Self.cheapKDF)
+        _ = fsLaptop.runOnce(store: laptop, random: DetRand("l1"), clock: FixedClock(now: Self.now + 5))
+        XCTAssertEqual(laptop.snapshot.sync!.epoch, 2)
+        XCTAssertEqual(laptop.snapshot.sync!.lanPeers.map(\.deviceID), [m])
+
+        // A re-join from another installation of the same vault keeps the Wi-Fi peer list.
+        let fsLaptop2 = try FolderSync(access: folder, installID: "laptop-install-2")
+        _ = try fsLaptop2.join(store: laptop, deviceName: "Laptop", random: DetRand("l2"), clock: FixedClock(now: Self.now + 6),
+                               passwordKey: Self.cheapKey(Self.newPassword))
+        XCTAssertEqual(laptop.snapshot.sync!.installID, "laptop-install-2")
+        XCTAssertEqual(laptop.snapshot.sync!.lanPeers.map(\.deviceID), [m])
+    }
+
     // MARK: limits and refusals
 
     func testMemberLimit16() throws {
@@ -315,16 +404,27 @@ final class GroupCreateTests: XCTestCase {
         XCTAssertEqual(try folder.read(FolderLayout.keyringPath, limit: 1 << 20), before)
         XCTAssertEqual(phone.commits, 0)
 
-        // Rotating: the current password again, a weak one, removing itself or a stranger.
+        // Rotating: a weak password, removing itself or an invalid id are refused before the rotation's first sync
+        // run (owner decision 2026-11-19, D), so nothing is written or stored, not even this device's own file.
         let commits = mac.commits
-        for (pw, remove, want) in [(Self.password, [String](), "password-reused"), ("weak", [], "weak-password"),
+        let ownFile = try folder.read(FolderLayout.deviceFile(mac.snapshot.sync!.deviceID)!, limit: 1 << 24)
+        for (pw, remove, want) in [("weak", [String](), "weak-password"),
                                    (Self.newPassword, [mac.snapshot.sync!.deviceID], "cannot-remove-self"),
-                                   (Self.newPassword, ["not-a-member"], "not-member")] {
+                                   (Self.newPassword, ["not a device id"], "not-member")] {
             XCTAssertEqual(reason { try fs.rotate(store: mac, newPassword: pw, remove: remove, keep: nil, random: DetRand("r"),
                                                   clock: FixedClock(now: Self.now), derive: Self.cheapKDF) }, want)
         }
         XCTAssertEqual(try folder.read(FolderLayout.keyringPath, limit: 1 << 20), before)
         XCTAssertEqual(mac.commits, commits)
+        XCTAssertEqual(try folder.read(FolderLayout.deviceFile(mac.snapshot.sync!.deviceID)!, limit: 1 << 24), ownFile)
+        // The current password again, or a stranger, are refused by the keyring after that run: nothing rotated.
+        for (pw, remove, want) in [(Self.password, [String](), "password-reused"),
+                                   (Self.newPassword, ["not-a-member"], "not-member")] {
+            XCTAssertEqual(reason { try fs.rotate(store: mac, newPassword: pw, remove: remove, keep: nil, random: DetRand("r"),
+                                                  clock: FixedClock(now: Self.now), derive: Self.cheapKDF) }, want)
+        }
+        XCTAssertEqual(try folder.read(FolderLayout.keyringPath, limit: 1 << 20), before)
+        XCTAssertEqual(mac.snapshot.sync?.epoch, 1)
 
         // Changing the password: the old one no longer opens the keyring, the new one does.
         _ = try fs.rotate(store: mac, newPassword: Self.newPassword, remove: [], keep: nil, random: DetRand("cp"),
@@ -375,5 +475,94 @@ final class GroupCreateTests: XCTestCase {
         let (confirmed, mac2, b2, c2) = try scenario(confirmC: true)
         XCTAssertEqual(FolderSync.memberIDs(confirmed), [mac2, c2])
         XCTAssertFalse(FolderSync.memberIDs(confirmed).contains(b2))
+    }
+
+    // MARK: a rotation syncs once first (owner decision 2026-11-19, D; desktop test_scanfix_py-sync_rotation_merge.py)
+
+    /// A (Mac) made the group, B (laptop) and C (iPhone) joined, and A confirmed C, and B when `confirmB`.
+    final class Trio {
+        let folder: TempDirFolder
+        let a = MemoryStore(), b = MemoryStore(), c = MemoryStore()
+        let fsA: FolderSync, fsB: FolderSync, fsC: FolderSync
+
+        init(confirmB: Bool = true) throws {
+            folder = try TempDirFolder()
+            fsA = try FolderSync(access: folder, installID: "a-install")
+            fsB = try FolderSync(access: folder, installID: "b-install")
+            fsC = try FolderSync(access: folder, installID: "c-install")
+            let now = GroupCreateTests.now
+            _ = try fsA.create(store: a, password: GroupCreateTests.password, deviceName: "Mac", random: DetRand("a"),
+                               clock: FixedClock(now: now), derive: GroupCreateTests.cheapKDF)
+            _ = try fsB.join(store: b, deviceName: "Laptop", random: DetRand("b"), clock: FixedClock(now: now + 1),
+                             passwordKey: GroupCreateTests.cheapKey(GroupCreateTests.password))
+            _ = try fsC.join(store: c, deviceName: "iPhone", random: DetRand("c"), clock: FixedClock(now: now + 2),
+                             passwordKey: GroupCreateTests.cheapKey(GroupCreateTests.password))
+            _ = fsA.runOnce(store: a, random: DetRand("a1"), clock: FixedClock(now: now + 3))
+            XCTAssertEqual(try fsA.acknowledgeMembers(store: a, confirmB ? [bID, cID] : [cID]), confirmB ? 2 : 1)
+        }
+
+        var aID: String { a.snapshot.sync!.deviceID }
+        var bID: String { b.snapshot.sync!.deviceID }
+        var cID: String { c.snapshot.sync!.deviceID }
+    }
+
+    static let madeOnB = "12121212-3434-4565-8787-909090909090"
+
+    /// B adds a note and syncs it to the folder; A has not run since.
+    static func addOnB(_ t: Trio) throws {
+        let s = t.b.snapshot
+        var records = s.records
+        records[madeOnB] = CollectionCatalogTests.item(madeOnB, title: "Made on B")
+        try t.b.commit(StoreChange(baseRevision: s.revision, records: records, meta: s.meta, sync: s.sync))
+        _ = t.fsB.runOnce(store: t.b, random: DetRand("b2"), clock: FixedClock(now: now + 10))
+        XCTAssertNil(t.a.snapshot.records[madeOnB])
+    }
+
+    func testRemovedDevicesLastEditsAreMergedBeforeTheirFilesGo() throws {
+        let t = try Trio()
+        try Self.addOnB(t)
+        let bID = t.bID
+        _ = try t.fsA.rotate(store: t.a, newPassword: Self.newPassword, remove: [bID], keep: nil, random: DetRand("ra"),
+                             clock: FixedClock(now: Self.now + 20), derive: Self.cheapKDF)
+        XCTAssertEqual(t.a.snapshot.sync?.epoch, 2)
+        XCTAssertNotNil(t.a.snapshot.records[Self.madeOnB], "B's last edit was merged before its files went")
+        XCTAssertFalse(t.folder.exists(FolderLayout.deviceFile(bID)!))
+        let run = t.fsC.runOnce(store: t.c, random: DetRand("c2"), clock: FixedClock(now: Self.now + 30))
+        XCTAssertFalse(run.issues.contains { $0.kind == "rejoin-required" }, "\(run.issues)")
+        XCTAssertEqual(t.c.snapshot.sync?.epoch, 2)
+        XCTAssertNotNil(t.c.snapshot.records[Self.madeOnB], "C gets it from A")
+    }
+
+    func testAnUnconfirmedDeviceDroppedByKeepIsMergedFirst() throws {
+        let t = try Trio(confirmB: false)
+        try Self.addOnB(t)
+        let bID = t.bID, cID = t.cID
+        XCTAssertEqual(t.a.snapshot.sync!.unackedMembers, [bID])
+        // A password change: B, never confirmed, is dropped (audit M10) and, not chosen for removal, gets no notice.
+        _ = try t.fsA.rotate(store: t.a, newPassword: Self.newPassword, remove: [], keep: nil, random: DetRand("ra"),
+                             clock: FixedClock(now: Self.now + 20), derive: Self.cheapKDF)
+        XCTAssertEqual(t.a.snapshot.sync?.epoch, 2)
+        XCTAssertEqual(Set(t.a.snapshot.sync!.members), [t.aID, cID])
+        XCTAssertNotNil(t.a.snapshot.records[Self.madeOnB], "B's last edit was merged before its files went")
+        XCTAssertFalse(t.folder.exists(FolderLayout.deviceFile(bID)!))
+        XCTAssertFalse(t.folder.exists(RemovalNotice.path(bID)!))
+    }
+
+    func testRotatingFromAStaleEpochIsRefusedAfterTheFirstRun() throws {
+        let t = try Trio()
+        let aID = t.aID, cID = t.cID
+        // B changes the sync password (keeping A and C); A has not run since.
+        _ = try t.fsB.rotate(store: t.b, newPassword: Self.newPassword, remove: [], keep: [aID, cID], random: DetRand("rb"),
+                             clock: FixedClock(now: Self.now + 10), derive: Self.cheapKDF)
+        XCTAssertEqual(t.b.snapshot.sync?.epoch, 2)
+        let ringB = try t.folder.read(FolderLayout.keyringPath, limit: 1 << 20)
+        // A removes C from the device list it saw at epoch 1: its first run takes B's rotation, so that list is stale.
+        XCTAssertEqual(reason { try t.fsA.rotate(store: t.a, newPassword: Self.newPassword, remove: [cID], keep: nil,
+                                                 random: DetRand("ra"), clock: FixedClock(now: Self.now + 20),
+                                                 derive: Self.cheapKDF) }, "stale-trust")
+        XCTAssertEqual(t.a.snapshot.sync?.epoch, 2, "the run took B's rotation")
+        XCTAssertEqual(try t.folder.read(FolderLayout.keyringPath, limit: 1 << 20), ringB, "not rotated again")
+        XCTAssertFalse(t.folder.exists(RemovalNotice.path(cID)!), "no notice for C")
+        XCTAssertTrue(t.folder.exists(FolderLayout.deviceFile(cID)!), "C's file stays")
     }
 }

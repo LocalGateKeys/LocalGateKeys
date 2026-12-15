@@ -120,7 +120,10 @@ interface PlayBillingPort {
  * * A failed purchase query (Play busy or disconnected) keeps this process's last answer, so a hiccup never takes Pro
  *   away; with no Play Billing at all the answer is false (a synced licence still unlocks, in [ProModel]).
  */
-class PlayBillingPurchases(private val port: PlayBillingPort) : ProPurchasing {
+class PlayBillingPurchases(
+    private val port: PlayBillingPort,
+    private val answerTimeoutMs: Long = PURCHASE_ANSWER_TIMEOUT_MS,
+) : ProPurchasing {
     /** [activity]: the activity Play's purchase sheet shows over. */
     constructor(context: Context, activity: () -> Activity?) : this(PlayBillingClientPort(context, activity))
 
@@ -196,13 +199,25 @@ class PlayBillingPurchases(private val port: PlayBillingPort) : ProPurchasing {
             if (launched.code != BillingResponseCode.OK) {
                 return@withLock PlayBillingRules.outcome(launched.code, null, launched.debugMessage)
             }
-            val result = answer.await()
+            // Play may never answer (the activity went away under the sheet): the lock is not held for ever. The
+            // purchase, if it went through, is then read from the purchases themselves.
+            val result = withTimeoutOrNull(answerTimeoutMs) { answer.await() }
+                ?: return@withLock afterNoAnswer()
             val outcome = PlayBillingRules.outcome(result.code, result.value, result.debugMessage)
             if (outcome == PurchaseOutcome.PURCHASED) acknowledge(result.value.orEmpty())
             outcome
         } finally {
             waiting.compareAndSet(answer, null)
         }
+    }
+
+    /** No answer from Play: owned now counts as bought; anything else (unreadable too) as a sheet left unpaid. */
+    private suspend fun afterNoAnswer(): PurchaseOutcome = try {
+        if (entitlement()) PurchaseOutcome.PURCHASED else PurchaseOutcome.CANCELLED
+    } catch (e: ProPurchaseException) {
+        PurchaseOutcome.CANCELLED
+    } catch (e: BillingException) {
+        PurchaseOutcome.CANCELLED
     }
 
     override suspend fun restore(): Boolean = entitlement()
@@ -217,6 +232,9 @@ class PlayBillingPurchases(private val port: PlayBillingPort) : ProPurchasing {
         /** The Play Console product: one-time; the price is set in Play Console. */
         const val PRODUCT_ID = "pro_unlimited"
         const val PRODUCT_TYPE = BillingClient.ProductType.INAPP
+
+        /** How long a purchase waits for Play's answer once the sheet is up (time to type payment details). */
+        const val PURCHASE_ANSWER_TIMEOUT_MS = 10 * 60_000L
     }
 }
 

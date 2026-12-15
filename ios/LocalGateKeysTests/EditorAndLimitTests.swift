@@ -2,6 +2,13 @@ import XCTest
 import AppShared
 @testable import LocalGateKeys
 
+/// A vector (or fixture) that is missing or has another shape: the test fails, never skips, so a renamed field or a
+/// parser regression cannot leave the check silently green (as `BackupKeyTests.VectorShapeError`).
+private struct VectorShapeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 /// The desktop's TEST-ONLY licence vector (never verifies with production keys).
 enum LicenseVector {
     static let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -11,7 +18,7 @@ enum LicenseVector {
         guard case .object(let o) = try CanonicalJSON.parse(Array(try Data(contentsOf: url))),
               case .string(let keyID)? = o["key_id"], case .string(let pub)? = o["public_key_b64"],
               case .string(let stateID)? = o["state_id"], let wrapper = o["wrapper"] else {
-            throw XCTSkip("unreachable") // never skipped in practice: Data(contentsOf:) throws first when missing
+            throw VectorShapeError("licence vector shape")
         }
         return ([keyID: try Base64.decodeStrict(pub)], stateID, wrapper)
     }
@@ -186,6 +193,10 @@ final class EditorAndLimitTests: XCTestCase {
         e.set("label", "Shop"); e.set("username", "me"); e.set("password", "pw"); e.set("origin", "https://bücher.example")
         XCTAssertEqual(e.save(), .needsPunycode)
         XCTAssertTrue(e.needsPunycode)
+        // Audit 2026-11-18 #14: plain words, no "punycode" or "xn--".
+        XCTAssertEqual(e.error, EditorModel.punycodeMessage)
+        XCTAssertFalse(EditorModel.punycodeMessage.contains("punycode"))
+        XCTAssertFalse(EditorModel.punycodeMessage.contains("xn--"))
         XCTAssertEqual(store.commits, 0)
         e.set("origin", "https://xn--bcher-kva.example")
         XCTAssertEqual(e.save(), .saved, e.error ?? "")
@@ -446,6 +457,42 @@ final class ProOutcomeTests: XCTestCase {
         XCTAssertEqual(VaultItem.items(from: base.snapshot).first?.record["title"], .string("Travel card (mine)"))
     }
 
+    /// Pending check 2026-11-20: the warning is now an alert; closing it (`clearChangedElsewhere`) clears only that
+    /// text, and the next Save still keeps this version.
+    func test_closing_the_changed_elsewhere_alert_keeps_the_next_save_knowing() throws {
+        let base = MemoryStore(snapshot([validCard]))
+        let card = try XCTUnwrap(VaultItem.items(from: base.snapshot).first)
+        let e = racingEditor(RacingStore(base) { _ in }, item: card, kind: .card)
+        guard case .object(var theirs) = validCard else { return XCTFail("card") }
+        theirs["title"] = .string("Changed elsewhere")
+        try Self.commitOther(base, card.id, Wrapper.make(ns: .item, record: .object(theirs)))
+        e.set("title", "Travel card (mine)")
+        XCTAssertEqual(e.save(), .failed)
+        e.clearChangedElsewhere()
+        XCTAssertNil(e.error)
+        XCTAssertEqual(e.save(), .saved, e.error ?? "")
+        XCTAssertEqual(VaultItem.items(from: base.snapshot).first?.record["title"], .string("Travel card (mine)"))
+    }
+
+    /// Scan 2026-11-19 ios-app-5: a change that synced in after the editor opened (not during the save) is not
+    /// overwritten with the form's stale fields either.
+    func test_save_warns_about_a_change_that_arrived_while_the_editor_was_open() throws {
+        let base = MemoryStore(snapshot([validCard]))
+        let card = try XCTUnwrap(VaultItem.items(from: base.snapshot).first)
+        let e = racingEditor(RacingStore(base) { _ in }, item: card, kind: .card)
+        guard case .object(var theirs) = validCard else { return XCTFail("card") }
+        theirs["title"] = .string("Changed elsewhere")
+        try Self.commitOther(base, card.id, Wrapper.make(ns: .item, record: .object(theirs)))
+        e.set("title", "Travel card (mine)")
+        XCTAssertEqual(e.save(), .failed)
+        XCTAssertEqual(e.error, EditorModel.changedWhileEditingText)
+        XCTAssertEqual(base.commits, 1, "only the synced change")
+        XCTAssertEqual(VaultItem.items(from: base.snapshot).first?.record["title"], .string("Changed elsewhere"))
+        // Saving again keeps this version, knowingly.
+        XCTAssertEqual(e.save(), .saved, e.error ?? "")
+        XCTAssertEqual(VaultItem.items(from: base.snapshot).first?.record["title"], .string("Travel card (mine)"))
+    }
+
     func test_retried_save_checks_the_item_limit_again() throws {
         let base = MemoryStore(snapshot(numberedNotes(ItemLimit.freeItems - 1)))
         let last = try XCTUnwrap(numberedNotes(ItemLimit.freeItems).last)
@@ -456,5 +503,15 @@ final class ProOutcomeTests: XCTestCase {
         XCTAssertEqual(e.save(), .needsPro)
         XCTAssertTrue(e.showUpgrade)
         XCTAssertEqual(ItemLimit.liveCount(base.snapshot), ItemLimit.freeItems, "the new item was not added over the limit")
+    }
+}
+
+final class MidSentenceLabelTests: XCTestCase {
+    func testAcronymsKeepTheirCapitals() {
+        XCTAssertEqual(EditorKind.lowercasedKeepingAcronyms("2FA code"), "2FA code")
+        XCTAssertEqual(EditorKind.lowercasedKeepingAcronyms("Card PIN"), "card PIN")
+        XCTAssertEqual(EditorKind.lowercasedKeepingAcronyms("Password"), "password")
+        XCTAssertEqual(EditorKind.lowercasedKeepingAcronyms("Expiration date"), "expiration date")
+        XCTAssertEqual(EditorKind.lowercasedKeepingAcronyms("SSID"), "SSID")
     }
 }

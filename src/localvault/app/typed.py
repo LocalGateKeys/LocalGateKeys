@@ -11,30 +11,70 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from ..api.result import ApiError
-from ..jwt_view import decode_jwt
-from ..item_schema import IDENTITY_FIELDS, PROTECTED_FIELDS_BY_KIND, ItemSchemaError
-from ..shell.overview_model import age_text
-from ..vault import ItemLimitReached, VaultError
-from .setting_links import clipboard_result
 from ..i18n import catalog, t
+from ..item_schema import (
+    CUSTOM_FIELD_KINDS,
+    IDENTITY_FIELDS,
+    MAX_CUSTOM_FIELD_NAME,
+    MAX_CUSTOM_FIELD_VALUE,
+    MAX_CUSTOM_FIELDS,
+    PROTECTED_FIELDS_BY_KIND,
+    ItemSchemaError,
+)
+from ..jwt_view import decode_jwt
+from ..shell.overview_model import age_text
+from ..totp import TotpError, generate_totp, normalize_secret, parse_otpauth_uri
+from ..totp_lock import TotpLocked, TotpShareMulti
+from ..vault import ItemLimitReached, ProFeatureRequired, VaultError
+from .licence_view import pro_required
+from .setting_links import clipboard_result
 from .typed_schema import (
     IDENTITY_LABELS,
     KIND_LABELS,
-    kind_title,
     PURCHASE_LIKE,
     SECRET_FORM_HIDDEN_FIELDS,
     SECRET_KIND_CHOICES,
     SECRET_KIND_FIELDS,
     SECRET_KIND_NOTES,
+    kind_title,
 )
 
 PARITY_PLAIN_KINDS = frozenset({"note", "bookmark", "identity"})
 # Fields that stay editable in plain view but are hidden in the detail view behind the master password.
 MASTER_HIDDEN_FIELDS = {"note": frozenset({"body"})}
 REVEAL_SECONDS = 30
+# Kinds whose payload holds a 2FA key (``totp``): entered as a setup key or otpauth:// link, shown as a live code.
+TOTP_KINDS = frozenset({"app_login"})
+
+
+def totp_from_text(text: str) -> dict[str, Any] | None:
+    """A typed 2FA key as stored (the web login editor's ``totp_config``), or None when blank.
+
+    Raises ``ApiError`` when the text is not a valid setup key or otpauth:// link.
+    """
+    text = str(text or "").strip()
+    if not text:
+        return None
+    try:
+        if text.lower().startswith("otpauth:"):
+            parsed = parse_otpauth_uri(text)
+            config: dict[str, Any] = {"secret": parsed["secret"], "algorithm": str(parsed["algorithm"]).upper(),
+                                      "digits": int(parsed["digits"]), "period": int(parsed["period"])}
+        else:
+            config = {"secret": normalize_secret(text), "algorithm": "SHA1", "digits": 6, "period": 30}
+        generate_totp(**config)  # validates the key, digits, period and algorithm
+    except (TotpError, ValueError, TypeError, KeyError):
+        raise ApiError("invalid", t("secrets.invalidSetupKey")) from None
+    return config
+# Custom fields (contract 2026-11-18 F5): every typed kind the editor creates or edits but documents and passkeys.
+# Rows travel as ``{index, name, value, hidden}``; a hidden value is never sent to the page (``value`` None) and is
+# released only through ``reveal``/``copy`` of ``custom:<index>``, behind the same re-authentication as the kind's
+# other secrets (a note's: the master password, as its body).
+FIELD_EDIT_KINDS = CUSTOM_FIELD_KINDS | {"note"}
+CUSTOM_PREFIX = "custom:"
 _CONTROL_TYPES = {"text": "text", "multiline": "multiline", "choice": "select", "bool": "checkbox"}
 
 _SAFE_FIELDS: dict[str, tuple[tuple[str, str, str], ...]] = {
@@ -92,6 +132,19 @@ def _fields_for(kind: str, *, short: bool = False) -> list[dict[str, Any]]:
     return out
 
 
+def _rows_for_page(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Custom field rows as the page sees them: a hidden value is never sent (``value`` None)."""
+    rows = payload.get("fields") if isinstance(payload, dict) else None
+    out = []
+    for index, row in enumerate(rows if isinstance(rows, list) else []):
+        if not isinstance(row, dict):
+            continue
+        hidden = row.get("hidden", False) is True
+        out.append({"index": index, "name": str(row.get("name", "")),
+                    "value": None if hidden else str(row.get("value", "")), "hidden": hidden})
+    return out
+
+
 class TypedService:
     def __init__(self, controller: Any, port: Any) -> None:
         from .secrets import SecretService
@@ -104,8 +157,11 @@ class TypedService:
     def schema(self) -> dict[str, Any]:
         return {"kinds": [{"kind": kind, "label": kind_title(kind), "fields": _fields_for(kind),
                            "new_title": t(f"typed.title.new.{kind}"), "edit_title": t(f"typed.title.edit.{kind}"),
-                           "note": t(_KIND_NOTES[kind]) if kind in _KIND_NOTES else ""}
-                          for kind in KIND_LABELS]}
+                           "note": t(_KIND_NOTES[kind]) if kind in _KIND_NOTES else "",
+                           "custom_fields": kind in FIELD_EDIT_KINDS}
+                          for kind in KIND_LABELS],
+                "custom_field_limits": {"rows": MAX_CUSTOM_FIELDS, "name": MAX_CUSTOM_FIELD_NAME,
+                                        "value": MAX_CUSTOM_FIELD_VALUE}}
 
     # ---------------------------------------------------------------- helpers
     def _session(self) -> Any:
@@ -120,9 +176,11 @@ class TypedService:
         return ref["id"]
 
     def _item(self, session: Any, item_id: str, *, protected: bool) -> dict[str, Any]:
-        from .secrets import refuse_travel_hidden
+        from .secrets import refuse_travel_hidden, refuse_waiting
 
         refuse_travel_hidden(session, item_id)
+        if protected:
+            refuse_waiting(session, item_id)  # values, edit, Wi-Fi QR of an item waiting for Pro: refused (L4)
         item = session.item_service.get_item(item_id, include_protected=protected)
         if item is None:
             raise ApiError("not_found", t("typed.err.itemGone"))
@@ -136,12 +194,15 @@ class TypedService:
         item = self._item(session, item_id, protected=False)
         kind = str(item.get("kind"))
         hidden = MASTER_HIDDEN_FIELDS.get(kind, frozenset())
-        plain = self._item(session, item_id, protected=True) if kind in PARITY_PLAIN_KINDS else None
+        plain = (self._item(session, item_id, protected=True)
+                 if kind in PARITY_PLAIN_KINDS or kind in FIELD_EDIT_KINDS else None)
         try:
-            payload = (plain or item).get("payload") or {}
+            payload = ((plain if kind in PARITY_PLAIN_KINDS else None) or item).get("payload") or {}
             fields = []
             for field in _fields_for(kind, short=True):
                 name = field["name"]
+                if kind in TOTP_KINDS and name == "totp":
+                    continue  # shown as the live code above the details (has_totp), as a web login's
                 if name in hidden:
                     if payload.get(name):
                         fields.append({"name": name, "label": field["label"], "value": None,
@@ -161,6 +222,26 @@ class TypedService:
                       "subtitle": self._subtitle(item, kind), "fields": fields,
                       "tags": [str(t) for t in item.get("tags") or []], "favorite": bool(item.get("favorite")),
                       "revision": item.get("revision")}
+            if kind in TOTP_KINDS:
+                result["has_totp"] = bool(item["payload"].get("totp_present"))
+                if result["has_totp"]:
+                    from ..totp_lock import locked_state
+
+                    raw = plain if plain is not None else self._item(session, item_id, protected=True)
+                    found = raw.get("payload") if isinstance(raw, dict) else None
+                    raw_payload: dict[str, Any] = found if isinstance(found, dict) else {}
+                    # 2FA lock: the page shows "2FA locked" with an Unlock button instead of a code.
+                    result["totp_locked"] = locked_state(session, raw_payload.get("totp"))
+                    governed_by = getattr(session, "totp_lock_collection", None)
+                    cid = governed_by(raw) if governed_by is not None and isinstance(raw, dict) else None
+                    if cid:
+                        # Governed by a shared collection's 2FA lock (spec section 8): Unlock opens its prompt.
+                        result["totp_lock_collection"] = cid
+                        result["totp_lock_collection_name"] = session.totp_collection_name(cid)
+                    if raw is not plain:
+                        raw_payload.clear()
+            if kind in FIELD_EDIT_KINDS:
+                result["custom_fields"] = _rows_for_page((plain or {}).get("payload") or {})
             if kind == "document":
                 try:
                     record = session.documents.attachment_for(item_id)
@@ -178,13 +259,16 @@ class TypedService:
         parts = [kind_title(kind)]
         updated = int(item.get("updated_at") or 0)
         if updated:
-            parts.append(f"updated {age_text(max(0.0, time.time() - updated))}")
+            parts.append(t("detail.updatedAgo", age=age_text(max(0.0, time.time() - updated))))
         return " · ".join(parts)
 
     # ------------------------------------------------------------------ edit
     def open_edit(self, ref: dict[str, Any]) -> dict[str, Any]:
+        from .secrets import refuse_waiting
+
         session = self._session()
         item_id = self._typed_ref(ref)
+        refuse_waiting(session, item_id)  # before any prompt: an item waiting for Pro is not edited (L4)
         if str(self._item(session, item_id, protected=False).get("kind")) in MASTER_HIDDEN_FIELDS:
             lease = self._controller.guard.lease()
             self._auth.reauthenticate(t("typed.confirmEditNote"), lease, allow_hello=False)
@@ -197,9 +281,17 @@ class TypedService:
             values = {f["name"]: payload.get(f["name"]) for f in schema
                       if not f["protected"] and payload.get(f["name"]) not in (None, "")}
             present = {f["name"]: bool(payload.get(f["name"])) for f in schema if f["protected"]}
-            return {"kind": kind, "title": str(item.get("title") or ""), "tags": list(item.get("tags") or []),
-                    "favorite": bool(item.get("favorite")), "collection_ids": list(item.get("collection_ids") or []),
-                    "revision": item.get("revision"), "values": values, "protected_present": present}
+            result = {"kind": kind, "title": str(item.get("title") or ""), "tags": list(item.get("tags") or []),
+                      "favorite": bool(item.get("favorite")), "collection_ids": list(item.get("collection_ids") or []),
+                      "revision": item.get("revision"), "values": values, "protected_present": present}
+            if kind in FIELD_EDIT_KINDS:
+                result["custom_fields"] = _rows_for_page(payload)
+            if kind in TOTP_KINDS:
+                from ..totp_lock import is_sealed
+
+                # A sealed key shows "2FA set up (locked)": kept unless replaced or removed (spec section 4).
+                result["totp_sealed"] = is_sealed(payload.get("totp"))
+            return result
         finally:
             (item.get("payload") or {}).clear()
 
@@ -210,6 +302,10 @@ class TypedService:
         title = str(data.get("title") or "").strip()
         if not title:
             raise ApiError("invalid", t("typed.err.titleEmpty"))
+        if ref is not None:
+            from .secrets import refuse_waiting
+
+            refuse_waiting(session, self._typed_ref(ref))  # an item waiting for Pro is not edited (L4)
         lease = self._controller.guard.lease()
         self._controller.require_lease(lease)
         schema = {f["name"]: f for f in _fields_for(kind)}
@@ -218,11 +314,23 @@ class TypedService:
                      if k in schema and schema[k]["protected"] and v not in (None, "")}
         cleared = {k: "" for k in data.get("clear") or [] if k in schema and schema[k]["protected"]}
         payload = self._coerce(kind, {**values, **protected, **cleared}, creating=ref is None)
+        if kind in TOTP_KINDS and "totp" in payload:
+            # A setup key or otpauth:// link becomes the stored key; cleared ("") removes it.
+            payload["totp"] = totp_from_text(payload["totp"])
+            if payload["totp"] is None and ref is None:
+                payload.pop("totp")
         metadata = {"favorite": bool(data.get("favorite")), "tags": [str(t) for t in data.get("tags") or []]}
         items = session.item_service
+        custom = None
+        if kind in FIELD_EDIT_KINDS and "custom_fields" in data:
+            # Absent: the stored rows stay as they are (a save from elsewhere, such as a JWT expiry, never drops them).
+            custom = self._custom_rows(session, ref, kind, data.get("custom_fields"),
+                                       data.get("custom_fields_removed"), lease)
+            if kind not in ("note", "bookmark"):
+                payload["fields"] = custom
         try:
             if ref is None:
-                item_id = self._create(items, kind, title, payload, metadata)
+                item_id = self._create(items, kind, title, payload, metadata, custom)
             else:
                 item_id = self._typed_ref(ref)
                 current = self._item(session, item_id, protected=False)
@@ -235,11 +343,11 @@ class TypedService:
                 if kind in PURCHASE_LIKE and "amount_minor" not in payload and current.get("payload", {}).get("currency"):
                     raise ApiError("invalid", t("typed.err.amountKept"))
                 if kind == "note":
-                    ok = items.update_item(item_id, title=title, body=payload.get("body"),
+                    ok = items.update_item(item_id, title=title, body=payload.get("body"), fields=custom,
                                            expected_revision=expected, **metadata)
                 elif kind == "bookmark":
                     ok = items.update_item(item_id, title=title, url=payload.get("url"), notes=payload.get("notes"),
-                                           expected_revision=expected, **metadata)
+                                           fields=custom, expected_revision=expected, **metadata)
                 else:
                     if kind in SECRET_FORM_HIDDEN_FIELDS:
                         payload = {k: v for k, v in payload.items() if k not in SECRET_FORM_HIDDEN_FIELDS[kind]}
@@ -251,8 +359,12 @@ class TypedService:
         except ItemLimitReached as exc:
             self._port.show_upgrade(limit=exc.limit, message=str(exc), on_enter=lambda: None)
             raise ApiError("item_limit", str(exc)) from None
+        except ProFeatureRequired as exc:
+            raise pro_required(self._port, exc) from None
         except (ItemSchemaError, ValueError) as exc:
             raise ApiError("invalid", str(exc)) from None
+        except (TotpLocked, TotpShareMulti):
+            raise  # guarded answers totp_locked (with the collection) / totp_share_multi
         except VaultError as exc:
             message = str(exc)
             code = "changed" if "revision" in message.lower() or "changed" in message.lower() else "vault_error"
@@ -260,8 +372,68 @@ class TypedService:
         finally:
             payload.clear()
             protected.clear()
+            if custom is not None:
+                custom.clear()
         self._controller.touch()
         return {"ref": {"source": "typed", "id": item_id, "kind": kind}}
+
+    def _custom_rows(self, session: Any, ref: dict[str, Any] | None, kind: str, rows: Any, removed: Any,
+                     lease: Any) -> list[dict[str, Any]]:
+        """The full custom field list a save writes, from the page's rows (the login editor's rule).
+
+        A row sent with ``value: None`` keeps the stored value of its ``index`` (hidden values are
+        write-only); every stored row must be sent with its index or listed in *removed*, so a page that
+        never loaded the rows cannot wipe them.  Unticking Hidden on a kept hidden value would show it, so
+        that asks for the same re-authentication as revealing it.
+        """
+        if not isinstance(rows, list) or len(rows) > MAX_CUSTOM_FIELDS or not all(isinstance(r, dict) for r in rows):
+            raise ApiError("invalid", t("customFields.tooMany", max=MAX_CUSTOM_FIELDS))
+        removed = [] if removed is None else removed
+        if not isinstance(removed, list) or len(removed) > MAX_CUSTOM_FIELDS:
+            raise ApiError("invalid", t("customFields.changed"))
+        stored: list[tuple[str, bool]] = []
+        if ref is not None:
+            plain = self._item(session, self._typed_ref(ref), protected=True)
+            try:
+                for row in (plain.get("payload") or {}).get("fields") or []:
+                    stored.append((str(row.get("value", "")), row.get("hidden", False) is True))
+            finally:
+                (plain.get("payload") or {}).clear()
+        kept = {r.get("index") for r in rows if type(r.get("index")) is int}
+        if set(range(len(stored))) - kept - {i for i in removed if type(i) is int}:
+            stored.clear()
+            raise ApiError("changed", t("customFields.changed"))
+        merged: list[dict[str, Any]] = []
+        unhides = False
+        try:
+            for row in rows:
+                name = row.get("name")
+                name = name.strip() if isinstance(name, str) else ""
+                if not name:
+                    raise ApiError("invalid", t("customFields.nameRequired"))
+                if len(name) > MAX_CUSTOM_FIELD_NAME:
+                    raise ApiError("invalid", t("customFields.nameTooLong", max=MAX_CUSTOM_FIELD_NAME))
+                hidden = row.get("hidden", True) is True
+                value = row.get("value")
+                if value is None:
+                    index = row.get("index")
+                    if type(index) is not int or not 0 <= index < len(stored):
+                        raise ApiError("changed", t("customFields.changed"))
+                    value, was_hidden = stored[index]
+                    unhides = unhides or (was_hidden and not hidden)
+                elif not isinstance(value, str) or len(value) > MAX_CUSTOM_FIELD_VALUE:
+                    raise ApiError("invalid", t("customFields.valueTooLong", max=MAX_CUSTOM_FIELD_VALUE))
+                merged.append({"name": name, "value": value, "hidden": hidden})
+        except ApiError:
+            merged.clear()
+            raise
+        finally:
+            stored.clear()
+        if unhides:
+            self._auth.reauthenticate(t("loginExtras.confirmToRevealHiddenFields"), lease,
+                                      allow_hello=kind not in MASTER_HIDDEN_FIELDS)
+            self._controller.require_lease(lease)
+        return merged
 
     @staticmethod
     def _coerce(kind: str, payload: dict[str, Any], *, creating: bool = True) -> dict[str, Any]:
@@ -287,11 +459,13 @@ class TypedService:
         return out
 
     @staticmethod
-    def _create(items: Any, kind: str, title: str, payload: dict[str, Any], metadata: dict[str, Any]) -> str:
+    def _create(items: Any, kind: str, title: str, payload: dict[str, Any], metadata: dict[str, Any],
+                custom: list[dict[str, Any]] | None = None) -> str:
         if kind == "note":
-            return items.create_note(title, payload.get("body", ""), **metadata)
+            return items.create_note(title, payload.get("body", ""), fields=custom, **metadata)
         if kind == "bookmark":
-            return items.create_bookmark(title, payload.get("url", ""), notes=payload.get("notes", ""), **metadata)
+            return items.create_bookmark(title, payload.get("url", ""), notes=payload.get("notes", ""),
+                                         fields=custom, **metadata)
         if kind == "license":
             return items.create_license(title, **payload, **metadata)
         return items.create_typed(kind, title, payload, **metadata)
@@ -300,9 +474,14 @@ class TypedService:
     def _release(self, ref: dict[str, Any], field: str, verb: str) -> str:
         session = self._session()
         item_id = self._typed_ref(ref)
+        from .secrets import refuse_waiting
+
+        refuse_waiting(session, item_id)  # before any prompt: nothing of an item waiting for Pro is released (L4)
         item = self._item(session, item_id, protected=False)
         kind = str(item.get("kind"))
         schema = {f["name"]: f for f in _fields_for(kind)}
+        if field.startswith(CUSTOM_PREFIX):
+            return self._release_custom(session, item_id, kind, field, verb)
         if field in MASTER_HIDDEN_FIELDS.get(kind, ()):
             lease = self._controller.guard.lease()
             self._auth.reauthenticate(t("typed.confirmRevealNote" if verb == "reveal" else "typed.confirmCopyNote"), lease, allow_hello=False)
@@ -312,7 +491,8 @@ class TypedService:
                 return str((plain.get("payload") or {}).get(field) or "")
             finally:
                 (plain.get("payload") or {}).clear()
-        if field not in schema or not schema[field]["protected"]:
+        if field not in schema or not schema[field]["protected"] or (kind in TOTP_KINDS and field == "totp"):
+            # A 2FA key is never released as text: its code is shown and copied (item_totp / item_copy "totp").
             raise ApiError("invalid", t("typed.err.unsupportedField"))
         lease = self._controller.guard.lease()
         self._auth.reauthenticate(t("typed.confirmRevealField" if verb == "reveal" else "typed.confirmCopyField", field=field), lease, allow_hello=True)
@@ -326,6 +506,39 @@ class TypedService:
             return getter(item_id, field, intent=intent)
         except (VaultError, ItemSchemaError, ValueError) as exc:
             raise ApiError("vault_error", str(exc)) from None
+
+    def _release_custom(self, session: Any, item_id: str, kind: str, field: str, verb: str) -> str:
+        """One custom field's value (``custom:<index>``); a hidden one only after re-authentication."""
+        index_text = field[len(CUSTOM_PREFIX):]
+        if kind not in FIELD_EDIT_KINDS or not index_text.isascii() or not index_text.isdigit():
+            raise ApiError("invalid", t("typed.err.unsupportedField"))
+        index = int(index_text)
+
+        def row() -> tuple[str, str, bool]:
+            plain = self._item(session, item_id, protected=True)
+            try:
+                rows = (plain.get("payload") or {}).get("fields") or []
+                if not 0 <= index < len(rows):
+                    raise ApiError("changed", t("customFields.changed"))
+                found = rows[index]
+                return str(found.get("name", "")), str(found.get("value", "")), found.get("hidden", False) is True
+            finally:
+                (plain.get("payload") or {}).clear()
+
+        name, _unused, hidden = row()
+        if hidden:
+            lease = self._controller.guard.lease()
+            if kind in MASTER_HIDDEN_FIELDS:  # a note: the master password, as for its body
+                self._auth.reauthenticate(t("typed.confirmRevealNote" if verb == "reveal" else "typed.confirmCopyNote"),
+                                          lease, allow_hello=False)
+            else:
+                self._auth.reauthenticate(t("typed.confirmRevealField" if verb == "reveal" else "typed.confirmCopyField",
+                                            field=name), lease, allow_hello=True)
+            self._controller.require_lease(lease)
+        again, value, _hidden = row()
+        if again != name:
+            raise ApiError("changed", t("customFields.changed"))
+        return value
 
     def reveal(self, ref: dict[str, Any], field: str) -> dict[str, Any]:
         value = self._release(ref, field, "reveal")
@@ -376,6 +589,9 @@ class TypedService:
         from ..wifi_qr import wifi_qr_text
 
         session = self._session()
+        from .secrets import refuse_waiting
+
+        refuse_waiting(session, self._typed_ref(ref))  # no Wi-Fi QR for an item waiting for Pro (L4)
         item = self._item(session, self._typed_ref(ref), protected=False)
         if item.get("kind") != "wifi":
             raise ApiError("invalid", t("typed.err.unsupportedField"))
@@ -388,7 +604,7 @@ class TypedService:
         password = self._release(ref, "password", "reveal") if security != "none" else ""
         text = wifi_qr_text(ssid, password, security, hidden)
         out = io.BytesIO()
-        segno.make(text, error="m", micro=False, boost_error=False).save(out, kind="png", scale=6, border=4)
+        segno.make(cast(str, text), error="m", micro=False, boost_error=False).save(out, kind="png", scale=6, border=4)
         self._controller.touch()
         return {"png_data_url": "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii"),
                 "ssid": ssid}
@@ -397,4 +613,5 @@ class TypedService:
         value = self._release(ref, field, "copy")
         self._controller.clipboard.copy(value)
         self._controller.touch()
-        return clipboard_result(f"{field.replace('_', ' ').capitalize()} copied.", self._controller.clipboard)
+        label = t("customFields.field") if field.startswith(CUSTOM_PREFIX) else field.replace('_', ' ').capitalize()
+        return clipboard_result(f"{label} copied.", self._controller.clipboard)

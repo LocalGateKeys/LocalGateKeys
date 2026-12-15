@@ -168,6 +168,28 @@ def test_owner_removes_a_member_who_loses_the_shared_items_only(tmp_path, pro):
     assert a in items(s.owner)
 
 
+def test_removed_member_with_another_own_device_keeps_the_items(tmp_path, pro):
+    """Rule A (owner decisions 2026-11-19): the run reports ``share-removed-kept`` and trashes nothing."""
+    from localvault.sync.pairing import DeviceIdentity
+    from localvault.sync.vault_bridge import SyncGroupState, save_sync_state
+
+    s = Share(tmp_path)
+    a = ItemService(s.owner).create_note("A", "shared", collection_ids=[s.cid])
+    s.join()
+    s.run(s.member)
+    me, other = DeviceIdentity.generate(), DeviceIdentity.generate()
+    save_sync_state(s.member, SyncGroupState("personal-group-1", 1, b"\x01" * 32, me.protected_dict(),
+                                             install_id="install-member", members_epoch=1,
+                                             members=(me.device_id, other.device_id)))
+    notice = sg.remove_member(s.owner, s.gid, s.member_dev, new_password=PW2, _kdf_override=CHEAP)
+    assert s.fs(s.owner).publish_share_notice(s.member_dev, notice)
+    s.run(s.owner)
+    report = s.run(s.member)
+    assert kinds(report) == ["share-removed-kept"]
+    assert a in items(s.member) and a not in trash_ids(s.member)
+    assert sg.list_share_groups(s.member) == []
+
+
 def test_rotation_without_a_notice_only_stops_the_member(tmp_path, pro):
     s = Share(tmp_path)
     a = ItemService(s.owner).create_note("A", "shared", collection_ids=[s.cid])

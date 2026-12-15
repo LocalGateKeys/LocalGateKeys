@@ -34,14 +34,15 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any, TypeGuard, cast
 from urllib.parse import urljoin, urlsplit
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from . import config, distribution, net_ledger
-from .version import APP_VERSION, BUILD_DATE
 from .i18n import t
+from .version import APP_VERSION, BUILD_DATE
 
 # Fixed HTTPS URL of the signed bundle, served by the Cloudflare Worker in
 # cloudflare/update-feed. Compiled into every client: never change it casually
@@ -242,7 +243,7 @@ def check_for_updates(
     _LAST_VERIFIED = None
     _parse_version(current_version)
     raw = _fetch_feed(config_.feed_url, opener_factory)
-    manifest = _verify_bundle(raw, config_.publisher_keys)
+    manifest = cast(dict[str, Any], _verify_bundle(raw, config_.publisher_keys))
     _enforce_freshness(manifest["published"])
     _enforce_sequence(manifest["sequence"])
     result = UpdateResult(
@@ -367,7 +368,7 @@ def _verify_signed(
     publisher_keys = keys
     try:
         bundle = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
-    except (UnicodeDecodeError, json.JSONDecodeError, UpdateCheckError, RecursionError) as exc:
+    except (ValueError, UpdateCheckError, RecursionError) as exc:  # ValueError: JSON, UTF-8, huge ints (F-08)
         raise UpdateCheckError(t(_VERIFY_FAILED), reason="invalid-json") from exc
     if type(bundle) is not dict or set(bundle) != _BUNDLE_FIELDS:
         raise UpdateCheckError(t(_VERIFY_FAILED), reason="bundle-shape")
@@ -630,7 +631,7 @@ def _load_publisher_keys(
 # ---------------------------------------------------------------------------
 
 
-def _is_int(value: object) -> bool:
+def _is_int(value: object) -> TypeGuard[int]:
     return type(value) is int
 
 
@@ -640,7 +641,7 @@ def _parse_version(value: object, *, reason: str | None = None) -> tuple[int, in
         if reason is not None:
             raise UpdateCheckError(t(_VERIFY_FAILED), reason=reason)
         raise UpdateCheckError("The release version must use the x.y.z format.")
-    return tuple(int(part) for part in match.groups())
+    return cast(tuple[int, int, int], tuple(int(part) for part in match.groups()))
 
 
 def _parse_published(value: object) -> datetime:
@@ -691,7 +692,7 @@ def _origin(value: str) -> tuple[str, str, int]:
         port = parsed.port or 443
     except ValueError as exc:
         raise UpdateCheckError("The release URL configuration is invalid.") from exc
-    return (parsed.scheme.lower(), parsed.hostname.lower(), port)
+    return (parsed.scheme.lower(), cast(str, parsed.hostname).lower(), port)
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

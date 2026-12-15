@@ -9,11 +9,15 @@
 /// answers `bad-message` like an older app.
 public enum LanFeatures {
     public static let collections = "collections"
+    /// Removal records v2 and the Wi-Fi key handover (`RemovalRecords.feature`; LAN_SYNC_V3.md section 7).
+    public static let removalV2 = RemovalRecords.feature
+    /// Custom item icon states (contract 2026-11-30 I4): a peer that lists it is kept in `SyncGroupState.iconPeers`.
+    public static let icons = "icons"
     public static let maxFeatures = 16
     public static let maxName = 32
     static let fields: Set<String> = ["type", "features"]
     /// What this version reads.
-    public static let ours = [collections]
+    public static let ours = [collections, removalV2, icons]
     /// Most peers kept in `SyncGroupState.collectionPeers` (desktop `MAX_LAN_PEERS`).
     public static let maxPeers = 16
 
@@ -49,6 +53,16 @@ public enum LanFeatures {
         features.contains { Array($0.utf8) == Array(collections.utf8) }
     }
 
+    /// Whether a peer's list names `removal-v2` (compared as bytes).
+    public static func readsRemovalV2(_ features: [String]) -> Bool {
+        features.contains { Array($0.utf8) == Array(removalV2.utf8) }
+    }
+
+    /// Whether a peer's list names `icons` (compared as bytes).
+    public static func readsIcons(_ features: [String]) -> Bool {
+        features.contains { Array($0.utf8) == Array(icons.utf8) }
+    }
+
     /// `collectionPeers` with `peer` added or removed (sorted, bounded); nil when nothing changes.
     public static func peers(_ current: [String], setting peer: String, capable: Bool) -> [String]? {
         var set = Set(current)
@@ -72,6 +86,23 @@ public enum LanFeatures {
             && (state.collectionPeers.count >= maxPeers || !Identifier.isValid(peer)) { return nil }
         guard let next = peers(state.collectionPeers, setting: peer, capable: capable) else { return false }
         state.collectionPeers = next
+        do {
+            try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: state))
+        } catch {
+            return nil
+        }
+        return true
+    }
+
+    /// Records whether `peer` reads custom item icon states in `SyncGroupState.iconPeers` (desktop `set_icon_peer`),
+    /// as `setPeer` does for collections: true saved, false nothing to change, nil not saved.
+    @discardableResult
+    public static func setIconPeer(_ peer: String, capable: Bool, store: any ItemStore) -> Bool? {
+        guard let snap = try? store.load(), var state = snap.sync else { return nil }
+        if capable && !state.iconPeers.contains(peer)
+            && (state.iconPeers.count >= maxPeers || !Identifier.isValid(peer)) { return nil }
+        guard let next = peers(state.iconPeers, setting: peer, capable: capable) else { return false }
+        state.iconPeers = next
         do {
             try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: state))
         } catch {

@@ -274,9 +274,9 @@ final class CollectionShareModelTests: XCTestCase {
         let gone = model(member, cid)
         let s = try XCTUnwrap(gone.summary)
         XCTAssertFalse(s.shared)
-        XCTAssertEqual(s.status?.text, "You were removed from this shared collection. Its items on this iPhone were moved to the trash.")
+        XCTAssertEqual(s.status?.text, "You were removed from this shared collection. Its items on this iPhone were moved to Recently deleted.")
         XCTAssertNotNil(member.coordinator.removedShares[cid])
-        XCTAssertEqual(CollectionShareModel.removedBadgeText, "Removed, items moved to the trash")
+        XCTAssertEqual(CollectionShareModel.removedBadgeText, "Removed, items moved to Recently deleted")
         _ = owner
     }
 

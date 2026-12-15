@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">无法读取备份</string>
     <string name="restore_test_reason_old_password">密码无法打开它</string>
     <string name="restore_test_reason_no_backup">未找到备份</string>
-    <string name="restore_test_weekly">每周测试我的备份恢复</string>
+    <string name="restore_test_weekly">每周测试一次备份恢复</string>
     <string name="restore_test_due">该进行每周备份恢复测试了。请选择最新的备份进行测试。</string>
     <string name="restore_test_password">备份密码</string>
     <string name="restore_test_start">测试</string>
@@ -32,7 +32,7 @@
     <string name="health_report_licence">许可证</string>
     <string name="health_report_unknown">未记录</string>
     <string name="health_report_no_secrets">此报告不包含密码、项目名称或其他机密。</string>
-    <string name="health_report_factor_password">密码</string>
+    <string name="health_report_factor_password">主密码</string>
     <string name="estate_pack">遗产包</string>
     <string name="estate_pack_hint">创建一条笔记，包含遗嘱、遗嘱执行人、需关闭的账户、设备和份额持有人等标题。</string>
     <string name="estate_pack_created">已创建遗产包笔记。</string>

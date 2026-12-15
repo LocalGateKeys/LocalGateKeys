@@ -21,12 +21,27 @@ struct LocalGateKeysMacApp: App {
         AttachmentFiles.purgeOpenCopies()
         // Documents opened in other apps (Settings › Privacy): left by a crash, and deleted again at quit.
         MacDocumentOpen.startSweeping()
+        // A copied secret still waiting for its timed clear is cleared when the app quits.
+        MacClipboard.shared.clearsAtQuit()
         // ⌃⌥K from any app: brings the window forward with Search Everything (the unlock screen while locked).
         GlobalHotKey.shared.onPress = {
             QuickAccessBridge.activate()
             QuickAccessBridge.shared.requestPalette()
         }
         GlobalHotKey.shared.apply()
+        #if DEBUG
+        // UI tests (mac-2): `LGK_MAC_OPEN_COPIES_PROBE=1` puts the open-copies folder's file names on the
+        // "lgk-debug-copies" pasteboard every second, since the test runner cannot read the app's container.
+        if ProcessInfo.processInfo.environment["LGK_MAC_OPEN_COPIES_PROBE"] == "1" {
+            Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                let dir = AttachmentFiles.openCopiesDirectory
+                let names = (FileManager.default.enumerator(atPath: dir.path)?.allObjects as? [String]) ?? []
+                let board = NSPasteboard(name: NSPasteboard.Name("lgk-debug-copies"))
+                board.clearContents()
+                board.setString("open-copies=\(names.count) \(names.sorted().joined(separator: "|"))", forType: .string)
+            }
+        }
+        #endif
         // Out of screenshots and screen sharing (Settings › Privacy); runs once NSApp exists.
         Task { @MainActor in CaptureProtection.shared.start() }
     }

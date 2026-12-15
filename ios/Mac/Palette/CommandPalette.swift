@@ -47,7 +47,7 @@ struct CommandPalette: View {
             }
         }
         .frame(width: 600)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .macMaterial(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.panelBorder))
         .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
         .onAppear { fieldFocused = true }

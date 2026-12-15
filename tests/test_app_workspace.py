@@ -9,7 +9,13 @@ import pytest
 
 from localvault.api.result import ApiError
 from localvault.app.controller import WebController
-from localvault.app.workspace import ActivityService, CatalogService, CollectionsService, RemindersService, shortcuts
+from localvault.app.workspace import (
+    ActivityService,
+    CatalogService,
+    CollectionsService,
+    RemindersService,
+    shortcuts,
+)
 from localvault.profiles import ProfileManager
 from localvault.settings import AppSettings
 
@@ -62,10 +68,7 @@ def _note_with_reminder(session, title="Passport"):
 def test_reminders_list_complete_and_snooze(env):
     session = env.controller.session
     service = RemindersService(env.controller, env.mark)
-    try:
-        _item, reminder = _note_with_reminder(session)
-    except Exception as exc:  # pragma: no cover - environment specific item API
-        pytest.skip(f"cannot create a reminder here: {exc}")
+    _item, reminder = _note_with_reminder(session)
     rows = service.list()["rows"]
     assert rows and rows[0]["id"] == reminder and rows[0]["title"] == "Passport"
     service.snooze(reminder)

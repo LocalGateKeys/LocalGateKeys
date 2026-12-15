@@ -43,7 +43,7 @@ class NsdServiceBrowser(context: Context, private val network: () -> Network?) :
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onServiceFound(info: NsdServiceInfo) {
-                synchronized(found) { if (found.size < MAX_RESOLVES) found.putIfAbsent(info.serviceName, info) }
+                synchronized(found) { keepNewest(found, info.serviceName, info, MAX_RESOLVES) }
             }
             override fun onServiceLost(info: NsdServiceInfo) {}
         }
@@ -118,6 +118,17 @@ class NsdServiceBrowser(context: Context, private val network: () -> Network?) :
         const val RESOLVE_MS = 1_000L
         const val MAX_RESOLVES = 16
         const val RESOLVE_BUDGET_MS = 6_000L
+
+        /**
+         * Adds [value] under [key] keeping at most [max] entries: a full map drops its oldest entry, so services found
+         * last (the real host announcing after a burst of others) are the ones resolved. A key already there keeps
+         * its place.
+         */
+        internal fun <V> keepNewest(map: LinkedHashMap<String, V>, key: String, value: V, max: Int) {
+            if (map.containsKey(key)) return
+            if (map.size >= max) map.remove(map.keys.first())
+            map[key] = value
+        }
 
         internal fun sleepInterruptibly(ms: Long) {
             try {

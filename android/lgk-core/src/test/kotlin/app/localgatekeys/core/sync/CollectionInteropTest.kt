@@ -112,8 +112,10 @@ class CollectionInteropTest {
         val out = flow()
         val again = flow()
         assertEquals(out.deviceId, again.deviceId)
-        assertEquals(out.folder.image(), again.folder.image(), "the same stream writes the same bytes")
-        val written = out.written.mapKeys { (path, _) ->
+        // Second-kind capability files take fresh nonces (not from the stream) and are not in these vectors.
+        val v2 = { path: String -> path.endsWith(".lgkcol2") || path.endsWith(".lgkcol2.lgksig") }
+        assertEquals(out.folder.image().filterKeys { !v2(it) }, again.folder.image().filterKeys { !v2(it) }, "the same stream writes the same bytes")
+        val written = out.written.filterKeys { !v2(it) }.mapKeys { (path, _) ->
             assertTrue(path.startsWith("$syncDir/"), path)
             path.removePrefix("$syncDir/")
         }
@@ -126,6 +128,8 @@ class CollectionInteropTest {
                 f.parentFile.mkdirs()
                 f.writeBytes(data)
             }
+            // Comparing with the files just written proves nothing: report the test as skipped, not passed.
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "LGK_WRITE_FROM_ANDROID=1 rewrote $dir; run again without it to check")
         }
         check(dir.isDirectory) { "vectors missing: $dir (generate with LGK_WRITE_FROM_ANDROID=1)" }
         val committed = dir.walkTopDown().filter { it.isFile }.associate { it.relativeTo(dir).invariantSeparatorsPath to it.readBytes() }

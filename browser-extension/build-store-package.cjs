@@ -50,6 +50,8 @@ const PACKAGE_FILES = Object.freeze([
   "THIRD-PARTY-NOTICES.txt",
   "webauthn-bridge.js",
   "webauthn-page.js",
+  "welcome.html",
+  "welcome.js",
   "wordlist.txt",
 ]);
 
@@ -91,6 +93,11 @@ function referencedFiles(manifest) {
   refs.add("lookalike.js");
   refs.add("psl-min.json");
   refs.add("THIRD-PARTY-NOTICES.txt");
+  // background.js opens the first-run page (and its script) on install.
+  if (manifest.background?.service_worker || manifest.background?.scripts) {
+    refs.add("welcome.html");
+    refs.add("welcome.js");
+  }
   // popup-generator.js fetches the passphrase word list with runtime.getURL.
   if (popup) refs.add("wordlist.txt");
   return [...refs].sort();

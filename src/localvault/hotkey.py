@@ -6,6 +6,7 @@ import os
 import re
 import threading
 from collections.abc import Callable
+from typing import cast
 
 
 class HotkeyListener:
@@ -52,7 +53,7 @@ class HotkeyListener:
         if os.name != "nt" or self._thread_id is None:
             return
         ctypes.windll.user32.PostThreadMessageW(self._thread_id, self.WM_QUIT, 0, 0)
-        thread = self._thread
+        thread = cast(threading.Thread, self._thread)  # set whenever _thread_id is
         if thread is not threading.current_thread():
             thread.join(timeout=1)
         self._thread = None
@@ -98,9 +99,10 @@ class HotkeyListener:
                         self.callback()
                     elif message.wParam == self.EMERGENCY_ID and emergency_ok and self.emergency_callback:
                         self.emergency_callback()
-                except Exception:
+                except Exception as exc:
                     # Best-effort optional step: it must never break the caller, so any error is ignored.
-                    pass
+                    from .error_log import log_exception
+                    log_exception("hotkey callback", exc)
         finally:
             if quick_ok: user32.UnregisterHotKey(None, self.QUICK_ID)
             if fill_ok:

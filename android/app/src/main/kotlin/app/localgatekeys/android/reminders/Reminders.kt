@@ -216,8 +216,11 @@ class Reminders(
     fun wipe(): Boolean = Companion.wipe(store, alarms, prefs)
 
     companion object {
-        /** Typed items only; a login is never given a reminder (the iPhone and Windows rule). */
-        fun canHaveReminder(item: VaultItem): Boolean = !item.isLogin
+        /**
+         * Typed items only; a login is never given a reminder (the iPhone and Windows rule), and neither is an item
+         * waiting for Pro (contract 2026-12-01).
+         */
+        fun canHaveReminder(item: VaultItem): Boolean = !item.isLogin && !item.locked
 
         /** The lead times offered, in days. */
         val leadChoices = listOf(0, 1, 7, 14, 30, 60, 90)

@@ -165,18 +165,48 @@ class CollectionsModelTest {
         assertEquals(listOf("Work"), list.collections.value.map { it.name })
     }
 
-    @Test fun logins_and_documents_have_no_picker_and_are_never_added() {
-        for (kind in listOf("web", "desktop", "document")) assertFalse(kind, CollectionsModel.offersPicker(kind))
-        for (kind in listOf("note", "card", "identity", "passkey")) assertTrue(kind, CollectionsModel.offersPicker(kind))
-        assertFalse(editor(CountingStore(), kind = EditorKind.WEB).offersCollections)
+    @Test fun logins_and_documents_join_and_leave_collections_and_the_login_editor_offers_the_row() {
+        assertTrue(editor(CountingStore(), kind = EditorKind.WEB).offersCollections)
         assertTrue(editor(CountingStore(), kind = EditorKind.NOTE).offersCollections)
 
         val base = withFamily()
-        val loginId = (webLogin.fields["id"] as JsonValue.Str).v
-        val store = CountingStore(base.snapshot.copy(records = base.snapshot.records + (loginId to Wrapper.make(Namespace.ENTRY, webLogin))))
+        // Membership records need a canonical UUID item id.
+        val loginId = "22222222-2222-4222-8222-222222222222"
+        val login = JsonValue.Obj(webLogin.fields + ("id" to JsonValue.Str(loginId)))
+        val docId = "33333333-3333-4333-8333-333333333333"
+        val doc = JsonValue.Obj(mapOf("id" to JsonValue.Str(docId), "kind" to JsonValue.Str("document"), "title" to JsonValue.Str("Scan")))
+        val store = CountingStore(
+            base.snapshot.copy(
+                records = base.snapshot.records + (loginId to Wrapper.make(Namespace.ENTRY, login)) + (docId to Wrapper.make(Namespace.ITEM, doc)),
+            ),
+        )
         val m = model(store)
-        assertFalse(m.setMemberships(loginId, "web", setOf(FAMILY)))
-        assertEquals("Logins and documents can't be added to a collection.", m.state.value.message)
+        for ((id, kind) in listOf(loginId to "web", docId to "document")) {
+            assertTrue(kind, m.setMemberships(id, kind, setOf(FAMILY)))
+            assertEquals(listOf(FAMILY), CollectionCatalog.memberships(id, store.snapshot))
+        }
+        assertEquals(listOf("Family" to 3), m.state.value.rows.map { it.name to it.count }) // a note, the login, the document
+        assertTrue(m.setMemberships(docId, "document", emptySet()))
+        assertEquals(emptyList<String>(), CollectionCatalog.memberships(docId, store.snapshot))
+        // A document has no editor: its detail screen picks and commits the collections.
+        val docItem = VaultItem.items(store.snapshot).first { it.id == docId }
+        assertTrue(app.localgatekeys.android.detail.ItemDetailModel.offersDeleteOnly("document"))
+        val before = app.localgatekeys.android.ui.detail.ItemCollections.of(docId, store.snapshot)
+        assertEquals(listOf(FAMILY), before.all.map { it.id })
+        assertTrue(before.ids.isEmpty())
+        assertTrue(app.localgatekeys.android.ui.detail.ItemCollections.commit(store, docItem, setOf(FAMILY)))
+        val after = app.localgatekeys.android.ui.detail.ItemCollections.of(docId, store.snapshot)
+        assertEquals(listOf("Family"), after.names)
+        assertEquals(setOf(FAMILY), after.ids)
+        assertFalse(app.localgatekeys.android.ui.detail.ItemCollections.commit(store, docItem, setOf("66666666-6666-4666-8666-666666666666")))
+
+        // The login editor shows the row with the login's collection and saves a change to it.
+        val e = editor(store, VaultItem.items(store.snapshot).first { it.id == loginId })
+        e.loadCollections()
+        assertEquals(setOf(FAMILY), e.collections.value.picked)
+        e.setPicked(emptySet())
+        assertEquals(SaveResult.SAVED, e.save())
+        assertEquals(emptyList<String>(), CollectionCatalog.memberships(loginId, store.snapshot))
     }
 
     @Test fun the_editor_saves_memberships_in_the_same_commit_and_a_membership_only_change_keeps_the_record() {

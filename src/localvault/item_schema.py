@@ -41,7 +41,9 @@ CATALOG_VERSION = 2
 # 1: web/desktop/note/bookmark/document/license/purchase/warranty/subscription/identity
 # 2: + card, bank_account, ssh_key, api_key, wifi, passkey; web ``scope.urls`` rows
 # 3: + passkey user_name, user_display_name, rp_name, discoverable
-ITEM_SCHEMA_VERSION = 3
+# 4: + app_login
+# 5: + api_key website
+ITEM_SCHEMA_VERSION = 5
 CATALOG_FORMAT = "localgatekeys-catalog"
 MAX_ITEMS = 20_000
 MAX_COLLECTIONS = 500
@@ -57,7 +59,7 @@ MAX_TEMPLATE_DESCRIPTION = 500
 
 # These kinds have explicit schema boundaries even though their UI/secret
 # handling is intentionally deferred to later milestones.
-SECRET_ITEM_KINDS = frozenset({"card", "bank_account", "ssh_key", "api_key", "wifi", "passkey"})
+SECRET_ITEM_KINDS = frozenset({"card", "bank_account", "ssh_key", "api_key", "wifi", "passkey", "app_login"})
 ITEM_KINDS = frozenset(
     {
         "web", "desktop", "note", "bookmark", "document", "license", "purchase",
@@ -65,6 +67,17 @@ ITEM_KINDS = frozenset(
     }
 ) | SECRET_ITEM_KINDS
 M2_ITEM_KINDS = frozenset({"note", "bookmark"})
+# Custom fields on every item kind (contract 2026-11-18 F1): these typed kinds may carry ``payload.fields``
+# beside a note, with a note's shape and limits.  ``note`` has its own path (its normal form always holds
+# ``fields``); here an empty list is left out of the normal form, so a record without custom fields stays
+# byte for byte what older builds write and accept.  ``document`` and ``passkey`` never carry them.
+CUSTOM_FIELD_KINDS = frozenset({
+    "bookmark", "license", "purchase", "warranty", "subscription", "identity",
+    "card", "bank_account", "ssh_key", "api_key", "wifi", "app_login",
+})
+MAX_CUSTOM_FIELDS = 50
+MAX_CUSTOM_FIELD_NAME = 100
+MAX_CUSTOM_FIELD_VALUE = 4_096
 TEMPLATE_KINDS = frozenset({
     "note", "document", "license", "purchase", "warranty", "subscription", "identity", "bookmark",
 }) | SECRET_ITEM_KINDS
@@ -126,8 +139,12 @@ PROTECTED_FIELDS_BY_KIND: dict[str, tuple[str, ...]] = {
     "ssh_key": ("private_key", "passphrase"),
     "api_key": ("key", "secret"),
     "wifi": ("password",),
+    "app_login": ("password", "totp"),
     "passkey": ("private_key",),
 }
+# Custom fields (2026-11-18) are redacted from every projection, as a note's are, but are not a scalar
+# protected field of their kind (no label, no reveal of the whole list): ``ItemService._redact_item``
+# removes ``fields`` on every kind in ``CUSTOM_FIELD_KINDS`` and reports ``fields_present``.
 
 CARD_BRANDS = ("visa", "mastercard", "amex", "discover", "diners", "jcb", "unionpay", "maestro", "unknown")
 # HTML ``autocomplete`` tokens a browser card fill may populate.  The PIN is
@@ -145,6 +162,7 @@ PROTECTED_FIELD_LABELS: dict[str, dict[str, str]] = {
     "ssh_key": {"private_key": "Private key", "passphrase": "Passphrase"},
     "api_key": {"key": "Key", "secret": "Secret"},
     "wifi": {"password": "Password"},
+    "app_login": {"password": "Password", "totp": "2FA setup key"},
     "passkey": {"private_key": "Private key"},
     "license": {"license_value": "License key / serial"},
 }
@@ -183,6 +201,8 @@ class ItemSummary:
     # Credential compatibility fields.  New item summaries leave them empty.
     username: str = ""
     scope: dict[str, Any] | None = None
+    # Waits for Pro (``waiting_items``): listed with its metadata only.
+    locked: bool = False
 
 
 _FIELD_LABELS = {
@@ -244,6 +264,16 @@ def validate_bookmark_url(value: Any) -> str:
     if parsed.username is not None or parsed.password is not None:
         raise ItemSchemaError("bookmark URL must not contain embedded credentials")
     return url
+
+
+def _website(value: str) -> str:
+    """An optional http(s) address, held to the bookmark URL rules (empty means none)."""
+    if not value:
+        return ""
+    try:
+        return validate_bookmark_url(value)
+    except ItemSchemaError as error:
+        raise ItemSchemaError(str(error).replace("bookmark URL", "website")) from None
 
 
 def _id(value: Any, field: str) -> str:
@@ -422,10 +452,15 @@ def _collection_ids(values: Any) -> list[str]:
     return result
 
 
+def validate_collection_ids(values: Any) -> list[str]:
+    """A membership list as items store it (deduplicated, at most 20); logins use the same rule."""
+    return _collection_ids(values)
+
+
 def _validate_custom_fields(fields: Any) -> list[dict[str, Any]]:
     if fields is None:
         return []
-    if not isinstance(fields, list) or len(fields) > 50:
+    if not isinstance(fields, list) or len(fields) > MAX_CUSTOM_FIELDS:
         raise ItemSchemaError("template fields must be a list of at most 50 values")
     result = []
     for field in fields:
@@ -436,8 +471,8 @@ def _validate_custom_fields(fields: Any) -> list[dict[str, Any]]:
             raise ItemSchemaError("template field contains unsupported data")
         result.append(
             {
-                "name": _text(field.get("name", ""), "field name", 100),
-                "value": _text(field.get("value", ""), "field value", 4_096, allow_empty=True),
+                "name": _text(field.get("name", ""), "field name", MAX_CUSTOM_FIELD_NAME),
+                "value": _text(field.get("value", ""), "field value", MAX_CUSTOM_FIELD_VALUE, allow_empty=True),
                 "hidden": field.get("hidden", False) is True,
             }
         )
@@ -782,10 +817,11 @@ def validate_ssh_key_fields(value: Any) -> dict[str, Any]:
 def validate_api_key_fields(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ItemSchemaError("API key payload must be an object")
-    allowed = {"service", "key", "secret", "expires", "notes", "template_id"}
+    allowed = {"service", "website", "key", "secret", "expires", "notes", "template_id"}
     if set(value) - allowed:
         raise ItemSchemaError("API key payload contains unsupported data")
-    return {
+    website = _website(_text(value.get("website", ""), "website", MAX_URL, allow_empty=True).strip())
+    result = {
         "service": _text(value.get("service", ""), "service", MAX_VENDOR, allow_empty=True),
         "key": _text(value.get("key", ""), "API key", MAX_PROTECTED_VALUE, allow_empty=True),
         "secret": _text(value.get("secret", ""), "API secret", MAX_PROTECTED_VALUE, allow_empty=True),
@@ -793,6 +829,58 @@ def validate_api_key_fields(value: Any) -> dict[str, Any]:
         "notes": _text(value.get("notes", ""), "API key notes", MAX_NOTE_BODY, allow_empty=True),
         "template_id": _optional_template_id(value),
     }
+    # Kept only when set, so API keys without one stay byte for byte what schema 4 builds write and accept.
+    if website:
+        result["website"] = website
+    return result
+
+
+_ANDROID_PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
+
+
+def _android_package(value: Any) -> str:
+    text = _text(value, "Android app", 256, allow_empty=True).strip()
+    if text and not _ANDROID_PACKAGE_RE.fullmatch(text):
+        raise ItemSchemaError("Android app must be a package name like com.example.app")
+    return text
+
+
+def validate_app_login_fields(value: Any) -> dict[str, Any]:
+    """An app sign-in that has no website: app name, username and a protected password."""
+    if not isinstance(value, dict):
+        raise ItemSchemaError("App login payload must be an object")
+    allowed = {"app", "username", "password", "android_package", "totp", "notes", "template_id"}
+    if set(value) - allowed:
+        raise ItemSchemaError("App login payload contains unsupported data")
+    out: dict[str, Any] = {
+        "app": _text(value.get("app", ""), "App", 512, allow_empty=True),
+        "username": _text(value.get("username", ""), "username", 512, allow_empty=True),
+        "password": _text(value.get("password", ""), "password", 4_096, allow_empty=True),
+        "android_package": _android_package(value.get("android_package", "")),
+        "notes": _text(value.get("notes", ""), "App login notes", MAX_NOTE_BODY, allow_empty=True),
+        "template_id": _optional_template_id(value),
+    }
+    totp = value.get("totp")
+    if totp is not None:
+        out["totp"] = validate_record_totp(totp)
+    return out
+
+
+def validate_record_totp(value: Any) -> dict[str, Any]:
+    """A 2FA key held on a record, checked exactly as a web login's record-level ``totp`` is
+    (sync ``_canonical_entry``): a small dict of scalars with typed secret/algorithm/digits/period."""
+    from .sync.vault_bridge import (  # lazy: the bridge imports this module
+        _check_totp_record,
+    )
+    from .vault import VaultError
+    if not isinstance(value, dict):
+        raise ItemSchemaError("2FA key is malformed")
+    totp = copy.deepcopy(value)
+    try:
+        _check_totp_record(totp)
+    except VaultError as exc:
+        raise ItemSchemaError(str(exc)) from exc
+    return totp
 
 
 def validate_wifi_fields(value: Any) -> dict[str, Any]:
@@ -1006,10 +1094,26 @@ def web_login_host(scope: Mapping[str, Any]) -> str:
         return ""
 
 
+def validate_custom_fields(fields: Any) -> list[dict[str, Any]]:
+    """Custom field rows as a note's ``payload.fields`` stores them (at most 50 ``{name, value, hidden}``)."""
+    return _validate_custom_fields(fields)
+
+
 def validate_payload(kind: str, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ItemSchemaError(f"{kind} payload must be an object")
     payload = copy.deepcopy(payload)
+    if kind in CUSTOM_FIELD_KINDS:
+        # Custom fields on every kind (2026-11-18 F1): the note's rule, and an empty list is left out.
+        rows = _validate_custom_fields(payload.pop("fields", None))
+        result = _validate_kind_payload(kind, payload)
+        if rows:
+            result["fields"] = rows
+        return result
+    return _validate_kind_payload(kind, payload)
+
+
+def _validate_kind_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
     if kind == "note":
         allowed = {"body", "fields", "template_id"}
         if set(payload) - allowed:
@@ -1110,6 +1214,8 @@ def validate_payload(kind: str, payload: Any) -> dict[str, Any]:
         return validate_ssh_key_fields(payload)
     if kind == "api_key":
         return validate_api_key_fields(payload)
+    if kind == "app_login":
+        return validate_app_login_fields(payload)
     if kind == "wifi":
         return validate_wifi_fields(payload)
     if kind == "passkey":
@@ -1184,9 +1290,10 @@ def new_item(kind: str, title: str, payload: dict[str, Any], *, tags: Iterable[s
     )
 
 
-def summary_from_item(item: dict[str, Any]) -> ItemSummary:
+def summary_from_item(item: dict[str, Any], *, locked: bool = False) -> ItemSummary:
     """Project an already validated item without inspecting payload values."""
     return ItemSummary(
+        locked=locked,
         id=item["id"],
         kind=item["kind"],
         title=item["title"],

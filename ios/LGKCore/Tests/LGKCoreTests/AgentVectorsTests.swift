@@ -16,21 +16,21 @@ final class AgentVectorsTests: XCTestCase {
     func test_text_helpers_match_windows() throws {
         XCTAssertNotNil(URLMatchTests.rules, "public suffix list missing")
         let doc = try Self.load("text.json")
-        for row in doc.at("clean_text").list {
+        for row in doc.required("clean_text") {
             XCTAssertEqual(AgentText.clean(row.at("input").text, limit: Int(row.at("limit").number)), row.at("output").text,
                            "clean_text \(row.at("input"))")
         }
-        for row in doc.at("sites").list {
+        for row in doc.required("sites") {
             let site = row.at("input").text
             XCTAssertEqual(AgentText.registrableDomain(site, matcher: matcher), row.at("registrable_domain").optionalText,
                            "registrable_domain \(site)")
             XCTAssertEqual(AgentText.siteHost(site), row.at("site_host").optionalText, "site_host \(site)")
         }
-        for row in doc.at("origin_domain").list {
+        for row in doc.required("origin_domain") {
             XCTAssertEqual(AgentText.originDomain(row.at("input").text, matcher: matcher), row.at("output").optionalText,
                            "origin_domain \(row.at("input"))")
         }
-        for row in doc.at("agents_may_use").list {
+        for row in doc.required("agents_may_use") {
             XCTAssertEqual(AgentText.agentsMayUse(row.at("entry").dict), row.at("output") == .bool(true), "\(row.at("entry"))")
         }
         let passkeys = doc.at("site_passkeys").at("passkeys").list.map(Self.passkey)
@@ -91,7 +91,7 @@ final class AgentVectorsTests: XCTestCase {
         let doc = try Self.load("mcp.json")
         XCTAssertEqual(McpServer.protocolVersions, doc.at("protocol_versions").list.map(\.text))
         XCTAssertEqual(McpServer.maxLine, Int(doc.at("max_line").number))
-        for test in doc.at("cases").list {
+        for test in doc.required("cases") {
             let name = test.at("name").text
             let app = ScriptedApp(test.at("replies").list)
             let server = McpServer(forward: { try app.forward($0) }, session: "S1", version: "9.9.9")
@@ -142,7 +142,11 @@ final class AgentVectorsTests: XCTestCase {
     struct Vault: AgentVault {
         let rows: [AgentLoginRecord]
         let keys: [AgentPasskey]
-        func logins() -> [AgentLoginRecord] { rows }
+        let beforeLogins: (@Sendable () -> Void)?
+        init(rows: [AgentLoginRecord], keys: [AgentPasskey], beforeLogins: (@Sendable () -> Void)? = nil) {
+            self.rows = rows; self.keys = keys; self.beforeLogins = beforeLogins
+        }
+        func logins() -> [AgentLoginRecord] { beforeLogins?(); return rows }
         func passkeys() -> [AgentPasskey] { keys }
     }
 
@@ -153,6 +157,7 @@ final class AgentVectorsTests: XCTestCase {
         var now: Double
         var vault: Vault?
         var answers: [Bool] = []
+        var afterConfirm: (() -> Void)?
         var prompts: [[JSONValue]] = [[]]
         var log: [[JSONValue]] = [[]]
         var unlocks: [Int] = [0]
@@ -172,7 +177,11 @@ final class AgentVectorsTests: XCTestCase {
                 unexpected.append("unexpected prompt \(request)")
                 return false
             }
-            return answers.removeFirst()
+            let approved = answers.removeFirst()
+            let after = afterConfirm
+            afterConfirm = nil
+            after?()
+            return approved
         }
 
         func wait(_ grant: AgentGrant) -> Bool {
@@ -219,7 +228,7 @@ final class AgentVectorsTests: XCTestCase {
             clients[key] = AgentClient(clientID: info.at("client_id").text, name: info.at("name").text,
                                        process: info.at("process").text)
         }
-        for scenario in doc.at("scenarios").list {
+        for scenario in doc.required("scenarios") {
             try replay(scenario, vault: vault, clients: clients, start: doc.at("start").number)
         }
     }
@@ -350,6 +359,66 @@ final class AgentVectorsTests: XCTestCase {
                                                          note: AgentGate.passkeyUnseenNote))
     }
 
+    func test_invalidation_during_approval_does_not_create_a_grant() {
+        let h = Harness(now: 1000)
+        h.vault = Vault(rows: [login("p", "PayPal", ["https://www.paypal.com"])], keys: [])
+        let gate = makeGate(h, passkeyOutcomes: false)
+        h.answers = [true]
+        h.afterConfirm = { gate.invalidateAll() }
+
+        let result = gate.requestLogin(AgentClient(clientID: "1:S", name: "Claude Code", process: "claude"),
+                                       site: "www.paypal.com", purpose: "Pay")
+        guard case .failure(.locked) = result else { return XCTFail("a grant was created after revocation") }
+        XCTAssertNil(gate.takeForOrigin("https://www.paypal.com"))
+    }
+
+    func test_lock_during_vault_snapshot_does_not_start_a_stale_approval() {
+        let h = Harness(now: 1000)
+        h.vault = Vault(rows: [login("p", "PayPal", ["https://www.paypal.com"])], keys: [])
+        let gate = makeGate(h, passkeyOutcomes: false)
+        h.vault = Vault(rows: [login("p", "PayPal", ["https://www.paypal.com"])], keys: [],
+                        beforeLogins: { [weak gate] in gate?.invalidateAll() })
+
+        let result = gate.requestLogin(AgentClient(clientID: "1:S", name: "Claude Code", process: "claude"),
+                                       site: "www.paypal.com", purpose: "Pay")
+        guard case .failure(.locked) = result else { return XCTFail("a pre-lock vault snapshot entered a new approval") }
+        XCTAssertTrue(h.prompts[0].isEmpty, "stale vault data must not be presented for approval")
+    }
+
+    func test_lock_while_listing_does_not_return_vault_inventory() {
+        let h = Harness(now: 1000)
+        h.vault = Vault(rows: [login("p", "PayPal", ["https://www.paypal.com"])], keys: [])
+        let gate = makeGate(h, passkeyOutcomes: false)
+        h.vault = Vault(rows: [login("p", "PayPal", ["https://www.paypal.com"])], keys: [],
+                        beforeLogins: { [weak gate] in gate?.invalidateAll() })
+        h.answers = [true]
+
+        let result = gate.listSites(AgentClient(clientID: "1:S", name: "Claude Code", process: "claude"))
+        guard case .failure(.locked) = result else { return XCTFail("vault inventory escaped after revocation") }
+    }
+
+    func test_invalidation_revokes_armed_grants_and_wins_against_late_finish() throws {
+        let h = Harness(now: 1000)
+        h.vault = Vault(rows: [login("p", "PayPal", ["https://www.paypal.com"])], keys: [])
+        let gate = makeGate(h, passkeyOutcomes: false)
+        let client = AgentClient(clientID: "1:S", name: "Claude Code", process: "claude")
+        h.answers = [true]
+        let grant = try gate.requestLogin(client, site: "www.paypal.com", purpose: "Pay").get()
+        h.during = [.object(["op": .string("revoke")])]
+        h.run = { _ in
+            gate.invalidateAll()
+            gate.finish(grant, outcome: "filled")
+            return .null
+        }
+
+        let result = gate.fillLogin(client, grant: grant.id)
+        guard case .failure(.locked) = result else { return XCTFail("a revoked fill was reported as active") }
+        XCTAssertNil(gate.grant(grant.id))
+        XCTAssertNil(gate.takeForOrigin("https://www.paypal.com"))
+        XCTAssertEqual(grant.outcome, "revoked")
+        XCTAssertTrue(grant.signal.isSet)
+    }
+
     func test_dispatch_replies_carry_no_values() {
         let h = Harness(now: 1000)
         h.vault = Vault(rows: [login("p", "PayPal", ["https://www.paypal.com"])], keys: [])
@@ -408,19 +477,34 @@ final class AgentVectorsTests: XCTestCase {
         let clock = Box(0.0)
         let counter = Box(0)
         let book = AgentReleaseBook(clock: { clock.value }, newID: { counter.value += 1; return "T\(counter.value)" })
-        XCTAssertNil(book.issue(origin: "http://login.example.com", entryIDs: ["a"]))
-        XCTAssertNil(book.issue(origin: "https://login.example.com", entryIDs: []))
-        let t1 = book.issue(origin: "https://login.example.com", entryIDs: ["a", "b"])!
-        XCTAssertNil(book.take(token: t1, entryID: "a", origin: "https://evil.example.com"))
-        XCTAssertNil(book.take(token: t1, entryID: "a", origin: "https://login.example.com"), "used up by the wrong pick")
-        let t2 = book.issue(origin: "https://login.example.com", entryIDs: ["a", "b"])!
-        XCTAssertNil(book.take(token: t2, entryID: "z", origin: "https://login.example.com"))
-        let t3 = book.issue(origin: "https://login.example.com:443", entryIDs: ["a", "b"])!
-        XCTAssertEqual(book.take(token: t3, entryID: "b", origin: "https://login.example.com"), "b")
-        XCTAssertNil(book.take(token: t3, entryID: "b", origin: "https://login.example.com"))
-        let t4 = book.issue(origin: "https://login.example.com", entryIDs: ["a"])!
+        func issue(_ ids: [String], origin: String = "https://login.example.com", session: Int = 7,
+                   revision: UInt64? = nil) -> String? {
+            book.issue(origin: origin, entryIDs: ids, sessionGeneration: session,
+                       expectedRevision: revision ?? book.currentRevision)
+        }
+        func take(_ token: String, _ id: String, origin: String = "https://login.example.com", session: Int = 7) -> String? {
+            book.take(token: token, entryID: id, origin: origin, sessionGeneration: session)
+        }
+        XCTAssertNil(issue(["a"], origin: "http://login.example.com"))
+        XCTAssertNil(issue([]))
+        let t1 = issue(["a", "b"])!
+        XCTAssertNil(take(t1, "a", origin: "https://evil.example.com"))
+        XCTAssertNil(take(t1, "a"), "used up by the wrong pick")
+        let t2 = issue(["a", "b"])!
+        XCTAssertNil(take(t2, "z"))
+        let t3 = issue(["a", "b"], origin: "https://login.example.com:443")!
+        XCTAssertEqual(take(t3, "b"), "b")
+        XCTAssertNil(take(t3, "b"))
+        let t4 = issue(["a"], session: 7)!
+        XCTAssertNil(take(t4, "a", session: 8), "an offer cannot cross an unlocked session")
+        let beforeRevoke = book.currentRevision
+        let t5 = issue(["a"], revision: beforeRevoke)!
+        book.invalidateAll()
+        XCTAssertNil(take(t5, "a"), "revocation consumes outstanding offers")
+        XCTAssertNil(issue(["a"], revision: beforeRevoke), "an in-flight issue from before revocation is rejected")
+        let t6 = issue(["a"])!
         clock.value = AgentReleaseBook.ttl
-        XCTAssertNil(book.take(token: t4, entryID: "a", origin: "https://login.example.com"))
+        XCTAssertNil(take(t6, "a"))
     }
 
     func test_signal_wakes_a_waiter() {
@@ -445,6 +529,12 @@ private extension JSONValue {
     }
     var dict: [String: JSONValue] { if case .object(let o) = self { return o }; return [:] }
     var list: [JSONValue] { if case .array(let a) = self { return a }; return [] }
+    /// A vector section the test loops over: a missing or empty one fails instead of running nothing.
+    func required(_ key: String, file: StaticString = #filePath, line: UInt = #line) -> [JSONValue] {
+        let rows = at(key).list
+        XCTAssertFalse(rows.isEmpty, "vector section \(key) is missing or empty", file: file, line: line)
+        return rows
+    }
     var text: String { if case .string(let s) = self { return s }; return "" }
     var optionalText: String? { if case .string(let s) = self { return s }; return nil }
     var number: Double {

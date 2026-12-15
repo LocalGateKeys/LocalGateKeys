@@ -7,6 +7,9 @@ import app.localgatekeys.android.i18n.rememberTxt
 import androidx.compose.foundation.layout.Arrangement
 import app.localgatekeys.android.ui.theme.lgkGlass
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.foundation.background
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -40,12 +43,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -69,6 +77,7 @@ import app.localgatekeys.android.vault.CodesRow
 import app.localgatekeys.android.vault.VaultGroup
 import app.localgatekeys.android.vault.VaultItem
 import app.localgatekeys.android.vault.VaultListModel
+import app.localgatekeys.android.vault.SidebarEntry
 import app.localgatekeys.core.primitives.SystemClock
 import app.localgatekeys.core.primitives.UnixClock
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +98,15 @@ data class VaultSeams(
     val onNewItem: (kind: EditorKind) -> Unit = {},
     /** Opens the item's detail (RootScaffold shows ItemDetailScreen). */
     val onOpenItem: (id: String) -> Unit = {},
+    /** The item open in the detail pane beside the list (expanded windows only): its row is highlighted. */
+    val highlightedId: String? = null,
+    /** The list is the left of two panes (wide window): the 2FA strip shows exactly three cards. */
+    val twoPane: Boolean = false,
+    /**
+     * The tablet sidebar's chosen vault row (expanded windows): the list shows only its items, and the 2FA strip only
+     * above All items and Favourites. Null: the phone list (every item, or the Collections filter's).
+     */
+    val section: app.localgatekeys.android.vault.SidebarEntry? = null,
     /** Pull to refresh: sync with the PC (Task 10). */
     val onRefresh: suspend () -> Unit = {},
     /**
@@ -106,8 +124,13 @@ data class VaultSeams(
     val onDismissImportCard: () -> Unit = {},
     /** The card's "Import": opens the import page (Settings when it isn't available). */
     val onImport: () -> Unit = {},
+    /**
+     * Audit H3: the empty vault's first choice, "I already use LocalGateKeys on my PC" (opens Sync, where the pairing
+     * is). Null: not offered (no sync on this phone, or it is already in a sync group).
+     */
+    val onConnectPc: (() -> Unit)? = null,
     val clock: UnixClock = SystemClock(),
-    /** "Finish setting up · n of 5" (workstream 4); null: no card. */
+    /** "Finish setting up · n of 4" (workstream 4); null: no card. */
     val setupCardText: String? = null,
     /** The card's tap: the setup pages open again. */
     val onOpenSetup: () -> Unit = {},
@@ -131,21 +154,51 @@ data class VaultSeams(
     val onTurnOnAutofill: () -> Unit = {},
     /** The banner's Not now: hides it on this phone. */
     val onDismissAutofillBanner: () -> Unit = {},
+    /**
+     * Selection mode's Delete: the items go to Recently deleted (with Undo) when this phone has it, else they are
+     * deleted. Returns how many were deleted. Null: no Delete in the selection bar.
+     */
+    val onDeleteItems: (suspend (List<VaultItem>) -> Int)? = null,
+    /** Recently deleted's period in days for the delete question; null: deletes are final. */
+    val deleteRetentionDays: () -> Int? = { null },
+    /** Selection mode's Favourite / Unfavourite (one store change per item, one reload). Null: not offered. */
+    val onSetFavorites: (suspend (List<VaultItem>, Boolean) -> Int)? = null,
+    /**
+     * Move to collection, as on the iPhone: each item's collections become just this one (view-only refused). Returns
+     * how many moved. Null: not offered.
+     */
+    val onMoveToCollection: (suspend (List<VaultItem>, String) -> Int)? = null,
+    /** Opens the CXF export limited to these ids (the owner check and travel mode still apply). Null: not offered. */
+    val onExportItems: ((Set<String>) -> Unit)? = null,
+    /** Contract 2026-12-01: the waiting line's tap opens the upgrade sheet. Null: the line is not a button. */
+    val onUpgrade: (() -> Unit)? = null,
 )
 
 /** The rows' favorite action over [VaultSeams.onSetFavorite] (null when there is none). */
 internal fun VaultSeams.favoriteToggle(scope: kotlinx.coroutines.CoroutineScope): ((VaultItem) -> Unit)? =
     onSetFavorite?.let { set -> { item: VaultItem -> scope.launch { set(item, !item.favorite) }; Unit } }
 
-/** Room under the last row for the floating tab bar: its height, its gaps and the navigation bar inset. */
+/**
+ * Room under the last row for the floating tab bar: its height, its gaps and the navigation bar inset. Under the tablet
+ * sidebar there is no tab bar: just the inset and a margin, unless [bar] (the selection bar sits there).
+ */
 @Composable
-internal fun tabBarClearance(): Dp =
-    FloatingTabBarHeight + FloatingTabBarBottomGap + 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+internal fun tabBarClearance(bar: Boolean = false): Dp =
+    (if (bar || app.localgatekeys.android.ui.shell.LocalFloatingTabBar.current) FloatingTabBarHeight + FloatingTabBarBottomGap else 0.dp) +
+        16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /** The Vault tab: a pinned Codes row, then grouped solid sections. The title and the plus and avatar buttons are in the scaffold header. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams) {
+fun VaultScreen(
+    model: VaultListModel,
+    showCodesRow: Boolean,
+    seams: VaultSeams,
+    /** The ticked ids while selecting; null: not selecting (RootScaffold keeps it, saved across rotation). */
+    selection: Set<String>? = null,
+    /** A new selection (null leaves selection mode); null here: no selection mode. */
+    onSelection: ((Set<String>?) -> Unit)? = null,
+) {
     val txt = rememberTxt()
     val c = LgkTheme.colors
     val items by model.items.collectAsStateWithLifecycle()
@@ -153,17 +206,23 @@ fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams)
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(model) { withContext(Dispatchers.IO) { model.reload() } }
-    val codeItems = remember(items, showCodesRow) { CodesRow.items(items, showCodesRow, txt) }
+    val codeItems = remember(items, showCodesRow, seams.section) {
+        CodesRow.items(items, showCodesRow && seams.section?.let { SidebarEntry.showsCodesStrip(it) } != false, txt)
+    }
     val sort by model.sort.collectAsStateWithLifecycle()
     // Sub-plan 07: the Collections filter (the Codes row above stays every code).
     val collections by model.collections.collectAsStateWithLifecycle()
     val collectionFilter by model.collectionFilter.collectAsStateWithLifecycle()
     val collectionIds by model.collectionItemIds.collectAsStateWithLifecycle()
-    val listed = remember(items, collectionIds) { VaultListModel.inCollection(items, collectionIds) }
+    val section = seams.section
+    val listed = remember(items, collectionIds, section) {
+        if (section == null) VaultListModel.inCollection(items, collectionIds) else SidebarEntry.items(section, items, collectionIds)
+    }
     val groups = remember(listed, sort) { VaultGroup.groups(listed, sort) }
     val toggleFavorite = seams.favoriteToggle(scope)
     val tick = rememberSecondTick(seams.clock)
     var importCard by remember(seams) { mutableStateOf(seams.showImportCard()) }
+    val waitingCount by model.waitingCount.collectAsStateWithLifecycle()
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -186,13 +245,15 @@ fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams)
     ) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("vault-list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tabBarClearance()),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = tabBarClearance(bar = selection != null)),
         ) {
             loadError?.let { item { Text(it, color = c.danger, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) } }
             // UX refresh §4, as on the iPhone: the search field under the title, then the sync status and the setup
             // progress on one line. Sort and Collections are in the header's "more" menu.
+            // As on the iPhone, the search field, status line and codes stay while selecting.
+            val selecting = selection != null
             item(key = "search-field") { SearchField(seams.onSearch) }
-            if (seams.syncStatus != null || seams.setupCardText != null) {
+            if ((seams.syncStatus != null || seams.setupCardText != null)) {
                 item(key = "status-line") {
                     FlowRow(
                         Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -204,11 +265,16 @@ fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams)
                     }
                 }
             }
-            if (seams.autofillBanner) {
+            // Contract 2026-12-01 L8: one line over the list while items wait for Pro; a tap opens the upgrade sheet.
+            if (waitingCount > 0) {
+                item(key = "waiting-line") { WaitingLine(waitingCount, seams.onUpgrade) }
+            }
+            if (seams.autofillBanner && !selecting) {
                 item(key = "autofill-banner") { AutofillBannerCard(seams.onTurnOnAutofill, seams.onDismissAutofillBanner) }
             }
             val filterName = collectionFilter?.let { id -> collections.firstOrNull { it.id == id }?.name }
-            if (filterName != null) {
+            // Under the sidebar the collection is the chosen row and the list's title: no chip.
+            if (filterName != null && section == null) {
                 item(key = "collection-filter") {
                     // The Collections filter in use: a tap shows All items again.
                     TextButton({ model.setCollectionFilter(null) }, modifier = Modifier.testTag("collection-filter-chip")) {
@@ -217,6 +283,8 @@ fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams)
                         Text(stringResource(R.string.collections_filter, app.localgatekeys.android.collections.collectionDisplayName(filterName)), color = c.accentText, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+            }
+            if (filterName != null) {
                 if (listed.isEmpty() && items.isNotEmpty()) {
                     item(key = "collection-empty") {
                         Text(
@@ -226,11 +294,36 @@ fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams)
                     }
                 }
             }
+            if (section != null && section !is SidebarEntry.Collection && listed.isEmpty() && items.isNotEmpty()) {
+                // As on the iPad: Favourites, 2FA codes or a type with nothing in it.
+                item(key = "section-empty") {
+                    Text(
+                        stringResource(R.string.sidebar_no_items_of_type), color = c.secondaryText, style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 24.dp).testTag("section-empty"),
+                    )
+                }
+            }
             if (codeItems.isNotEmpty()) {
                 item(key = "codes") {
                     Column(Modifier.testTag("codes-row")) {
                         SectionHeader(stringResource(R.string.vault_codes))
-                        Box(Modifier.fillMaxWidth().lgkGroupSurface()) {
+                        if (seams.twoPane) {
+                            // Two panes: exactly three equal cards fill the strip; a swipe snaps from card to card.
+                            BoxWithConstraints(Modifier.fillMaxWidth().lgkGroupSurface()) {
+                                val fit = CodeStrip.twoPaneTile(maxWidth.value, LocalDensity.current.fontScale)
+                                val rowState = rememberLazyListState()
+                                // The side margins sit outside the row (not content padding), so no fourth card peeks in.
+                                LazyRow(
+                                    state = rowState,
+                                    flingBehavior = rememberSnapFlingBehavior(rowState),
+                                    contentPadding = PaddingValues(vertical = CodeStrip.EDGE_DP.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(CodeStrip.GAP_DP.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = CodeStrip.EDGE_DP.dp).testTag("codes-strip"),
+                                ) {
+                                    items(codeItems, key = { it.id }) { CodeTile(it, seams.clock, tick, seams.clipboard, fit) }
+                                }
+                            }
+                        } else Box(Modifier.fillMaxWidth().lgkGroupSurface()) {
                             LazyRow(
                                 contentPadding = PaddingValues(14.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -244,8 +337,19 @@ fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams)
             for ((title, group) in groups) {
                 item(key = "header-$title") { SectionHeader(txt.s(title)) }
                 itemsIndexed(group, key = { _, it -> it.id }) { index, it ->
-                    VaultRow(it, index == 0, index == group.lastIndex, seams.onOpenItem, seams.clipboard, seams.clock, toggleFavorite)
+                    VaultRow(
+                        it, index == 0, index == group.lastIndex, seams.onOpenItem, seams.clipboard, seams.clock, toggleFavorite,
+                        selected = selection?.let { s -> it.id in s },
+                        current = it.id == seams.highlightedId,
+                        onSelect = onSelection?.let { set ->
+                            { id: String -> val s = selection ?: emptySet(); set(if (id in s) s - id else s + id) }
+                        },
+                    )
                 }
+            }
+            val connect = seams.onConnectPc
+            if (items.isEmpty() && loadError == null && connect != null) {
+                item(key = "connect-card") { ConnectCard(connect) }
             }
             if (items.isEmpty() && loadError == null && importCard) {
                 item(key = "import-card") {
@@ -271,6 +375,20 @@ fun VaultScreen(model: VaultListModel, showCodesRow: Boolean, seams: VaultSeams)
                     }
                 }
             }
+        }
+    }
+}
+
+/** The empty vault's first card: the items come from the PC by sync (no CSV export, no duplicates). */
+@Composable
+private fun ConnectCard(onConnect: () -> Unit) {
+    val c = LgkTheme.colors
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp).lgkGroupSurface().padding(16.dp).testTag("connect-card")) {
+        Text(stringResource(R.string.setup_connect_title), color = c.text, style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.vault_connect_card_text), color = c.secondaryText, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 4.dp))
+        TextButton(onConnect, modifier = Modifier.padding(top = 8.dp).testTag("connect-card-connect")) {
+            Text(stringResource(R.string.vault_connect_card_action), color = c.accentText)
         }
     }
 }
@@ -330,5 +448,24 @@ private fun SearchField(onSearch: () -> Unit) {
         Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = c.secondaryText)
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.vault_search_field), color = c.secondaryText, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+    }
+}
+
+/** "n items are waiting. Get Pro to use them." with the lock icon (contract 2026-12-01 L8). */
+@Composable
+private fun WaitingLine(count: Int, onUpgrade: (() -> Unit)?) {
+    val c = LgkTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(c.groupSurface)
+            .then(if (onUpgrade != null) Modifier.clickable(role = Role.Button, onClick = onUpgrade) else Modifier.semantics(mergeDescendants = true) {})
+            .padding(horizontal = 14.dp, vertical = 10.dp).testTag("vault-waiting-line"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Lock, null, Modifier.size(16.dp), tint = c.secondaryText)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            pluralStringResource(R.plurals.locked_waiting_line, count, count), color = c.text,
+            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
     }
 }

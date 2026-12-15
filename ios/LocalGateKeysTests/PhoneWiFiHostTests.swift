@@ -334,13 +334,34 @@ final class PhoneWiFiHostTests: XCTestCase {
 
         XCTAssertTrue(c.removePeer(id, name: "Pixel"))
         XCTAssertNil(c.error)
-        XCTAssertEqual(c.info, PhoneWiFiHost.removedText("Pixel"))
-        let entry = try XCTUnwrap(store.snapshot.sync?.lanPeers.first { $0.deviceID == id }, "kept listed so it cannot come back")
+        XCTAssertEqual(c.info, DeviceRemoval.removedEverywhere("Pixel"))
+        let state = try XCTUnwrap(store.snapshot.sync)
+        let entry = try XCTUnwrap(state.lanPeers.first { $0.deviceID == id }, "kept listed so it cannot come back")
         XCTAssertTrue(entry.revoked)
+        XCTAssertTrue(RemovalRecords.removedDeviceIDs(state).contains(id),
+                      "a signed removal record (spec 2026-11-26) that reaches the other devices; no key-known flag")
+        XCTAssertFalse(state.lanRemoved, "Yes, I still have it: the key is not marked as known")
         XCTAssertEqual(store.commits, commits + 1, "one commit through the host's store")
         try await waitUntil { self.world.served > served }   // the lists reload
-        XCTAssertEqual(PhoneWiFiHost.removeDeviceText("Pixel"),
-                       "Remove Pixel from Wi-Fi sync? It stops syncing with this phone but keeps what it already has.")
+        XCTAssertEqual(DeviceRemoval.removeWifiOnlyText("Pixel"),
+                       "Pixel stops syncing with your devices. It keeps what it already has.")
+    }
+
+    /// "No, it's lost or stolen" in the phone's Wi-Fi-only group (desktop `drop_job(key_known=True)`): the same
+    /// removal, and the key marked as known, so a cloud folder added later gets a fresh key.
+    func test_remove_of_a_lost_device_marks_the_key_as_known() async throws {
+        let c = controller()
+        await listening(c)
+        let id = try await groupWithPeer(c)
+        let key = try XCTUnwrap(store.snapshot.sync).key
+
+        XCTAssertTrue(c.removePeer(id, name: "Pixel", lost: true))
+        let state = try XCTUnwrap(store.snapshot.sync)
+        XCTAssertEqual(state.lanPeers.first { $0.deviceID == id }?.revoked, true)
+        XCTAssertTrue(RemovalRecords.removedDeviceIDs(state).contains(id))
+        XCTAssertTrue(state.lanRemoved)
+        XCTAssertTrue(FolderSync.needsFreshKey(state), "Add a cloud folder asks for a new key")
+        XCTAssertEqual(state.key, key, "no key change now")
     }
 
     func test_remove_works_on_the_free_plan_and_while_not_listening() async throws {

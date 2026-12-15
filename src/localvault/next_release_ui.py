@@ -29,9 +29,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from .app.recovery_center import summarize_recovery
 from .item_schema import ITEM_KINDS, ItemSchemaError, validate_bookmark_url
 from .recovery import RecoveryController, RecoveryError, RecoveryService
-from .app.recovery_center import summarize_recovery
 from .secret_text import SecretText, is_blank_secret
 from .session_guard import StaleSession
 
@@ -633,7 +633,7 @@ class GuidedRecoveryDrill:
         *,
         service: RecoveryService | None = None,
         session_checker: Callable[[], Any] | None = None,
-        catalog_verifier: Callable[[Path, str], Mapping[str, Any]] | None = None,
+        catalog_verifier: Callable[[Path, str | SecretText], Mapping[str, Any]] | None = None,
         sample_opener: Callable[[Path, str], Mapping[str, Any]] | None = None,
     ) -> None:
         if controller is None and service is None:

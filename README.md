@@ -38,10 +38,10 @@ Android app, which sends the store's purchase record to the licence server).
 What is sent, and to whom: the [privacy policy](docs/legal/privacy-policy.md)
 (also at <https://localgatekeys.app/legal/privacy>).
 
-The apps are available in English, German, Spanish, Italian, Japanese, Korean,
-Dutch, Polish, Brazilian Portuguese and Simplified Chinese.
+The apps are available in English, German, Spanish, French, Italian, Japanese, Korean,
+Dutch, Polish, Brazilian Portuguese, Simplified Chinese, Swedish and Norwegian Bokmål.
 
-Windows app version **0.4.12** (in Microsoft Store certification on 2026-11-14); Mac app 1.3 on the Mac App Store. History: [CHANGELOG.md](CHANGELOG.md). Website:
+Windows app version **0.4.13** (sent to Microsoft Store certification on 2026-11-23); iPhone, iPad and Mac app 1.4 on the App Store and Mac App Store (1.5 being prepared). History: [CHANGELOG.md](CHANGELOG.md). Website:
 <https://localgatekeys.app>. Windows download: the
 [Microsoft Store](https://apps.microsoft.com/detail/9PNWCNLQ6597) only.
 
@@ -126,8 +126,7 @@ Honest summary, November 2026:
 - **Platforms.** The Windows desktop app is the main app; the native host,
   Windows Hello, camera route and UI Automation fill are Windows only. The
   Windows app is in the Microsoft Store (its only download); the browser
-  extension is in Edge Add-ons and Firefox Add-ons (Chrome Web Store: in review
-  on 2026-11-14). The iPhone app is on the App Store; the Apple
+  extension is in Edge Add-ons, Firefox Add-ons and the Chrome Web Store. The iPhone app is on the App Store; the Apple
   Watch app ships inside it from iPhone version 1.1. The Mac app (`ios/Mac`)
   is on the Mac App Store. The Android app is built and tested but not yet on
   Google Play; some of its manual device checks are still open. The
@@ -211,12 +210,17 @@ Python 3.12+, Node.js 20+ (builds the window once), current Chrome or Edge,
 internet access for the initial dependency install.
 
 ```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev.lock.txt
+.\.venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation -e .
+npm --prefix webui ci; npm --prefix webui run build
 Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\install_windows.ps1
+.\scripts\repair_browser_bridge.ps1
 ```
 
-This creates `.venv`, installs the package and registers the native-messaging
-host for the current Windows user only (HKCU). Then load the extension
+This installs the package into `.venv`, builds the window and registers the
+native-messaging host of this checkout for the current Windows user only
+(HKCU). Then load the extension
 unpacked (developer path; customers use the store, above): open
 `chrome://extensions` or `edge://extensions`, enable **Developer mode**,
 **Load unpacked**, select `browser-extension\`, and confirm the ID
@@ -227,8 +231,8 @@ password of at least 12 characters, which is never written to disk.
 Customers get the Windows app from the
 [Microsoft Store](https://apps.microsoft.com/detail/9PNWCNLQ6597); there is no
 installer download any more.
-Uninstall the developer install with `.\scripts\uninstall_windows.ps1` (keeps the vault) or
-`-DeleteVault`.
+An older developer install in `%LOCALAPPDATA%\Programs\LocalGateKeys` is removed with
+`.\scripts\uninstall_windows.ps1` (keeps the vault) or `-RemoveData`.
 
 ## Build
 

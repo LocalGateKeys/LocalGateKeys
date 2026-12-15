@@ -5,7 +5,10 @@ rejected. Unlike the app pipe, a connection stays open: ``ssh`` sends several re
 connection has its own daemon thread, at most 16 at once; a client beyond that is closed at once.
 
 A connection bound with ``session-bind@openssh.com`` remembers the host for the prompt. A connection that was ever
-bound for forwarding (``ssh -A``) lists nothing and signs nothing: the vault's keys are never served to other hosts.
+bound for forwarding (``ssh -A``) lists nothing and signs nothing. Only clients that send session-bind (OpenSSH 8.9
+and later) say they forward; an older client (the Windows inbox OpenSSH) never does, so a forwarded request from it
+looks local. Its signatures are therefore always asked for, with a warning that the host is unknown, and an
+approval for them is never remembered (``SshAgentService._sign``).
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from ..bridge_status import error_number
 from ..local_clients import identify
@@ -58,7 +61,7 @@ def pipe_held_by_current_user(pipe_name: str) -> bool:
         return False
     try:
         pid = _named_pipe_server_pid(handle)
-        return bool(pid) and _process_user_sid(pid) == _current_user_sid_string()
+        return bool(pid) and _process_user_sid(cast(int, pid)) == _current_user_sid_string()
     except Exception:  # noqa: BLE001
         return False
     finally:
@@ -92,6 +95,7 @@ class _Connection:
         self.pid = pid
         self.client: Any = None
         self.bound_host: str | None = None
+        self.bound_session: bytes | None = None
         self.bound = False
         self.forwarding = False
 
@@ -136,7 +140,7 @@ class _IdleWatch:
                 # Still waiting for a header: cancel the read, and again shortly in case it had not started yet.
                 self.expired = True
                 try:
-                    _cancel_thread_io(self._native_id)
+                    _cancel_thread_io(cast(int, self._native_id))
                 except Exception:  # noqa: BLE001
                     _log.debug("SSH agent could not cancel an idle read", exc_info=True)
                 self._cond.wait(0.05)
@@ -357,6 +361,12 @@ class SshAgentServer:
                 if connection.forwarding:
                     _log.info("SSH agent refused a signature on a forwarded connection")
                     return p.AgentMessage(p.FAILURE)
+                if connection.bound and not p.is_userauth_for(message.data, connection.bound_session or b""):
+                    # A host-bound connection signs only logins of its own session: the approval (and a
+                    # remembered one) names that host, so other data (another host's login, a git or file
+                    # signature) is refused here, as OpenSSH does.
+                    _log.info("SSH agent refused a signature for another session on a host-bound connection")
+                    return p.AgentMessage(p.FAILURE)
                 if connection.client is None:
                     connection.client = self._identify(connection.pid or 0)
                 signature = self.service.sign(message.key_blob, message.data, message.flags, connection.client,
@@ -375,6 +385,7 @@ class SshAgentServer:
                 if not self.service.verify_bind(bind.host_key, bind.session_id, bind.signature):
                     return p.AgentMessage(p.FAILURE)  # only the host name depends on the signature
                 connection.bound = True
+                connection.bound_session = bind.session_id
                 connection.bound_host = self.service.host_name_for(bind.host_key) or None
                 return p.AgentMessage(p.SUCCESS)
         except Exception as exc:  # noqa: BLE001 - the client gets FAILURE

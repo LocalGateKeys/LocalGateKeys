@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Nyheter</string>
+    <string name="settings_rate">Betygsätt LocalGateKeys</string>
+    <string name="whats_new_title">Nyheter i LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Huvudlösenord</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys öppnas nu med ett huvudlösenord som du väljer, med en återställningsfras på 24 ord som stöd. Upplåsning med fingeravtryck eller ansikte finns kvar som genväg.</string>
+    <string name="whats_new_select_title">Markera många objekt</string>
+    <string name="whats_new_select_detail">Radera, flytta till en samling, favoritmarkera eller exportera många objekt på en gång: Markera i Valvet.</string>
+    <string name="whats_new_history_title">Objekthistorik</string>
+    <string name="whats_new_history_detail">Se och återställ tidigare versioner av ett objekt.</string>
+    <string name="whats_new_rules_title">Åtkomstregler</string>
+    <string name="whats_new_rules_detail">För varje inloggning: bekräfta att det är du innan den visas eller kopieras, kopiera bara en gång, eller endast visning.</string>
+    <string name="whats_new_travel_title">Reseläge</string>
+    <string name="whats_new_travel_detail">Dölj de samlingar och taggar du väljer från den här telefonen tills du stänger av det.</string>
+    <string name="whats_new_cleanup_title">Städning</string>
+    <string name="whats_new_cleanup_detail">Hitta dubblerade inloggningar och slå ihop dem, eller radera många på en gång.</string>
+    <string name="whats_new_codes_title">2FA-koder vid ifyllning</string>
+    <string name="whats_new_codes_detail">När automatisk ifyllning har fyllt i en inloggning kopieras dess 2FA-kod så att du kan klistra in den på nästa skärm.</string>
+    <string name="whats_new_import_title">Bättre importer</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass och RoboForm, ett val när en inloggning har olika lösenord, och Ångra den här importen. Upp till 20 000 objekt, mycket snabbare.</string>
+    <string name="whats_new_sync_title">Synk med namn</string>
+    <string name="whats_new_sync_detail">Enheter visas med namn, en enhet behåller sin plats när den går med igen och Synka automatiskt kan stängas av. Uppdatera LocalGateKeys på alla dina enheter.</string>
+    <string name="autofill_setup_title">Ställ in automatisk ifyllning</string>
+    <string name="autofill_setup_on">Automatisk ifyllning är på</string>
+    <string name="autofill_setup_checking">Kontrollerar automatisk ifyllning</string>
+    <string name="autofill_setup_step_open">Tryck på Öppna inställningar för automatisk ifyllning nedan.</string>
+    <string name="autofill_setup_step_choose">Välj LocalGateKeys som tjänst för automatisk ifyllning. På nyare telefoner är det den föredragna tjänsten under Lösenord, nycklar och konton.</string>
+    <string name="autofill_setup_step_return">Kom tillbaka hit. En bockmarkering visas när det är på.</string>
+    <string name="autofill_setup_done">LocalGateKeys erbjuder nu dina inloggningar och lösennycklar när du trycker på ett inloggningsfält.</string>
+    <string name="autofill_setup_chrome_title">Fyll i i Chrome</string>
+    <string name="autofill_setup_chrome_step1">Öppna Inställningar › Tjänster för automatisk ifyllning i Chrome.</string>
+    <string name="autofill_setup_chrome_step2">Välj Automatisk ifyllning med en annan tjänst och starta om Chrome när du blir ombedd.</string>
+</resources>

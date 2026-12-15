@@ -64,5 +64,11 @@ def test_a_burst_of_icons_refreshes_the_list_once():
                             extract=lambda path, size: Image.new("RGBA", (32, 32), "red"), fetch=lambda o: None)
     for n in range(5):
         provider.desktop(rf"C:\Apps\app{n}.exe")
-    time.sleep(0.8)
-    assert ready == [1]
+    try:
+        assert _wait(lambda: len(provider._icons) == 5 and not provider._pending)
+        assert _wait(lambda: ready != [])
+        # every icon is in and no refresh timer is left, so no later refresh can follow
+        assert _wait(lambda: provider._notify_timer is None)
+        assert ready == [1]
+    finally:
+        provider._pool.shutdown(wait=True)

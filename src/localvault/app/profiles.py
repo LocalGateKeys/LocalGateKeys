@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..api.result import ApiError
 from .. import licensing
-from ..profiles import CAMERA_UNLOCK_BLOCKS_DELETE, ProfileError, VaultLimitReached
+from ..api.result import ApiError
 from ..i18n import t
+from ..profiles import CAMERA_UNLOCK_BLOCKS_DELETE, ProfileError, VaultLimitReached
+from .ui_port import confirm_action
 
 REMOVE_TEXT = ("profiles.removeFromLocalgatekeysItsEncrypted")
 HANDOVER_NOTE = ("profiles.lockingLocalgatekeysDoesNotSign")
@@ -111,6 +112,68 @@ class ProfilesService:
         if self._profiles.camera_unlock_blocks_delete(profile_id):
             raise ApiError("invalid", CAMERA_UNLOCK_BLOCKS_DELETE)
 
+    def _not_authorized(self) -> ApiError:
+        self._port.notify("error", t("unlockMethods.notAuthorized"), t("unlockMethods.masterPasswordDidNotMatch"))
+        return ApiError("not_authorized", t("unlockMethods.masterPasswordDidNotMatch"))
+
+    def _check_owner(self, record: Any, lease: Any) -> None:
+        """The removed profile's own master password (with its key file / YubiKey) before anything is erased.
+
+        The open profile is checked against its session; another profile's vault file is opened read-only and
+        locked again at once. A profile without a vault file asks for the open profile's master password. A
+        duress session, and a profile whose real vault is held after a duress unlock, get the same prompt and
+        the same "did not match" answer, and nothing is removed.
+        """
+        from .. import duress
+        from ..vault import (
+            FactorMismatch,
+            FactorRequired,
+            InvalidMasterPassword,
+            UnlockThrottled,
+            VaultError,
+            unlock_vault,
+        )
+        from .factors import YubiKeyFailure, make_responder, unlock_factors, verify_password_with_factors
+
+        controller = self._controller
+        session = controller.session
+        active = self._profiles.active_profile()
+        is_active = active is not None and active.id == record.id
+        path = self._profiles.vault_path(record.id)
+        own_vault = is_active or path.exists()
+        name = record.name if own_vault else getattr(active, "name", "")
+        # The port hands over a SecretText this method owns: it is wiped however the check ends.
+        password = self._port.ask_password(t("profiles.removeProfile"), t("profiles.enterPasswordToRemove", name=name))
+        try:
+            controller.require_lease(lease)
+            if password is None:
+                raise ApiError("cancelled", t("error.cancelled"))
+            try:
+                if is_active or not own_vault:
+                    verify_password_with_factors(controller, session, password)
+                else:
+                    factors, _chosen = unlock_factors(controller.settings, path, None,
+                                                      controller.yubikey_responder or make_responder)
+                    unlock_vault(path, password, factors=factors, upgrade_envelope=False).lock()
+            except ApiError:
+                raise
+            except YubiKeyFailure as exc:
+                raise exc.api_error() from None
+            except UnlockThrottled as exc:
+                raise ApiError("throttled", str(exc)) from None
+            except (FactorRequired, FactorMismatch) as exc:
+                self._port.notify("error", t("unlockMethods.notAuthorized"), str(exc))
+                code = "factor_required" if isinstance(exc, FactorRequired) else "factor_mismatch"
+                raise ApiError(code, str(exc)) from None
+            except (InvalidMasterPassword, VaultError, OSError, ValueError):
+                raise self._not_authorized() from None
+        finally:
+            if password is not None:
+                password.wipe()
+        controller.require_lease(lease)
+        if session is None or duress.is_decoy(session) or (not is_active and controller._held(record)):
+            raise self._not_authorized()
+
     def delete(self, profile_id: str) -> dict[str, Any]:
         self._unlocked()
         record = self._find(profile_id)
@@ -120,9 +183,11 @@ class ProfilesService:
         # asking, and above all before locking the vault for nothing.
         self._refuse_camera_unlock(profile_id)
         lease = self._controller.guard.lease()
-        if not self._port.confirm(t("profiles.removeProfile"), t(REMOVE_TEXT).format(name=record.name)):
+        if not confirm_action(self._port, t("profiles.removeProfile"), t(REMOVE_TEXT).format(name=record.name), confirm_label=t("confirm.removeProfile"), cancel_label=t("confirm.keep")):
             raise ApiError("cancelled", t("error.cancelled"))
         self._controller.require_lease(lease)  # locked or switched while the confirm was open
+        self._refuse_camera_unlock(profile_id)
+        self._check_owner(record, lease)
         self._refuse_camera_unlock(profile_id)
         active = self._profiles.active_profile()
         was_active = active is not None and active.id == profile_id

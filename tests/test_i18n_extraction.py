@@ -171,7 +171,7 @@ def test_sync_view_texts_have_no_plain_english(pseudo):
     texts += [i18n.t(key) for key in sv.ISSUE_COPY.values()]
     texts += [i18n.t(key) for key in sv.ERROR_COPY.values()]
     texts += [sv.issue_text(SyncIssue(kind, "")) for kind in sv.ISSUE_COPY]
-    texts += [sv.remove_wifi_device_text("X1"), sv.reset_result_text(True), sv.ago_text(None, 5.0),
+    texts += [sv.reset_result_text(True), sv.ago_text(None, 5.0),
               sv.ago_text(0, 7200.0), sv.countdown_text(75), sv.countdown_text(0), sv.validate_lan_endpoint("")[1],
               sv.validate_lan_endpoint("1.2.3.4:80")[1], sv.check_sync_password("a", "b").message]
     view = sv.sync_view(None, None, lan_endpoint="", now=1.0, available=True)
@@ -248,6 +248,7 @@ def test_error_log_flag_travels_with_the_message_in_every_language(monkeypatch):
 
 def test_every_catalog_message_naming_the_error_log_is_flagged():
     import json
+
     from localvault.api.result import ERROR_LOG_KEYS
 
     catalog = json.loads((i18n.CATALOG_DIR / "en.json").read_text(encoding="utf-8"))
@@ -268,7 +269,7 @@ def test_toast_and_notice_events_carry_the_error_log_flag(pseudo):
 
 
 def test_6c_service_payloads_have_no_plain_english(pseudo):
-    from localvault.app import connections, licence_view, onboarding, qr_accounts
+    from localvault.app import connections, licence_view, onboarding
     from localvault.face_unlock import STALE_MESSAGE
 
     texts = [i18n.t(STALE_MESSAGE), i18n.t(connections.FOOTER), i18n.t(licence_view.PRO_PITCH)]
@@ -289,9 +290,8 @@ def test_recovery_errors_are_translated_but_keep_their_type(pseudo):
 
 
 def test_engine_errors_shown_to_users_are_translated(pseudo):
-    from localvault.export import ExportWarning, ExportSummary
-
     from localvault import vault
+    from localvault.export import ExportSummary, ExportWarning
 
     errors = [vault.LoginChangedError(), vault.DuplicateLoginError("x"), vault.ItemLimitReached(4, 4),
               vault.ProFeatureRequired("totp"), vault.ProFeatureRequired("other")]
@@ -306,6 +306,6 @@ def test_qr_needs_password_note_stays_english_in_the_vault(monkeypatch):
     use(monkeypatch, "de")
     try:
         assert qr_accounts.NEEDS_PASSWORD_NOTE.startswith("Password not set")
-        assert "qr_accounts" and not qr_accounts.NEEDS_PASSWORD_NOTE.startswith("qrAccounts.")
+        assert not qr_accounts.NEEDS_PASSWORD_NOTE.startswith("qrAccounts.")
     finally:
         use(monkeypatch, "en")

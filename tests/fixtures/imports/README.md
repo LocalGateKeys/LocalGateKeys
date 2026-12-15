@@ -25,3 +25,8 @@ documented export format so the tests catch mapping regressions.
 | `protonpass/Proton Pass/data.json` | Proton Pass, *Settings > Export* without PGP (the zip is built by the tests) |
 | `protonpass.csv` | Proton Pass, *Settings > Export > CSV* |
 | `dashlane/*.csv` | Dashlane, *Settings > Export data > CSV* (the zip is built by the tests) |
+| `nordpass.csv` | NordPass, *Settings > Export items* |
+| `keeper.csv` | Keeper, *Settings > Export > CSV* (no header row) |
+| `keeper.json` | Keeper, *Settings > Export > JSON* |
+| `enpass.json` | Enpass, *File > Export > .json* |
+| `roboform.csv` | RoboForm, *Options > Data & Sync > Export > CSV* |

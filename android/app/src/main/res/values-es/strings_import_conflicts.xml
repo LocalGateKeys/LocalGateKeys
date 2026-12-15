@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d inicio de sesión tiene contraseñas distintas</item>
+        <item quantity="other">%1$d inicios de sesión tienen contraseñas distintas</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Elige cuál conservar</string>
+    <string name="import_conflicts_list_title">Necesita tu elección</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d contraseña</item>
+        <item quantity="other">%1$d contraseñas</item>
+    </plurals>
+    <string name="import_conflict_heading">¿Qué contraseña es la actual?</string>
+    <string name="import_conflict_changed">%1$s · cambiada el %2$s</string>
+    <string name="import_conflict_no_date">%1$s · sin fecha en la exportación</string>
+    <string name="import_conflict_and">%1$s y %2$s</string>
+    <string name="import_conflict_your_vault">Tu bóveda</string>
+    <string name="import_conflict_note">Las demás se guardan en el historial de contraseñas. «Conservar ambos» guarda la contraseña importada como nota segura.</string>
+    <string name="import_conflict_keep_this">Conservar esta</string>
+    <string name="import_conflict_use_newest">Usar la más reciente en todos</string>
+    <string name="import_conflict_position">%1$d de %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d inicio de sesión: se conservó la contraseña elegida</item>
+        <item quantity="other">%1$d inicios de sesión: se conservó la contraseña elegida</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d otra contraseña guardada en el historial</item>
+        <item quantity="other">%1$d otras contraseñas guardadas en el historial</item>
+    </plurals>
+</resources>

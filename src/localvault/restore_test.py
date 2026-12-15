@@ -87,14 +87,26 @@ def _run_full(path: Path, backup_password: str | SecretText, vault_password: str
             kwargs.update(vault_password=secret(vault_password), validate_vault_password=True)
         info = preflight_full_backup(path, **kwargs)
     except BackupError as exc:
-        reason = "old_password" if "password" in str(exc).lower() else "unreadable"
-        return RestoreTestResult(False, str(path), 0, 0, reason, now)
-    except Exception:  # noqa: BLE001 - a vault that does not open with the given password, or a damaged file
-        return RestoreTestResult(False, str(path), 0, 0, "old_password" if vault_password else "unreadable", now)
+        return RestoreTestResult(False, str(path), 0, 0, _full_failure_reason(exc), now)
+    except Exception as exc:  # noqa: BLE001 - a key-file/YubiKey vault (factor prompt) or a damaged file
+        from .vault import InvalidMasterPassword
+
+        return RestoreTestResult(False, str(path), 0, 0,
+                                 "old_password" if isinstance(exc, InvalidMasterPassword) else "unreadable", now)
     finally:
         for text in owned:
             text.wipe()
     return RestoreTestResult(True, str(path), 0, int(info.get("vault_entries") or 0), "", now)
+
+
+def _full_failure_reason(exc: Exception) -> str:
+    """``old_password`` only when a password was wrong; a vault that fails for another reason is ``unreadable``."""
+    from .vault import InvalidMasterPassword
+
+    text = str(exc).lower()
+    if "master password" in text:  # the vault layer: wrong master password, or a damaged / factor vault
+        return "old_password" if isinstance(exc.__cause__, InvalidMasterPassword) else "unreadable"
+    return "old_password" if "password" in text else "unreadable"
 
 
 def record_scheduled(state: Path, backup_path: Path | None, now: int) -> RestoreTestResult:
@@ -120,7 +132,11 @@ def run_at_unlock(session: Any, state: Path, now: int, *, enabled: bool) -> Rest
         if found is None:
             return None
         path, items = found
-        result = RestoreTestResult(True, str(path), max(0, int(now) - int(path.stat().st_mtime)), items, "", int(now))
+        try:
+            modified = int(path.stat().st_mtime)
+        except OSError:
+            return None  # removed since it was read (pruning, sync): the next unlock tests the newest one
+        result = RestoreTestResult(True, str(path), max(0, int(now) - modified), items, "", int(now))
     save(state, result)
     return result
 

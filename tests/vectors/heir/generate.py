@@ -14,6 +14,10 @@ read the same file and must:
 - reproduce ``synced`` (``heir.synced_record`` of ``record``) and every ``merges`` case (``heir.merge_synced`` with
   a phone's stored record: no ``folder`` and ``home``), or refuse it with ``conflict`` / ``malformed``.
 
+It also writes tests/vectors/heir/seen_v1.json (the same plan and request): the seen file the owner's app writes
+(``_write_seen``, to re-make byte for byte), seen files to refuse or not to count with their verdicts, the earliest
+counted ``first_seen``, the waiting period's ``effective_start`` and ``request_status`` with and without them.
+
 ``request``, ``deny`` and ``grant`` are written by the desktop's own writers (``request_access``, ``_write_deny``,
 ``_seal_grant``) with only their uuid and ephemeral-key seams fixed, so a payload change there changes this file.
 ``tests/test_heir_vectors.py`` regenerates the file in memory and compares it with the committed one.
@@ -78,6 +82,12 @@ GRANT_CREATED = 1_800_300_000
 GRANT_EPHEMERAL = _seed("grant-ephemeral")
 DESCRIPTOR_ID = "9b523e70-bf6d-40c4-a185-6eac2d4f3a7b"
 DESCRIPTOR_WRITTEN = 1_800_050_000
+SEEN_ID = "ac634f81-c07e-41d5-b296-7fbd3e504b8c"
+SEEN_FIRST = REQUEST_CREATED + 3 * 86400  # the seen file under the request's own name
+SEEN_EARLIER = REQUEST_CREATED + 2 * 86400  # a conflict copy from another of the owner's devices: the earliest
+SEEN_REFUSED = REQUEST_CREATED + 3600  # every refused case: would move the start if it were read
+OTHER_REQUEST_ID = "bd745092-d18f-42e6-83a7-80ce4f615c9d"
+OTHER_PLAN_ID = "ce856103-e29a-47f7-a4c8-91df5f726dae"
 
 
 def b64(value: bytes) -> str:
@@ -333,9 +343,107 @@ def build() -> dict[str, Any]:
     }
 
 
+def _seen_cases(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Seen files for the vector request: ``valid`` is the verdict on the bytes alone (a seen file of this plan by
+    the plan key, exact fields, integer time), ``counts`` whether it counts for ``request.id`` when it sits in the
+    plan folder under ``file``."""
+    parsed, key, _holder_keys = heir._parse(plan["record"])
+    with tempfile.TemporaryDirectory() as folder, _Fixed(SEEN_ID):
+        canonical = heir_flow._write_seen(Path(folder), parsed, key, REQUEST_ID, SEEN_FIRST).read_bytes()
+    other_key = _key(_seed("other-signing"))
+    good = {"kind": heir_flow.SEEN_KIND, "plan_id": PLAN_ID, "request_id": REQUEST_ID, "first_seen": SEEN_REFUSED}
+
+    def seal(name: str, change: dict[str, Any], *, signing_key: ed25519.Ed25519PrivateKey = key,
+             drop: str | None = None) -> bytes:
+        payload = {**good, **change}
+        if drop is not None:
+            del payload[drop]
+        package_id = str(uuid.UUID(bytes=_seed(f"seen-case|{name}", 16), version=4))
+        return envelope.seal_signed(heir.FORMAT, heir.VERSION, package_id=package_id, sender="", payload=payload,
+                                    signing_key=signing_key)
+
+    own = f"seen-{REQUEST_ID}{heir_flow.SEEN_SUFFIX}"
+    copy_name = f"seen-{REQUEST_ID} (%d){heir_flow.SEEN_SUFFIX}"
+    cases = [
+        ("own-name", own, canonical, True, True),
+        ("conflict-copy-earlier", copy_name % 1, seal("conflict-copy-earlier", {"first_seen": SEEN_EARLIER}),
+         True, True),
+        ("other-key", copy_name % 2, seal("other-key", {}, signing_key=other_key), False, False),
+        ("other-plan", copy_name % 3, seal("other-plan", {"plan_id": OTHER_PLAN_ID}), False, False),
+        ("other-request", f"seen-{OTHER_REQUEST_ID}{heir_flow.SEEN_SUFFIX}",
+         seal("other-request", {"request_id": OTHER_REQUEST_ID}), True, False),
+        ("extra-field", copy_name % 4, seal("extra-field", {"created": SEEN_REFUSED}), False, False),
+        ("missing-field", copy_name % 5, seal("missing-field", {}, drop="plan_id"), False, False),
+        ("string-time", copy_name % 6, seal("string-time", {"first_seen": str(SEEN_REFUSED)}), False, False),
+        ("bool-time", copy_name % 7, seal("bool-time", {"first_seen": True}), False, False),
+        ("negative-time", copy_name % 8, seal("negative-time", {"first_seen": -1}), False, False),
+        ("deny-kind", copy_name % 9, seal("deny-kind", {"kind": heir_flow.DENY_KIND}), False, False),
+        ("not-a-seen-name", f"seen-{REQUEST_ID}{heir_flow.SEEN_SUFFIX}.txt", seal("not-a-seen-name", {}), True,
+         False),
+    ]
+    signer = plan["key"].public_key().public_bytes_raw()
+    out = []
+    with tempfile.TemporaryDirectory() as folder:
+        for name, file, data, valid, counts in cases:
+            path = Path(folder) / f"{name}.bin"
+            path.write_bytes(data)
+            found = heir_flow._valid_seen(path, signer, PLAN_ID)
+            assert (found is not None) == valid, name
+            entry: dict[str, Any] = {"name": name, "file": file, "data": data.decode("utf-8"), "valid": valid,
+                                     "counts": counts}
+            if found is not None:
+                entry["request_id"], entry["first_seen"] = found
+            out.append(entry)
+    return out
+
+
+def _seen_status(plan: dict[str, Any], cases: list[dict[str, Any]], *, with_seen: bool, now: int) -> dict[str, Any]:
+    """``heir_flow.request_status`` itself over a folder with the vector request (and the seen files)."""
+    with tempfile.TemporaryDirectory() as root:
+        directory = heir_flow.plan_dir(root, PLAN_ID)
+        directory.mkdir(parents=True)
+        (directory / f"request-{REQUEST_ID}{heir_flow.REQUEST_SUFFIX}").write_bytes(_request(plan))
+        for case in cases if with_seen else []:
+            (directory / case["file"]).write_bytes(case["data"].encode("utf-8"))
+        status = heir_flow.request_status(root, plan["packages"][:2], _identity(), now=now)
+    return {"with_seen": with_seen, "now": now, "state": status.state, "days_left": status.days_left}
+
+
+def build_seen() -> dict[str, Any]:
+    plan = _plan()
+    cases = _seen_cases(plan)
+    earliest = min(c["first_seen"] for c in cases if c["counts"])
+    assert earliest == SEEN_EARLIER
+    start = max(REQUEST_CREATED, earliest)
+    statuses = [_seen_status(plan, cases, with_seen=True, now=start + WAIT * 86400 - 86400 + 1),
+                _seen_status(plan, cases, with_seen=False, now=start + WAIT * 86400 - 86400 + 1),
+                _seen_status(plan, cases, with_seen=True, now=start + WAIT * 86400)]
+    assert [(s["state"], s["days_left"]) for s in statuses] == [("waiting", 1), ("no-backup", 0), ("no-backup", 0)]
+    return {
+        "format": "lgk-heir-seen-vectors-v1",
+        "spec": "docs/formats/LGKHEIR_V1.md",
+        "base": "v1.json",
+        "plan_id": PLAN_ID,
+        "signer": b64(plan["key"].public_key().public_bytes_raw()),
+        "wait_days": WAIT,
+        "request": {"id": REQUEST_ID, "created": REQUEST_CREATED,
+                    "file": f"request-{REQUEST_ID}{heir_flow.REQUEST_SUFFIX}"},
+        "seen": {"id": SEEN_ID, "first_seen": SEEN_FIRST, "file": cases[0]["file"], "data": cases[0]["data"]},
+        "cases": cases,
+        "earliest_first_seen": earliest,
+        "effective_start": start,
+        "status": statuses,
+    }
+
+
 def render() -> str:
     return json.dumps(build(), indent=2, ensure_ascii=False) + "\n"
 
 
+def render_seen() -> str:
+    return json.dumps(build_seen(), indent=2, ensure_ascii=False) + "\n"
+
+
 if __name__ == "__main__":
     (HERE / "v1.json").write_text(render(), encoding="utf-8", newline="\n")
+    (HERE / "seen_v1.json").write_text(render_seen(), encoding="utf-8", newline="\n")

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Novedades</string>
+    <string name="settings_rate">Valorar LocalGateKeys</string>
+    <string name="whats_new_title">Novedades de LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Contraseña maestra</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys ahora se abre con una contraseña maestra que eliges, respaldada por una frase de recuperación de 24 palabras. El desbloqueo con huella o con la cara sigue como atajo.</string>
+    <string name="whats_new_select_title">Selecciona varios elementos</string>
+    <string name="whats_new_select_detail">Elimina, mueve a una colección, marca como favoritos o exporta muchos elementos a la vez: Seleccionar en la bóveda.</string>
+    <string name="whats_new_history_title">Historial del elemento</string>
+    <string name="whats_new_history_detail">Consulta y restaura versiones anteriores de un elemento.</string>
+    <string name="whats_new_rules_title">Reglas de acceso</string>
+    <string name="whats_new_rules_detail">Para cada inicio de sesión: confirma que eres tú antes de mostrar o copiar, copiar una sola vez o solo ver.</string>
+    <string name="whats_new_travel_title">Modo viaje</string>
+    <string name="whats_new_travel_detail">Oculta en este teléfono las colecciones y etiquetas que elijas hasta que lo desactives.</string>
+    <string name="whats_new_cleanup_title">Limpieza</string>
+    <string name="whats_new_cleanup_detail">Encuentra inicios de sesión duplicados y combínalos, o elimina muchos a la vez.</string>
+    <string name="whats_new_codes_title">Códigos 2FA al autocompletar</string>
+    <string name="whats_new_codes_detail">Después de que el autocompletado rellene un inicio de sesión, su código 2FA se copia para que puedas pegarlo en la siguiente pantalla.</string>
+    <string name="whats_new_import_title">Mejores importaciones</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass y RoboForm, elegir cuando un inicio de sesión tiene contraseñas distintas y Deshacer esta importación. Hasta 20.000 elementos, mucho más rápido.</string>
+    <string name="whats_new_sync_title">Sincronización por nombre</string>
+    <string name="whats_new_sync_detail">Los dispositivos aparecen por su nombre, un dispositivo conserva su lugar al volver a unirse y Sincronizar automáticamente se puede desactivar. Actualiza LocalGateKeys en todos tus dispositivos.</string>
+    <string name="autofill_setup_title">Configurar autocompletar</string>
+    <string name="autofill_setup_on">El autocompletado está activado</string>
+    <string name="autofill_setup_checking">Comprobando el autocompletado</string>
+    <string name="autofill_setup_step_open">Toca «Abrir ajustes de autocompletar» abajo.</string>
+    <string name="autofill_setup_step_choose">Elige LocalGateKeys como servicio de autocompletar. En los teléfonos más nuevos es el servicio preferido en «Contraseñas, llaves de acceso y cuentas».</string>
+    <string name="autofill_setup_step_return">Vuelve aquí. Aparecerá una marca de verificación cuando esté activado.</string>
+    <string name="autofill_setup_done">Ahora LocalGateKeys te ofrece tus inicios de sesión y llaves de acceso al tocar un campo de inicio de sesión.</string>
+    <string name="autofill_setup_chrome_title">Rellenar en Chrome</string>
+    <string name="autofill_setup_chrome_step1">En Chrome, abre Configuración › Servicios de autocompletar.</string>
+    <string name="autofill_setup_chrome_step2">Elige «Autocompletar con otro servicio» y reinicia Chrome cuando te lo pida.</string>
+</resources>

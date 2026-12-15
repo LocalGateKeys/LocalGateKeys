@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">Custom fields</string>
+    <string name="custom_fields_add">Add field</string>
+    <string name="custom_fields_name">Field name</string>
+    <string name="custom_fields_value">Value</string>
+    <string name="custom_fields_value_of">Value of %1$s</string>
+    <string name="custom_fields_hidden">Hidden</string>
+    <string name="custom_fields_remove">Remove field</string>
+    <string name="custom_fields_name_required">Give this field a name.</string>
+    <string name="custom_fields_name_too_long">Name is longer than %1$d characters.</string>
+    <string name="custom_fields_value_too_long">Value is longer than %1$d characters.</string>
+    <string name="custom_fields_limit">At most %1$d custom fields.</string>
+    <string name="editor_check_fields">Check the custom fields.</string>
+</resources>

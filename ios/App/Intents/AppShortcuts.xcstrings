@@ -40,6 +40,12 @@
             "value" : "${applicationName} 코드 복사"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopier ${applicationName}-koden min"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -56,6 +62,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copiar meu código do ${applicationName}"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiera min ${applicationName}-kod"
           }
         },
         "zh-Hans" : {

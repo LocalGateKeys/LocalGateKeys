@@ -123,16 +123,30 @@ final class ImporterVectorTests: XCTestCase {
         let data = Data(("name,url,username,password\n" + rows).utf8)
         XCTAssertThrowsError(try ImportSource.candidates(from: data, format: .chrome)) {
             XCTAssertEqual($0 as? ImportError, .tooManyRows)
-            XCTAssertEqual(($0 as? ImportError)?.message, "At most 5,000 records per import")
+            XCTAssertEqual(($0 as? ImportError)?.message, "At most 20,000 records per import")
         }
         let ok = (1..<ImportSource.maxRecords).map { "n\($0),https://h\($0).example.com,u,p\n" }.joined()
         XCTAssertEqual(try ImportSource.candidates(from: Data(("name,url,username,password\n" + ok).utf8), format: .chrome)
             .candidates.count, ImportSource.maxRecords - 1)
-        // The CSV reader stops at 20,000 rows whatever they hold.
-        let blank = String(repeating: "x,,,\n", count: ImportSource.maxCSVRows + 1)
+        // The CSV reader stops at the same cap whatever the rows hold, with the record-cap error (owner decision
+        // 2026-11-19, B: the CSV row cap merged into the record cap).
+        let blank = String(repeating: "x,,,\n", count: ImportSource.maxRecords + 1)
         XCTAssertThrowsError(try ImportSource.candidates(from: Data(("name,url,username,password\n" + blank).utf8), format: .chrome)) {
-            XCTAssertEqual(($0 as? ImportError)?.message, "At most 20,000 rows per CSV import")
+            XCTAssertEqual($0 as? ImportError, .tooManyRows)
+            XCTAssertEqual(($0 as? ImportError)?.message, "At most 20,000 records per import")
         }
+    }
+
+    /// The KeePass XML pre-pass stops at the same cap with the same words (one shared message, owner decision
+    /// 2026-11-19, B); at the cap it parses.
+    func testKeePassEntryLimitSaysTheRecordCap() throws {
+        func xml(_ n: Int) -> Data {
+            Data(("<KeePassFile><Root><Group>" + String(repeating: "<Entry></Entry>", count: n) + "</Group></Root></KeePassFile>").utf8)
+        }
+        XCTAssertThrowsError(try KeePassTree.parse(xml(ImportSource.maxRecords + 1))) {
+            XCTAssertEqual(($0 as? ImportError)?.message, "At most 20,000 records per import")
+        }
+        XCTAssertNoThrow(try KeePassTree.parse(xml(ImportSource.maxRecords)))
     }
 
     func testOversizeRefused() throws {
@@ -184,7 +198,10 @@ final class ImporterVectorTests: XCTestCase {
         let capped = ImportSource.capDiagnostics(list)
         XCTAssertEqual(capped.count, 51)
         XCTAssertEqual(capped.last?.message, "...and 3 more messages.")
-        XCTAssertEqual(ImportSource.capDiagnostics(Array(list.prefix(51))).last?.message, "...and 1 more message.")
+        // The singular comes from a plural variation in the string catalog. A package build that does not apply
+        // variations (the GitHub runner's Xcode 26) falls back to the plain key, so both wordings are accepted.
+        let one = ImportSource.capDiagnostics(Array(list.prefix(51))).last?.message ?? ""
+        XCTAssertTrue(["...and 1 more message.", "...and 1 more messages."].contains(one), one)
     }
 
     func testArchiveAndEncryptedFormatsHaveReaders() {
@@ -195,6 +212,22 @@ final class ImporterVectorTests: XCTestCase {
         let protected = Data(#"{"encrypted": true, "passwordProtected": true, "data": "2.x"}"#.utf8)
         XCTAssertThrowsError(try ImportSource.candidates(from: protected, format: .bitwarden)) {
             XCTAssertEqual($0 as? ImportError, .needsPassword)
+        }
+    }
+
+    /// NordPass, Keeper (JSON and header-less CSV), Enpass and RoboForm: each fixture has a vector and is detected.
+    func testNewSourcesHaveVectors() throws {
+        let expected: [(String, ImportFormat, Int)] = [
+            ("nordPass/nordpass.csv", .nordPass, 5), ("keeper/keeper.csv", .keeper, 3), ("keeper/keeper.json", .keeper, 3),
+            ("enpass/enpass.json", .enpass, 4), ("roboForm/roboform.csv", .roboForm, 4),
+        ]
+        for (path, format, count) in expected {
+            let file = Self.vectors.appendingPathComponent(path + ".expected.json")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), path)
+            let name = (path as NSString).lastPathComponent
+            let data = try Data(contentsOf: Self.repo.appendingPathComponent("tests/fixtures/imports/" + name))
+            XCTAssertEqual(ImportDetect.detect(data: data, filename: name), format, path)
+            XCTAssertEqual(try ImportSource.candidates(from: data, format: format).candidates.count, count, path)
         }
     }
 }

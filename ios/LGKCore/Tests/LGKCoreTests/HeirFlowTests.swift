@@ -182,7 +182,8 @@ final class HeirFlowTests: XCTestCase {
         folder.files[file] = [UInt8](repeating: 0, count: 8)
         folder.files["\(dir)/backup-notes.txt"] = [1]
         XCTAssertEqual(try HeirFlow.recoverEntropy(f, packages: two, identity: id, now: after), V.hex("entropy"))
-        _ = try HeirFlow.pending(plan: try fresh, folder: f, now: after, random: random) // a current plan keeps them
+        // A current plan keeps them (the owner's first sight at the request's time: no later wait).
+        _ = try HeirFlow.pending(plan: try fresh, folder: f, now: created + 100, random: random)
         XCTAssertNotNil(folder.files[file])
         let stale = try planWith { $0["stale"] = .bool(true); $0["denied"] = .array([]) }
         _ = try HeirFlow.pending(plan: stale, folder: f, now: after, random: random)

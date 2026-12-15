@@ -28,7 +28,8 @@ description: [[t:pricing.description]]
     </section>
     <section class="plan pro" aria-labelledby="plan-pro">
       <h2 id="plan-pro">[[t:pricing.pro.1]]</h2>
-      <p class="price">{{PRICE}}</p>
+      <!-- if:SALE_ACTIVE --><p class="price"><del>{{PRICE}}</del> <ins>{{SALE_PRICE}}</ins></p>
+      <p class="sale-note">[[t:sale.note]]</p><!-- else --><p class="price">{{PRICE}}</p><!-- /if -->
       <p class="price-note">[[t:pricing.pro.2]]</p>
       <ul>
         <li>[[t:pricing.pro.3]]</li>

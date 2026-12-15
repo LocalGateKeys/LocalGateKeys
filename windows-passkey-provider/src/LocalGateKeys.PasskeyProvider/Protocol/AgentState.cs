@@ -10,13 +10,17 @@ namespace LocalGateKeys.PasskeyProvider.Protocol;
 /// The running app's <c>agent-state.json</c> (written by <c>NamedPipeAgentServer.start</c>), validated as
 /// <c>forward_named_pipe</c> does: named-pipe transport, the <c>LocalGateKeys-</c> + 32 lower-case hex pipe name,
 /// a DPAPI user-scope token (entropy <c>LocalGateKeys.agent-token.v1</c>) of 32 to 256 characters, a positive
-/// integer pid, and the current user's SID.
+/// integer pid, and the current user's SID. The token is held only as its UTF-8 bytes (never as a .NET string when
+/// it came from DPAPI); <see cref="Dispose"/> zeroes them, and the pipe client disposes the state as soon as the
+/// request frame is built.
 /// </summary>
-public sealed class AgentState
+public sealed class AgentState : IDisposable
 {
     public const string PipePrefix = @"\\.\pipe\LocalGateKeys-";
     private const int MaxFileBytes = 64 * 1024;
     private static readonly byte[] TokenEntropy = "LocalGateKeys.agent-token.v1"u8.ToArray();
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false,
+                                                          throwOnInvalidBytes: true);
 
     /// <summary>Plaintext tokens (<c>"protection": "none"</c>, written only without pywin32) are for development.</summary>
 #if DEBUG
@@ -25,17 +29,37 @@ public sealed class AgentState
     internal const bool PlaintextTokenAllowed = false;
 #endif
 
+    private readonly byte[] _token;
+    private volatile bool _disposed;
+
     public string PipeName { get; }
-    public string Token { get; }
     public int Pid { get; }
     public string UserSid { get; }
 
-    internal AgentState(string pipeName, string token, int pid, string userSid)
+    /// <summary>The token's UTF-8 bytes (what goes on the wire); <see cref="ObjectDisposedException"/> once disposed.</summary>
+    public ReadOnlySpan<byte> TokenUtf8
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _token;
+        }
+    }
+
+    /// <summary>Takes ownership of <paramref name="tokenUtf8"/>: it is zeroed on <see cref="Dispose"/>.</summary>
+    internal AgentState(string pipeName, byte[] tokenUtf8, int pid, string userSid)
     {
         PipeName = pipeName;
-        Token = token;
+        _token = tokenUtf8;
         Pid = pid;
         UserSid = userSid;
+    }
+
+    /// <summary>Zeroes the token bytes. Safe to call more than once.</summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        CryptographicOperations.ZeroMemory(_token);
     }
 
     /// <summary>Never the token.</summary>
@@ -71,11 +95,15 @@ public sealed class AgentState
         var plain = protection switch
         {
             "dpapi-user" => Unprotect(token),
-            "none" when PlaintextTokenAllowed => token,
+            "none" when PlaintextTokenAllowed => PlainBytes(token),
             _ => throw Invalid("state_protection"),
         };
-        if (plain.Length is < 32 or > 256)
+        // The length in UTF-16 code units, as the earlier string check counted it.
+        if (StrictUtf8.GetCharCount(plain) is < 32 or > 256)
+        {
+            CryptographicOperations.ZeroMemory(plain);
             throw Invalid("state_token");
+        }
         return new AgentState(pipe!, plain, pid, sid!);
     }
 
@@ -136,14 +164,30 @@ public sealed class AgentState
                value.TryGetValue(out pid) && pid > 0;
     }
 
-    private static string Unprotect(string token)
+    private static byte[] PlainBytes(string token)
+    {
+        try
+        {
+            return StrictUtf8.GetBytes(token);
+        }
+        catch (EncoderFallbackException)
+        {
+            throw Invalid("state_token");
+        }
+    }
+
+    /// <summary>The decrypted token bytes, checked to be UTF-8; never turned into a string.</summary>
+    private static byte[] Unprotect(string token)
     {
         byte[]? plain = null;
         try
         {
             plain = ProtectedData.Unprotect(Convert.FromBase64String(token), TokenEntropy,
                                             DataProtectionScope.CurrentUser);
-            return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(plain);
+            _ = StrictUtf8.GetCharCount(plain);  // throws on bytes that are not UTF-8
+            var result = plain;
+            plain = null;
+            return result;
         }
         catch (Exception ex) when (ex is FormatException or CryptographicException or DecoderFallbackException)
         {

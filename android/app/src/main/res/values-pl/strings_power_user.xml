@@ -35,7 +35,7 @@
     <string name="health_report_licence">Licencja</string>
     <string name="health_report_unknown">nie zapisano</string>
     <string name="health_report_no_secrets">Ten raport nie zawiera haseł, nazw elementów ani innych sekretów.</string>
-    <string name="health_report_factor_password">hasło</string>
+    <string name="health_report_factor_password">hasło główne</string>
     <string name="estate_pack">Pakiet spadkowy</string>
     <string name="estate_pack_hint">Tworzy notatkę z nagłówkami: testament, wykonawca, konta do zamknięcia, urządzenia i posiadacze udziałów.</string>
     <string name="estate_pack_created">Utworzono notatkę pakietu spadkowego.</string>

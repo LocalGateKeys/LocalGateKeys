@@ -25,7 +25,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('syncStatusPage.title')}>
+<div class="sheet glass" role="region" aria-label={t('syncStatusPage.title')}>
   <header>
     <h2>{t('syncStatusPage.title')}</h2>
     <button class="close" aria-label={t('syncStatusPage.close')} onclick={onclose}>✕</button>

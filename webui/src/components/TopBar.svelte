@@ -17,6 +17,11 @@
       {oninput}
       spellcheck="false"
     />
+    {#if query}
+      <!-- A visible clear button (the built-in one is hidden): empties the search and lists everything again. -->
+      <button type="button" class="clear" aria-label={t('topbar.clear')} title={t('topbar.clear')}
+              onclick={() => { query = ''; oninput?.(); searchInput?.focus(); }}>✕</button>
+    {/if}
     <button class="hint" onclick={onpalette} aria-label={t('topbar.palette')}>Ctrl K</button>
   </div>
   <div class="actions">
@@ -34,7 +39,10 @@
   }
   .search input { flex: 1; min-width: 0; border: none; background: none; outline: none; user-select: text; }
   .search input::-webkit-search-cancel-button { display: none; }
-  .icon { color: var(--text-faint); }
-  .hint { border: none; background: none; color: var(--text-faint); font-size: 11px; cursor: pointer; padding: 4px 8px; }
+  .icon { color: var(--text-muted); }
+  .clear { flex: none; width: 24px; height: 24px; border: none; border-radius: 50%; background: none; color: var(--text-muted);
+    font-size: 12px; cursor: pointer; display: grid; place-items: center; }
+  .clear:hover { background: var(--glass-hover); color: var(--text); }
+  .hint { border: none; background: none; color: var(--text-muted); font-size: 12px; cursor: pointer; padding: 4px 8px; }
   .actions { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
 </style>

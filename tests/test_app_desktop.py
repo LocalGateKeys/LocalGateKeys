@@ -10,6 +10,7 @@ from localvault.api.result import ApiError
 from localvault.app.controller import WebController
 from localvault.app.desktop import DesktopService
 from localvault.profiles import ProfileManager
+from localvault.session_guard import StaleSession
 from localvault.settings import AppSettings
 from localvault.uia import ControlDescriptor, WindowSnapshot
 
@@ -290,7 +291,7 @@ def test_a_lock_during_the_trust_prompt_saves_no_sign_in_button(env):
         env.controller.unlock(MASTER)  # same profile again, a new session
         return True
     env.port.confirm = confirm
-    with pytest.raises(Exception):
+    with pytest.raises(StaleSession):
         env.service.map_sign_in(form["token"], 5)
     assert "sign_in_selector" not in env.controller.session.get_entry(entry_id)["scope"]
 

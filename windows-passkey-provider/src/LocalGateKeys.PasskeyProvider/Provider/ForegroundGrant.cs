@@ -17,12 +17,19 @@ public sealed partial class ForegroundGrant : IForegroundGrant
 {
     public static ForegroundGrant Instance { get; } = new();
 
+    private static readonly Lazy<IServerImageCheck> InstalledServer = new(ServerImageCheck.ForInstalledProvider);
+    private readonly Func<IServerImageCheck> _serverCheck;
+
+    public ForegroundGrant(Func<IServerImageCheck>? serverCheck = null) =>
+        _serverCheck = serverCheck ?? (() => InstalledServer.Value);
+
     public void AllowAgent()
     {
         try
         {
+            // The state file is user-writable: grant only to a pid that passes the same image pin as the pipe.
             var pid = AgentState.LoadDefault().Pid;
-            if (pid > 0)
+            if (pid > 0 && _serverCheck().Refusal(pid) is null)
                 _ = AllowSetForegroundWindow((uint)pid);
         }
         catch (Exception)

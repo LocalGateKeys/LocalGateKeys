@@ -18,11 +18,11 @@ enum MacDocumentOpen {
         "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif",
         "txt", "md", "csv", "json", "xml", "log",
         "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub",
-        "doc", "xls", "ppt",
         "mp3", "m4a", "wav", "flac", "ogg", "aac",
         "mp4", "mov", "webm", "mkv", "avi", "m4v",
     ]
-    /// Windows `MOTW_REQUIRED_SUFFIXES`: types that may carry macros open only with the quarantine mark.
+    /// Windows `MOTW_REQUIRED_SUFFIXES`: types that may carry macros open only with the quarantine mark. They are not in
+    /// `openableExtensions` today (Save a copy… only, as on Windows); this stays as a second check.
     static let quarantineRequiredExtensions: Set<String> = ["doc", "xls", "ppt"]
 
     static let offTitle = String(localized: "Opening documents is off")
@@ -116,6 +116,8 @@ enum MacDocumentOpen {
         sweepsAtQuit = true
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             sweep()
+            // Quick Look's clear copies of attached files (DocumentFileSection) go too.
+            AttachmentFiles.purgeOpenCopies()
         }
     }
 

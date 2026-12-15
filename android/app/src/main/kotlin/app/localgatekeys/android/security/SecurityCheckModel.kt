@@ -1,5 +1,6 @@
 package app.localgatekeys.android.security
 
+import app.localgatekeys.android.vault.TotpState
 import androidx.annotation.StringRes
 import app.localgatekeys.android.R
 import app.localgatekeys.android.i18n.Txt
@@ -114,6 +115,9 @@ data class SecurityState(
     val running: Boolean = false,
     val status: BreachStatus? = null,
 ) {
+    /** Contract 2026-12-01: the items waiting for Pro, left out of every check ("n items ... are not checked"). */
+    val notChecked: Int get() = items.count { it.locked }
+
     val score: Int? get() = health?.score
     val band: HealthBand get() = health?.band ?: HealthBand.NONE
 
@@ -280,14 +284,17 @@ class SecurityCheckModel(
         /** A login made from a 2FA QR code holds a placeholder password and is left out (the Mac's rule). */
         const val NEEDS_PASSWORD_TAG = "needs-password"
 
-        /** The logins the checks look at. The placeholder password is never sent to HIBP either. */
+        /**
+         * The logins the checks look at. The placeholder password is never sent to HIBP either, and neither is the
+         * password of an item waiting for Pro (contract 2026-12-01: its secrets are never read).
+         */
         fun healthLogins(items: List<VaultItem>): List<HealthLogin> =
-            items.filter { it.isLogin && NEEDS_PASSWORD_TAG !in it.tags }.map { item ->
+            items.filter { it.isLogin && !it.locked && NEEDS_PASSWORD_TAG !in it.tags }.map { item ->
                 HealthLogin(
                     id = item.id,
                     title = item.title,
                     password = item.record["password"].stringOrNull() ?: "",
-                    hasTotp = item.record["totp"].objectOrNull()?.get("secret").stringOrNull()?.isNotEmpty() == true,
+                    hasTotp = app.localgatekeys.core.totp.TotpLock.hasTotp(TotpState.setupOf(item.record)),
                     updatedAt = if (item.updatedAt > 0) item.updatedAt else null,
                     urls = UrlMatcher.entryUrls(item.record).map { it.url },
                 )

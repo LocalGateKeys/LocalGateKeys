@@ -2,7 +2,8 @@
 // every purchase and refund the webhooks see (App Store, Google Play, Paddle). Off unless the secret
 // SALES_NTFY_TOPIC is set (the topic name is the only thing guarding it, so it
 // is a secret); SALES_NTFY_SERVER overrides https://ntfy.sh. Best effort: a
-// failed alert never fails the webhook.
+// failed alert never fails the webhook. A push carries no customer identifier
+// (no order id, name or email); only the email copy to the owner may name the order.
 
 const ALERT_TIMEOUT_MS = 10000;
 
@@ -47,9 +48,16 @@ export function paddleSaleAlert(data) {
 }
 
 // `adjustment` is what parsePaddleAdjustment returns, for one that takes the whole payment back.
+// The ntfy push (`message`) carries no order id or other customer identifier: ntfy.sh is a
+// third party. Only the email to the owner (`emailMessage`) names the order.
 export function paddleRefundAlert(adjustment) {
   const what = adjustment.action === "chargeback" ? "charged back" : "refunded";
-  return { title: `LocalGateKeys Pro ${what}`, message: `Paddle: order ${adjustment.orderId} ${what}`, tags: "warning" };
+  return {
+    title: `LocalGateKeys Pro ${what}`,
+    message: `Paddle: a purchase was ${what}`,
+    emailMessage: `Paddle: order ${adjustment.orderId} ${what}`,
+    tags: "warning",
+  };
 }
 
 // Returns true once ntfy accepted the push (2xx). Retries once on a network error or non-2xx.
@@ -90,7 +98,7 @@ export function buildAlertMime(alert, to, date = new Date(), id = crypto.randomU
     "Content-Type: text/plain; charset=utf-8",
     "Content-Transfer-Encoding: 8bit",
     "",
-    String(alert.message),
+    String(alert.emailMessage ?? alert.message),
     "",
   ].join("\r\n");
 }

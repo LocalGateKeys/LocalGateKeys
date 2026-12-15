@@ -117,6 +117,24 @@ class PasskeyRecordTest {
     }
 
     @Test
+    fun new_payload_shortens_long_names_so_the_passkey_still_saves() {
+        // Code points, not UTF-16 units: a surrogate pair is never split.
+        val longSite = "🔑".repeat(300)
+        val longUser = "u".repeat(400)
+        val p = PasskeyRecord.newPayload(
+            "example.com", longSite, longUser, "d".repeat(300), "user-handle-1".toByteArray(), ByteArray(16) { 7 },
+            PasskeyKey.generate(), "2026-10-18",
+        )
+        val f = p.fields.obj().fields
+        assertEquals("🔑".repeat(256), f.getValue("rp_name").str())
+        assertEquals("u".repeat(256), f.getValue("user_name").str())
+        assertEquals("d".repeat(256), f.getValue("user_display_name").str())
+        assertEquals(512, p.title.codePointCount(0, p.title.length))
+        val record = item(p.fields, p.title)
+        assertContentEquals(canon(record), canon(Normalise.normalForm(Namespace.ITEM, record)))
+    }
+
+    @Test
     fun new_payload_fields_match_desktop_create_credential() {
         val f = payload("Example", "ada", " Example.COM ").fields.obj().fields
         assertEquals(str("example.com"), f["relying_party_id"])

@@ -111,10 +111,24 @@ enum ShareOutbox {
 @MainActor
 @Observable
 final class ShareInbox {
-    struct Pending: Equatable {
+    struct Pending: Equatable, Sendable {
         let id: String
         let sender: String
         let file: URL
+    }
+
+    /// What opening the pending package needs, read on the main actor before the key derivation.
+    private struct OpenInput: Sendable {
+        let pending: Pending
+        let data: [UInt8]
+        let words: String
+        let now: Int64
+        let opened: Set<String>
+        let revoked: Set<String>
+
+        func open() -> Result<Share.Opened, any Error> {
+            Result { try Share.open(data, code: words, now: now, opened: opened, revoked: revoked) }
+        }
     }
 
     enum SaveOutcome: Equatable { case saved, needsPro, failed }
@@ -177,8 +191,13 @@ final class ShareInbox {
         guard url.isFileURL, url.pathExtension.lowercased() == Share.fileExtension else { return false }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= Share.maxPackage, let data = try? Data(contentsOf: url) else {
+        // Read at most one byte past the limit, whatever size the file reports (or when it reports none).
+        let read: Data? = try? { () throws -> Data in
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            return try handle.read(upToCount: Share.maxPackage + 1) ?? Data()
+        }()
+        guard let data = read, data.count <= Share.maxPackage else {
             message = ShareText.notAShare; return true
         }
         let path = url.standardizedFileURL.path
@@ -217,6 +236,8 @@ final class ShareInbox {
             #endif
             if let old = pending, old.file != file { try? FileManager.default.removeItem(at: old.file) }
             pending = Pending(id: header.id, sender: header.sender, file: file)
+            // Delivering the same package again keeps its wrong-code count (kept on disk, so a relaunch keeps it too).
+            wrongCodes = storedWrongCodes()[header.id].map { Int(clamping: $0[0]) } ?? 0
         } catch {
             message = ShareText.cannotSave
         }
@@ -227,17 +248,43 @@ final class ShareInbox {
     /// Opens the pending package with `code` (six words, or a scanned `lgkshare-code:` QR).
     @discardableResult
     func open(code: String) -> Bool {
-        guard let pending else { return false }
+        guard let input = openInput(code) else { return false }
+        return finishOpen(input, input.open())
+    }
+
+    /// `open(code:)` with the Argon2id key derivation on a GCD thread (never the main actor or a cooperative
+    /// thread), so the UI stays responsive. A second call while one runs is ignored; a result for a package that was
+    /// rejected or replaced meanwhile is dropped.
+    @discardableResult
+    func openOffMain(code: String) async -> Bool {
+        guard !openInFlight, let input = openInput(code) else { return false }
+        openInFlight = true
+        defer { openInFlight = false }
+        let result: Result<Share.Opened, any Error> = await withCheckedContinuation { c in
+            DispatchQueue.global(qos: .userInitiated).async { c.resume(returning: input.open()) }
+        }
+        return finishOpen(input, result)
+    }
+
+    @ObservationIgnored private var openInFlight = false
+
+    private func openInput(_ code: String) -> OpenInput? {
+        guard let pending else { return nil }
         message = nil
         let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
         let words: String
         do {
             words = text.hasPrefix(Share.codeQRPrefix) ? try Share.code(fromQRText: text) : try Share.normalizeCode(text)
-        } catch { message = ShareText.enterCode; return false }
-        guard let data = try? Data(contentsOf: pending.file) else { discard(); message = ShareText.notAShare; return false }
+        } catch { message = ShareText.enterCode; return nil }
+        guard let data = try? Data(contentsOf: pending.file) else { discard(); message = ShareText.notAShare; return nil }
+        let revoked: Set<String> = DuressSession.shared.isOpen ? [] : revokedIDs()
+        return OpenInput(pending: pending, data: Array(data), words: words, now: clock.now, opened: openedIDs(), revoked: revoked)
+    }
+
+    private func finishOpen(_ input: OpenInput, _ result: Result<Share.Opened, any Error>) -> Bool {
+        guard let pending, pending == input.pending else { return false }   // rejected or replaced meanwhile
         do {
-            let revoked: Set<String> = DuressSession.shared.isOpen ? [] : revokedIDs()
-            let opened = try Share.open(Array(data), code: words, now: clock.now, opened: openedIDs(), revoked: revoked)
+            let opened = try result.get()
             recordOpened(opened.id)
             // A kind this device can't store is refused before any preview (the kind is inside the encryption).
             if (try? Share.vaultForm(opened.item, id: "00000000-0000-4000-8000-000000000000", now: clock.now)) == nil {
@@ -250,6 +297,7 @@ final class ShareInbox {
             switch e.reason {
             case "wrong-code":
                 wrongCodes += 1
+                recordWrongCodes(pending.id, count: wrongCodes)
                 // Burned: the same package delivered again is refused, so the count cannot be reset.
                 if wrongCodes >= Self.maxWrongCodes { recordOpened(pending.id); discard(); message = ShareText.threeWrong }
                 else { message = ShareText.wrongCode(left: Self.maxWrongCodes - wrongCodes) }
@@ -334,6 +382,25 @@ final class ShareInbox {
         guard let data = try? Data(contentsOf: openedFile),
               let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
         return Set(ids)
+    }
+
+    // MARK: wrong-code counts
+
+    /// Package id → [wrong codes, time of the first one]. An entry older than a package's lifetime is dropped: the
+    /// package has expired by then.
+    private var wrongCodesFile: URL { directory.appendingPathComponent("wrong-codes.json") }
+
+    private func storedWrongCodes() -> [String: [Int64]] {
+        let all = (try? JSONDecoder().decode([String: [Int64]].self, from: (try? Data(contentsOf: wrongCodesFile)) ?? Data())) ?? [:]
+        let cutoff = clock.now - Share.lifetime
+        return all.filter { $0.value.count == 2 && $0.value[1] >= cutoff }
+    }
+
+    private func recordWrongCodes(_ id: String, count: Int) {
+        var counts = storedWrongCodes()
+        counts[id] = [Int64(count), counts[id]?[1] ?? clock.now]
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(counts).write(to: wrongCodesFile, options: [.atomic])
     }
 
     private func recordOpened(_ id: String) {

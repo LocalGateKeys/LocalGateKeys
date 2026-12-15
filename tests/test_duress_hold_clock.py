@@ -73,7 +73,11 @@ def test_a_restart_lengthens_never_shortens(path, boot) -> None:
     assert duress.held_until(path, now=T0 + 2 * 3600) == T0 + 2 * 3600 + LENGTH - 600
     # Only the time since the restart counts, even once the wall clock is past "until".
     assert duress.held_until(path, now=T0 + LENGTH + 1) == T0 + LENGTH + 1 + LENGTH - 600
+    # Once the new boot's clock passes the old anchor (5000) only the time past it counts (it cannot be told
+    # from a Fast Startup boot that carried the tick count): the hold runs up to 5000 s longer, never shorter.
     boot[1] = LENGTH
+    assert duress.held_until(path, now=T0 + LENGTH + 1) == T0 + LENGTH + 1 + 5000
+    boot[1] = LENGTH + 5000
     assert duress.held_until(path, now=T0 + LENGTH + 1) is None
 
 
@@ -89,8 +93,22 @@ def test_another_boot_counts_no_more_than_the_wall_clock(path, boot) -> None:
     boot[0], boot[1] = "boot-2", 5000 + 60
     assert duress.held_until(path, now=T0 + 60) == T0 + LENGTH
     assert duress._monotonic_remaining(LENGTH, 5000, "boot-1", "boot-2", 5060, 60) == LENGTH - 60
-    # A genuine reboot long ago (uptime 2 h, wall says 3 h since the trip) counts the uptime.
-    assert duress._monotonic_remaining(LENGTH, 5000, "boot-1", "boot-2", 7200, 3 * 3600) == LENGTH - 7200
+    # A genuine reboot (uptime 2 h, already past the anchor) counts only the time past the anchor: the hold may
+    # run longer than needed, never shorter.
+    assert duress._monotonic_remaining(LENGTH, 5000, "boot-1", "boot-2", 7200, 3 * 3600) == LENGTH - 2200
+
+
+def test_fast_startup_boot_and_date_moved_forward_does_not_end_the_hold(path, boot) -> None:
+    """Scan 2026-11-19: up 3 days, then the hold; a Fast Startup boot (new boot id, tick count carried) and the
+    date moved past "until" must not end it within minutes."""
+    boot[1] = 3 * 24 * 3600
+    _trip(path)
+    boot[0], boot[1] = "boot-2", 3 * 24 * 3600 + 120  # two minutes really passed
+    later = T0 + 30 * 24 * 3600
+    assert duress.held_until(path, now=later) == later + LENGTH - 120
+    assert duress.release(path, now=later) is None
+    boot[1] += LENGTH - 120
+    assert duress.held_until(path, now=later) is None
 
 
 def test_deleting_the_hold_file_does_not_end_the_hold(path, boot, outside_marks_store) -> None:

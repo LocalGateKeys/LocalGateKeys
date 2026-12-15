@@ -402,10 +402,62 @@ class DuressVault(
             return out.toIntArray()
         }
 
-        private fun utf8(points: IntArray): ByteArray {
-            val sb = StringBuilder()
-            for (p in points) sb.appendCodePoint(p)
-            return sb.toString().toByteArray(Charsets.UTF_8)
+        /**
+         * The UTF-8 bytes of [points], written straight into the array (no String, which could not be wiped). Byte for
+         * byte what `String.toByteArray(UTF_8)` gave: a high surrogate followed by a low one is one character, any other
+         * surrogate becomes `?`, and a value outside 0..U+10FFFF throws.
+         */
+        internal fun utf8(points: IntArray): ByteArray {
+            for (p in points) require(p in 0..0x10FFFF) { "not a code point" }
+            var size = 0
+            walk(points) { cp -> size += utf8Length(cp) }
+            val out = ByteArray(size)
+            var i = 0
+            walk(points) { cp ->
+                when {
+                    cp in 0xD800..0xDFFF -> out[i++] = '?'.code.toByte()
+                    cp < 0x80 -> out[i++] = cp.toByte()
+                    cp < 0x800 -> {
+                        out[i++] = (0xC0 or (cp shr 6)).toByte()
+                        out[i++] = (0x80 or (cp and 0x3F)).toByte()
+                    }
+                    cp < 0x10000 -> {
+                        out[i++] = (0xE0 or (cp shr 12)).toByte()
+                        out[i++] = (0x80 or ((cp shr 6) and 0x3F)).toByte()
+                        out[i++] = (0x80 or (cp and 0x3F)).toByte()
+                    }
+                    else -> {
+                        out[i++] = (0xF0 or (cp shr 18)).toByte()
+                        out[i++] = (0x80 or ((cp shr 12) and 0x3F)).toByte()
+                        out[i++] = (0x80 or ((cp shr 6) and 0x3F)).toByte()
+                        out[i++] = (0x80 or (cp and 0x3F)).toByte()
+                    }
+                }
+            }
+            return out
+        }
+
+        /** The characters of [points] as a String would hold them: a high and a low surrogate in a row join. */
+        private inline fun walk(points: IntArray, each: (Int) -> Unit) {
+            var k = 0
+            while (k < points.size) {
+                val p = points[k]
+                val next = if (k + 1 < points.size) points[k + 1] else -1
+                if (p in 0xD800..0xDBFF && next in 0xDC00..0xDFFF) {
+                    each(0x10000 + ((p - 0xD800) shl 10) + (next - 0xDC00))
+                    k += 2
+                } else {
+                    each(p)
+                    k++
+                }
+            }
+        }
+
+        private fun utf8Length(cp: Int): Int = when {
+            cp < 0x80 || cp in 0xD800..0xDFFF -> 1
+            cp < 0x800 -> 2
+            cp < 0x10000 -> 3
+            else -> 4
         }
 
         /** Whether two passwords (UTF-8) are equal or one insertion, deletion or substitution apart. */

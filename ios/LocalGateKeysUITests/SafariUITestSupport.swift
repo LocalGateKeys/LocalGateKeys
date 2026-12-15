@@ -70,6 +70,8 @@ class SafariExtensionUITestCase: XCTestCase {
     /// Settings › Apps › Safari › Extensions › LocalGateKeys › Allow Extension.
     @MainActor
     func allowExtension() {
+        // Set by hand on a device whose Settings layout the walk below does not know (the iPad's split view).
+        if ProcessInfo.processInfo.environment["LGK_SETTINGS_DONE"] == "1" { return }
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.terminate()
         settings.launch()
@@ -117,10 +119,38 @@ class SafariExtensionUITestCase: XCTestCase {
         XCTAssertEqual(toggle.value as? String, "1", "the extension is allowed")
     }
 
+    /// Taps `e` at its centre through SpringBoard. On the iPad simulator Safari never reports idle while the in-page
+    /// prompt shows, so a plain tap first waits 60 s for it, and the prompt is gone by then.
+    @MainActor
+    func tapNow(_ e: XCUIElement) {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { e.tap(); return }
+        let f = e.frame
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+    }
+
+    /// The extension's item in the open Page Menu (iPhone) or Manage Extensions popover (iPad). On iPad the status
+    /// bar's "◀ LocalGateKeys" back link matches the same label: the item lower on screen is the menu's.
+    @MainActor
+    func extensionItem() -> XCUIElement {
+        let all = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'LocalGateKeys'"))
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return all.firstMatch }
+        _ = all.firstMatch.waitForExistence(timeout: 5)
+        // By index, newest first, checking each still exists (the menu redraws while it is read).
+        for i in stride(from: all.count - 1, through: 0, by: -1) {
+            let e = all.element(boundBy: i)
+            if e.exists, e.frame.minY > 60 { return e }
+        }
+        return all.firstMatch
+    }
+
     /// Safari's Page Menu, opened (the "≡" button of the compact bar).
     @MainActor
     func openPageMenu() {
-        let menu = element(safari, "label == 'Page Menu'")
+        // On iPad (Separate Tab Bar) the extensions sit behind the address bar's puzzle button, not in the Page Menu.
+        let menu = UIDevice.current.userInterfaceIdiom == .pad
+            ? element(safari, "label == 'Manage Extensions' OR label == 'Puzzle piece extension'")
+            : element(safari, "label == 'Page Menu'")
         if !menu.exists { dismissSafariFillPassword() }
         if !menu.exists, safari.keyboards.firstMatch.exists { element(safari, "label == 'Login lab'").tap() }
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "Safari's Page Menu button")
@@ -142,7 +172,7 @@ class SafariExtensionUITestCase: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 30), "the test page loaded: \(url)")
         guard grant else { reload(url); return }
         openPageMenu()
-        let ext = element(safari, "label == 'LocalGateKeys'")
+        let ext = extensionItem()
         XCTAssertTrue(ext.waitForExistence(timeout: 5), "LocalGateKeys in the Page Menu")
         ext.tap()
         let always = element(safari, "label BEGINSWITH 'Always Allow'")
@@ -182,10 +212,53 @@ class SafariExtensionUITestCase: XCTestCase {
         guard toggle().waitForExistence(timeout: 30) else { print("SF-NO-SWITCH", labels(safari)); return }
         guard on() == false else { return }
         print("SF-SAVING-WAS-OFF: turning saving back on for the site")
-        sleep(1)                                        // the sheet can still be settling
-        toggle().coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        tapPopupSwitch(toggle)
         for _ in 0..<10 where on() != true { usleep(500_000) }
         XCTAssertEqual(on(), true, "saving turned back on for the site")
+    }
+
+    /// Taps the toolbar popup's switch once its frame has settled inside the sheet. On iOS 27 the web view inside
+    /// a sheet opened again reports the switch's frame near the top of the screen for a moment (seen: y 174 while
+    /// it showed at y 650): a tap there lands on the dimmed page and closes the sheet. So: the same frame twice in
+    /// a row, below the sheet's Done button, else wait.
+    @MainActor
+    func tapPopupSwitch(_ find: () -> XCUIElement) {
+        let done = safari.buttons["Done"]
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let f = find().frame
+            let floor = UIDevice.current.userInterfaceIdiom == .pad ? 0 : (done.exists ? done.frame.maxY : safari.frame.height * 0.3)
+            if !f.isEmpty, f == last, f.minY > floor { break }
+            last = f
+            usleep(500_000)
+        }
+        let s = find()
+        let floor = UIDevice.current.userInterfaceIdiom == .pad ? 0 : (done.exists ? done.frame.maxY : safari.frame.height * 0.3)
+        print("SF-SWITCH-TAP frame=\(s.frame) done=\(done.exists ? done.frame : .null)")
+        if s.frame.minY > floor {
+            // The switch's element spans its row (a <label> around the input): its right end is the switch.
+            s.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            return
+        }
+        // Still reported above the sheet (seen on iOS 27 for a whole sheet's life): the row's text, when it is
+        // placed inside the sheet, gives the row's height; the switch sits at the sheet's right edge.
+        let rows = safari.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Offer to save logins on this site"))
+        let row = rows.allElementsBoundByIndex.first { $0.exists && $0.frame.minY > floor }
+        guard let row else {
+            // Every frame in the sheet stale (seen for a whole sheet's life on iOS 27): the switch's place measured
+            // from the sheet's Done button, which is reported right (iPhone 17, iOS 27: Done mid-y 452, switch 659).
+            print("SF-SWITCH-NO-ROW-IN-SHEET: by Done offset")
+            if done.exists {
+                safari.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: safari.frame.width - 50, dy: done.frame.midY + 207)).tap()
+            } else {
+                s.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            }
+            return
+        }
+        print("SF-SWITCH-TAP-BY-ROW row=\(row.frame)")
+        safari.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: safari.frame.width - 50, dy: row.frame.midY)).tap()
     }
 
     /// Loads the page afresh, so the content script starts on a clean page with its form. iOS 27's Safari has no

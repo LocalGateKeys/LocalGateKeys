@@ -12,19 +12,22 @@ import time
 import webbrowser
 from typing import Any
 
+from .. import waiting_items
 from ..access_policy import enforced_policy
-from ..api.result import ApiError
+from ..api.result import ApiError, totp_locked_extra
 from ..collections import display_name
 from ..i18n import t
 from ..item_schema import validate_bookmark_url, web_page_address
 from ..session_guard import StaleSession
 from ..shell.overview_model import age_text
 from ..totp import TotpError, generate_totp
+from ..totp_lock import TotpLocked, has_totp, is_sealed, locked_state
 from ..travel import hidden_id_set, visible_collections
 from ..vault import FactorMismatch, FactorRequired, InvalidMasterPassword, VaultError
 from .catalog import _summary_title, kind_label
 from .presentation import safe_typed_fields
 from .setting_links import clipboard_result
+from .ui_port import confirm_action
 
 ROUTINE_REAUTH_GRACE_SECONDS = 120
 REVEAL_SECONDS = 30
@@ -35,6 +38,30 @@ OPEN_WEBSITE_TEXT = ("secrets.thisOpensTheSelectedUrl")
 def _format_code(code: str) -> str:
     half = len(code) // 2
     return f"{code[:half]} {code[half:]}"
+
+
+def _locked_extra(session: Any, config: Any) -> dict[str, Any] | None:
+    """The shared collection whose 2FA lock holds a sealed ``config`` that cannot be opened now."""
+    finder = getattr(session, "totp_locked_collection", None)
+    cid = finder(config) if finder is not None else None
+    if not cid:
+        return None
+    return {"collection_id": cid, "collection_name": str(session.totp_collection_name(cid))}
+
+
+def opened_config(session: Any, config: dict[str, Any]) -> dict[str, Any]:
+    """``config`` with its plain secret: a sealed one is opened with the unlocked 2FA key (spec section 4);
+    ``ApiError("totp_locked")`` while 2FA is locked. Clears ``config`` when it hands back an opened copy."""
+    if not is_sealed(config):
+        return config
+    try:
+        return session.totp_plain(config)
+    except TotpLocked as exc:
+        raise ApiError("totp_locked", t("totpLock.err.locked"), extra=totp_locked_extra(exc)) from None
+    except VaultError:
+        raise ApiError("invalid_totp", t("secrets.invalidSetupKey")) from None
+    finally:
+        config.clear()
 
 
 def live_code(config: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +85,42 @@ def refuse_travel_hidden(session: Any, item_id: Any) -> None:
     entry kept from before travel mode was turned on), like list and search leave it out (contract 2.3)."""
     if str(item_id) in hidden_id_set(session):
         raise ApiError("not_found", t("travel.hiddenItem"))
+
+
+def refuse_waiting(session: Any, item_id: Any) -> None:
+    """Item endpoints that read a secret, edit, share or fill refuse an item waiting for Pro (``item_locked``).
+
+    The primitives refuse it too (``ItemLocked``); this gives the page the same answer before any prompt."""
+    if waiting_items.is_waiting(session, item_id):
+        raise ApiError("item_locked", t("locked.itemWaits"))
+
+
+def waiting_detail(session: Any, summary: Any, title: str, subtitle: str) -> dict[str, Any]:
+    """The detail of an item waiting for Pro: metadata only (title, kind, website or app, username visible but not
+    copyable, tags, favourite), the banner and the actions it allows (L4: use a free place or get Pro, export, delete).
+    """
+    kind = str(summary.kind)
+    scope = summary.scope if isinstance(getattr(summary, "scope", None), dict) else {}
+    origin = str(scope.get("origin") or "") if kind == "web" else ""
+    target = web_page_address(scope) if kind == "web" else str(scope.get("exe_path") or "")
+    places = waiting_items.free_places(session)
+    can_use = waiting_items.may_use_free_place(session, summary.id)
+    actions = ["use_free_place" if can_use else "get_pro", "export", "trash"]
+    if can_use:
+        actions.insert(1, "get_pro")
+    return {
+        "kind": kind, "title": title, "subtitle": subtitle, "locked": True,
+        "username": str(getattr(summary, "username", "") or ""), "target": target, "origin": origin or None,
+        "tags": [str(tag) for tag in getattr(summary, "tags", ()) or ()],
+        "favorite": bool(getattr(summary, "favorite", False)), "fields": [], "has_password": False,
+        "has_totp": False, "notes": None,
+        "waiting": {"banner": t("locked.detailBanner"), "free_places": places or 0,
+                    "limit": int(getattr(session, "item_limit", 0) or 0), "can_use": can_use,
+                    "free_line": t("importWorkflow.freeSlotsLeft", count=places or 0) if can_use else "",
+                    "no_place": "" if can_use else t("locked.noFreePlace",
+                                                     limit=int(getattr(session, "item_limit", 0) or 0))},
+        "actions": actions,
+    }
 
 
 def _copy_once_used(controller: Any) -> set[str]:
@@ -100,6 +163,7 @@ class SecretService:
         if ref.get("source") != "credential":
             raise ApiError("not_login", t("secrets.selectALoginBeforeCopying"))
         refuse_travel_hidden(session, ref["id"])
+        refuse_waiting(session, ref["id"])
         detail = session.credential_detail(ref["id"])
         if detail is None:
             raise ApiError("not_found", t("share.thisItemNoLongerExists"))
@@ -194,6 +258,8 @@ class SecretService:
             raise ApiError("not_found", t("share.thisItemNoLongerExists"))
         title = _summary_title(summary) or "Untitled"
         subtitle = self._subtitle(session, summary)
+        if getattr(summary, "locked", False):
+            return waiting_detail(session, summary, title, subtitle)
         tags = [str(t) for t in getattr(summary, "tags", ()) or ()]
         if ref["source"] == "typed":
             item = session.item_service.get_item(ref["id"]) or {}
@@ -205,13 +271,15 @@ class SecretService:
         try:
             policy = enforced_policy(detail)
             strict = bool(policy.get("require_master_password"))
-            scope = detail.get("scope") if isinstance(detail.get("scope"), dict) else {}
+            scope_raw = detail.get("scope")
+            scope: dict[str, Any] = scope_raw if isinstance(scope_raw, dict) else {}
             kind = str(detail.get("kind", "web"))
             origin = str(scope.get("origin") or "") if kind == "web" else ""
             target = web_page_address(scope) if kind == "web" else str(scope.get("exe_path") or "")
             return {
                 "kind": kind, "title": title, "subtitle": subtitle, "username": str(detail.get("username") or ""),
-                "has_password": True, "has_totp": isinstance(detail.get("totp"), dict) and bool(detail["totp"].get("secret")),
+                "has_password": True, "has_totp": has_totp(detail.get("totp")),
+                "totp_locked": locked_state(session, detail.get("totp")),
                 "strict": strict, "notes": None if strict else str(detail.get("notes") or ""),
                 "tags": tags, "target": target, "origin": origin or None,
                 "favorite": bool(detail.get("favorite")),
@@ -234,7 +302,7 @@ class SecretService:
                 pass
         updated = int(getattr(summary, "updated_at", 0) or 0)
         if updated:
-            parts.append(f"updated {age_text(max(0.0, time.time() - updated))}")
+            parts.append(t("detail.updatedAgo", age=age_text(max(0.0, time.time() - updated))))
         return " · ".join(parts)
 
     # --------------------------------------------------------------- reveal
@@ -242,9 +310,12 @@ class SecretService:
         session, lease = self._session_and_lease()
         detail = self._credential(session, ref)
         revision = detail["revision"]
-        strict = bool(enforced_policy(detail).get("require_master_password"))
+        rules = enforced_policy(detail)
+        strict = bool(rules.get("require_master_password"))
         detail.clear()
-        self.reauthenticate(t("secrets.confirmToRevealThisPassword"), lease, allow_hello=not strict)
+        # "copy once" after its one copy: showing the password needs the master password, like copying again.
+        once_used = rules.get("copy_once") is True and ref["id"] in _copy_once_used(self._controller)
+        self.reauthenticate(t("secrets.confirmToRevealThisPassword"), lease, allow_hello=not (strict or once_used))
         self._require(lease)
         try:
             password = session.credential_secret(ref["id"], expected_revision=revision)
@@ -298,12 +369,25 @@ class SecretService:
         return config, strict
 
     def _totp_rules(self, session: Any, ref: dict[str, Any]) -> tuple[dict[str, Any] | None, bool, bool]:
+        if ref.get("source") == "typed":
+            # An app login holds its 2FA key in its payload; it has no access rules of its own.
+            refuse_travel_hidden(session, ref["id"])
+            refuse_waiting(session, ref["id"])
+            item = session.item_service.get_item(ref["id"], include_protected=True)
+            if item is None:
+                raise ApiError("not_found", t("share.thisItemNoLongerExists"))
+            payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+            try:
+                totp = payload.get("totp") if item.get("kind") == "app_login" else None
+                return (dict(totp) if has_totp(totp) else None), False, False
+            finally:
+                payload.clear()
         detail = self._credential(session, ref)
         try:
             totp = detail.get("totp")
             rules = enforced_policy(detail)
             strict = bool(rules.get("require_master_password"))
-            return ((dict(totp) if isinstance(totp, dict) and totp.get("secret") else None), strict,
+            return ((dict(totp) if has_totp(totp) else None), strict,
                     rules.get("copy_once") is True)
         finally:
             detail.clear()
@@ -316,20 +400,26 @@ class SecretService:
         if strict:
             config.clear()
             raise ApiError("strict", t("detailPane.hiddenClick"))
-        return live_code(config)
+        return live_code(opened_config(session, config))
 
     def _copy_totp(self, ref: dict[str, Any]) -> dict[str, Any]:
         session, lease = self._session_and_lease()
-        if ref.get("source") != "credential":
+        if ref.get("source") not in ("credential", "typed"):
             raise ApiError("not_login", t("secrets.selectALoginBeforeCopying2"))
         config, strict, once = self._totp_rules(session, ref)
         if config is None:
             raise ApiError("no_totp", t("secrets.thisLoginHasNoTwo"))
+        if is_sealed(config) and not session.totp_can_open(config):
+            # Locked: no code and no copy-once or re-auth prompt spent on it (spec section 4).
+            extra = _locked_extra(session, config)
+            config.clear()
+            raise ApiError("totp_locked", t("totpLock.err.locked"), extra=extra)
         try:
             if once and ref["id"] in _copy_once_used(self._controller):
                 self._copy_once_gate(ref, True, lease)
             elif strict:
                 self.reauthenticate(t("loginExtras.openSensitiveCredential"), lease, allow_hello=False)
+            config = opened_config(session, config)
             try:
                 code, remaining = generate_totp(config["secret"], digits=int(config.get("digits", 6)),
                                                 period=int(config.get("period", 30)),
@@ -346,6 +436,12 @@ class SecretService:
     def set_favorite(self, ref: dict[str, Any], value: bool) -> dict[str, Any]:
         session, lease = self._session_and_lease()
         self._require(lease)
+        self._favorite_one(session, ref, value)
+        return {"message": t("secrets.addedToFavorites") if value else t("secrets.removedFromFavorites")}
+
+    @staticmethod
+    def _favorite_one(session: Any, ref: dict[str, Any], value: bool) -> None:
+        refuse_travel_hidden(session, ref["id"])
         try:
             if ref["source"] == "typed":
                 session.item_service.set_metadata(ref["id"], favorite=bool(value))
@@ -353,18 +449,24 @@ class SecretService:
                 session.set_favorite(ref["id"], bool(value))
         except VaultError as exc:
             raise ApiError("vault_error", str(exc)) from None
-        return {"message": t("secrets.addedToFavorites") if value else t("secrets.removedFromFavorites")}
 
     def trash(self, ref: dict[str, Any]) -> dict[str, Any]:
         session, lease = self._session_and_lease()
+        refuse_travel_hidden(session, ref["id"])  # before its title is shown in the confirm
         summary = next((s for s in session.item_service.all_metadata_summaries() if str(s.id) == ref["id"]), None)
         if summary is None:
             raise ApiError("not_found", t("share.thisItemNoLongerExists"))
         name = _summary_title(summary) or t("secrets.thisItem")
-        if not self._port.confirm(t("secrets.moveToTrash"),
-                                  t("secrets.moveToTheTrashYou", name=name)):
+        if not confirm_action(self._port, t("secrets.moveToTrash"), t("secrets.moveToTheTrashYou", name=name), confirm_label=t("confirm.delete"), cancel_label=t("confirm.keep"), danger=False):
             raise ApiError("cancelled", t("error.cancelled"))
         self._require(lease)
+        self._trash_one(session, ref)
+        self._controller.touch()
+        return {"message": t("secrets.movedToTrash", name=name), "undo": {"ids": [str(ref["id"])]}}
+
+    @staticmethod
+    def _trash_one(session: Any, ref: dict[str, Any]) -> None:
+        refuse_travel_hidden(session, ref["id"])
         try:
             if ref["source"] == "typed":
                 session.item_service.delete_item(ref["id"])
@@ -372,14 +474,75 @@ class SecretService:
                 session.delete(ref["id"])
         except VaultError as exc:
             raise ApiError("vault_error", str(exc)) from None
+
+    # --------------------------------------------------------- bulk actions
+    def _bulk(self, refs: list[dict[str, Any]], one: Any) -> list[dict[str, Any]]:
+        """Run ``one(session, ref)`` for every ref inside one vault transaction: one save for the whole batch.
+
+        A refusal for one item (an ApiError: gone, read-only, hidden) is reported for that item and the others
+        go on. Any other failure, or a failed save, rolls the whole batch back and raises.
+        """
+        session, lease = self._session_and_lease()
+        self._require(lease)
+        results: list[dict[str, Any]] = []
+        with session.transaction():
+            for ref in refs:
+                try:
+                    one(session, ref)
+                except ApiError as exc:
+                    results.append({"id": ref["id"], "ok": False, "code": exc.code, "error": exc.message})
+                else:
+                    results.append({"id": ref["id"], "ok": True})
+        if any(row["ok"] for row in results):
+            self._controller.touch()
+        return results
+
+    def bulk_favorite(self, refs: list[dict[str, Any]], value: bool) -> dict[str, Any]:
+        results = self._bulk(refs, lambda session, ref: self._favorite_one(session, ref, value))
+        return {"results": results, "done": sum(1 for row in results if row["ok"])}
+
+    def bulk_trash(self, refs: list[dict[str, Any]]) -> dict[str, Any]:
+        session, _lease = self._session_and_lease()
+        live = {str(s.id) for s in session.item_service.all_metadata_summaries()}
+        count = len(refs)
+        if not confirm_action(self._port, t("bulk.deleteTitle", count=count, number=str(count)),
+                              t("bulk.deleteText"), confirm_label=t("confirm.delete"),
+                              cancel_label=t("confirm.keep"), danger=False):
+            raise ApiError("cancelled", t("error.cancelled"))
+
+        def one(session: Any, ref: dict[str, Any]) -> None:
+            if ref["id"] not in live:
+                raise ApiError("not_found", t("share.thisItemNoLongerExists"))
+            self._trash_one(session, ref)
+
+        results = self._bulk(refs, one)
+        ids = [row["id"] for row in results if row["ok"]]
+        return {"results": results, "done": len(ids), "undo": {"ids": ids} if ids else None}
+
+    def use_free_place(self, ref: dict[str, Any]) -> dict[str, Any]:
+        """"Use this item": a waiting item takes a free place (with the 2FA conversion an import into one does)."""
+        session, lease = self._session_and_lease()
+        refuse_travel_hidden(session, ref["id"])
+        self._require(lease)
+        if not waiting_items.is_waiting(session, ref["id"]):
+            raise ApiError("not_found", t("share.thisItemNoLongerExists"))
+        try:
+            result = waiting_items.use_free_place(session, ref["id"])
+        except waiting_items.NoFreePlace as exc:
+            raise ApiError("no_free_place", str(exc)) from None
+        except VaultError as exc:
+            raise ApiError("vault_error", str(exc)) from None
         self._controller.touch()
-        return {"message": t("secrets.movedToTrash", name=name), "undo": {"ids": [str(ref["id"])]}}
+        message = t("locked.useThisItemDone", name=result["name"] or t("secrets.thisItem"))
+        notes = [t("importWorkflow.twoFactorKeysKeptHidden", count=1)] if result["converted"] else []
+        return {"message": message, "notes": notes}
 
     def open_website(self, ref: dict[str, Any]) -> dict[str, Any]:
         session, lease = self._session_and_lease()
         detail = self._credential(session, ref)
         try:
-            scope = detail.get("scope") if isinstance(detail.get("scope"), dict) else {}
+            scope_raw = detail.get("scope")
+            scope: dict[str, Any] = scope_raw if isinstance(scope_raw, dict) else {}
             origin = web_page_address(scope)
         finally:
             detail.clear()

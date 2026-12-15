@@ -5,9 +5,26 @@ import LGKCore
 final class MemoryWatchStore: WatchSecretStoring, @unchecked Sendable {
     var codes: [WatchCode] = []
     var removed = 0
-    func load() -> [WatchCode] { codes }
-    func save(_ codes: [WatchCode]) throws { self.codes = codes }
-    func removeAll() { codes = []; removed += 1 }
+    var pending = false
+    var failNextApply = false
+    var failBeforeMarker = false
+    func load() -> [WatchCode] { pending ? [] : codes }
+    func apply(_ message: WatchMessage) throws {
+        if failBeforeMarker {
+            failBeforeMarker = false
+            codes = [] // models the Keychain store's best-effort deletion when its first marker write fails
+            throw NSError(domain: "MemoryWatchStore", code: 2)
+        }
+        pending = true
+        if failNextApply { failNextApply = false; throw NSError(domain: "MemoryWatchStore", code: 1) }
+        switch message {
+        case .forget: codes = []; removed += 1
+        case .replace(let next): codes = next
+        }
+        pending = false
+    }
+    func requiresRefresh() -> Bool { pending }
+    func removeAll() { try? apply(.forget) }
 }
 
 /// Counts complication reloads (main actor, so the reload closure may capture it).
@@ -51,6 +68,16 @@ final class WatchCodesTests: XCTestCase {
 
     func message(_ m: WatchMessage, sequence: Int64? = nil) throws -> [String: Any] { try m.userInfo(sequence: sequence) }
 
+    func test_legacy_watch_keychain_group_uses_the_old_app_default_group() {
+        XCTAssertEqual(
+            KeychainWatchStore.legacyApplicationAccessGroup(
+                codesGroup: "D8636PBGZ6.app.localgatekeys.watchcodes",
+                bundleIdentifier: "app.localgatekeys.app.watchkitapp"),
+            "D8636PBGZ6.app.localgatekeys.app.watchkitapp")
+        XCTAssertNil(KeychainWatchStore.legacyApplicationAccessGroup(codesGroup: nil,
+                                                                      bundleIdentifier: "app.localgatekeys.app.watchkitapp"))
+    }
+
     /// Review fix: a code update still in transit that lands after Forget on lock must not bring the codes back,
     /// and the order survives a relaunch (it is kept in defaults).
     func test_update_older_than_the_last_forget_is_ignored() throws {
@@ -69,6 +96,65 @@ final class WatchCodesTests: XCTestCase {
         XCTAssertTrue(store.codes.isEmpty, "a repeat of the forget's order is ignored too")
         relaunched.received(try message(.replace([a]), sequence: 13))   // pinned again after the unlock
         XCTAssertEqual(store.codes.map(\.id), ["a"])
+    }
+
+    func test_failed_keychain_replace_hides_old_codes_and_requests_reconciliation() throws {
+        let store = MemoryWatchStore(), suite = defaults()
+        var refreshRequests = 0
+        let list = WatchCodesList(store: store, defaults: suite, reloadComplications: {},
+                                  requestFreshPublish: { refreshRequests += 1 })
+        let a = WatchCode(id: "a", title: "GitHub", secret: rfc["SHA1"]!)
+        let b = WatchCode(id: "b", title: "Mail", secret: rfc["SHA1"]!)
+        list.received(try message(.replace([a]), sequence: 10))
+        store.failNextApply = true
+
+        list.received(try message(.replace([b]), sequence: 11))
+        XCTAssertTrue(list.codes.isEmpty)
+        XCTAssertTrue(store.load().isEmpty, "a pending marker hides the previous item from app and complication reads")
+        XCTAssertEqual(store.codes.map(\.id), ["a"], "failed writes do not destructively clear the old Keychain item")
+        XCTAssertEqual(refreshRequests, 1)
+        XCTAssertEqual((suite.object(forKey: WatchCodesList.lastSequenceKey) as? NSNumber)?.int64Value, 11,
+                       "the failed send order is still persisted so older pins cannot be replayed")
+
+        list.received(try message(.replace([a]), sequence: 10))
+        XCTAssertTrue(store.load().isEmpty)
+        store.failNextApply = true
+        list.received(try message(.replace([a]), sequence: 12))
+        XCTAssertEqual(refreshRequests, 1, "a failed phone resend does not immediately create a request loop")
+        list.reload()
+        XCTAssertEqual(refreshRequests, 2, "an explicit foreground reload retries reconciliation")
+
+        list.received(try message(.forget, sequence: 13))
+        XCTAssertFalse(store.requiresRefresh(), "a newer Forget clears the pending marker")
+        XCTAssertTrue(store.codes.isEmpty)
+        list.received(try message(.replace([b]), sequence: 12))
+        XCTAssertTrue(store.codes.isEmpty, "an older pin update cannot undo the newer Forget")
+        list.received(try message(.replace([b]), sequence: 14))
+        XCTAssertEqual(store.codes.map(\.id), ["b"], "a later fresh publish recovers storage")
+    }
+
+    func test_failed_pending_marker_deletes_old_codes_and_retries_without_a_loop() throws {
+        let store = MemoryWatchStore(), suite = defaults()
+        var refreshRequests = 0
+        let list = WatchCodesList(store: store, defaults: suite, reloadComplications: {},
+                                  requestFreshPublish: { refreshRequests += 1 })
+        let a = WatchCode(id: "a", title: "GitHub", secret: rfc["SHA1"]!)
+        let b = WatchCode(id: "b", title: "Mail", secret: rfc["SHA1"]!)
+        list.received(try message(.replace([a]), sequence: 10))
+
+        store.failBeforeMarker = true
+        list.received(try message(.replace([b]), sequence: 11))
+        XCTAssertTrue(store.codes.isEmpty, "if the pending marker cannot be made, the old copy is deleted")
+        XCTAssertEqual(refreshRequests, 1, "a failed apply still asks the phone to reconcile")
+
+        store.failBeforeMarker = true
+        list.received(try message(.replace([b]), sequence: 12))
+        XCTAssertEqual(refreshRequests, 1, "a failed resend does not immediately enqueue another request")
+        list.reload()
+        XCTAssertEqual(refreshRequests, 2, "foreground reload can retry after Keychain recovery")
+
+        list.received(try message(.replace([b]), sequence: 13))
+        XCTAssertEqual(store.codes.map(\.id), ["b"])
     }
 
     /// Fix round 2: after the iPhone's order went back (reinstall, new phone), its forget still clears the watch,

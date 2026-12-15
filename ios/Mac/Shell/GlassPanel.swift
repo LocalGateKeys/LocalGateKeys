@@ -28,7 +28,12 @@ struct ShellPanel<Content: View>: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(theme.panel, in: shape)
-            .background(VisualEffectBlur(material: scheme == .dark ? .hudWindow : .underWindowBackground).clipShape(shape))
+            // No blur behind a solid panel (Reduce Transparency or Increase Contrast).
+            .background {
+                if !theme.solid {
+                    VisualEffectBlur(material: scheme == .dark ? .hudWindow : .underWindowBackground).clipShape(shape)
+                }
+            }
             .overlay(alignment: .top) {
                 // Inner highlight: a 1 pt line just inside the top edge.
                 Rectangle().fill(theme.panelHighlight).frame(height: 1)

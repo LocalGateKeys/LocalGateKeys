@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from .item_schema import (
     CARD_FILL_TOKENS,
@@ -125,7 +125,7 @@ def selected_identity_values(identity: Mapping[str, Any], fields: Any) -> dict[s
     for field in selected:
         if field not in values:
             raise IdentityReleaseError("The selected identity field is no longer available")
-        result[field] = values[field]
+        result[field] = cast(str, values[field])  # only template_id may be None; it is never selectable
     return result
 
 
@@ -237,7 +237,7 @@ class IdentityReleaseManager:
     # them for the autocomplete-token versions; everything else (binding,
     # TTL, consumption, fail-closed errors) is shared.
     _normalize = staticmethod(normalize_selected_fields)
-    _select = staticmethod(selected_identity_values)
+    _select: staticmethod[[Mapping[str, Any], Any], dict[str, str]] = staticmethod(selected_identity_values)
     # Approvals are tagged with the kind of item they release and checked on use.
     kind = "identity"
 

@@ -20,6 +20,7 @@ import app.localgatekeys.core.lan.LanEndpoint
 import app.localgatekeys.core.lan.LanExchange
 import app.localgatekeys.core.lan.LanPublish
 import app.localgatekeys.core.lan.LanPeerNotAnswering
+import app.localgatekeys.core.lan.LanRemovalSession
 import app.localgatekeys.core.lan.LanSyncException
 import app.localgatekeys.core.lan.LanTransport
 import app.localgatekeys.core.lan.LanTransportException
@@ -169,19 +170,21 @@ class SocketEnroller(private val dialer: LanDialer) {
  * (Ruling 17: connect plus every send and read, desktop `DEFAULT_SOCKET_TIMEOUT = 5.0`); an enrollment dial, once
  * connected, gives its request and reply [enrollReplyMs] (Ruling 17 amended, desktop `ENROLL_REPLY_SECONDS`). [bind] runs on the
  * unconnected channel (the app binds it to the Wi-Fi network, [WifiNetworkBinder]); [route] turns the endpoint into the
- * socket address (tests send every dial to a loopback responder).
+ * socket address (tests send every dial to a loopback responder). [nanoTime] is the monotonic clock every deadline is
+ * read from (`System.nanoTime` in the app; tests move it to reach a deadline without waiting for it).
  */
 class ChannelLanDialer internal constructor(
     val timeoutMs: Int,
     val enrollReplyMs: Int,
     private val bind: (SocketChannel, InetAddress) -> Unit,
+    private val nanoTime: () -> Long = System::nanoTime,
     private val route: (LanEndpoint) -> InetSocketAddress,
 ) : LanDialer {
     constructor(
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
         enrollReplyMs: Int = DEFAULT_ENROLL_REPLY_MS,
         bind: (SocketChannel, InetAddress) -> Unit = { _, _ -> },
-    ) : this(timeoutMs, enrollReplyMs, bind, ::literal)
+    ) : this(timeoutMs, enrollReplyMs, bind, System::nanoTime, ::literal)
 
     override fun dial(endpoint: LanEndpoint, forEnrollment: Boolean): LanSocket {
         if (!LanAddress.isLan(endpoint.host) || endpoint.port !in 1..65535) throw LanSocketException("not a LAN address")
@@ -202,7 +205,7 @@ class ChannelLanDialer internal constructor(
             channel.configureBlocking(false)
             val sel = Selector.open().also { selector = it }
             val key = channel.register(sel, 0)
-            val socket = ChannelLanSocket(channel, sel, key, System.nanoTime() + timeoutMs * 1_000_000L)
+            val socket = ChannelLanSocket(channel, sel, key, nanoTime() + timeoutMs * 1_000_000L, nanoTime)
             val done = try {
                 channel.connect(address)
             } catch (e: IOException) {
@@ -249,12 +252,13 @@ internal class ChannelLanSocket(
     private val channel: SocketChannel,
     private val selector: Selector,
     private val key: SelectionKey,
-    /** The connection's one deadline (System.nanoTime): connect and all I/O end by then. */
+    /** The connection's one deadline ([nanoTime]): connect and all I/O end by then. */
     @Volatile private var deadline: Long,
+    private val nanoTime: () -> Long = System::nanoTime,
 ) : LanSocket {
     /** Enrollment once connected: the exchange gets at least [ms] from now (Swift max(deadline, now + ioTimeout)). */
     fun extendDeadline(ms: Int) {
-        deadline = maxOf(deadline, System.nanoTime() + ms * 1_000_000L)
+        deadline = maxOf(deadline, nanoTime() + ms * 1_000_000L)
     }
 
     /** Waits for [op] until the deadline. Closes the socket and throws on interrupt or timeout. */
@@ -265,7 +269,7 @@ internal class ChannelLanSocket(
                 close()
                 throw cancelled()
             }
-            val left = deadline - System.nanoTime()
+            val left = deadline - nanoTime()
             if (left <= 0) {
                 close()
                 throw LanSocketException(timeoutMessage, LanFailure.TIMED_OUT)
@@ -379,7 +383,7 @@ class SocketLanTransport(
         localStates: List<ItemState>,
         ownCounter: Long,
         onMoved: (LanEndpoint) -> Unit,
-    ): List<ItemState> = exchangeWitnessing(peer, identity, groupKey, localStates, ownCounter, null, false, onMoved).states
+    ): List<ItemState> = exchangeWitnessing(peer, identity, groupKey, localStates, ownCounter, null, false, null, onMoved).states
 
     /** [exchangeViewsFindingHost] with rollback witnesses ([LanClient.exchange]). */
     override fun exchangeWitnessing(
@@ -390,11 +394,12 @@ class SocketLanTransport(
         ownCounter: Long,
         publish: LanPublish?,
         askFeatures: Boolean,
+        removal: LanRemovalSession?,
         onMoved: (LanEndpoint) -> Unit,
     ): LanExchange {
         val client = LanClient(identity, groupKey, counters, random, clock)
         try {
-            return client.exchange(peer, localStates, ownCounter, PairedLanConnector(peer, dialer), publish, askFeatures)
+            return client.exchange(peer, localStates, ownCounter, PairedLanConnector(peer, dialer), publish, askFeatures, removal)
         } catch (e: LanPeerNotAnswering) {
             val b = browser ?: throw e
             if (Thread.currentThread().isInterrupted) throw cancelledError()
@@ -411,7 +416,7 @@ class SocketLanTransport(
                 if (Thread.currentThread().isInterrupted) throw cancelledError()
                 val moved = peer.copy(endpoint = candidate)
                 try {
-                    val result = client.exchange(moved, localStates, ownCounter, PairedLanConnector(moved, dialer), publish, askFeatures)
+                    val result = client.exchange(moved, localStates, ownCounter, PairedLanConnector(moved, dialer), publish, askFeatures, removal)
                     onMoved(candidate)
                     return result
                 } catch (x: LanPeerNotAnswering) {
@@ -443,6 +448,9 @@ class SocketLanTransport(
 
     override fun probeHeir(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey): Boolean? =
         LanClient(identity, groupKey, counters, random, clock).probeHeir(peer, PairedLanConnector(peer, dialer))
+
+    override fun exchangeName(name: String, peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey): String? =
+        LanClient(identity, groupKey, counters, random, clock).exchangeName(name, peer, PairedLanConnector(peer, dialer))
 
     override fun enroll(endpoint: LanEndpoint, request: ByteArray, onConnected: () -> Unit): ByteArray =
         SocketEnroller(dialer).enroll(endpoint, request, onConnected = onConnected)

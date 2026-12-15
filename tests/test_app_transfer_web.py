@@ -147,6 +147,42 @@ def test_the_password_is_not_kept(env):
     handle = service.choose("export")["handle"]
     service.preview("export", handle, TRANSFER, SCOPE, "skip", False)
     assert TRANSFER not in repr(service.__dict__)
+    assert not _holds_secret(service, TRANSFER)
+
+
+def _holds_secret(root, secret: str) -> bool:
+    """Walk every attribute, container and nested object reachable from root, text and bytes alike."""
+    import types
+
+    needle = secret.encode("utf-8")
+    seen: set[int] = set()
+    stack = [root]
+    while stack:
+        obj = stack.pop()
+        if id(obj) in seen or isinstance(obj, (types.ModuleType, type, types.FunctionType,
+                                               types.BuiltinFunctionType)):
+            continue
+        seen.add(id(obj))
+        if isinstance(obj, str):
+            if secret in obj:
+                return True
+        elif isinstance(obj, (bytes, bytearray, memoryview)):
+            if needle in bytes(obj):
+                return True
+        elif isinstance(obj, dict):
+            stack.extend(obj.keys())
+            stack.extend(obj.values())
+        elif isinstance(obj, (list, tuple, set, frozenset)):
+            stack.extend(obj)
+        else:
+            if isinstance(obj, types.MethodType):
+                stack.append(obj.__self__)
+                continue
+            stack.extend(getattr(obj, "__dict__", {}).values())
+            for name in getattr(type(obj), "__slots__", ()):
+                if isinstance(name, str) and hasattr(obj, name):
+                    stack.append(getattr(obj, name))
+    return False
 
 
 def test_a_confirmation_typo_needs_a_new_export_path(env):

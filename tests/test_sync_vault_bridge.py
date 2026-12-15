@@ -1273,6 +1273,8 @@ def test_license_conflict_copy_is_dropped_silently(tmp_path: Path, lease: FakeLe
     assert "sync_licenses" not in b._payload
     assert _file(b) == before
     assert dict(view) == {}
+    # and the apply published nothing new: the view taken after it is still empty
+    assert dict(local_view(b, lease, device_id=B, now=NOW)) == {}
 
 
 def test_no_license_is_published_while_a_removal_is_pending(tmp_path: Path, lease: FakeLease, signer,
@@ -1310,7 +1312,9 @@ def test_check_remote_state_predicts_what_apply_refuses(tmp_path: Path, lease: F
     # the engine form of a conflict copy: a top-level id, record.id still the original
     engine_copy = ItemState("copy-1", good.vv, False, None, {**good.item, "id": "copy-1"})
     assert check_remote_state(engine_copy) == "bad-remote"
-    newer = ItemState(note_id, good.vv, False, None, {**good.item, "schema": 2})
+    # An item state takes schema 2 since custom fields on every kind (2026-11-18); 3 is newer.
+    assert check_remote_state(ItemState(note_id, good.vv, False, None, {**good.item, "schema": 2})) is None
+    newer = ItemState(note_id, good.vv, False, None, {**good.item, "schema": 3})
     assert check_remote_state(newer) == "update-needed"
     broken = copy.deepcopy(good.item)
     broken["record"]["kind"] = "no-such-kind"

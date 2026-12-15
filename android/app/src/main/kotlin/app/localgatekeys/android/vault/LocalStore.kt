@@ -4,6 +4,7 @@ import android.util.Log
 import app.localgatekeys.android.pro.ItemLimit
 import app.localgatekeys.android.pro.LicenseKeys
 import app.localgatekeys.android.settings.AppSettings
+import app.localgatekeys.core.engine.FieldMerge
 import app.localgatekeys.core.json.CanonicalJson
 import app.localgatekeys.core.json.Dialect
 import app.localgatekeys.core.json.JsonException
@@ -22,6 +23,7 @@ import app.localgatekeys.core.records.SyncMeta
 import app.localgatekeys.core.sync.ItemStore
 import app.localgatekeys.core.sync.StoreChange
 import app.localgatekeys.core.sync.StoreSnapshot
+import app.localgatekeys.core.sync.SyncBases
 import app.localgatekeys.core.sync.SyncGroupState
 import java.io.File
 import java.io.FileOutputStream
@@ -92,6 +94,9 @@ class LocalStore private constructor(
     /** Test seam: called after the new generation is renamed into place, before `CURRENT` is written. */
     internal var beforeCurrentWrite: (() -> Unit)? = null
 
+    /** Test seam: Unix seconds for the sync base store's capture ([SyncBases.capture], `at` of its entries). */
+    internal var clock: () -> Long = { System.currentTimeMillis() / 1000 }
+
     /**
      * Called after every durable commit (an edit or a sync run), outside the store lock, with nothing from the
      * snapshot: the pinned-codes widget re-reads the store and prunes its pins. Best effort: a failure is ignored.
@@ -126,6 +131,7 @@ class LocalStore private constructor(
         check(!Thread.holdsLock(lock)) { "close() inside a store operation" }
         synchronized(lock) {
             closed = true
+            cached = null; cachedFiles = null
             key.fill(0)
         }
     }
@@ -181,12 +187,55 @@ class LocalStore private constructor(
      * (I/O, authentication, corrupt data) throws: tampering or damage is reported, never silently rolled back,
      * and [commit] refuses to run on top of it.
      */
+    /**
+     * The last snapshot read or written, by revision (under [lock]). Every reader of the open vault (the list, the
+     * trash, the fill index, sync, Pro...) gets this one immutable snapshot instead of decrypting and parsing its own
+     * copy: a 20,000-item vault is about 60 MB as a JSON tree, and a few copies at once ran the app out of memory.
+     * Dropped on [close]. A new store instance (every unlock) reads the files again.
+     */
+    private var cached: StoreSnapshot? = null
+
+    /** The cached generation's files as read (name, size, time): a change on disk (damage, tampering) reads again. */
+    private var cachedFiles: List<Triple<String, Long, Long>>? = null
+
+    private fun generationFiles(rev: Long): List<Triple<String, Long, Long>> =
+        (generationDir(rev).listFiles() ?: emptyArray()).map { Triple(it.name, it.length(), it.lastModified()) }.sortedBy { it.first }
+
     private fun visibleSnapshot(current: Long): StoreSnapshot {
-        if (stateExists(current)) return read(current)
+        cached?.let { if (it.revision == current && cachedFiles == generationFiles(current)) return it }
+        cached = null; cachedFiles = null
+        if (stateExists(current)) {
+            val files = generationFiles(current)
+            return read(current).also { if (it.revision == current && files == generationFiles(current)) { cached = it; cachedFiles = files } }
+        }
         for (rev in generations().filter { it < current }.sortedDescending()) {
-            if (stateExists(rev)) return read(rev)
+            if (stateExists(rev)) {
+                // Never silent: the person is told the vault opened at an older save (an interrupted write, or the
+                // newest generation's state file removed), so a rolled-back change can be checked and made again.
+                return read(rev).also {
+                    if (olderGenerationOf != current) {
+                        olderGenerationOf = current
+                        olderGenerationShown = true
+                    }
+                }
+            }
         }
         throw LocalStoreException(LocalStoreException.Kind.CORRUPT, "no generation at or below $current")
+    }
+
+    /** Set when a read fell back to an older generation; [takeOlderGenerationNotice] reports it once (under [lock]). */
+    private var olderGenerationShown = false
+
+    /** The `CURRENT` revision whose fallback was already noted: every later read of it falls back the same way. */
+    private var olderGenerationOf = 0L
+
+    /**
+     * True once after a read showed an older generation than `CURRENT` names (its `state.blob` was missing): the app
+     * then tells the person that the vault opened at an earlier save. Later calls return false until a read falls
+     * back below another `CURRENT`.
+     */
+    fun takeOlderGenerationNotice(): Boolean = synchronized(lock) {
+        olderGenerationShown.also { olderGenerationShown = false }
     }
 
     /** Absent only when the file system says so; any other stat failure counts as present so [read] reports it. */
@@ -200,9 +249,12 @@ class LocalStore private constructor(
         var before: Map<String, JsonValue> = emptyMap()
         val committed = synchronized(lock) {
             checkOpen()
-            withFileLock { write(change) }.also {
-                before = replacedRecords
+            try {
+                withFileLock { write(change) }.also { before = replacedRecords }
+            } finally {
+                // Never kept past this commit: a refused one (stale, I/O) left the whole previous vault here.
                 replacedRecords = emptyMap()
+                cached = null; cachedFiles = null // the next load reads the new generation (and is shared again)
             }
         }
         publishLimitHint(committed)
@@ -234,6 +286,43 @@ class LocalStore private constructor(
         }
         // The collections migration marker (sub-plan 07) is set by the migration commit only and kept by every other.
         val migrated = change.collectionsMigrated ?: (seen?.collectionsMigrated ?: false)
+        // The sync base store (field merge, contract 2026-12-01): R1/R2 at every commit, then pruning. Only an
+        // optimisation: a failure drops the store (today's merge), never the commit. With the feature off, none is kept.
+        val bases = if (!FieldMerge.ENABLED) null else try {
+            val start = when (val b = change.bases) {
+                StoreChange.Bases.Keep -> seen?.bases
+                is StoreChange.Bases.Replace -> b.value
+            }
+            SyncBases.capture(seen?.records ?: emptyMap(), seen?.meta ?: emptyMap(), change.records, change.meta, start, clock())
+        } catch (e: Exception) {
+            Log.w("LocalStore", "sync bases dropped: " + e.javaClass.simpleName)
+            null
+        }
+        val rawSiblings = try {
+            val start = when (val s = change.siblings) {
+                StoreChange.Siblings.Keep -> seen?.siblings
+                is StoreChange.Siblings.Replace -> s.value
+            }
+            app.localgatekeys.core.sync.SyncSiblings.capture(start, change.records, change.meta, clock())
+        } catch (e: Exception) {
+            Log.w("LocalStore", "sync siblings dropped: " + e.javaClass.simpleName)
+            null
+        }
+        val rawShareSiblings = try {
+            val scoped = change.shareSiblings ?: app.localgatekeys.core.sync.SyncSiblings.unchangedShares(
+                seen?.shareSiblings ?: emptyMap(), seen?.records ?: emptyMap(), change.records, clock(),
+            )
+            if (scoped.isEmpty()) scoped else {
+                val joined = app.localgatekeys.core.sync.ShareGroups.records(StoreSnapshot(shares = shares)).keys
+                scoped.filterKeys { it in joined }
+            }
+        } catch (e: Exception) {
+            Log.w("LocalStore", "share siblings dropped: " + e.javaClass.simpleName)
+            emptyMap()
+        }
+        val (siblings, shareSiblings) = app.localgatekeys.core.sync.SyncSiblings.boundedStores(
+            rawSiblings, rawShareSiblings, clock(),
+        )
         val rev = current + 1
         val tmp = File(directory, "tmp-${UUID.randomUUID()}")
         val gen = generationDir(rev)
@@ -276,6 +365,11 @@ class LocalStore private constructor(
             if (shares != null) fields["shares"] = shares
             // Written only once set, so a store that never migrated keeps its old shape.
             if (migrated) fields["collections_migrated"] = JsonValue.Bool(true)
+            // Written only when there are some. Device-local: never part of any view, backup or export. An older build
+            // ignores the key (and drops it at its next commit).
+            if (bases != null) fields["sync_bases"] = bases
+            if (siblings != null) fields["sync_siblings"] = siblings
+            if (shareSiblings.isNotEmpty()) fields["share_sync_siblings"] = JsonValue.Obj(shareSiblings)
             val state = JsonValue.Obj(fields)
             step = "write state.blob"
             writeFileSynced(File(tmp, "state.blob"), seal(CanonicalJson.encode(state, Dialect.UTF8), STATE_AAD + "$rev"))
@@ -298,14 +392,22 @@ class LocalStore private constructor(
             abandon()
             throw LocalStoreException(LocalStoreException.Kind.IO, "encode")
         } catch (e: IOException) {
-            abandon()
-            throw LocalStoreException(LocalStoreException.Kind.IO, step)
+            if (!currentPublished) {
+                abandon()
+                throw LocalStoreException(LocalStoreException.Kind.IO, step)
+            }
+            // Only the directory sync after the rename failed: CURRENT already names the new generation, so the
+            // commit stands (reporting a failure would make the caller retry or undo a write that took place).
+            Log.w("LocalStore", "directory sync after publish failed: " + e.javaClass.simpleName)
         } catch (e: RuntimeException) {
-            abandon()
-            throw LocalStoreException(LocalStoreException.Kind.IO, step)
+            if (!currentPublished) {
+                abandon()
+                throw LocalStoreException(LocalStoreException.Kind.IO, step)
+            }
+            Log.w("LocalStore", "directory sync after publish failed: " + e.javaClass.simpleName)
         }
         prune(rev - 1, rev)
-        return StoreSnapshot(change.records, change.meta, change.sync, rev, shares, migrated)
+        return StoreSnapshot(change.records, change.meta, change.sync, rev, shares, migrated, bases, siblings, shareSiblings)
     }
 
     /**
@@ -389,11 +491,19 @@ class LocalStore private constructor(
             }
             // Share groups (sub-plan 07) stay raw here: `ShareGroups.records` decodes them strictly and fails closed.
             val shares = o["shares"]
+            // The sync base store stays raw too: `SyncBases.load` reads it fail-soft (a damaged one only means no base).
+            val bases = o["sync_bases"]
+            val siblings = o["sync_siblings"]
+            val (boundedSiblings, boundedShares) = app.localgatekeys.core.sync.SyncSiblings.boundedStores(
+                siblings, (o["share_sync_siblings"] as? JsonValue.Obj)?.fields ?: emptyMap(), clock(),
+            )
             return StoreSnapshot(
                 records, meta.mapValues { decodeMeta(it.value) },
                 if (sync == JsonValue.Null) null else decodeSync(sync), rev,
                 if (shares == JsonValue.Null) null else shares,
                 o["collections_migrated"] == JsonValue.Bool(true),
+                if (bases == JsonValue.Null) null else bases,
+                boundedSiblings, boundedShares,
             )
         } catch (e: JsonException) {
             throw corrupt("json")
@@ -638,10 +748,25 @@ class LocalStore private constructor(
                 if (s.unackedMembers.isNotEmpty()) o["unacked_members"] = JsonValue.Arr(s.unackedMembers.map { JsonValue.Str(it) })
                 // Personal collections (sub-plan 07): Wi-Fi peers that read collection states, written when not empty.
                 if (s.collectionPeers.isNotEmpty()) o["collection_peers"] = JsonValue.Arr(s.collectionPeers.map { JsonValue.Str(it) })
+                // Custom item icons (contract 2026-11-30): Wi-Fi peers that read icon states, written when not empty.
+                if (s.iconPeers.isNotEmpty()) o["icon_peers"] = JsonValue.Arr(s.iconPeers.map { JsonValue.Str(it) })
                 // Wi-Fi peers that read the emergency access plan (sub-plan 08, desktop `heir_peers`): only when not empty.
                 if (s.heirPeers.isNotEmpty()) o["heir_peers"] = JsonValue.Arr(s.heirPeers.map { JsonValue.Str(it) })
                 // Devices paired with this phone as the Wi-Fi host (the Mac's `lan_peers`): only when not empty.
                 if (s.lanPeers.isNotEmpty()) o["lan_peers"] = JsonValue.Arr(s.lanPeers.map { it.json })
+                // Removal v2 (2026-11-26): accepted removal records, peers that take the key over Wi-Fi, and the
+                // seen epoch of the QR-paired host. Only when not empty; older states read them as empty.
+                if (s.removals.isNotEmpty()) o["removals"] = JsonValue.Arr(s.removals.map { JsonValue.Str(it) })
+                if (s.rekeyPeers.isNotEmpty()) o["rekey_peers"] = JsonValue.Arr(s.rekeyPeers.map { JsonValue.Str(it) })
+                if (s.pairedSeenEpochs.isNotEmpty()) o["paired_seen_epochs"] = ints(s.pairedSeenEpochs.toSortedMap())
+                // Removal fix wave (2026-11-26, desktop `record_signers`, `rotation_note`, `note_bound`,
+                // `cloud_lag_since`): pinned record signers, the held rotation note and its binding, the cloud-lag time.
+                if (s.recordSigners.isNotEmpty()) {
+                    o["record_signers"] = JsonValue.Obj(s.recordSigners.toSortedMap().mapValues { JsonValue.Str(it.value) })
+                }
+                s.rotationNote?.let { o["rotation_note"] = b64(it) }
+                if (s.noteBound) o["note_bound"] = JsonValue.Bool(true)
+                if (s.cloudLagSince != 0L) o["cloud_lag_since"] = JsonValue.Int(s.cloudLagSince)
             },
         )
 
@@ -711,7 +836,72 @@ class LocalStore private constructor(
                 collectionPeers = witnessPeers(f, "collection_peers"),
                 heirPeers = witnessPeers(f, "heir_peers"),
                 lanPeers = lanPeers(f),
+                removals = removals(f),
+                rekeyPeers = witnessPeers(f, "rekey_peers"),
+                pairedSeenEpochs = pairedSeenEpochs(f),
+                recordSigners = recordSigners(f),
+                rotationNote = rotationNote(f),
+                noteBound = if (f.o.containsKey("note_bound")) f.bool("note_bound") else false,
+                cloudLagSince = optWitnessInt(f, "cloud_lag_since"),
+                iconPeers = iconPeers(f),
             )
+        }
+
+        /**
+         * Wi-Fi peers that read icon states (absent in older states). Read tolerantly: a malformed list only means the
+         * peers are asked again ([app.localgatekeys.core.lan.LanRemoval.featuresDue]), never an unreadable store.
+         */
+        private fun iconPeers(f: Fields): List<String> = try {
+            witnessPeers(f, "icon_peers")
+        } catch (e: Exception) {
+            emptyList()
+        }
+
+        /**
+         * Pinned record signers (absent in older states): at most [RemovalRecords.MAX_RECORD_SIGNERS] valid ids, each a
+         * strict standard base64 32-byte key (desktop `record_signers`).
+         */
+        private fun recordSigners(f: Fields): Map<String, String> {
+            val k = "record_signers"
+            if (!f.o.containsKey(k)) return emptyMap()
+            val m = f.dict(k).mapValues { (it.value as? JsonValue.Str)?.v ?: throw corrupt(k) }
+            if (m.size > app.localgatekeys.core.sync.RemovalRecords.MAX_RECORD_SIGNERS) throw corrupt(k)
+            for ((d, key) in m) {
+                val raw = try {
+                    Base64Std.decodeStrict(key)
+                } catch (e: Base64Exception) {
+                    throw corrupt(k)
+                }
+                if (!Identifier.isValid(d) || raw.size != 32) throw corrupt(k)
+            }
+            return m.toSortedMap()
+        }
+
+        /** The held rotation note (absent or null: none): strict base64 of 1..[RotationNote.MAX_NOTE_BYTES] bytes. */
+        private fun rotationNote(f: Fields): ByteArray? {
+            val k = "rotation_note"
+            if (!f.o.containsKey(k) || f.o[k] == JsonValue.Null) return null
+            val raw = f.bytes(k)
+            if (raw.isEmpty() || raw.size > app.localgatekeys.core.sync.RotationNote.MAX_NOTE_BYTES) throw corrupt(k)
+            return raw
+        }
+
+        /** Accepted removal records (absent in older states): at most [RemovalRecords.MAX_RECORDS] base64 strings. */
+        private fun removals(f: Fields): List<String> {
+            if (!f.o.containsKey("removals")) return emptyList()
+            val items = (f.o["removals"] as? JsonValue.Arr)?.items ?: throw corrupt("removals")
+            val records = items.map { (it as? JsonValue.Str)?.v ?: throw corrupt("removals") }
+            if (records.size > app.localgatekeys.core.sync.RemovalRecords.MAX_RECORDS) throw corrupt("removals")
+            return records
+        }
+
+        /** Seen epochs of QR-paired hosts (absent in older states): at most 16 valid ids, each epoch 1..2**53-1. */
+        private fun pairedSeenEpochs(f: Fields): Map<String, Long> {
+            val k = "paired_seen_epochs"
+            if (!f.o.containsKey(k)) return emptyMap()
+            val m = f.ints(k)
+            if (m.size > 16 || m.any { (d, e) -> !Identifier.isValid(d) || e !in 1..MAX_INT53 }) throw corrupt(k)
+            return m.toSortedMap()
         }
 
         /** Pinned Wi-Fi peers of a phone host (absent in older states): at most [LanPeers.MAX_PEERS], unique ids. */

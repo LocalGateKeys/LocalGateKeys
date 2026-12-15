@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Browsers without native third-party autofill run in compatibility mode; Chrome uses its own setting
-     ("Autofill using another service"). urlBarResourceId lets the system read the page's domain. -->
+     ("Autofill using another service"). No urlBarResourceId is set: the page's domain is read from each field's
+     web domain in the view structure. -->
 <autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:supportsInlineSuggestions="true">
     <compatibility-package android:name="com.android.chrome" android:maxLongVersionCode="711900039" />

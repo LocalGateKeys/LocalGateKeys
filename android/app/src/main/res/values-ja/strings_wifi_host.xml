@@ -18,7 +18,6 @@
     <string name="sync_host_confirm">%1$sが参加を希望しています。コード %2$s が表示されている場合のみ「承認」を選んでください。</string>
     <string name="sync_host_adding">%1$sを追加しています…</string>
     <string name="sync_host_adding_button">追加中…</string>
-    <string name="sync_host_paired_key">ペアリング済み: %1$s(キー %2$s)。%3$s</string>
     <string name="sync_host_paired_plain">ペアリング済み: %1$s。%2$s</string>
     <string name="sync_host_paired_title">ペアリングしました: %1$s</string>
     <string name="sync_host_declines_in">%1$d秒後に自動で拒否されます。</string>
@@ -36,13 +35,12 @@
     <string name="sync_host_paired_heading">ペアリング済みのデバイス</string>
     <string name="sync_host_no_peers">ペアリング済みのデバイスはまだありません。</string>
     <string name="sync_host_remove">削除…</string>
-    <string name="sync_host_toggle">このスマートフォンでWi-Fi同期をホストする</string>
+    <string name="sync_host_toggle">ほかのデバイスがWi-Fi経由でこのスマートフォンと同期できるようにする</string>
     <string name="sync_host_intro">同じWi-Fi上の他のデバイスは、このスマートフォンでLocalGateKeysが開いていてロック解除されている間、このスマートフォンとペアリングして同期できます。</string>
     <string name="sync_host_listens">このスマートフォンは %1$s で待ち受けています。</string>
     <string name="sync_host_free">無料プランでは、このスマートフォンはペアリングコードの表示中と「今すぐ同期」の後2分間だけ待ち受けます。</string>
     <string name="sync_host_no_wifi">Wi-Fi同期をホストするには、このスマートフォンをWi-Fiに接続してください。</string>
     <string name="sync_host_pair_hint">両方のデバイスが同じWi-Fiに接続している必要があります。</string>
     <string name="sync_host_this_phone">このスマートフォン</string>
-    <string name="sync_host_remove_confirm">%1$s をWi-Fi同期から削除しますか？このスマートフォンとの同期は止まりますが、すでにあるデータは残ります。</string>
     <string name="sync_host_could_not_listen">このスマートフォンでWi-Fi同期を開始できませんでした。ネットワークを確認して、もう一度お試しください。</string>
 </resources>

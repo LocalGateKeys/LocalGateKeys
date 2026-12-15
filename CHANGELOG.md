@@ -10,6 +10,256 @@ In the source since 0.4.11. Windows 0.4.12 was sent to Microsoft Store certifica
 browser extension 0.4.12 is on Edge Add-ons and Firefox Add-ons (Chrome Web Store: in review). The Mac app 1.3 is
 on the Mac App Store (2026-11-14). The Android app is not on Google Play yet.
 
+### Browser extension: buttons on the right fields, and sign-in pages built with React forms (2026-12-07)
+- **Fill works on sign-in forms that submit through script** (for example Paddle). Their form action is a
+  `javascript:` placeholder, which was treated as "another origin" and refused. An action that provably does nothing
+  (React's placeholder, `javascript:void(0)`) now counts as staying on the page; any other `javascript:` action is
+  still refused.
+- **No button on cart quantity boxes and other numeric boxes.** A `type="tel"` box counted as a phone field. It now
+  needs to read as one: quantity, PIN, code and postcode boxes, short boxes and boxes holding a short number get none.
+- **Split 2FA boxes get one button.** Boxes are recognised with or without `maxlength`, in any input type, and when
+  they sit in two groups of three. A 6 to 8 box group has one code button on its first box; other sizes have none,
+  and the boxes never get a sign-in or identity button.
+- **Email-first sign-in pages** get the sign-in button on the email or user name field without
+  `autocomplete="username"`, when it is the only text field on a sign-in page or in a form whose button says sign in.
+  A hidden password field no longer removes it, and the field no longer carries an identity button as well.
+- **The user name goes into the right field.** Fill used the first text field of the form, or of the whole page when
+  the sign-in has no form, which could be a search box. It now uses the field marked as user name, else the closest
+  text field before the password, and never a search box, a code box or a read-only or disabled field.
+- **After a fill the caret is in the password field**, so Enter signs in.
+- **Forms that post to another host of the same site fill** (`www.example.com` to `auth.example.com`). Allowed over
+  https only, on the default port, and only inside the page's registrable domain from the packaged public suffix
+  list, so `alice.github.io` never reaches `bob.github.io`. The form's target, every submit button and the page's
+  base URL are checked as before. Automatic sign-in still needs a form that posts to the page's own origin. The
+  extension asks its background for the domain at the first field focus or fill, never on page load, and the app is
+  not involved.
+
+### Dismissing "older copy of its vault" now sticks on Windows (2026-12-05)
+- **Windows:** after **Dismiss** on "… is now using an older copy of its vault", the warning came back at the next
+  sync until the app was locked. Dismiss now also clears the value kept in memory for the unlocked session.
+
+### Lock 2FA codes with a separate password (2026-12-02)
+- **All platforms:** a new, optional setting (off by default) under Settings › Locking: "Lock 2FA codes with a
+  separate password". When on, every saved 2FA setup key is encrypted with a second password of its own, so someone
+  who learns your master password still cannot get your 2FA codes. Codes show "2FA locked" with an Unlock button.
+- **Unlock time:** choose how long codes stay unlocked: 30 seconds, 1 minute, 5 minutes (default), 1 hour or until
+  the vault locks. "Lock 2FA now" locks them at once. Each device keeps its own choice.
+- **Works everywhere:** locked codes sync, back up and restore as they are, and every device can unlock them with
+  the same 2FA password. The browser extension asks you to unlock in the app before it fills a code. Exports and
+  shares leave locked codes out and say so.
+- **Recovery code:** turning the lock on shows a one-time recovery code. If you forget the 2FA password, "Use
+  recovery code" sets a new one. You can make a new recovery code at any time while codes are unlocked. Only if
+  the code is lost too does "Remove the locked 2FA keys" start you over.
+- **Shared collections:** your own web logins stay locked even in a shared collection. The owner of a shared
+  collection can lock its 2FA codes with a password of their own and give it to the people they share with,
+  who unlock the codes on their own devices.
+- Update LocalGateKeys on all your devices (and ask the people you share with to update) before turning a lock
+  on: older versions do not show locked logins until they are updated.
+
+### Items wait for Pro instead of being left out on import (2026-12-01)
+- **All platforms:** importing a file on the free plan now keeps the whole file. Items past the free places are
+  imported too and "wait for Pro": they are listed blurred with a "Pro required" label and stay in your vault, and you
+  can delete or export them, but not show, copy, fill or edit them. The import review says how many items will be
+  ready to use and how many will wait. Restoring a phone backup and the switching report work the same way.
+- **Pro:** buying Pro unlocks every waiting item at once, with no second import. An item you already had is never made
+  to wait, and losing Pro later locks nothing again.
+- **Free plan:** if you delete an item you use, "Use this item" on a waiting item takes the free place (on Windows,
+  Android, iPhone, iPad and Mac). A waiting item is not offered by AutoFill, the browser extension or the other ways
+  of filling.
+
+### Sync combines edits to different details of one item (2026-12-01)
+- **All platforms:** if you change the password of an item on one device and its notes on another, sync now combines
+  both changes into one item instead of making a "(sync conflict)" copy. If the same detail was changed on both
+  devices you still get one copy to look at. The Sync page says how many items were combined since you unlocked.
+- **Privacy:** to tell which device changed what, each device keeps earlier values of synced items for up to 90 days.
+  They stay on that device, encrypted inside the vault, and are never synced.
+- **Limits:** Android does not combine edits in shared collections. iPhone, iPad and Mac do not combine desktop-app
+  logins, documents, items in collections or items in a share you can only read. A sync group with a device on an
+  older version can still get a conflict copy, so update all your devices.
+
+### Recently generated passwords (2026-12-01)
+- **Windows, Android, iPhone, iPad and Mac:** the password generator lists the passwords you copied or used from it in
+  the last 30 days (up to 20), so a generated password is not lost if you close the window before saving the login.
+  Each row is hidden until you choose Show, and has Copy and Delete, plus Clear all. A password leaves the list once
+  it is saved in a login. The list stays on this device: it is not synced and not in exports.
+- **Browser extension:** passwords made by the in-page Generate menu or the popup are added to the same list in the
+  app, and the popup offers to save one as a login for the site you made it on. If the app is locked or does not
+  answer, the extension keeps up to 5 for 30 minutes in memory only.
+
+### Smaller changes (2026-12-01)
+- **Windows and Android:** moving, starring or deleting many selected items now saves the vault once, not once per
+  item. Moving 300 items to a collection took 2 to 3 seconds in tests (about 19 seconds before on Windows). On Windows
+  a bulk Delete now asks once.
+- **Windows:** the overview on the Home screen can be hidden with the arrow at its right end; it shows one line of
+  numbers instead, and your choice is kept.
+- **Browser extension:** when the app is locked, the popup has an Unlock button that only unlocks the app: nothing is
+  filled or copied. It needs the new app version; with an older app the popup keeps its old "Unlock and fill login"
+  button. A generated password copied from the popup is now cleared from the clipboard by the app, even after the popup
+  closes.
+- **Android tablets:** from 840 dp wide the vault shows the list and the open item side by side, half and half, with
+  exactly three 2FA code cards at a time (swipe for the rest). **iPad:** the codes row in the list also shows three
+  codes at a time.
+
+### Custom item icons (2026-11-30)
+- **All platforms:** every item can have its own icon. Open an item and click or tap its icon (Windows and Mac also
+  have More › Change icon), then choose a picture of your own, one of the built-in brand logos, or a symbol; "Use
+  automatic icon" goes back. A picture is shrunk to a small PNG and saved inside the vault; up to 300 items can have
+  a picture.
+- **Sync:** the icon follows the item to your other devices over Wi-Fi and the cloud folder, once both devices have
+  this version. A device on an older version keeps syncing as before and simply shows the automatic icon. Deleting
+  an item clears its custom icon. Icons are not part of phone backups or of collections shared with other people.
+
+### Device names (2026-11-27)
+- **Windows and Android:** Settings and the Sync page have "Device name", the name your other devices show for this
+  one. A new setup uses the PC's name (Windows) or the phone's model (Android); devices already in sync keep "Windows
+  PC" / "Android phone" until you set a name. A new name reaches the other devices on the next Wi-Fi or cloud-folder sync.
+- **All platforms:** Rename on another device's row gives it a name only this device shows, so two PCs both called
+  "Windows PC" can be told apart, also in "Do you still have it?" when you remove one. It is never synced or sent.
+- **Windows shared collections:** with no name typed, other people now see your Device name, else "Windows PC"
+  (before, a blank name showed as "Unnamed device"). The computer's own name is never shown to them.
+
+### Website icons on Android (2026-11-26)
+- **Android:** Settings › Privacy has "Show website icons", off by default, as on the iPhone and the PC. When it is on,
+  each saved site's own icon shows next to its login, bookmark or passkey instead of the built-in logo. Each download
+  asks only that site's address and tells the site you have an account there; nothing from the vault is sent. Strict
+  offline mode blocks new downloads. Icons are saved sealed inside the open vault (one download per site a month), and
+  turning the setting off deletes them.
+
+### Chrome, Edge and Firefox on the Mac (2026-11-22)
+- **Mac:** the browser extension for Chrome, Edge and Firefox now works with the Mac app: it fills logins, 2-step
+  codes, identities, cards and passkeys, and saves new logins, as it does with the Windows app. Devices & connections
+  has a new Browser extension section: the state of each browser, Repair connection, the "Allow Chrome, Edge and
+  Firefox" switch (on by default) and links to get the extension.
+- **Browser extension:** on a Mac it no longer points to Safari unless the Mac app is not installed. A new readable
+  message for an extension copy the app does not accept, with the repair steps.
+
+### Wi-Fi sync: one exchange at a time per pair of devices (2026-11-21)
+- **All platforms:** two devices that started a Wi-Fi sync with each other at the same moment could show "… is now
+  using an older copy of its vault" although nothing was restored. Each pair of devices now syncs one direction at a
+  time; the other run waits for the next scheduled sync. An older build may show "The other device refused to sync"
+  once when this happens.
+
+### Device names over Wi-Fi sync (2026-11-21)
+- **All platforms:** a device that joined by scanning a pairing code now shows its host by name instead of
+  "Device 26bb8b7d…". Each Wi-Fi sync sends the device's own name inside the encrypted session, so devices paired
+  earlier get the name on their next sync and a renamed device shows its new name. A sync with an older build works
+  as before (it keeps showing the id). `docs/formats/LAN_SYNC_V3.md` section 5.
+- **Windows:** the PC now gives its computer name when it pairs over Wi-Fi and in sync (like the Mac), instead of
+  "Windows PC".
+
+### Fixes from the simulator and emulator checks (2026-11-21)
+- **iPhone:** the editor now shows "Changed on another device" when an item changed by sync is saved, so a synced
+  edit is no longer overwritten without a question. Conflicts that arrive over Wi-Fi sync show "Review them". The
+  "Your master password is set" notice shows after setup. After a failed Face ID the app offers "Use Master Password".
+  A vault with 20,000 items no longer crashes at launch, and a file with more than 20,000 records says so.
+- **iPad:** the Wi-Fi sync texts say "iPad", not "phone".
+- **Mac:** the window opens after unlock when the backup folder is on a network share that is offline. Recently
+  deleted fits a narrow window. "2FA code added to 2 logins." no longer repeats "added".
+- **Android:** backups with large documents are written and restored without running out of memory, and a 20,000-item
+  vault uses far less memory. "Choose the folder again…" asks for the new sync password, old sync errors clear after a
+  good sync, "Turn on" Autofill no longer locks the app with auto-lock set to Immediately, the empty-title error shows
+  at the top of the editor, and a Bitwarden CSV is labelled "Bitwarden CSV".
+- **Android:** at a large font size the 2FA codes on the vault card stay on one line.
+- **iPhone:** the AutoFill setup page says to choose LocalGateKeys under Set Up Codes In, so 2FA setup links open in
+  LocalGateKeys and not in Apple's Passwords app.
+- **German:** every text now uses "Sie".
+- **App login:** the iPhone and Mac label is "App package name".
+
+### Google Authenticator exports read correctly again (2026-11-20)
+- **Windows, iPhone and Mac:** a Google Authenticator "Transfer accounts" QR code was refused as "Malformed migration
+  data". The export's version, part count and part number were read from the wrong fields. A real export now adds its
+  accounts.
+
+### Android restores its own backup; the extension offers the Mac app on a Mac (2026-11-20)
+- **Android: restoring a backup made on this phone adds what is missing** instead of saying "nothing to restore", as on
+  iPhone and Mac. Items deleted since the backup come back; items on the phone are never changed or deleted. JVM tests
+  only, not run on the emulator yet.
+- **Browser extension on a Mac:** the welcome page and the popup offer "Get the Mac app" (Mac App Store) and say that
+  on a Mac LocalGateKeys fills in Safari with its own extension, instead of offering the Windows app.
+
+### Android and iPhone: a master password opens the app (2026-11-18)
+- **A master password is now required to open the app.** Before, the phone could open with only the fingerprint, Face ID
+  or the phone's own lock. Now you create a master password for this phone and use it to unlock. It is the same word
+  everywhere ("Master password"; the old "app password" is gone), and the setup screen has no on/off switch.
+- **Existing users are asked once.** After you unlock the old way, the app asks you to create a master password. Your
+  items, keys and devices are not changed; only the way the app opens changes. If you already had an app password, you
+  keep it and your settings.
+- **Fingerprint / Face ID stays as a shortcut**, on by default, and can be turned off in Settings (Lock & security).
+  Turn it off and the master password is the only way in.
+- **iPhone and iPad AutoFill needs the Face ID / Touch ID shortcut.** The AutoFill extension has no room for a master
+  password field (it must stay under the system memory limit), so without Face ID or Touch ID it now says why it cannot
+  fill and points to the app instead.
+- **Not tested on real devices.** The Android change was checked on an emulator (fresh install and upgrade from the old
+  unlock, vault data unchanged). The iPhone change is in the source but has not been built or run on a Mac yet.
+
+### Android: plainer words and fewer dead ends (2026-11-18)
+- **"Stop syncing this phone".** "Leave sync" is now "Stop syncing this phone" with one confirmation. "Reset sync on this
+  phone" moved under Advanced and asks twice. Same texts as the iPhone, in 11 languages.
+- **Sync problems open with a plain sentence** ("Your items on this phone are safe.") and a "Copy details for support"
+  button; the exact technical text is under Details. Pairing failures give simple steps, with no addresses or firewall
+  words. Wi-Fi hosting reads "Let my other devices sync with this phone over Wi-Fi".
+- **First run asks about your PC first**, and an empty vault offers a Connect card.
+- **A full free plan no longer loses an autofill save.** The sheet says the plan is full and offers Get Pro, Copy
+  password or Not now.
+- **Delete says where the item goes.** The text names Recently deleted and how many days it stays there; deleting for
+  good is a red "Delete forever".
+- **Unlock screen:** it scrolls with the keyboard open and at large text sizes, errors are red and read out by
+  TalkBack, and a failed unlock says "Could not unlock. Try again."
+- **Passkeys:** on Android 14 and newer the Autofill page offers "Use LocalGateKeys for passkeys too".
+- **Plain words for the rest:** "Waiting to sync", "Recovery piece" and "trusted people" for emergency access, "Network
+  name", "Security code (CVV)", calendar pickers for dates, "File or photo" after everyday item types in the New
+  item menu, and a next step ("check that your phone has free storage") on save and delete errors.
+- **Not changed:** a tablet layout and a "where are you coming from" import guide are still to come.
+- **Checked on an API 36 emulator only**, not on a real phone or an older Android. The new "Stop syncing" screen was
+  not re-run on the emulator.
+
+### iPhone and Mac: the same cleanup, not built yet (2026-11-18)
+- **These changes are in the source but have not been built or tested on a Mac.** They need a build and a check on a
+  device before a release.
+- **"Stop syncing this phone"** replaces "Leave sync" with a clearer flow, and a computer shows its name instead of a
+  code (the address is under Details). Sync problems say what to try.
+- **Restore your own backup** on iPhone and Mac: it adds what is missing instead of saying "nothing to restore".
+- **First run asks about your PC**, with a card in the empty vault; iPad has the same on its empty screen.
+- **AutoFill:** a search bar, "For this website" and "All logins", and a Safari section on the AutoFill setup page.
+  Face ID, Touch ID or Optic ID is named correctly everywhere.
+- **Mac:** the window can be narrower (760 x 520), Cmd+Delete moves an item to Recently deleted with an 8 second Undo,
+  faint text is darker, and Reduce Transparency and Increase Contrast give solid surfaces (iPhone too).
+- **Safer duress password setup** (durations from 1 hour to 1 week, with a question first), plus code widgets that show
+  the time left and "Free: N of 7 items used".
+- **Plain words:** "2FA code" everywhere (also widgets and Watch), "Recently deleted", plain editor and import
+  messages, "New Wi-Fi network" and other item names. The recovery phrase field shows "N of 24 words".
+- **Not changed:** auto-lock still defaults to "Immediately" (an owner decision).
+
+### Browser extension: first run and plainer messages (2026-11-18)
+- **A welcome page opens after install** with three steps and a "Check connection" button. If the Windows app is not
+  installed, the popup says so and offers "Get the Windows app".
+- **Calmer connection states:** amber "App closed" and "Not connected" instead of red "Offline", with plain steps and
+  "Still not connected" after Check again. Errors name "Browser extension" and "Repair connection", never scripts.
+- **Popup:** the status shows under the logins, a search box appears from 6 logins with a Copy username button, the
+  chip says "Ready", lookalike sites get a full explanation, and there is a dark mode and darker small text.
+- **Clipboard wording is honest:** a copied value clears after 30 seconds only while the popup stays open.
+- **Plain words** for fill failures, card and identity prompts and the save prompt ("Update saved login?"); all texts
+  are in 11 languages and the store description was rewritten.
+
+### Windows: plainer words and safer prompts (2026-11-18)
+- **Delete prompts use verbs**: "Delete" / "Keep", and a red "Delete forever", "Remove device" or "Reset sync" for
+  things that cannot be undone, with the safe button focused.
+- **A backup banner in the main window** says in one sentence when scheduled backups are not running, with "Fix now".
+- **Recovery phrase:** skipping its step shows a warning you must tick, and a reminder banner can be hidden for 7 days.
+  The phrase box shows a word counter and flags a wrong word before you submit. Create and change master password
+  show a strength bar.
+- **Exports:** KDBX is first and marked Recommended; CSV, JSON, XML and CXF say "not protected" and ask with a red
+  "Export unprotected file".
+- **Same names everywhere:** "Sync & devices", "Browser extension" (was "Devices & connections"), "Recently deleted",
+  "2FA code", "Repair connection", "Backup & restore", "Remove backup password".
+- **Plain messages** for wrong master password (mentions Caps Lock), internal errors, import and backup file errors,
+  update errors and breach checks. Wi-Fi sync shows detected addresses first, the manual field is under Advanced.
+- **Free plan:** "Free plan: X of 7 items used" from 5 items, and the import sheet says how many items fit.
+- **Smaller:** Windows Hello buttons come before the password field, a friendlier empty vault with an Import button,
+  a short search placeholder, a visible clear button.
+- **Not finished:** "Licence" and "License" are still mixed, and some text on bright glass is below the contrast target.
+- **Tested with unit tests and the build, not in the running app.**
+
 ### Windows: the Inno Setup installer pipeline is removed (2026-11-18)
 - Windows ships only through the Microsoft Store. `build-personal/LocalGateKeys-Personal.iss` and the Inno Setup part
   of `scripts/build_personal_installer.ps1` are gone; the script now only builds the frozen executables the MSIX packs.

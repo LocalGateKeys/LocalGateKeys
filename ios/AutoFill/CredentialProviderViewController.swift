@@ -60,7 +60,7 @@ struct SystemAutoFillAuth: AutoFillAuthenticating {
 /// The credential provider. It reads the app-group store with the Keychain local key (no Argon2id),
 /// never syncs and never opens a network connection. Its only write is a new passkey item (one commit).
 final class CredentialProviderViewController: ASCredentialProviderViewController, UITableViewDataSource, UITableViewDelegate,
-    CredentialRequestSink {
+    UISearchBarDelegate, CredentialRequestSink {
     private lazy var driver: CredentialRequestDriver = {
         let matcher = AutoFillMatcher.bundled()
         let flow = CredentialFlow(auth: SystemAutoFillAuth(), opener: ExtensionStoreOpener(), matcher: matcher,
@@ -72,6 +72,18 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         return d
     }()
     private var logins: [AutoFillLogin] = []
+    /// A password list (not a 2FA-code list): a search field, the page's matches, then "All logins".
+    private var showsAllLogins = false
+    /// The search field's text (title, username or website).
+    private var query = ""
+    private let searchBar = UISearchBar()
+    /// The page's matches that fit the search (section 0 of a password list).
+    private var matchedRows: [AutoFillLogin] { CredentialFlow.search(logins, query: query) }
+    /// Every other fillable login that fits the search (section 1 of a password list): saved for another site.
+    private var otherRows: [AutoFillLogin] {
+        let matched = Set(logins.map(\.id))
+        return CredentialFlow.search(driver.allLogins.filter { !matched.contains($0.id) }, query: query)
+    }
     /// Rows of a passkey list (a passkey request shows only passkeys).
     private var passkeyRows: [PasskeyCandidate] = []
     /// Card and identity fields of a text-insertion request (iOS 18+); nothing selected until a tap.
@@ -131,6 +143,13 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             aurora.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         table.backgroundColor = .clear
+        table.keyboardDismissMode = .onDrag
+        searchBar.placeholder = String(localized: "Search all logins")
+        searchBar.searchBarStyle = .minimal
+        searchBar.autocapitalizationType = .none
+        searchBar.autocorrectionType = .no
+        searchBar.delegate = self
+        searchBar.sizeToFit()
         table.separatorColor = Palette.uiColor(.separator)
         view.tintColor = Palette.uiColor(.accentText)
         [table, message, cancel].forEach(view.addSubview)
@@ -337,11 +356,39 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         AutoFillTrace.log("vc.showList count=\(list.count)")
         passkeyRows = []
         logins = list
-        message.text = list.isEmpty
-            ? (driver.listsCodes ? String(localized: "No saved 2FA code for this site.")
-                                 : String(localized: "No saved login matches this site."))
-            : nil
+        // A password list never dead-ends: its empty state is the first section's footer, above "All logins".
+        setShowsAllLogins(!driver.listsCodes)
+        message.text = list.isEmpty && driver.listsCodes ? String(localized: "No saved 2FA code for this site.") : nil
         table.reloadData()
+    }
+
+    /// Shows or hides the password list's search field and "All logins" section; a new list starts with no search.
+    private func setShowsAllLogins(_ on: Bool) {
+        showsAllLogins = on
+        query = ""; searchBar.text = nil
+        if !on { searchBar.resignFirstResponder() }
+        table.tableHeaderView = on ? searchBar : nil
+    }
+
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
+        query = searchText
+        table.reloadData()
+    }
+
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+
+    /// A login saved for another site: fill it only after the person confirms (the page may be a look-alike).
+    private func confirmOtherSite(_ login: AutoFillLogin) {
+        let site = login.origin.flatMap { URL(string: $0)?.host } ?? login.title
+        let alert = UIAlertController(
+            title: String(localized: "Fill a login from another site?"),
+            message: String(localized: "This login is saved for \(site), not for this site. Fill it only if you are sure this site is the right one."),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Fill anyway"), style: .default) { [weak self] _ in
+            self?.driver.select(login)
+        })
+        present(alert, animated: true)
     }
 
     func completeOneTimeCode(_ code: String) {
@@ -357,12 +404,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// A picked password. The driver then leaves the Safari "just filled" marker for a web page (`recordFill`).
     func completeRequest(user: String, password: String) {
         AutoFillTrace.log("vc.completeRequest(withSelectedCredential:) context=\(instance: extensionContext) inWindow=\(viewIfLoaded?.window != nil)")
-        logins = []; table.reloadData()
+        logins = []; setShowsAllLogins(false); table.reloadData()
         extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: user, password: password))
     }
 
     func showPasskeys(_ rows: [PasskeyCandidate]) {
-        logins = []
+        logins = []; setShowsAllLogins(false)
         passkeyRows = rows
         message.text = rows.isEmpty ? String(localized: "No saved passkey for this site.") : nil
         table.reloadData()
@@ -387,7 +434,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     func showTextFields(_ fields: [TextInsertionField]) {
         AutoFillTrace.log("vc.showTextFields count=\(fields.count)")
-        logins = []; passkeyRows = []
+        logins = []; passkeyRows = []; setShowsAllLogins(false)
         textRows = fields
         message.text = fields.isEmpty ? String(localized: "No card or identity saved yet.") : nil
         table.reloadData()   // no row is selected: the user picks one
@@ -407,27 +454,58 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     func showMessage(_ text: String) {
         AutoFillTrace.log("vc.showMessage")
         dismissCreateSheet()
-        logins = []; passkeyRows = []; textRows = []; table.reloadData()
+        logins = []; passkeyRows = []; textRows = []; setShowsAllLogins(false); table.reloadData()
         message.text = text
     }
 
     func cancelRequest(_ code: ASExtensionError.Code) {
         AutoFillTrace.log("vc.cancelRequest code=\(code.rawValue) context=\(instance: extensionContext) inWindow=\(viewIfLoaded?.window != nil)")
         dismissCreateSheet()
-        logins = []; passkeyRows = []; textRows = []; table.reloadData()
+        logins = []; passkeyRows = []; textRows = []; setShowsAllLogins(false); table.reloadData()
         extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: code.rawValue))
     }
 
     // MARK: list
 
+    func numberOfSections(in tableView: UITableView) -> Int { showsAllLogins ? 2 : 1 }
+
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        logins.count + passkeyRows.count + textRows.count
+        if showsAllLogins { return section == 0 ? matchedRows.count : otherRows.count }
+        return logins.count + passkeyRows.count + textRows.count
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard showsAllLogins else { return nil }
+        return section == 0 ? String(localized: "For this website") : String(localized: "All logins")
+    }
+
+    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        guard showsAllLogins else { return nil }
+        if section == 0 {
+            guard matchedRows.isEmpty else { return nil }
+            return logins.isEmpty ? String(localized: "No login saved for this site yet. Search, or choose one from All logins.")
+                                  : String(localized: "No logins found.")
+        }
+        return otherRows.isEmpty ? String(localized: "No logins found.") : nil
+    }
+
+    /// A password list's row: section 0 the page's matches, section 1 every other login.
+    private func listedLogin(_ indexPath: IndexPath) -> AutoFillLogin? {
+        let rows = indexPath.section == 0 ? matchedRows : otherRows
+        return rows.indices.contains(indexPath.row) ? rows[indexPath.row] : nil
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         var c = cell.defaultContentConfiguration()
-        if !textRows.isEmpty, textRows.indices.contains(indexPath.row) {
+        if showsAllLogins {
+            if let l = listedLogin(indexPath) {
+                c.text = l.title
+                // A login from another site also names its site, so the person sees where it belongs.
+                let site = indexPath.section == 1 ? l.origin.flatMap { URL(string: $0)?.host } : nil
+                c.secondaryText = [l.username, site].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            }
+        } else if !textRows.isEmpty, textRows.indices.contains(indexPath.row) {
             // Masked card number and security code; the item's title says which card or identity.
             let f = textRows[indexPath.row]
             c.text = f.label + " · " + f.display; c.secondaryText = f.itemTitle
@@ -450,7 +528,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        AutoFillTrace.log("vc.didSelectRow row=\(indexPath.row)")
+        AutoFillTrace.log("vc.didSelectRow section=\(indexPath.section) row=\(indexPath.row)")
+        if showsAllLogins {
+            tableView.deselectRow(at: indexPath, animated: true)
+            guard let login = listedLogin(indexPath) else { return }
+            searchBar.resignFirstResponder()
+            // Saved for another site: confirm first. The page's own matches fill at once, as before.
+            if driver.matchedIDs.contains(login.id) { driver.select(login) } else { confirmOtherSite(login) }
+            return
+        }
         if !textRows.isEmpty {
             guard textRows.indices.contains(indexPath.row) else { return }
             return driver.selectText(textRows[indexPath.row])

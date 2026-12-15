@@ -7,16 +7,20 @@ import androidx.annotation.StringRes
 import app.localgatekeys.android.editor.EditorKind
 import app.localgatekeys.android.editor.EditorModel
 import app.localgatekeys.android.pro.ItemLimit
+import app.localgatekeys.android.pro.WaitingItems
+import app.localgatekeys.android.pro.WaitingList
 import app.localgatekeys.android.vault.LocalStoreException
 import app.localgatekeys.core.importing.CxfImport
 import app.localgatekeys.core.importing.ImportCandidate
 import app.localgatekeys.core.importing.ImportCustomField
+import app.localgatekeys.core.importing.ImportFormat
 import app.localgatekeys.core.importing.ImportResult
 import app.localgatekeys.core.importing.ImportSkip
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.primitives.Casefold
 import app.localgatekeys.core.primitives.RandomSource
 import app.localgatekeys.core.primitives.UnixClock
+import app.localgatekeys.core.pro.LockedItems
 import app.localgatekeys.core.records.Namespace
 import app.localgatekeys.core.records.Normalise
 import app.localgatekeys.core.records.NormaliseException
@@ -24,6 +28,7 @@ import app.localgatekeys.core.records.Origin
 import app.localgatekeys.core.records.PyStrip
 import app.localgatekeys.core.records.Wrapper
 import app.localgatekeys.core.sync.CollectionCatalog
+import app.localgatekeys.core.sync.CollectionStates
 import app.localgatekeys.core.sync.ItemStore
 import app.localgatekeys.core.sync.StoreChange
 import app.localgatekeys.core.sync.StoreSnapshot
@@ -61,6 +66,8 @@ data class ImportDraft(
     val card: Map<String, String> = emptyMap(),
     /** A passkey's vault payload (core `CxfImport.PASSKEY_KEYS`, the private key included). */
     val passkey: Map<String, String> = emptyMap(),
+    /** When the source last changed the item (Unix seconds), if the export says; dates a conflict option. */
+    val modified: Long? = null,
 ) {
     enum class Kind(val raw: String) { LOGIN("login"), NOTE("note"), CARD("card"), IDENTITY("identity"), PASSKEY("passkey") }
 
@@ -80,8 +87,16 @@ data class ImportRow(
     val targetId: String? = null,
     /** The target record as reviewed; the commit refuses a target that changed since. */
     val targetRecord: JsonValue? = null,
-    /** No free slot left on the free plan ("Needs Pro"). */
+    /**
+     * Held back, not written ("Needs Pro"): only when the import has no waiting list to keep its arrivals in (no local
+     * data); with one, such a row is [waiting] instead.
+     */
     val limited: Boolean = false,
+    /**
+     * No free place left on the free plan: the row IS imported, and the items it creates wait for Pro (contract
+     * 2026-12-01 L2 rule 4, "Waits for Pro"). An item it updates keeps its own state.
+     */
+    val waiting: Boolean = false,
     /** Why the source row could not be imported (the Windows message), for [ImportRowStatus.SKIPPED_SOURCE]. */
     val reason: String? = null,
     /**
@@ -89,6 +104,12 @@ data class ImportRow(
      * as on Windows (`check_writable`); Skip or Keep both only.
      */
     val readOnly: Boolean = false,
+    /** The [ImportConflict.id] of the group this login belongs to (its decision is the group's, not the row's). */
+    val conflict: Int? = null,
+    /** The row whose login takes this row's password into its history ("Keep this one"): not added on its own. */
+    val mergedInto: Int? = null,
+    /** The "(imported copy)" note this repeat would make is in the vault already (an earlier run of the import). */
+    val copySaved: Boolean = false,
 ) {
     val kind: ImportDraft.Kind get() = draft.kind
     val title: String get() = draft.title
@@ -97,7 +118,11 @@ data class ImportRow(
     /** A repeat of an earlier row of the same import (Windows `in_import_duplicate`). */
     val inImportDuplicate: Boolean get() = base == ImportRowStatus.DUPLICATE && targetId == null
 
-    fun stateLabel(t: Txt): String = if (limited) t.s(R.string.import_needs_pro) else t.s(decision.label)
+    fun stateLabel(t: Txt): String = when {
+        limited -> t.s(R.string.import_needs_pro)
+        waiting -> t.s(R.string.import_waits_for_pro)
+        else -> t.s(decision.label)
+    }
 
     /** Live items this row's decision creates: the free-plan slots it needs (Windows `new_items`). */
     val newItems: Int
@@ -119,10 +144,21 @@ data class ImportRow(
             else -> listOf(ImportDecision.SKIP, ImportDecision.REPLACE, ImportDecision.KEEP_BOTH)
         }
 
-    override fun toString(): String = "ImportRow(id=$id, row=$sourceRow, kind=$kind, base=$base, decision=$decision, limited=$limited)"
+    override fun toString(): String = "ImportRow(id=$id, row=$sourceRow, kind=$kind, base=$base, decision=$decision, limited=$limited, waiting=$waiting)"
 }
 
-data class ImportOutcome(val created: Int, val updated: Int, val skipped: Int, val limited: Int) {
+data class ImportOutcome(
+    val created: Int,
+    val updated: Int,
+    val skipped: Int,
+    /** Rows held back (no waiting list to keep them in). */
+    val limited: Int,
+    /** Logins with different passwords kept as one ("Keep this one"), and the other passwords saved in their history. */
+    val keptOne: Int = 0,
+    val savedInHistory: Int = 0,
+    /** Rows written whose new items wait for Pro (counted in [created] too). */
+    val waiting: Int = 0,
+) {
     /** "3 added · 1 updated · 2 skipped · 4 waiting: upgrade to Pro, then import again"; zero parts left out. */
     fun notice(t: Txt): String {
         val parts = ArrayList<String>()
@@ -130,12 +166,18 @@ data class ImportOutcome(val created: Int, val updated: Int, val skipped: Int, v
         if (updated > 0) parts.add(t.plural(R.plurals.import_outcome_updated, updated, updated))
         if (skipped > 0) parts.add(t.plural(R.plurals.import_outcome_skipped, skipped, skipped))
         if (limited > 0) parts.add(t.plural(R.plurals.import_outcome_waiting, limited, limited))
+        if (waiting > 0) parts.add(t.plural(R.plurals.switch_report_waiting, waiting, waiting))
         return if (parts.isEmpty()) t.s(R.string.import_outcome_nothing) else parts.joinToString(" · ")
     }
 }
 
 class ImportReviewException(val kind: Kind, val row: Int = 0, val detail: String = "") : Exception(kind.name) {
-    enum class Kind { TARGET_CHANGED, TARGET_REVISION_CHANGED, ITEM_LIMIT, INVALID, ITEM_NOT_SAVED, READ_ONLY }
+    enum class Kind {
+        TARGET_CHANGED, TARGET_REVISION_CHANGED, ITEM_LIMIT, INVALID, ITEM_NOT_SAVED, READ_ONLY,
+
+        /** The 2FA lock is on and codes are locked: the file's 2FA secrets cannot be sealed until they are unlocked. */
+        TOTP_LOCKED,
+    }
 
     /** What the person reads; [message] stays the stable kind name. */
     fun text(t: Txt): String = when (kind) {
@@ -145,6 +187,7 @@ class ImportReviewException(val kind: Kind, val row: Int = 0, val detail: String
         Kind.INVALID -> t.s(R.string.import_workflow_row, row, detail)
         Kind.ITEM_NOT_SAVED -> t.s(R.string.import_error_row_not_saved, row)
         Kind.READ_ONLY -> t.s(R.string.collections_read_only_item)
+        Kind.TOTP_LOCKED -> t.s(R.string.editor_totp_needs_unlock)
     }
 }
 
@@ -152,8 +195,10 @@ class ImportReviewException(val kind: Kind, val row: Int = 0, val detail: String
  * The review step of an import: a port of `ios/App/Import/ImportReviewModel.swift` (itself Windows `import_workflow.py`:
  * `normalise_records`, `classify_rows`, `set_decision`/`recompute_limits`/`limit_note`, `apply_import_plan`). Passkeys
  * (Credential Exchange files) are saved as the desktop's `passkey` items, checked by the core normaliser first. Rows already in the vault default to Skip, repeats inside the import too (a repeat with another password
- * is kept as a secure-note copy); on the free plan rows past the free slots are "Needs Pro" and two-factor keys are
- * kept as hidden custom fields. Records are made as the phone editor makes them ([EditorModel.newRecord], core
+ * is kept as a secure-note copy); on the free plan rows past the free places are imported and wait for Pro (contract
+ * 2026-12-01: their ids go to [waitingList] before the records are written; with no list they are held back as before)
+ * and the two-factor keys of the rows that are ready to use are kept as hidden custom fields (a waiting row keeps its
+ * key as a key, for when Pro arrives). Records are made as the phone editor makes them ([EditorModel.newRecord], core
  * `Normalise.normalForm`, `Wrapper.make`) and [commit] writes every reviewed row in one store commit.
  */
 class ImportReview(
@@ -163,22 +208,56 @@ class ImportReview(
     private val clock: UnixClock,
     private val random: RandomSource,
     private val t: Txt,
+    /** The file's format: the `from-<slug>` tag of every item the import writes and the source shown in conflicts. */
+    private val format: ImportFormat? = null,
+    /** Where the rows past the free places are kept waiting for Pro; null: they are held back (not written). */
+    private val waitingList: WaitingList? = null,
+    /**
+     * 2FA lock (spec 2026-12-02 section 2): a new 2FA setup and the stored one it replaces (null: none) to the dict to
+     * store, sealed while the lock is on ([app.localgatekeys.android.vault.TotpLockVault.sealForSave]); throws
+     * [app.localgatekeys.android.vault.TotpLockVaultException] while codes are locked.
+     */
+    private val sealTotp: (Map<String, JsonValue>, Map<String, JsonValue>?) -> Map<String, JsonValue> = { t, _ -> t },
 ) {
+    /** [sealTotp] over a `totp` value; a locked 2FA lock stops the import before anything is written. */
+    private fun sealed(v: JsonValue, previous: JsonValue?): JsonValue {
+        val t = (v as? JsonValue.Obj)?.fields ?: return v
+        return try {
+            JsonValue.Obj(sealTotp(t, (previous as? JsonValue.Obj)?.fields))
+        } catch (e: app.localgatekeys.android.vault.TotpLockVaultException) {
+            throw ImportReviewException(ImportReviewException.Kind.TOTP_LOCKED)
+        }
+    }
+
     var rows: List<ImportRow>
         private set
 
-    /** Windows review messages (capped at 50 plus an "...and N more" line). */
-    val issues: List<String>
+    /** Logins with the same site and username but different passwords (spec 2026-11-21), in file order. */
+    var conflicts: List<ImportConflict>
+        private set
 
-    /** Free slots left on the free plan; null on Pro. */
-    val freeSlots: Int? = freeSlots(snapshot, isPro)
+    /** The source app's name, for the options' "Bitwarden · changed ..." line. */
+    val sourceName: String = ImportProvenance.appName(format)
+
+    private val sourceTag: String? = ImportProvenance.tag(format)
+
+    /** Windows review messages (capped at 50 plus an "...and N more" line), then the two-factor keys kept as fields. */
+    val issues: List<String> get() = baseIssues + totpKeptLine()
+
+    private val baseIssues: List<String>
+
+    /** Items that use free places now (waiting items do not); null on Pro. */
+    private val usableAtReview: Int? = if (isPro) null else ItemLimit.usableCount(snapshot, waitingList?.ids ?: WaitingItems.stored)
+
+    /** Free places left on the free plan; null on Pro. */
+    val freeSlots: Int? = usableAtReview?.let { maxOf(0, ItemLimit.FREE_ITEMS - it) }
 
     init {
         val (normal, normIssues) = normalise(result.candidates, t)
         val list = normal.toMutableList()
-        var kept = cap(normIssues, t)
-        if (freeSlots != null) kept = kept + keepTotpAsFields(list, t)
+        val kept = cap(normIssues, t)
         classify(list, snapshot)
+        conflicts = conflictGroups(list)
         for (skip in result.skipped) {
             val row = skip.row ?: 0
             list.add(
@@ -189,52 +268,153 @@ class ImportReview(
             )
         }
         rows = list
-        this.issues = cap(result.skipped.map { skipText(it, t) }, t) + kept
+        baseIssues = cap(result.skipped.map { skipText(it, t) }, t) + kept
+        deriveConflictRows()
         recomputeLimits()
     }
 
     /** Windows `ImportPlan.set_decision`: a decision the row cannot take is ignored. */
     fun set(decision: ImportDecision, id: Int) {
         val i = rows.indexOfFirst { it.id == id }
-        if (i < 0 || decision !in rows[i].choices) return
+        if (i < 0 || rows[i].conflict != null || decision !in rows[i].choices) return
         rows = rows.toMutableList().also { it[i] = it[i].copy(decision = decision) }
         recomputeLimits()
     }
 
     /** Every row that is in the vault already (same data or not) set to [decision] where it can take it. */
     fun setAllExisting(decision: ImportDecision) {
-        rows = rows.map { r -> if (r.base == ImportRowStatus.CONFLICT || r.base == ImportRowStatus.DUPLICATE) { if (decision in r.choices) r.copy(decision = decision) else r } else r }
+        rows = rows.map { r -> if (r.conflict == null && (r.base == ImportRowStatus.CONFLICT || r.base == ImportRowStatus.DUPLICATE)) { if (decision in r.choices) r.copy(decision = decision) else r } else r }
         recomputeLimits()
     }
 
+    /** "Keep this one": conflict [id] keeps option [option]; the others go to its password history. */
+    fun pick(id: Int, option: Int) = updateConflict(id) {
+        if (option in it.options.indices) it.copy(decision = ConflictDecision.PICK, picked = option, decided = true) else it
+    }
+
+    /** Keep both (today's note copies) or Skip (vault groups only) for conflict [id]. */
+    fun setConflict(id: Int, decision: ConflictDecision) = updateConflict(id) {
+        if (decision in it.choices) it.copy(decision = decision, decided = true) else it
+    }
+
+    /** Rule 8: every conflict back to its default pick (the newest password). */
+    fun useNewestForAll() {
+        conflicts = conflicts.map { it.copy(decision = ConflictDecision.PICK, picked = it.defaultPick, decided = true) }
+        deriveConflictRows()
+        recomputeLimits()
+    }
+
+    private fun updateConflict(id: Int, change: (ImportConflict) -> ImportConflict) {
+        if (conflicts.none { it.id == id }) return
+        conflicts = conflicts.map { if (it.id == id) change(it) else it }
+        deriveConflictRows()
+        recomputeLimits()
+    }
+
+    /**
+     * The rows of each conflict group follow the group's decision (rule 5): Keep this one leaves one row that writes
+     * (Replace of the vault entry, or Add of the row with the picked password) and merges the rest into it; Keep both is
+     * today's per-row behaviour (a secure-note copy per other password); Skip drops them all.
+     */
+    private fun deriveConflictRows() {
+        if (conflicts.isEmpty()) return
+        val list = rows.toMutableList()
+        val at = HashMap<Int, Int>()
+        for (i in list.indices) at[list[i].id] = i
+        for (g in conflicts) {
+            val group = g.rowIds.mapNotNull { at[it] }
+            when (g.decision) {
+                ConflictDecision.PICK -> {
+                    val carrier = if (g.hasVault) list[group.first()].id else g.options[g.picked].rowIds.first()
+                    for (i in group) {
+                        val r = list[i]
+                        list[i] = if (r.id == carrier) {
+                            r.copy(decision = if (g.hasVault) ImportDecision.REPLACE else ImportDecision.ADD, mergedInto = null)
+                        } else {
+                            r.copy(decision = ImportDecision.SKIP, mergedInto = carrier)
+                        }
+                    }
+                }
+                ConflictDecision.KEEP_BOTH -> {
+                    val seen = HashSet<String>()
+                    g.options.firstOrNull { it.vault }?.let { seen.add(it.password) }
+                    for ((n, i) in group.withIndex()) {
+                        val r = list[i]
+                        val pw = r.draft.password
+                        val decision = when {
+                            g.options.none { it.password == pw } -> ImportDecision.SKIP // already in the entry's history
+                            !g.hasVault && n == 0 -> ImportDecision.ADD
+                            pw in seen || r.copySaved -> ImportDecision.SKIP
+                            else -> ImportDecision.KEEP_BOTH
+                        }
+                        seen.add(pw)
+                        list[i] = r.copy(decision = decision, mergedInto = null)
+                    }
+                }
+                ConflictDecision.SKIP -> for (i in group) list[i] = list[i].copy(decision = ImportDecision.SKIP, mergedInto = null)
+            }
+        }
+        rows = list
+    }
+
     private fun recomputeLimits() {
-        var remaining = freeSlots
-        rows = rows.map { r ->
-            val needed = r.newItems
-            val limited = remaining?.let { needed > 0 && needed > it } ?: false
-            if (!limited && remaining != null) remaining -= needed
-            r.copy(limited = limited)
+        rows = placed(rows, usableAtReview)
+    }
+
+    /**
+     * Contract rule 4 (`placeArrivals`, greedy in row order) over [list] with [usable] items using free places (null: Pro,
+     * everything usable): a row that does not fit waits for Pro, or is held back when there is no [waitingList].
+     */
+    private fun placed(list: List<ImportRow>, usable: Int?): List<ImportRow> {
+        if (usable == null) return list.map { it.copy(limited = false, waiting = false) }
+        val placements = LockedItems.placeArrivals(list.map { it.newItems }, usable, isPro = false)
+        return list.mapIndexed { i, r ->
+            val over = placements[i] == LockedItems.Placement.LOCKED
+            r.copy(limited = over && waitingList == null, waiting = over && waitingList != null)
         }
     }
 
     private val importedCount: Int get() = rows.count { it.decision != ImportDecision.SKIP && !it.limited }
 
-    /** Windows `limit_note`: "" on Pro. */
+    /** Rows that are imported and wait for Pro. */
+    private val waitingCount: Int get() = rows.count { it.waiting && it.decision != ImportDecision.SKIP }
+
+    /**
+     * Windows `limit_note`: "" on Pro. With rows waiting (contract 2026-12-01 L9): how many places are used and what
+     * happens to the rest, then "{n} will be ready to use on the free plan; {m} will be imported and wait for Pro".
+     */
     val limitNote: String
         get() {
             val slots = freeSlots ?: return ""
+            val used = usableAtReview ?: 0
+            val waiting = waitingCount
+            if (waiting > 0) {
+                val head = if (slots > 0) {
+                    t.plural(R.plurals.import_sheet_free_room_waiting, slots, used, ItemLimit.FREE_ITEMS, slots)
+                } else {
+                    t.s(R.string.import_sheet_free_full_waiting, used, ItemLimit.FREE_ITEMS)
+                }
+                return head + " " + t.s(R.string.import_workflow_will_be_imported_waiting, importedCount - waiting, waiting)
+            }
             val limited = rows.count { it.limited }
             if (limited == 0) return t.plural(R.plurals.import_free_slots_left, slots, slots)
             return t.plural(R.plurals.import_workflow_will_be_imported_on_free, importedCount, importedCount) + " " +
                 t.plural(R.plurals.import_workflow_need_pro, limited, limited)
         }
 
+    /** "2FA codes need LocalGateKeys Pro: n setup keys kept as hidden custom fields." for the rows ready to use. */
+    private fun totpKeptLine(): List<String> {
+        if (freeSlots == null) return emptyList()
+        val n = rows.count { it.decision != ImportDecision.SKIP && it.mergedInto == null && !it.limited && !it.waiting && totpAsField(it) != null }
+        return if (n == 0) emptyList() else listOf(t.plural(R.plurals.import_issue_totp_kept, n, n))
+    }
+
     val summary: String
         get() {
             val parts = ArrayList<String>()
             if (rows.none { it.limited }) parts.add(t.plural(R.plurals.import_will_be_imported, importedCount, importedCount))
             if (limitNote.isNotEmpty()) parts.add(limitNote)
-            val skipped = rows.count { it.decision == ImportDecision.SKIP && !it.limited }
+            val skipped = rows.count { it.decision == ImportDecision.SKIP && !it.limited && it.mergedInto == null }
             if (skipped > 0) parts.add(t.plural(R.plurals.import_outcome_skipped, skipped, skipped))
             return parts.joinToString(" · ")
         }
@@ -242,8 +422,10 @@ class ImportReview(
     val willImport: Int get() = importedCount
 
     /**
-     * Applies the reviewed rows in one commit (none when nothing changes), re-checking every target and the free slots
-     * against the store as it is now; a stale commit is planned again once. Call off the main thread.
+     * Applies the reviewed rows in one commit (none when nothing changes), re-checking every target and the free places
+     * against the store as it is now (a row that no longer fits waits; [rows] then shows the final placement); a stale
+     * commit is planned again once. The ids of waiting arrivals are stored in [waitingList] BEFORE the records (list
+     * first). Call off the main thread.
      */
     fun commit(store: ItemStore): ImportOutcome = try {
         apply(store)
@@ -256,33 +438,74 @@ class ImportReview(
         val snap = store.load()
         val records = LinkedHashMap(snap.records)
         val stamp = clock.now
-        if (freeSlots != null) {
-            val needed = rows.filter { !it.limited }.sumOf { it.newItems }
-            if (needed > maxOf(0, ItemLimit.FREE_ITEMS - ItemLimit.liveCount(snap))) throw ImportReviewException(ImportReviewException.Kind.ITEM_LIMIT)
+        // The free places as they are now (a sync or another screen may have used one since the review).
+        val lockedNow = (waitingList?.ids ?: WaitingItems.stored).toHashSet()
+        if (freeSlots != null) rows = placed(rows, ItemLimit.usableCount(snap, lockedNow))
+        val free = freeSlots != null
+        // The ids this import creates waiting for Pro, stored before the records.
+        val arrivedWaiting = ArrayList<String>()
+        var rowWaiting = false
+        // The live web logins as [match] sees them, kept current as rows are created: calling [match] per row rescanned
+        // the whole store each time, which took minutes at 20,000 rows (owner decisions B).
+        val live = HashSet<Pair<String, String?>>()
+        for ((id, w) in records) webLoginKey(id, w, snap)?.let { live.add(it) }
+        fun made(id: String) {
+            webLoginKey(id, records[id], snap)?.let { live.add(it) }
+            if (rowWaiting) arrivedWaiting.add(id)
         }
-        val work = snap.copy(records = records)
         var created = 0
         var updated = 0
         var skipped = 0
         var limited = 0
-        for (row in rows) {
-            if (row.limited) { limited++; continue }
+        var keptOne = 0
+        var saved = 0
+        var waiting = 0
+        val groups = conflicts.associateBy { it.id }
+        // The rows as written (a usable row's 2FA key moved into its hidden field), for the report after the import.
+        val converted = HashMap<Int, ImportRow>()
+        for ((index, reviewed) in rows.withIndex()) {
+            // Its password goes into the history of the group's one login.
+            if (reviewed.mergedInto != null) continue
+            if (reviewed.limited) { limited++; continue }
+            rowWaiting = reviewed.waiting
+            if (rowWaiting && reviewed.decision != ImportDecision.SKIP) waiting++
+            // On the free plan a two-factor key of a row ready to use is kept as a hidden field (TOTP needs Pro); a
+            // waiting row, or one that updates a waiting item, keeps it as a key for when Pro arrives.
+            val row = if (free && !rowWaiting && (reviewed.targetId ?: "") !in lockedNow) totpAsField(reviewed) ?: reviewed else reviewed
+            if (row !== reviewed) converted[index] = row
+            val group = row.conflict?.let { groups[it] }
+            if (group != null && group.decision == ConflictDecision.PICK) {
+                val target = group.targetId
+                if (target != null) {
+                    if (CollectionsModel.itemIsReadOnly(target, snap)) throw ImportReviewException(ImportReviewException.Kind.READ_ONLY, row.sourceRow)
+                    saved += keepOne(group, row, target, records, snap, stamp)
+                    updated++
+                } else {
+                    if ((row.origin to row.draft.username) in live) throw ImportReviewException(ImportReviewException.Kind.TARGET_CHANGED)
+                    val older = olderPasswords(group).take(HISTORY_LIMIT)
+                    val pickedOption = group.options[group.picked]
+                    made(create(row.draft.copy(password = pickedOption.password), row, records, stamp, older, pickedOption.date)); created++
+                    saved += older.size
+                }
+                keptOne++
+                continue
+            }
             when (row.decision) {
                 ImportDecision.SKIP -> skipped++
                 ImportDecision.ADD -> {
-                    if (row.kind == ImportDraft.Kind.LOGIN && match(row.origin, row.draft.username, work.copy(records = records)) != null) {
+                    if (row.kind == ImportDraft.Kind.LOGIN && (row.origin to row.draft.username) in live) {
                         throw ImportReviewException(ImportReviewException.Kind.TARGET_CHANGED)
                     }
-                    create(row.draft, row, records, stamp); created++
-                    row.extra?.let { create(it, row, records, stamp); created++ }
+                    made(create(row.draft, row, records, stamp, sourceDate = row.draft.modified)); created++
+                    row.extra?.let { made(create(it, row, records, stamp)); created++ }
                 }
                 ImportDecision.KEEP_BOTH -> {
                     if (row.kind == ImportDraft.Kind.LOGIN) {
                         val copy = loginAsNote(row.draft, row.sourceRow).copy(title = prefix("${row.draft.title} (imported copy)", MAX_TITLE))
-                        create(copy, row, records, stamp); created++
+                        made(create(copy, row, records, stamp)); created++
                     } else {
-                        create(row.draft, row, records, stamp); created++
-                        row.extra?.let { create(it, row, records, stamp); created++ }
+                        made(create(row.draft, row, records, stamp)); created++
+                        row.extra?.let { made(create(it, row, records, stamp)); created++ }
                     }
                 }
                 ImportDecision.REPLACE -> {
@@ -291,15 +514,71 @@ class ImportReview(
                     if (CollectionsModel.itemIsReadOnly(target, snap)) throw ImportReviewException(ImportReviewException.Kind.READ_ONLY, row.sourceRow)
                     update(row, target, records, snap, stamp)
                     updated++
-                    if (row.kind != ImportDraft.Kind.LOGIN) row.extra?.let { create(it, row, records, stamp); created++ }
+                    if (row.kind != ImportDraft.Kind.LOGIN) row.extra?.let { made(create(it, row, records, stamp)); created++ }
                 }
             }
         }
-        if (created + updated > 0) store.commit(StoreChange(snap.revision, records, snap.meta, snap.sync))
-        return ImportOutcome(created, updated, skipped, limited)
+        if (created + updated > 0) {
+            if (arrivedWaiting.isNotEmpty()) {
+                val list = waitingList ?: throw IllegalStateException("waiting rows need a waiting list")
+                list.arrive(arrivedWaiting, ItemLimit.liveIds(snap))
+            }
+            try {
+                store.commit(StoreChange(snap.revision, records, snap.meta, snap.sync))
+            } catch (e: Exception) {
+                // Nothing was written: these new ids name no item, so they leave the list again (a stale retry makes
+                // new ones). Best effort: a stray id is harmless and goes at the next arrival.
+                if (arrivedWaiting.isNotEmpty()) runCatching { waitingList?.remove(arrivedWaiting) }
+                throw e
+            }
+        }
+        if (converted.isNotEmpty()) rows = rows.mapIndexed { i, r -> converted[i] ?: r }
+        return ImportOutcome(created, updated, skipped, limited, keptOne, saved, waiting)
     }
 
-    private fun create(d: ImportDraft, row: ImportRow, records: MutableMap<String, JsonValue>, stamp: Long) {
+    /** The group's passwords other than the picked one, newest-dated first (undated last, in their order). */
+    private fun olderPasswords(g: ImportConflict): List<String> =
+        g.options.filterIndexed { i, _ -> i != g.picked }.sortedByDescending { it.date ?: Long.MIN_VALUE }.map { it.password }
+
+    /**
+     * "Keep this one" on a vault entry (rule 5), checked as Replace is (refused when the entry changed since the review):
+     * the picked password becomes current (the current one goes to the history), then the other passwords are added to
+     * the history, newest-dated first, skipping any already there, at most [HISTORY_LIMIT]. Username, addresses and notes
+     * stay; tags merge. Returns how many of the other passwords the history now holds.
+     */
+    private fun keepOne(g: ImportConflict, row: ImportRow, id: String, records: MutableMap<String, JsonValue>, snap: StoreSnapshot, stamp: Long): Int {
+        if (snap.meta[id]?.deleted == true) throw ImportReviewException(ImportReviewException.Kind.TARGET_CHANGED)
+        val stored = ((records[id] as? JsonValue.Obj)?.fields?.get("record") as? JsonValue.Obj)?.fields
+            ?: throw ImportReviewException(ImportReviewException.Kind.TARGET_CHANGED)
+        val reviewed = g.targetRecord
+        if (reviewed == null || !EditorModel.same(JsonValue.Obj(stored), reviewed)) {
+            throw ImportReviewException(ImportReviewException.Kind.TARGET_REVISION_CHANGED)
+        }
+        val pickedOption = g.options[g.picked]
+        val picked = pickedOption.password
+        val older = olderPasswords(g)
+        var rec: MutableMap<String, JsonValue> = LinkedHashMap(stored)
+        if ((rec["password"] as? JsonValue.Str)?.v != picked) rec = withNewPassword(rec, picked, stamp)
+        // Rule 10: an imported password made current keeps its source date; keeping the vault's own leaves created_at alone.
+        if (!pickedOption.vault) rec["created_at"] = JsonValue.Int(sourceCreatedAt(pickedOption.date, stamp))
+        rec = withHistory(rec, older, stamp)
+        val oldTags = ((rec["tags"] as? JsonValue.Arr)?.items ?: emptyList()).mapNotNull { (it as? JsonValue.Str)?.v }
+        val rowTags = rows.filter { it.id in g.rowIds }.flatMap { it.draft.tags }
+        rec["tags"] = JsonValue.Arr(ImportProvenance.withTag(cleanTags(oldTags + rowTags), sourceTag).map { JsonValue.Str(it) })
+        rec["updated_at"] = JsonValue.Int(stamp)
+        put(rec, Namespace.ENTRY, records) ?: throw ImportReviewException(ImportReviewException.Kind.ITEM_NOT_SAVED, row.sourceRow)
+        val kept = historyPasswords(rec)
+        return older.count { it in kept }
+    }
+
+    /**
+     * Adds [d] as a new record ([history]: a new login's older passwords, newest first); returns its id. A login's
+     * `created_at` is [sourceDate], the source date of its password (rule 10), else [stamp].
+     */
+    private fun create(
+        d: ImportDraft, row: ImportRow, records: MutableMap<String, JsonValue>, stamp: Long, history: List<String> = emptyList(),
+        sourceDate: Long? = null,
+    ): String {
         val record: MutableMap<String, JsonValue>
         val ns: Namespace
         when (d.kind) {
@@ -308,14 +587,16 @@ class ImportReview(
                 record["label"] = JsonValue.Str(d.title)
                 record["username"] = JsonValue.Str(d.username)
                 record["password"] = JsonValue.Str(d.password)
+                record["created_at"] = JsonValue.Int(sourceCreatedAt(sourceDate, stamp))
+                if (history.isNotEmpty()) record["password_history"] = JsonValue.Arr(history.map { historyEntry(it, stamp) })
                 val scope = linkedMapOf<String, JsonValue>("origin" to JsonValue.Str(row.origin))
                 val pages = webPages(d.urls, row.webUrls)
                 if (row.webUrls.size > 1 || pages.isNotEmpty()) scope["urls"] = urlRows(row.webUrls, pages)
                 record["scope"] = JsonValue.Obj(scope)
                 if (d.notes.isNotEmpty()) record["notes"] = JsonValue.Str(d.notes)
-                totpValue(d.totp)?.let { record["totp"] = it }
+                totpValue(d.totp)?.let { record["totp"] = sealed(it, null) }
                 if (d.customFields.isNotEmpty()) record["custom_fields"] = fieldsJson(d.customFields)
-                record["tags"] = JsonValue.Arr(d.tags.map { JsonValue.Str(it) })
+                record["tags"] = JsonValue.Arr(ImportProvenance.withTag(d.tags, sourceTag).map { JsonValue.Str(it) })
                 record["favorite"] = JsonValue.Bool(d.favourite)
                 ns = Namespace.ENTRY
             }
@@ -323,7 +604,7 @@ class ImportReview(
                 record = linkedMapOf(
                     "id" to JsonValue.Str(EditorModel.uuid4(random)), "kind" to JsonValue.Str("passkey"), "title" to JsonValue.Str(d.title),
                     "payload" to JsonValue.Obj(payload(d)), "created_at" to JsonValue.Int(stamp), "updated_at" to JsonValue.Int(stamp),
-                    "favorite" to JsonValue.Bool(d.favourite), "tags" to JsonValue.Arr(d.tags.map { JsonValue.Str(it) }),
+                    "favorite" to JsonValue.Bool(d.favourite), "tags" to JsonValue.Arr(ImportProvenance.withTag(d.tags, sourceTag).map { JsonValue.Str(it) }),
                 )
                 ns = Namespace.ITEM
             }
@@ -337,13 +618,13 @@ class ImportReview(
                 record["title"] = JsonValue.Str(d.title)
                 // The phone has no collections: the folder becomes a tag (Windows' fallback).
                 val tags = if (d.folder.isNotEmpty()) cleanTags(d.tags + folderTag(d.folder)) else d.tags
-                record["tags"] = JsonValue.Arr(tags.map { JsonValue.Str(it) })
+                record["tags"] = JsonValue.Arr(ImportProvenance.withTag(tags, sourceTag).map { JsonValue.Str(it) })
                 record["favorite"] = JsonValue.Bool(d.favourite)
                 record["payload"] = JsonValue.Obj(payload(d))
                 ns = Namespace.ITEM
             }
         }
-        put(record, ns, records, isNew = true)
+        return put(record, ns, records, isNew = true)
             ?: throw ImportReviewException(ImportReviewException.Kind.ITEM_NOT_SAVED, row.sourceRow)
     }
 
@@ -358,14 +639,14 @@ class ImportReview(
         var rec: MutableMap<String, JsonValue> = LinkedHashMap(stored)
         val d = row.draft
         val oldTags = ((rec["tags"] as? JsonValue.Arr)?.items ?: emptyList()).mapNotNull { (it as? JsonValue.Str)?.v }
-        rec["tags"] = JsonValue.Arr(cleanTags(oldTags + d.tags).map { JsonValue.Str(it) })
+        rec["tags"] = JsonValue.Arr(ImportProvenance.withTag(cleanTags(oldTags + d.tags), sourceTag).map { JsonValue.Str(it) })
         rec["favorite"] = JsonValue.Bool(d.favourite || rec["favorite"] == JsonValue.Bool(true))
         val ns: Namespace
         if (row.kind == ImportDraft.Kind.LOGIN) {
             rec["label"] = JsonValue.Str(d.title)
             if ((rec["password"] as? JsonValue.Str)?.v != d.password) rec = withNewPassword(rec, d.password, stamp)
             if (d.notes.isNotEmpty()) rec["notes"] = JsonValue.Str(d.notes)
-            totpValue(d.totp)?.let { rec["totp"] = it }
+            totpValue(d.totp)?.let { rec["totp"] = sealed(it, rec["totp"]) }
             if (d.customFields.isNotEmpty()) rec["custom_fields"] = fieldsJson(d.customFields)
             val scope = (rec["scope"] as? JsonValue.Obj)?.fields
             val pages = webPages(d.urls, row.webUrls)
@@ -409,9 +690,9 @@ class ImportReview(
         )
         private const val IDENTITY_MAX_TOTAL = 8192
 
-        /** Free slots left on the free plan (Windows `free_item_slots`); null on Pro. */
-        fun freeSlots(snapshot: StoreSnapshot, isPro: Boolean): Int? =
-            if (isPro) null else maxOf(0, ItemLimit.FREE_ITEMS - ItemLimit.liveCount(snapshot))
+        /** Free places left on the free plan (Windows `free_item_slots`; waiting items take none); null on Pro. */
+        fun freeSlots(snapshot: StoreSnapshot, isPro: Boolean, locked: Collection<String> = WaitingItems.stored): Int? =
+            if (isPro) null else maxOf(0, ItemLimit.FREE_ITEMS - ItemLimit.usableCount(snapshot, locked))
 
         private fun len(s: String) = s.codePointCount(0, s.length)
         fun prefix(s: String, n: Int): String = if (len(s) <= n) s else s.substring(0, s.offsetByCodePoints(0, n))
@@ -575,24 +856,40 @@ class ImportReview(
                 kind, title = c.title, username = c.username, password = c.password, notes = c.notes,
                 totp = if (kind == ImportDraft.Kind.LOGIN) c.totp else "", urls = c.urls, customFields = c.customFields,
                 tags = c.tags, folder = c.folder, favourite = c.favourite, identity = c.identity, card = c.card,
-                passkey = if (kind == ImportDraft.Kind.PASSKEY) c.passkey else emptyMap(),
+                passkey = if (kind == ImportDraft.Kind.PASSKEY) c.passkey else emptyMap(), modified = c.modified,
             )
             if (kind != ImportDraft.Kind.LOGIN && c.totp.isNotEmpty()) d = addField(d, "One-time password (otpauth)", c.totp, hidden = true).first
             return d
         }
 
-        /** Windows `_keep_totp_as_fields`: on the free plan a login's two-factor key becomes a hidden custom field. */
+        /**
+         * Windows `_keep_totp_as_fields`: on the free plan a login's two-factor key becomes a hidden custom field.
+         * Ruling B (owner decisions 2026-11-19, the same on every platform): a key that cannot be kept whole as a field
+         * (the login already has [MAX_FIELDS] custom fields, or the key is longer than a field holds, [MAX_FIELD_VALUE])
+         * leaves the row exactly as it came in, with the key as the login's own two-factor key: never left out, never
+         * written without its key, no field moved to the notes, and not counted as kept hidden.
+         */
         internal fun keepTotpAsFields(rows: MutableList<ImportRow>, t: Txt): List<String> {
             var kept = 0
             for (i in rows.indices) {
-                val r = rows[i]
-                if (r.kind != ImportDraft.Kind.LOGIN || r.draft.totp.isEmpty()) continue
-                val (d, ok) = addField(r.draft, "Two-factor key (needs Pro)", r.draft.totp, hidden = true)
-                if (ok) { rows[i] = r.copy(draft = d.copy(totp = "")); kept++ }
+                val r = totpAsField(rows[i]) ?: continue
+                rows[i] = r
+                kept++
             }
             if (kept == 0) return emptyList()
             return listOf(t.plural(R.plurals.import_issue_totp_kept, kept, kept))
         }
+
+        /** [r] with its login's two-factor key as a hidden custom field; null when it has none or it cannot be kept whole. */
+        internal fun totpAsField(r: ImportRow): ImportRow? {
+            if (r.kind != ImportDraft.Kind.LOGIN || r.draft.totp.isEmpty()) return null
+            if (r.draft.customFields.size >= MAX_FIELDS || len(r.draft.totp) > MAX_FIELD_VALUE) return null
+            val (d, ok) = addField(r.draft, TOTP_FIELD, r.draft.totp, hidden = true)
+            return if (ok) r.copy(draft = d.copy(totp = "")) else null
+        }
+
+        /** The hidden field a free-plan import keeps a two-factor key in ("Use this item" turns it back into a key). */
+        const val TOTP_FIELD = "Two-factor key (needs Pro)"
 
         // MARK: classify (Windows classify_rows)
 
@@ -632,7 +929,7 @@ class ImportReview(
                     if (row.decision == ImportDecision.KEEP_BOTH && row.kind == ImportDraft.Kind.LOGIN) {
                         val copy = loginAsNote(row.draft, row.sourceRow).copy(title = prefix("${row.draft.title} (imported copy)", MAX_TITLE))
                         val existing = catalog["note\u0000" + Casefold.fold(copy.title)]
-                        if (existing != null && sameItem(existing.second, copy)) rows[i] = row.copy(decision = ImportDecision.SKIP)
+                        if (existing != null && sameItem(existing.second, copy)) rows[i] = row.copy(decision = ImportDecision.SKIP, copySaved = true)
                     }
                     continue
                 }
@@ -1000,6 +1297,119 @@ class ImportReview(
                 if (canonical == origin && (r["username"] as? JsonValue.Str)?.v == username) return id
             }
             return null
+        }
+
+        /** (canonical origin, username) of the live web login stored as [id], what [match] compares; null for anything else. */
+        private fun webLoginKey(id: String, wrapper: JsonValue?, snapshot: StoreSnapshot): Pair<String, String?>? {
+            if (CollectionStates.isReserved(id, wrapper) || snapshot.meta[id]?.deleted == true) return null
+            val w = (wrapper as? JsonValue.Obj)?.fields ?: return null
+            if (w["ns"] != JsonValue.Str(Namespace.ENTRY.wire)) return null
+            val r = (w["record"] as? JsonValue.Obj)?.fields ?: return null
+            if (r["kind"] != JsonValue.Str("web")) return null
+            val raw = ((r["scope"] as? JsonValue.Obj)?.fields?.get("origin") as? JsonValue.Str)?.v ?: return null
+            val canonical = try { Origin.canonicalize(raw) } catch (e: Exception) { return null }
+            return canonical to (r["username"] as? JsonValue.Str)?.v
+        }
+
+        /**
+         * Rules 1-3: groups the web logins of [rows] by (canonical origin, username) with their live vault entry (the
+         * target [classify] found on the group's first row). A group with two or more distinct passwords is a conflict;
+         * its rows get its id. A password already in the entry's history is not a new option (it is kept already), so
+         * importing the same file twice asks nothing: those rows, and rows equal to the entry, are duplicates. A view-only
+         * entry is never changed, so its group keeps today's rows.
+         */
+        internal fun conflictGroups(rows: MutableList<ImportRow>): List<ImportConflict> {
+            val groups = LinkedHashMap<Pair<String, String>, MutableList<Int>>()
+            for (i in rows.indices) {
+                val r = rows[i]
+                if (r.kind != ImportDraft.Kind.LOGIN || r.base == ImportRowStatus.SKIPPED_SOURCE || r.webUrls.isEmpty()) continue
+                groups.getOrPut(r.origin to r.draft.username) { ArrayList() }.add(i)
+            }
+            val out = ArrayList<ImportConflict>()
+            for ((key, members) in groups) {
+                val first = rows[members.first()]
+                if (first.readOnly) continue
+                val stored = if (first.targetId != null) (first.targetRecord as? JsonValue.Obj)?.fields else null
+                val vaultPw = (stored?.get("password") as? JsonValue.Str)?.v
+                val history = stored?.let { historyPasswords(it) } ?: emptySet()
+                val options = ArrayList<ConflictOption>()
+                if (stored != null && vaultPw != null) options.add(ConflictOption(vaultPw, true, emptyList(), vaultDate(stored)))
+                for (i in members) {
+                    val r = rows[i]
+                    val pw = r.draft.password
+                    if (stored != null && pw != vaultPw && pw in history) continue
+                    val k = options.indexOfFirst { it.password == pw }
+                    if (k < 0) {
+                        options.add(ConflictOption(pw, false, listOf(r.id), r.draft.modified))
+                    } else {
+                        val o = options[k]
+                        options[k] = o.copy(rowIds = o.rowIds + r.id, date = newest(o.date, r.draft.modified))
+                    }
+                }
+                if (options.size < 2) {
+                    // One password: plain duplicates. Rows equal to the entry or already in its history are skipped.
+                    if (stored != null) {
+                        for (i in members) {
+                            val r = rows[i]
+                            if (r.draft.password == vaultPw || r.draft.password in history) {
+                                rows[i] = r.copy(base = ImportRowStatus.DUPLICATE, decision = ImportDecision.SKIP)
+                            }
+                        }
+                    }
+                    continue
+                }
+                val id = out.size
+                for (i in members) rows[i] = rows[i].copy(conflict = id)
+                out.add(
+                    ImportConflict(
+                        id, key.first, key.second, first.title, if (stored != null) first.targetId else null, first.targetRecord,
+                        members.map { rows[it].id }, options, ImportConflict.defaultPick(options),
+                    ),
+                )
+            }
+            return out
+        }
+
+        private fun newest(a: Long?, b: Long?): Long? = if (a == null) b else if (b == null) a else maxOf(a, b)
+
+        /** Rule 10: a created_at in seconds from a source date; none (or not positive) is [now], never later than [now]. */
+        internal fun sourceCreatedAt(date: Long?, now: Long): Long = if (date == null || date <= 0) now else minOf(date, now)
+
+        /**
+         * Rule 2: when the entry's current password was set. An entry that came from an import (a `from-*` tag) keeps
+         * the source date of its password in `created_at` (rule 10); any other: its latest history entry, else its own dates.
+         */
+        internal fun vaultDate(r: Map<String, JsonValue>): Long? {
+            val tags = (r["tags"] as? JsonValue.Arr)?.items ?: emptyList()
+            if (tags.any { (it as? JsonValue.Str)?.v?.startsWith("from-") == true }) {
+                val created = (r["created_at"] as? JsonValue.Int)?.v
+                if (created != null && created > 0) return created
+            }
+            val first = ((r["password_history"] as? JsonValue.Arr)?.items?.firstOrNull() as? JsonValue.Obj)?.fields
+            val changed = first?.let { (it["changed_at"] ?: it["replaced_at"]) as? JsonValue.Int }?.v
+            return changed ?: (r["updated_at"] as? JsonValue.Int)?.v ?: (r["created_at"] as? JsonValue.Int)?.v
+        }
+
+        private fun historyPasswords(r: Map<String, JsonValue>): Set<String> =
+            ((r["password_history"] as? JsonValue.Arr)?.items ?: emptyList())
+                .mapNotNull { ((it as? JsonValue.Obj)?.fields?.get("password") as? JsonValue.Str)?.v }.toSet()
+
+        private fun historyEntry(password: String, at: Long): JsonValue =
+            JsonValue.Obj(linkedMapOf("password" to JsonValue.Str(password), "changed_at" to JsonValue.Int(at)))
+
+        /**
+         * [stored] with [older] (newest first) put in front of its `password_history` at [now], leaving out the current
+         * password and any already there; at most [HISTORY_LIMIT] (the oldest dropped).
+         */
+        internal fun withHistory(stored: Map<String, JsonValue>, older: List<String>, now: Long): MutableMap<String, JsonValue> {
+            val record = LinkedHashMap(stored)
+            val current = (stored["password"] as? JsonValue.Str)?.v
+            val existing = (record["password_history"] as? JsonValue.Arr)?.items ?: emptyList()
+            val have = historyPasswords(record)
+            val added = older.filter { it.isNotEmpty() && it != current && it !in have }.distinct()
+            if (added.isEmpty()) return record
+            record["password_history"] = JsonValue.Arr((added.map { historyEntry(it, now) } + existing).take(HISTORY_LIMIT))
+            return record
         }
 
         /** [stored] with [password] replaced; the old one goes to the front of `password_history` (at most [HISTORY_LIMIT]). */

@@ -41,6 +41,16 @@ final class HeirTests: XCTestCase {
         do { _ = try body(); return nil } catch let e as HeirError { return e.reason } catch { return "other" }
     }
 
+    /// A missing or unparsable vector file, or an emptied list a test loops over, fails every test here on its own
+    /// instead of leaving the loops with nothing to check.
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        guard !V.data.isEmpty else { return XCTFail("tests/vectors/heir/v1.json is missing or unreadable") }
+        for key in ["packages", "shares", "shards", "holder_keys", "holders", "package_ids", "qr", "refused", "merges"] {
+            XCTAssertFalse(V.arr(v[key]).isEmpty, "heir vector list \(key) is missing or empty")
+        }
+    }
+
     func testVectorsAreThere() {
         XCTAssertEqual(V.s("format"), "lgk-heir-vectors-v1")
         XCTAssertEqual(V.packages.count, 3)

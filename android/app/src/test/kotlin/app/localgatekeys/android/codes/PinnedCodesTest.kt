@@ -1,5 +1,6 @@
 package app.localgatekeys.android.codes
 
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.android.settings.AppSettings
 import app.localgatekeys.android.settings.MemoryStore
 import app.localgatekeys.android.vault.i
@@ -7,6 +8,8 @@ import app.localgatekeys.android.vault.rec
 import app.localgatekeys.android.vault.s
 import app.localgatekeys.android.vault.snapshot
 import app.localgatekeys.core.json.JsonValue
+import app.localgatekeys.core.records.Namespace
+import app.localgatekeys.core.records.Wrapper
 import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.core.totp.Totp
 import org.junit.Assert.assertEquals
@@ -68,6 +71,23 @@ class PinnedCodesTest {
         for (id in listOf("a", "b", "c", "d")) assertTrue(codes.toggle(id, isPro = true))
         assertEquals(listOf("a"), codes.codes(now).map { it.id })
         assertEquals(listOf("a", "b", "c", "d"), codes.ids())
+    }
+
+    @Test fun a_pinned_item_waiting_for_pro_shows_no_code_whatever_id_its_record_names() {
+        // Contract 2026-12-01 L4: the waiting list holds store keys. The record stored under key "b" names another id,
+        // so only the check by store key keeps its code off the widget and the tile.
+        assertTrue(codes.toggle("a", isPro = true))
+        assertTrue(codes.toggle("b", isPro = true))
+        val renamed = rec(*(login("b").fields + ("id" to s("not-b"))).toList().toTypedArray())
+        snap = snapshot(listOf(login("a")), extra = mapOf("b" to Wrapper.make(Namespace.ENTRY, renamed)))
+        assertEquals(listOf("a", "b"), codes.codes(now).map { it.id })
+        WaitingItems.setForTest(listOf("b"))
+        try {
+            assertEquals(listOf("a"), codes.codes(now).map { it.id })
+            assertEquals("the pin is kept for when Pro arrives", listOf("a", "b"), codes.ids())
+        } finally {
+            WaitingItems.closed()
+        }
     }
 
     @Test fun pinning_needs_pro_but_unpinning_never_does() {

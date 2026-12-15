@@ -100,11 +100,13 @@ def test_every_editable_preference_appears_exactly_once():
     from localvault.settings_ui import BOOLEAN_KEYS, INTEGER_KEYS
 
     editable = {*BOOLEAN_KEYS, *INTEGER_KEYS, "idle_source", "quick_access_hotkey", "appearance", "language",
-                "scheduled_backup_frequency", "scheduled_backup_time", "backup_mirror_dir"}
+                "scheduled_backup_frequency", "scheduled_backup_time", "backup_mirror_dir",
+                "device_name"}
     keys = _all_keys()
     assert sorted(keys) == sorted(set(keys)), "a preference is shown twice"
-    # The Windows passkey provider switch shows only in the packaged build on a supported Windows.
-    assert set(keys) == editable - {"windows_passkey_provider"}
+    # The Windows passkey provider switch shows only in the packaged build on a supported Windows; the 2FA unlock
+    # timer only while the 2FA lock is on (test_totp_lock covers it).
+    assert set(keys) == editable - {"windows_passkey_provider", "totp_unlock_seconds"}
     stored = {f.name for f in fields(AppSettings)}
     assert set(keys) <= stored
 
@@ -194,11 +196,15 @@ def test_choice_options_keep_custom_stored_values():
 
 
 def test_help_links_to_the_privacy_policy_and_licence_agreement():
-    from localvault.shell.settings_sections import LICENCE_AGREEMENT_URL, PRIVACY_POLICY_URL, section
+    from localvault.shell.settings_sections import (
+        LICENCE_AGREEMENT_URL,
+        PRIVACY_POLICY_URL,
+        section,
+    )
 
     form = RecordingForm(_app())
     section("help").build(form)
-    assert form.links == {"Privacy policy": PRIVACY_POLICY_URL, "Licence agreement": LICENCE_AGREEMENT_URL}
+    assert form.links == {"Privacy policy": PRIVACY_POLICY_URL, "License agreement": LICENCE_AGREEMENT_URL}
     assert PRIVACY_POLICY_URL == "https://localgatekeys.app/legal/privacy.html"
     assert LICENCE_AGREEMENT_URL == "https://localgatekeys.app/legal/eula.html"
 

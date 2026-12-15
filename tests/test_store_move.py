@@ -118,7 +118,7 @@ def test_every_catalog_translates_the_notice():
     keys = [key for key in english if key.startswith("storeMove.")]
     assert len(keys) == 8
     catalogs = [p for p in folder.glob("*.json") if p.stem not in ("en", "en-XA")]
-    assert len(catalogs) == 10
+    assert len(catalogs) == 12
     for path in catalogs:
         data = json.loads(path.read_text(encoding="utf-8"))
         for key in keys:

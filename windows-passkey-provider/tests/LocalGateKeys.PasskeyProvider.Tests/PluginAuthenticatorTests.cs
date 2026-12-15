@@ -118,24 +118,74 @@ public class PluginAuthenticatorTests
         Assert.Equal(HResults.EInvalidArg, com.GetLockStatus(null));
     }
 
+    /// <summary>Waits (bounded, real time) until the call has armed <paramref name="timers"/> timers, or ended.</summary>
+    internal static void WaitArmed(ManualTimeProvider time, int timers, Task call) =>
+        RequestSignatureTests.WaitFor(() => call.IsCompleted || time.Pending == timers);
+
+    internal static T Result<T>(Task<T> call) =>
+        call.Wait(TimeSpan.FromSeconds(10)) ? call.Result : throw new TimeoutException("call did not end");
+
     [Fact]
     public void SilentAppEndsWithTimeoutAndCancel()
     {
-        using var harness = new ProviderHarness(FakeConnector.Silent(ignoreToken: true));
-        var watch = Stopwatch.StartNew();
-        var (hr, _) = harness.Call(create: true, null);
+        var time = new ManualTimeProvider();
+        var timings = ProviderHarness.ShortTimings;
+        using var harness = new ProviderHarness(FakeConnector.Silent(ignoreToken: true), time: time);
+        var call = Task.Run(() => harness.Call(create: true, null));
+        RequestSignatureTests.WaitFor(() => harness.Pipe.Sent.Count == 1);
+        WaitArmed(time, 2, call);  // the COM thread's wait and the runner's timer
+        time.Advance(timings.RunnerTimeout(TimeSpan.Zero));
+        var (hr, _) = Result(call);
         Assert.Equal(HResults.Timeout, hr);
-        Assert.True(watch.Elapsed <= ProviderHarness.ShortTimings.Total + TimeSpan.FromMilliseconds(200),
-                    watch.Elapsed.ToString());
+        // Runner timer, then the follow-up cancel (answered at once): all within Total from entry.
+        Assert.Equal((long)timings.RunnerTimeout(TimeSpan.Zero).TotalMilliseconds, harness.Log.Last.ElapsedMs);
+        Assert.True(harness.Log.Last.ElapsedMs <= timings.Total.TotalMilliseconds);
         Assert.Single(harness.Pipe.Of("passkey_cancel_system"));
+    }
+
+    [Fact]
+    public void AppThatNeverAnswersTheFollowUpCancelStillEndsWithinTotal()
+    {
+        var time = new ManualTimeProvider();
+        var timings = ProviderHarness.ShortTimings;
+        var silent = new FakeConnector(async (_, _) =>
+        {
+            await new TaskCompletionSource().Task;
+            return new JsonObject();
+        });
+        using var harness = new ProviderHarness(silent, time: time);
+        var call = Task.Run(() => harness.Call(create: true, null));
+        RequestSignatureTests.WaitFor(() => harness.Pipe.Sent.Count == 1);
+        WaitArmed(time, 2, call);
+        time.Advance(timings.RunnerTimeout(TimeSpan.Zero));
+        RequestSignatureTests.WaitFor(() => harness.Pipe.Of("passkey_cancel_system").Length == 1);
+        WaitArmed(time, 2, call);  // the COM thread's wait and the cancel's own timer
+        time.Advance(timings.Cancel);
+        Assert.Equal(HResults.Timeout, Result(call).Hr);
+        Assert.Equal((long)(timings.RunnerTimeout(TimeSpan.Zero) + timings.Cancel).TotalMilliseconds,
+                     harness.Log.Last.ElapsedMs);
+        Assert.True(harness.Log.Last.ElapsedMs <= (timings.Total - ProviderTimings.DeliverMargin).TotalMilliseconds);
     }
 
     [Fact]
     public void AppNotRunningIsStartedOnceThenDeviceNotFound()
     {
-        using var harness = new ProviderHarness(new FakeConnector((_, _) => throw new AgentUnavailableException()));
-        Assert.Equal(HResults.NteDeviceNotFound, harness.Call(create: false, null).Hr);
+        var time = new ManualTimeProvider();
+        var timings = ProviderHarness.ShortTimings;
+        using var harness = new ProviderHarness(new FakeConnector((_, _) => throw new AgentUnavailableException()),
+                                                time: time);
+        var call = Task.Run(() => harness.Call(create: false, null));
+        while (!call.IsCompleted)
+        {
+            WaitArmed(time, 3, call);  // COM wait, runner timer, retry delay
+            if (!call.IsCompleted)
+                time.Advance(timings.RetryInterval);
+        }
+        Assert.Equal(HResults.NteDeviceNotFound, Result(call).Hr);
         Assert.Equal(1, harness.Launcher.Calls);
+        // Retried every 20 ms for the whole 300 ms connect window, then gave up: 1 + 300 / 20 attempts.
+        Assert.Equal((long)timings.ConnectWindow.TotalMilliseconds, harness.Log.Last.ElapsedMs);
+        Assert.Equal(16, harness.Pipe.Sent.Count);
     }
 
     [Fact]
@@ -179,10 +229,15 @@ public class PluginAuthenticatorTests
     [Fact]
     public void LockStatusWithoutAnswerIsLockedWithinBudget()
     {
-        using var harness = new ProviderHarness(FakeConnector.Silent(ignoreToken: true));
-        var watch = Stopwatch.StartNew();
-        Assert.Equal((HResults.SOk, PluginLockStatus.PluginLocked), harness.LockStatus());
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), watch.Elapsed.ToString());
+        var time = new ManualTimeProvider();
+        using var harness = new ProviderHarness(FakeConnector.Silent(ignoreToken: true), time: time);
+        var call = Task.Run(harness.LockStatus);
+        RequestSignatureTests.WaitFor(() => harness.Pipe.Sent.Count == 1);
+        WaitArmed(time, 2, call);  // the guard wait and the runner's timer
+        time.Advance(ProviderHarness.ShortTimings.LockStatus);
+        Assert.Equal((HResults.SOk, PluginLockStatus.PluginLocked), Result(call));
+        Assert.Equal((long)ProviderHarness.ShortTimings.LockStatus.TotalMilliseconds, harness.Log.Last.ElapsedMs);
+        Assert.Empty(harness.Pipe.Of("passkey_cancel_system"));
     }
 
     [Fact]
@@ -210,13 +265,22 @@ public class PluginAuthenticatorTests
     [Fact]
     public void SlowKeyFetchStillAnswersWithinTotalFromEntry()
     {
-        using var harness = new ProviderHarness(FakeConnector.Silent(ignoreToken: true));
-        harness.Api.OnKey = () => Thread.Sleep(700);
-        var watch = Stopwatch.StartNew();
-        var (hr, _) = harness.Call(create: true, null);
+        var time = new ManualTimeProvider();
+        var timings = ProviderHarness.ShortTimings;
+        var keyFetch = TimeSpan.FromMilliseconds(700);
+        using var harness = new ProviderHarness(FakeConnector.Silent(ignoreToken: true), time: time);
+        harness.Api.OnKey = () => time.Advance(keyFetch);
+        var call = Task.Run(() => harness.Call(create: true, null));
+        RequestSignatureTests.WaitFor(() => harness.Pipe.Sent.Count == 1);
+        WaitArmed(time, 2, call);
+        // The runner got what was left after the key fetch, less the cancel and deliver margins.
+        Assert.Equal(timings.RunnerTimeout(keyFetch), time.NextDue);
+        time.Advance(timings.RunnerTimeout(keyFetch));
+        var (hr, _) = Result(call);
         Assert.Equal(HResults.Timeout, hr);
-        Assert.True(watch.Elapsed <= ProviderHarness.ShortTimings.Total + TimeSpan.FromMilliseconds(200),
-                    watch.Elapsed.ToString());
+        Assert.Equal((long)(keyFetch + timings.RunnerTimeout(keyFetch)).TotalMilliseconds, harness.Log.Last.ElapsedMs);
+        Assert.True(harness.Log.Last.ElapsedMs + (long)timings.Cancel.TotalMilliseconds
+                    + (long)ProviderTimings.DeliverMargin.TotalMilliseconds <= timings.Total.TotalMilliseconds);
         Assert.Single(harness.Pipe.Of("passkey_cancel_system"));
     }
 
@@ -225,8 +289,9 @@ public class PluginAuthenticatorTests
     {
         // webauthn.dll calls run on the COM thread and are the platform's own: a slow one is not cut short, but
         // nothing of ours starts once the budget is gone.
-        using var harness = new ProviderHarness(FakeConnector.Replying(ProviderHarness.CreateReply()));
-        harness.Api.OnKey = () => Thread.Sleep(ProviderHarness.ShortTimings.Total + TimeSpan.FromMilliseconds(100));
+        var time = new ManualTimeProvider();
+        using var harness = new ProviderHarness(FakeConnector.Replying(ProviderHarness.CreateReply()), time: time);
+        harness.Api.OnKey = () => time.Advance(ProviderHarness.ShortTimings.Total + TimeSpan.FromMilliseconds(100));
         var (hr, response) = harness.Call(create: true, null);
         Assert.Equal(HResults.Timeout, hr);
         Assert.Null(response);
@@ -300,6 +365,52 @@ public class PluginAuthenticatorTests
         using var harness = new ProviderHarness(FakeConnector.Replying(ProviderHarness.CreateReply()));
         Assert.Equal(HResults.SOk, harness.Call(create: true, harness.GoodSignature()).Hr);
         Assert.Equal(HResults.SOk, harness.Call(create: true, harness.GoodSignature(), Guid.NewGuid()).Hr);
+    }
+
+    [Fact]
+    public void SignatureAcceptedByOneProviderProcessIsRefusedByTheNext()
+    {
+        // The COM server exits a minute after its last call; the next one Windows starts shares the user's store.
+        using var first = new ProviderHarness(FakeConnector.Replying(ProviderHarness.CreateReply()));
+        using var second = new ProviderHarness(FakeConnector.Replying(ProviderHarness.CreateReply()),
+                                               replayDirectory: first.ReplayDirectory, api: first.Api);
+        var signature = first.GoodSignature();
+        Assert.Equal(HResults.SOk, first.Call(create: true, signature).Hr);
+        Assert.Equal(HResults.NteBadSignature, second.Call(create: true, signature, Guid.NewGuid()).Hr);
+        Assert.Equal(HResults.NteBadSignature,
+                     second.Call(create: false, Malleate(signature), Guid.NewGuid()).Hr);  // the twin too
+        Assert.Empty(second.Pipe.Sent);
+        Assert.All(second.Log.Records, record => Assert.Equal("replay", record.Outcome));
+        Assert.Equal(HResults.SOk, second.Call(create: true, first.GoodSignature(), Guid.NewGuid()).Hr);
+    }
+
+    [Fact]
+    public void CancelSignatureSeenByOneProcessIsNotACeremonyInTheNext()
+    {
+        using var first = new ProviderHarness(FakeConnector.Silent(), ProviderHarness.LongTimings);
+        using var second = new ProviderHarness(FakeConnector.Replying(ProviderHarness.CreateReply()),
+                                               replayDirectory: first.ReplayDirectory, api: first.Api);
+        var call = Task.Run(() => first.Call(create: true, null));
+        RequestSignatureTests.WaitFor(() => first.Pipe.Sent.Count == 1);
+        var cancel = first.Api.Sign(ProviderHarness.Encoded);
+        Assert.Equal(HResults.SOk, first.Cancel(cancel));
+        Assert.Equal(HResults.Cancelled, Result(call).Hr);
+        Assert.Equal(HResults.NteBadSignature, second.Call(create: true, cancel, Guid.NewGuid()).Hr);
+        Assert.Empty(second.Pipe.Sent);
+    }
+
+    [Fact]
+    public void ReplayStoreThatCannotBeReadRefusesTheRequestThenRecovers()
+    {
+        using var harness = new ProviderHarness(FakeConnector.Replying(ProviderHarness.CreateReply()));
+        Assert.Equal(HResults.SOk, harness.Call(create: true, null).Hr);
+        File.WriteAllText(Path.Join(harness.ReplayDirectory, SharedReplayStore.FileName), "corrupt");
+        Assert.Equal(HResults.NteBadSignature, harness.Call(create: true, null, Guid.NewGuid()).Hr);
+        Assert.Equal("replay_store_unavailable", harness.Log.Last.Outcome);
+        Assert.Equal("replay", harness.Log.Last.Check);
+        Assert.Single(harness.Pipe.Sent);
+        Assert.Equal(HResults.SOk, harness.Call(create: true, null, Guid.NewGuid()).Hr);  // rebuilt
+        Assert.Equal(2, harness.Pipe.Sent.Count);
     }
 
     /// <summary>(r, s) to (r, n - s) with n of the curve the length names (64: P-256, 96: P-384, 132: P-521).</summary>

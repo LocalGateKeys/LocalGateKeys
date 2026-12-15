@@ -10,8 +10,11 @@ final class AccessibilityAuditTests: XCTestCase {
     @MainActor
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += extra
+        // A demo vault and `-LGKScreen unlock`: the lock screen with no Face ID prompt. Without them a new install
+        // shows "Create your master password" (2026-11-20 flow), which is not the screen this suite audits.
+        app.launchArguments += ["-LGKDemoData", "YES", "-LGKScreen", "unlock"] + extra
         app.launch()
+        XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 30), "the lock screen")
         // The Face ID permission alert (first launch) or the Face ID prompt sits in front of the app, and the audit
         // service then refuses the app with -902: dismiss it so the unlock screen itself is audited.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

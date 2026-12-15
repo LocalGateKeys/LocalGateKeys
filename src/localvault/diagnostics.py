@@ -42,6 +42,7 @@ def collect(*, extension_version: str = '', extension_seen: float = 0) -> dict[s
         pass
     if os.name == 'nt':
         import winreg
+
         from .native_host import FIREFOX_EXTENSION_ID
 
         for browser, subkey in [('Chrome', 'Google\\Chrome'), ('Edge', 'Microsoft\\Edge'), ('Firefox', 'Mozilla')]:

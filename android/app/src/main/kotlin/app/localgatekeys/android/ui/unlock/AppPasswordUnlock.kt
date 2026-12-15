@@ -2,7 +2,29 @@ package app.localgatekeys.android.ui.unlock
 import app.localgatekeys.android.R
 import androidx.compose.ui.res.stringResource
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -40,45 +62,153 @@ internal fun AppPasswordField(
     tag: String,
     imeAction: ImeAction = ImeAction.Done,
     onDone: () -> Unit = {},
+    /** The field is marked as in error (red outline, and TalkBack says so). */
+    isError: Boolean = false,
+    /** The lock screen's look: a rounded glass field with the label as a placeholder. */
+    glass: Boolean = false,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        label = { Text(label) },
+        label = if (glass) null else ({ Text(label) }),
+        placeholder = if (glass) ({ Text(label) }) else null,
         singleLine = true,
+        isError = isError,
+        shape = if (glass) GlassFieldShape else OutlinedTextFieldDefaults.shape,
+        colors = if (glass) glassFieldColors() else OutlinedTextFieldDefaults.colors(),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = imeAction),
         keyboardActions = KeyboardActions(onDone = { onDone() }, onGo = { onDone() }),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        modifier = Modifier.fillMaxWidth().then(if (glass) Modifier.heightIn(min = 58.dp) else Modifier).testTag(tag),
     )
 }
 
+private val GlassFieldShape = RoundedCornerShape(16.dp)
+
+@Composable
+private fun glassFieldColors() = LgkTheme.colors.let { c ->
+    OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = c.glassFill, unfocusedContainerColor = c.glassFill, errorContainerColor = c.glassFill,
+        focusedBorderColor = c.accent, unfocusedBorderColor = c.glassBorder,
+        focusedTextColor = c.text, unfocusedTextColor = c.text,
+        focusedPlaceholderColor = c.secondaryText, unfocusedPlaceholderColor = c.secondaryText,
+        cursorColor = c.accent,
+    )
+}
+
+/** The master password field on the lock screen (2026-11-28 redesign, as iOS): tall, glass, with a show/hide eye. */
+@Composable
+private fun UnlockPasswordField(value: String, onChange: (String) -> Unit, isError: Boolean, onGo: () -> Unit) {
+    val c = LgkTheme.colors
+    var revealed by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        placeholder = { Text(stringResource(R.string.app_password_field), fontSize = 17.sp) },
+        singleLine = true,
+        isError = isError,
+        shape = GlassFieldShape,
+        colors = glassFieldColors(),
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp),
+        visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { revealed = false; onGo() }, onDone = { revealed = false; onGo() }),
+        trailingIcon = {
+            IconButton(onClick = { revealed = !revealed }, modifier = Modifier.testTag("unlock-app-password-eye")) {
+                Icon(
+                    if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = stringResource(if (revealed) R.string.common_hide else R.string.common_reveal),
+                    tint = c.secondaryText,
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).testTag("unlock-app-password"),
+    )
+}
+
+/** The lock screen's main button: a filled capsule. */
+@Composable
+internal fun UnlockPrimaryButton(text: String, onClick: () -> Unit, enabled: Boolean, tag: String, icon: ImageVector? = null) {
+    val c = LgkTheme.colors
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = c.accent, contentColor = Color.White,
+            disabledContainerColor = c.accent.copy(alpha = 0.45f), disabledContentColor = Color.White.copy(alpha = 0.7f),
+        ),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag(tag),
+    ) { ButtonContent(text, icon) }
+}
+
+/** The lock screen's other button: a glass outline capsule. */
+@Composable
+private fun UnlockOutlineButton(text: String, onClick: () -> Unit, enabled: Boolean, tag: String) {
+    val c = LgkTheme.colors
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, c.glassBorder),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = c.glassFill, contentColor = c.accentText,
+            disabledContainerColor = c.glassFill.copy(alpha = c.glassFill.alpha * 0.5f), disabledContentColor = c.accentText.copy(alpha = 0.45f),
+        ),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag(tag),
+    ) { ButtonContent(text, null) }
+}
+
+@Composable
+private fun ButtonContent(text: String, icon: ImageVector?) {
+    if (icon != null) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(8.dp))
+    }
+    Text(text, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+}
+
+/** "or" between the biometric button and the password field. */
+@Composable
+private fun OrDivider() {
+    val c = LgkTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+        HorizontalDivider(Modifier.weight(1f), color = c.glassBorder)
+        Text(stringResource(R.string.unlock_or), color = c.secondaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        HorizontalDivider(Modifier.weight(1f), color = c.glassBorder)
+    }
+}
+
 /**
- * Task 7: the unlock screen's app-password part. The password field and Unlock; "Use fingerprint" when the shortcut
- * is set up; "Forgot app password?" opens the recovery form (24 words + a new password, checked like Settings).
- * The typed text lives only in this composition and is cleared after each try.
+ * Task 7: the unlock screen's master password part. 2026-11-28 redesign (as iOS): "Unlock with fingerprint or face" is
+ * the main button when the shortcut is set up, then "or", the password field with a show/hide eye, and Unlock.
+ * [recovering] shows the recovery form (24 words + a new password, checked like Settings); the screen draws "Forgot
+ * master password?" at the bottom. The typed text lives only in this composition and is cleared after each try.
  */
 @Composable
 fun AppPasswordUnlockPanel(
     unlocking: Boolean,
+    /** The last unlock error, shown under the field (and in the recovery form) in the error colour. */
+    error: String? = null,
     biometric: Boolean,
     onPassword: (String) -> Unit,
     onBiometric: () -> Unit,
     onRecover: (phrase: String, newPassword: String) -> Unit,
+    recovering: Boolean,
+    onRecovering: (Boolean) -> Unit,
     /** Task 9: the key file row and the YubiKey prompt, under the password field. */
     factorRows: (@Composable () -> Unit)? = null,
 ) {
     val c = LgkTheme.colors
     val appPw = AppPasswordText(rememberTxt())
-    var recovering by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (!recovering) {
             val submit = {
@@ -87,37 +217,37 @@ fun AppPasswordUnlockPanel(
                     password = ""
                 }
             }
-            AppPasswordField(password, { password = it }, stringResource(R.string.app_password_field), "unlock-app-password", ImeAction.Go, submit)
-            factorRows?.invoke()
-            Button(
-                onClick = submit,
-                enabled = !unlocking && password.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().testTag("unlock-app-password-button"),
-            ) { Text(stringResource(R.string.unlock_button), modifier = Modifier.padding(vertical = 6.dp)) }
             if (biometric) {
-                TextButton(onClick = onBiometric, enabled = !unlocking, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.app_password_use_biometric), color = c.accentText)
-                }
+                UnlockPrimaryButton(
+                    stringResource(R.string.app_password_biometric), onBiometric, !unlocking, "unlock-biometric", Icons.Filled.Fingerprint,
+                )
+                OrDivider()
             }
-            TextButton(onClick = { recovering = true }, enabled = !unlocking, modifier = Modifier.fillMaxWidth().testTag("unlock-forgot")) {
-                Text(stringResource(R.string.app_password_forgot), color = c.accentText)
-            }
+            UnlockPasswordField(password, { password = it }, isError = error != null, onGo = submit)
+            if (error != null) UnlockError(error, Modifier.padding(horizontal = 0.dp))
+            factorRows?.invoke()
+            val unlockText = stringResource(R.string.unlock_button)
+            val canUnlock = !unlocking && password.isNotEmpty()
+            if (biometric) UnlockOutlineButton(unlockText, submit, canUnlock, "unlock-app-password-button")
+            else UnlockPrimaryButton(unlockText, submit, canUnlock, "unlock-app-password-button")
         } else {
             Text(stringResource(R.string.app_password_recover_blurb), color = c.secondaryText)
             OutlinedTextField(
                 value = phrase,
                 onValueChange = { phrase = it },
-                label = { Text(stringResource(R.string.app_password_recovery_phrase)) },
+                placeholder = { Text(stringResource(R.string.unlock_recovery_phrase_hint)) },
+                shape = GlassFieldShape,
+                colors = glassFieldColors(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).testTag("unlock-recovery-phrase"),
             )
-            AppPasswordField(newPassword, { newPassword = it; problem = null }, stringResource(R.string.app_password_new), "unlock-recovery-new", ImeAction.Next)
-            AppPasswordField(confirm, { confirm = it; problem = null }, stringResource(R.string.app_password_confirm_new), "unlock-recovery-confirm")
-            problem?.let { Text(it, color = c.danger) }
-            Button(
+            AppPasswordField(newPassword, { newPassword = it; problem = null }, stringResource(R.string.app_password_new), "unlock-recovery-new", ImeAction.Next, glass = true)
+            AppPasswordField(confirm, { confirm = it; problem = null }, stringResource(R.string.app_password_confirm_new), "unlock-recovery-confirm", glass = true)
+            (problem ?: error)?.let { UnlockError(it) }
+            UnlockPrimaryButton(
+                stringResource(R.string.app_password_unlock_and_set),
                 onClick = {
                     val p = appPw.problem(newPassword, confirm)
                     if (p != null) {
@@ -128,10 +258,9 @@ fun AppPasswordUnlockPanel(
                     }
                 },
                 enabled = !unlocking && phrase.isNotBlank() && newPassword.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().testTag("unlock-recovery-button"),
-            ) { Text(stringResource(R.string.app_password_unlock_and_set), modifier = Modifier.padding(vertical = 6.dp)) }
-            TextButton(onClick = { recovering = false; problem = null }, modifier = Modifier.fillMaxWidth()) {
+                tag = "unlock-recovery-button",
+            )
+            TextButton(onClick = { onRecovering(false); problem = null }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.common_back), color = c.accentText)
             }
         }

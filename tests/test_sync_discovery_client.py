@@ -5,6 +5,7 @@ import base64
 import dataclasses
 
 import pytest
+from test_sync_lan import NOW, _group_ab, _offer_for, _web, devs  # noqa: F401 - devs is a fixture
 
 from localvault.sync import discovery
 from localvault.sync import discovery_client as dc
@@ -12,8 +13,6 @@ from localvault.sync import lan_sync as lan
 from localvault.sync import service as svc
 from localvault.sync.group import GroupKey
 from localvault.sync.transport import LANEndpoint, TransportError
-
-from test_sync_lan import NOW, _group_ab, _offer_for, _web, devs  # noqa: F401 - devs is a fixture
 
 GK = GroupKey("group-1", 1, bytes(range(32)))
 HOST = "host-device"

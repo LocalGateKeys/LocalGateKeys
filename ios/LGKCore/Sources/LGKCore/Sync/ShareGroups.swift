@@ -245,19 +245,29 @@ public enum ShareGroups {
     /// `no-collection`, `already-shared` (shared here, or a `csl:` link says another of this person's devices shares
     /// it), `bad-metadata`, then the keyring reasons. `folder`: the host's opaque folder reference, kept with the
     /// record. The host writes the keyring to the folder (`FolderSync.writeShareKeyring`) and undoes with `leave` if
-    /// that fails.
+    /// that fails. `restore` (2FA lock contract 8 "Sharing a collection"): given the snapshot before, the snapshot once
+    /// the collection is shared (not yet committed) and the collection id, returns the records to commit instead
+    /// (personal-sealed 2FA secrets re-stored plain), in this same save; a throw stops the share with nothing changed.
+    /// The re-store hook of `create` and `leave`: (snapshot before, snapshot after, collection id) -> records to commit.
+    public typealias CreateRestore = (_ before: StoreSnapshot, _ after: StoreSnapshot, _ collectionID: String) throws
+        -> [String: JSONValue]
+
     public static func create(store: any ItemStore, collectionID: String, password: String, deviceName: String,
                               sharedMode: String, installID: String, isPro: Bool, folder: [UInt8]? = nil,
-                              random: RandomSource, clock: UnixClock) throws -> Group {
+                              random: RandomSource, clock: UnixClock,
+                              restore: ((_ before: StoreSnapshot, _ after: StoreSnapshot, _ collectionID: String) throws
+                                        -> [String: JSONValue])? = nil) throws -> Group {
         try create(store: store, collectionID: collectionID, password: password, deviceName: deviceName,
                    sharedMode: sharedMode, installID: installID, isPro: isPro, folder: folder, random: random,
-                   clock: clock, derive: nil)
+                   clock: clock, derive: nil, restore: restore)
     }
 
     static func create(store: any ItemStore, collectionID: String, password: String, deviceName: String,
                        sharedMode: String, installID: String, isPro: Bool, folder: [UInt8]?, random: RandomSource,
                        clock: UnixClock, derive: Keyring.KeyDerivation?,
-                       shareFormat: Int64 = Keyring.shareFormat) throws -> Group {
+                       shareFormat: Int64 = Keyring.shareFormat,
+                       restore: ((_ before: StoreSnapshot, _ after: StoreSnapshot, _ collectionID: String) throws
+                                 -> [String: JSONValue])? = nil) throws -> Group {
         try ShareAccess.requirePro(.create, isPro: isPro)
         try checkInstallID(installID)
         try checkFolder(folder)
@@ -284,7 +294,13 @@ public enum ShareGroups {
                                    members: [identity.deviceID], keyring: try canonical(ring))
         let record = ShareRecord(role: .owner, pin: try ShareKeyring.Pin.of(ring), state: state, folder: folder)
         all[gk.groupID] = record
-        try commit(store, snapshot, shares: all)
+        var records: [String: JSONValue]?
+        if let restore {
+            var after = snapshot
+            after.shares = ShareRecord.encode(all)
+            records = try restore(snapshot, after, collectionID)
+        }
+        try commit(store, snapshot, records: records, shares: all)
         return try group(of: record)
     }
 
@@ -535,7 +551,11 @@ public enum ShareGroups {
     ///
     /// Refused: `shared-here` when this device holds the share itself (leave instead; also for a share store that
     /// cannot be read), `no-link` when there is no link record.
-    public static func forgetLink(store: any ItemStore, collectionID: String) throws {
+    /// `restore` (2FA lock contract 8 "a collection stops being shared"): given the snapshot before, the snapshot once
+    /// the link is gone (not yet committed) and the collection id, returns the records to commit instead, in this same
+    /// save; a throw stops it with nothing changed.
+    public static func forgetLink(store: any ItemStore, collectionID: String,
+                                  restore: CreateRestore? = nil) throws {
         let snapshot = try store.load()
         if sharedHere(snapshot, collectionID) {
             throw ShareGroupError("shared-here", "that collection is shared on this device")
@@ -544,6 +564,11 @@ public enum ShareGroups {
         guard snapshot.records[id] != nil else { throw ShareGroupError("no-link", "that collection has no share link") }
         var records = snapshot.records
         records[id] = nil
+        if let restore {
+            var after = snapshot
+            after.records = records
+            records = try restore(snapshot, after, collectionID)
+        }
         try store.commit(StoreChange(baseRevision: snapshot.revision, records: records, meta: snapshot.meta,
                                      sync: snapshot.sync))
     }
@@ -551,7 +576,12 @@ public enum ShareGroups {
     /// Forget `groupID` on this vault (desktop `leave_share_group`; works without Pro). The collection stops being
     /// shared here and keeps its items; the group's keys and its share bookkeeping go. The other members still list
     /// this device until the owner removes it.
-    public static func leave(store: any ItemStore, groupID: String) throws {
+    /// `restore` (2FA lock contract 8, the owner's stop): given the snapshot before, the snapshot once the share has
+    /// ended (not yet committed) and the collection id, returns the records to commit instead (re-stored 2FA
+    /// secrets), in this same save; a throw stops the leave with nothing changed.
+    public static func leave(store: any ItemStore, groupID: String,
+                             restore: ((_ before: StoreSnapshot, _ after: StoreSnapshot, _ collectionID: String) throws
+                                       -> [String: JSONValue])? = nil) throws {
         let snapshot = try store.load()
         let found = try record(snapshot, groupID)
         var all = found.all
@@ -560,6 +590,12 @@ public enum ShareGroups {
         // B1) goes too: this device's next personal run tombstones it, and a device that still shares republishes it.
         var records = snapshot.records
         records[CollectionStates.linkPrefix + found.record.collectionID] = nil
+        if let restore {
+            var after = snapshot
+            after.records = records
+            after.shares = ShareRecord.encode(all)
+            records = try restore(snapshot, after, found.record.collectionID)
+        }
         try commit(store, snapshot, records: records, shares: all)
     }
 
@@ -653,16 +689,40 @@ public enum ShareGroups {
 
     // MARK: - removal
 
+    /// What applying an owner's removal did (desktop `ShareRemoval`): `moved` items left the store, or, `kept`, this
+    /// device has another device in its personal sync group, so it kept everything and only forgot the share.
+    public struct ShareRemoval: Equatable, Sendable {
+        public let moved: Int
+        public let kept: Bool
+
+        public init(moved: Int, kept: Bool) {
+            self.moved = moved; self.kept = kept
+        }
+    }
+
+    /// Whether this vault's personal sync group lists another device (desktop `_other_own_devices`, owner decision
+    /// 2026-11-19 Rule A): a keyring member other than this device, or a LAN peer that is not revoked. Pending members
+    /// (`unackedMembers`) are in `members` and count.
+    static func otherOwnDevices(_ state: SyncGroupState?) -> Bool {
+        guard let state else { return false }
+        if state.members.contains(where: { $0 != state.deviceID }) { return true }
+        return state.lanPeers.contains { $0.deviceID != state.deviceID && !$0.revoked }
+    }
+
     /// The pinned owner removed this device from `groupID` (desktop `apply_share_removal`; works without Pro): `notice`
     /// must verify as the owner's notice for this device (`RemovalError` otherwise, `owner` on the owner's own device,
-    /// whatever it says). Every live item in the shared collection leaves the store, documents last; a document still
-    /// linked from an item outside the collection stays. Nothing else is touched (personal items, other collections,
-    /// the personal group), and the group is forgotten, in one commit. The host's store moves what leaves to Recently
-    /// deleted (`trash`: `trash-full` is checked first, `item-error` when Recently deleted is unknown or the commit
-    /// fails; nothing changes then and the next run tries again). Returns how many items left.
+    /// whatever it says). When this device has another device in its personal sync group (`otherOwnDevices`, Rule A),
+    /// it keeps every item and collection id as it is and only forgets the group, as `leave` does (`kept`): another
+    /// of this person's devices may still hold the share, and trashing here would reach the share through it.
+    /// Otherwise every live typed item in the shared collection leaves the store. Logins and documents never
+    /// enter a share (`ShareView`), so the ones in the collection are this device's own: they stay and only lose the
+    /// collection id. Nothing else is touched (personal items, other collections, the personal group), and the group is
+    /// forgotten, in one commit. The host's store moves what leaves to Recently deleted (`trash`: `trash-full` is
+    /// checked first, `item-error` when Recently deleted is unknown or the commit fails; nothing changes then and the
+    /// next run tries again; never checked when keeping). Returns how many items left, and whether they were kept.
     @discardableResult
     public static func applyShareRemoval(store: any ItemStore, groupID: String, notice: [UInt8], folderKeyring: [UInt8],
-                                         trash: ShareTrash) throws -> Int {
+                                         trash: ShareTrash) throws -> ShareRemoval {
         let snapshot = try store.load()
         let found = try record(snapshot, groupID)
         var all = found.all
@@ -673,18 +733,31 @@ public enum ShareGroups {
                                                    pin: rec.pin) else { throw RemovalError("owner") }
         _ = try RemovalNotice.verify(notice, watch: watch, folderKeyring: folderKeyring)
         let cid = rec.collectionID
-        var rows: [(id: String, document: Bool)] = []
-        for (id, w) in snapshot.itemRecords where SyncMeta.nsName(w) == Namespace.item.rawValue {
+        if otherOwnDevices(snapshot.sync) {
+            all[groupID] = nil
+            var records = snapshot.records
+            records[CollectionStates.linkPrefix + cid] = nil   // as `leave` (B1)
+            do {
+                try commit(store, snapshot, records: records, shares: all)
+            } catch {
+                throw ShareGroupError("item-error", "\(error)")
+            }
+            return ShareRemoval(moved: 0, kept: true)
+        }
+        var rows: [String] = []
+        // This device's own logins and documents in the collection: kept, without the collection id.
+        var own: [String] = []
+        for (id, w) in snapshot.itemRecords {
             guard CollectionCatalog.memberships(of: id, records: snapshot.records).contains(where: { same($0, cid) }) else {
                 continue
             }
             var document = false
             if case .object(let wo) = w, case .object(let r)? = wo["record"], r["kind"] == .string("document") { document = true }
-            rows.append((id, document))
+            if SyncMeta.nsName(w) == Namespace.item.rawValue && !document { rows.append(id) } else { own.append(id) }
         }
-        // Linking items first, then documents (desktop order); by id within each, so the result never depends on
-        // dictionary order.
-        rows.sort { a, b in a.document != b.document ? !a.document : scalarOrder(a.id, b.id) }
+        // By id, so the result never depends on dictionary order.
+        rows.sort(by: scalarOrder)
+        own.sort(by: scalarOrder)
         if !rows.isEmpty {
             guard let count = trash.count else { throw ShareGroupError("item-error", "Recently deleted is not available") }
             guard count + rows.count <= LocalData.maxTrash else {
@@ -693,11 +766,15 @@ public enum ShareGroups {
         }
         var records = snapshot.records
         var moved = 0
-        for row in rows {
-            if row.document && linkedDocument(row.id, records) { continue }
-            records[row.id] = nil
-            records[CollectionStates.membershipPrefix + row.id] = nil
+        for id in rows {
+            records[id] = nil
+            records[CollectionStates.membershipPrefix + id] = nil
+            records[IconStates.prefix + id] = nil
             moved += 1
+        }
+        for id in own {
+            let kept = CollectionCatalog.memberships(of: id, records: snapshot.records).filter { !same($0, cid) }
+            records[CollectionStates.membershipPrefix + id] = try CollectionCatalog.membershipWrapper(itemID: id, ids: kept)
         }
         all[groupID] = nil
         records[CollectionStates.linkPrefix + cid] = nil   // as `leave` (B1)
@@ -707,16 +784,6 @@ public enum ShareGroups {
             // Not the trash limit (checked above): the store refused the change, reported as it is.
             throw ShareGroupError("item-error", "\(error)")
         }
-        return moved
-    }
-
-    /// Whether a live item in `records` still links `documentID` (`payload.document_ids`).
-    static func linkedDocument(_ documentID: String, _ records: [String: JSONValue]) -> Bool {
-        for (id, w) in records where !CollectionStates.isReserved(id, w) {
-            guard case .object(let wo) = w, case .object(let r)? = wo["record"], case .object(let p)? = r["payload"],
-                  case .array(let docs)? = p["document_ids"] else { continue }
-            if docs.contains(where: { if case .string(let s) = $0 { return same(s, documentID) }; return false }) { return true }
-        }
-        return false
+        return ShareRemoval(moved: moved, kept: false)
     }
 }

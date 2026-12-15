@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-import time
 import stat
 import tempfile
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -269,13 +269,42 @@ def _owner_only_sids() -> tuple[Any, Any]:
     return user, win32security.CreateWellKnownSid(win32security.WinLocalSystemSid)
 
 
+def owner_only_security_attributes() -> Any:
+    """Security attributes for creating a file or directory with a protected DACL."""
+    import win32security  # type: ignore[import-not-found]
+
+    user, system = _owner_only_sids()
+    attributes = win32security.SECURITY_ATTRIBUTES()
+    attributes.SECURITY_DESCRIPTOR = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+        f"D:P(A;OICI;FA;;;{win32security.ConvertSidToStringSid(user)})"
+        f"(A;OICI;FA;;;{win32security.ConvertSidToStringSid(system)})",
+        win32security.SDDL_REVISION_1,
+    )
+    return attributes
+
+
 def has_owner_only_acl(path: Path) -> bool:
     """Whether ``path``'s DACL already is the protected user + SYSTEM one ``apply_owner_only_acl`` writes."""
-    import ntsecuritycon as con  # type: ignore[import-not-found]
     import win32security  # type: ignore[import-not-found]
 
     descriptor = win32security.GetNamedSecurityInfo(
         str(path), win32security.SE_FILE_OBJECT, win32security.DACL_SECURITY_INFORMATION)
+    return _is_owner_only_descriptor(descriptor)
+
+
+def handle_has_owner_only_acl(handle: Any) -> bool:
+    """Verify the DACL of the open file before writing sensitive data."""
+    import win32security  # type: ignore[import-not-found]
+
+    descriptor = win32security.GetSecurityInfo(
+        handle, win32security.SE_FILE_OBJECT, win32security.DACL_SECURITY_INFORMATION)
+    return _is_owner_only_descriptor(descriptor)
+
+
+def _is_owner_only_descriptor(descriptor: Any) -> bool:
+    import ntsecuritycon as con  # type: ignore[import-not-found, import-untyped, unused-ignore]
+    import win32security  # type: ignore[import-not-found]
+
     control, _revision = descriptor.GetSecurityDescriptorControl()
     if not control & win32security.SE_DACL_PROTECTED:
         return False
@@ -298,7 +327,7 @@ def has_owner_only_acl(path: Path) -> bool:
 
 def apply_owner_only_acl(path: Path) -> None:
     """Replace ``path``'s DACL with a protected one: full control for the current user and SYSTEM only."""
-    import ntsecuritycon as con  # type: ignore[import-not-found]
+    import ntsecuritycon as con  # type: ignore[import-not-found, import-untyped, unused-ignore]
     import win32security  # type: ignore[import-not-found]
 
     user, system = _owner_only_sids()

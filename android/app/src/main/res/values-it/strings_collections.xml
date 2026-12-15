@@ -3,7 +3,7 @@
 <resources>
     <string name="collections_title">Raccolte</string>
     <string name="collections_none">Ancora nessuna raccolta.</string>
-    <string name="collections_footer">Note, carte e altri elementi tipizzati possono essere aggiunti alle raccolte. Gli accessi no.</string>
+    <string name="collections_footer">Qualsiasi elemento può essere aggiunto a una raccolta. In una raccolta condivisa, gli accessi e i documenti restano sui tuoi dispositivi e non vengono condivisi.</string>
     <string name="collections_add_starters">Aggiungi raccolte iniziali</string>
     <string name="collections_new">Nuova raccolta</string>
     <string name="collections_name">Nome</string>
@@ -22,7 +22,6 @@
     <string name="collections_read_only">Questa raccolta è condivisa con te in sola visualizzazione, quindi non può essere modificata su questo dispositivo.</string>
     <string name="collections_shared_delete">Una raccolta condivisa non può essere eliminata. Prima smetti di condividerla o lasciala.</string>
     <string name="collections_limit">Puoi avere al massimo 500 raccolte.</string>
-    <string name="collections_not_member">Gli accessi e i documenti non possono essere aggiunti a una raccolta.</string>
     <string name="collections_bad_name">Questo nome non può essere usato.</string>
     <string name="collections_gone">Quella raccolta non esiste più.</string>
     <string name="collections_failed">Impossibile modificare la raccolta.</string>

@@ -76,8 +76,8 @@ def test_buttons_are_routes_not_commands(env):
     assert routes["Master password"] == "master"
     assert routes["Updates"] == "updates"
     assert routes["Backup password"] == "backup_password"
-    assert routes["Licence"] == "licence"
-    assert routes["Devices & connections"] == "connections"
+    assert routes["License"] == "licence"
+    assert routes["Browser extension"] == "connections"
     assert "<function" not in json.dumps(rows)
 
 

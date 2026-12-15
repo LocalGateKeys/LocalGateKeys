@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Expiry reminders (UX workstream 10). Translations from ios/Shared/Localizable.xcstrings; "iPhone" is "phone". -->
+    <string name="reminder_anonymous_body">En påminnelse förfaller</string>
+    <string name="reminder_named_body">%1$s förfaller</string>
+    <string name="reminder_save_failed">Påminnelsen kunde inte sparas på den här telefonen.</string>
+    <string name="reminder_channel_name">Påminnelser</string>
+    <string name="reminder_section">Påminnelse</string>
+    <string name="reminder_due">Förfaller</string>
+    <string name="reminder_remind_me">Påminn mig</string>
+    <string name="reminder_change">Ändra påminnelse</string>
+    <string name="reminder_remove">Ta bort påminnelse</string>
+    <string name="reminder_add">Lägg till påminnelse</string>
+    <string name="reminder_suggest_button">Påminn mig innan det går ut</string>
+    <string name="reminder_card_expires">Det här kortet går ut %1$s.</string>
+    <string name="reminder_due_date">Förfallodatum</string>
+    <string name="reminder_on_the_day">På dagen</string>
+    <string name="reminder_upcoming">Kommande</string>
+    <string name="reminder_nothing_upcoming">Inget på gång de närmaste 30 dagarna.</string>
+    <string name="reminder_overdue_due">Försenad · förföll %1$s</string>
+    <string name="reminder_due_on">Förfaller %1$s</string>
+    <string name="reminder_snooze">Snooza</string>
+    <string name="reminder_snooze_day">Snooza en dag</string>
+    <string name="reminder_notifications_off">Aviseringar är avstängda för LocalGateKeys. Påminnelser visas ändå här.</string>
+    <string name="reminder_settings_title">Påminnelser</string>
+    <string name="reminder_show_names">Visa objektnamn i aviseringar</string>
+    <string name="reminder_settings_footer">Lägg till en påminnelse från ett kort, dokument eller abonnemang. Av: aviseringar säger bara ”En påminnelse förfaller”, så inget om objektet syns på låsskärmen. På: objektets namn kan också visas på låsskärmen, beroende på telefonens inställning för aviseringar på låsskärmen.</string>
+    <string name="reminder_editor_footer">En avisering kommer kl. 9:00 på dagen. Den säger bara ”En påminnelse förfaller” om inte Inställningar › Påminnelser visar objektnamn. Påminnelser stannar på den här telefonen och synkas aldrig.</string>
+    <plurals name="reminder_days_before">
+        <item quantity="one">%1$d dag före</item>
+        <item quantity="other">%1$d dagar före</item>
+    </plurals>
+</resources>

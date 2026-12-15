@@ -122,15 +122,19 @@ final class CollectionsModelTests: XCTestCase {
         XCTAssertNil(try store.load().records[CollectionStates.membershipPrefix + noteID], "no collection left: no membership")
     }
 
-    func testMembershipOnlyTypedMax20() throws {
+    func testMembershipAnyKindMax20() throws {
         let store = try makeStore()
         let unknown = "11111111-2222-4333-8444-555555555555"
         try putIn(store, noteID, [unknown])   // from another device, a collection this Mac does not know
         let (model, _) = makeModel(store)
         var ids: [String] = []
         for n in 0..<20 { ids.append(try XCTUnwrap(model.create(name: "C\(n)"))) }
-        XCTAssertFalse(model.setMemberships(of: loginID, kind: "web", to: [ids[0]]))
-        XCTAssertEqual(model.message, EditorModel.notMemberText)
+        // A login is a member like any other item.
+        XCTAssertTrue(model.setMemberships(of: loginID, kind: "web", to: [ids[0]]))
+        XCTAssertNil(model.message)
+        XCTAssertEqual(CollectionCatalog.memberships(of: loginID, in: try store.load()), [ids[0]])
+        XCTAssertEqual(model.shownMemberships(of: loginID), [ids[0]])
+        XCTAssertTrue(model.setMemberships(of: loginID, kind: "web", to: []))
         XCTAssertEqual(CollectionCatalog.memberships(of: loginID, in: try store.load()), [])
         // The unknown id counts: 19 + 1 fits, 20 + 1 does not.
         XCTAssertTrue(model.setMemberships(of: noteID, kind: "note", to: Set(ids.prefix(19))))
@@ -145,15 +149,47 @@ final class CollectionsModelTests: XCTestCase {
         XCTAssertEqual(CollectionCatalog.memberships(of: noteID, in: try store.load()), [unknown])
     }
 
+    /// The bulk Move to collection (`MainWindow.bulkMove`): every marked item in one store commit, whatever the count
+    /// (a commit per item took about 6 s each with 500 items, 2026-11-25), ids this Mac does not know kept, and a
+    /// refused item (view only here) left as it is and counted.
+    func testBulkMoveIsOneCommitKeepingUnknownIds() throws {
+        let store = try makeStore()
+        let unknown = "11111111-2222-4333-8444-555555555555"
+        try putIn(store, noteID, [unknown])
+        let (model, _) = makeModel(store)
+        let work = try XCTUnwrap(model.create(name: "Work"))
+        let home = try XCTUnwrap(model.create(name: "Home"))
+        XCTAssertTrue(model.setMemberships(of: loginID, kind: "web", to: [home]))
+        let before = try store.load().revision
+        XCTAssertEqual(model.setMemberships(of: [(id: noteID, kind: "note"), (id: loginID, kind: "web")], to: [work]), 0)
+        let after = try store.load()
+        XCTAssertEqual(after.revision, before + 1, "one commit for all the items")
+        XCTAssertEqual(Set(CollectionCatalog.memberships(of: noteID, in: after)), [work, unknown], "the unknown id stays")
+        XCTAssertEqual(CollectionCatalog.memberships(of: loginID, in: after), [work], "it leaves Home")
+
+        // Refused items (one in a view-only collection, one not in the vault) are left as they are and counted; with
+        // nothing to change there is no commit.
+        try makeViewOnly(store, work)
+        model.reload()
+        let revision = try store.load().revision
+        XCTAssertEqual(model.setMemberships(of: [(id: noteID, kind: "note"), (id: trashedID, kind: "note")], to: [home]), 2)
+        XCTAssertNotNil(model.message)
+        XCTAssertEqual(try store.load().revision, revision, "nothing changed: no commit")
+        XCTAssertEqual(Set(CollectionCatalog.memberships(of: noteID, in: try store.load())), [work, unknown])
+    }
+
     func testSidebarCollectionSelection() {
         let note = item(noteID, "note"), login = item(loginID, "web")
         let c = "00000000-0000-4000-8000-000000000001"
         let filtered = SidebarModel.filter([note, login], by: .collection(c), memberships: [noteID: [c]])
         XCTAssertEqual(filtered.map(\.id), [noteID])
+        // A login in the collection is listed too.
+        let both = SidebarModel.filter([note, login], by: .collection(c), memberships: [noteID: [c], loginID: [c]])
+        XCTAssertEqual(both.map(\.id), [noteID, loginID])
         let sidebar = SidebarModel(items: [note, login])
         sidebar.collections = [CollectionCatalog.Collection(id: c, name: "Bills", description: "", createdAt: 0, updatedAt: 0)]
         sidebar.memberships = [noteID: [c], loginID: [c]]
-        XCTAssertEqual(sidebar.count(for: .collection(c)), 1, "logins never count")
+        XCTAssertEqual(sidebar.count(for: .collection(c)), 2, "logins count too")
         sidebar.selection = .collection(c)
         XCTAssertEqual(sidebar.title, "Bills")
     }
@@ -191,9 +227,9 @@ final class CollectionsModelTests: XCTestCase {
         XCTAssertNotNil(s.tagsError)
         s.cancel()
 
-        // Logins and documents get tags but no collections picker.
+        // A login gets the collections picker too.
         XCTAssertTrue(s.startNew(.web))
-        XCTAssertFalse(s.showsCollections)
+        XCTAssertTrue(s.showsCollections)
     }
 
     func testTrashKeepsMembershipsUntilPurged() throws {

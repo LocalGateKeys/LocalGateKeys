@@ -2,9 +2,11 @@ package app.localgatekeys.android.vault
 
 import app.localgatekeys.android.R
 import app.localgatekeys.android.i18n.Txt
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.records.Namespace
 import app.localgatekeys.core.records.Origin
+import app.localgatekeys.core.sync.ItemIcons
 import app.localgatekeys.core.sync.StoreSnapshot
 import java.net.URI
 import app.localgatekeys.core.sync.itemRecords
@@ -58,6 +60,13 @@ data class VaultItem(
     /** `created_at`; 0 when missing (the sort rule's missing timestamp). */
     val createdAt: Long = 0L,
     val record: Map<String, JsonValue>,
+    /** The custom icon (contract 2026-11-30), null for the automatic one. Filled by [items] only. */
+    val icon: ItemIcons.Choice? = null,
+    /**
+     * Waiting for Pro (contract 2026-12-01 L4): listed with its metadata only. [copyablePassword], [hasTotp] and
+     * [openableUrl] then give nothing, so no row button, long-press action, codes row or widget can release a secret.
+     */
+    val locked: Boolean = false,
 ) {
     /** Never shows the record: it holds passwords and two-factor secrets. */
     override fun toString(): String = "VaultItem(id=$id, kind=$kind)"
@@ -65,8 +74,8 @@ data class VaultItem(
     fun kindLabel(t: Txt): String = kindLabel(kind, t)
     val isLogin: Boolean get() = kind == "web" || kind == "desktop"
 
-    /** `totp` is an object with a `secret`. */
-    val hasTotp: Boolean get() = record["totp"].objectOrNull()?.containsKey("secret") == true
+    /** The 2FA setup ([TotpState.setupOf]) holds a secret, plain or behind the 2FA lock (`has_totp`). */
+    val hasTotp: Boolean get() = !locked && app.localgatekeys.core.totp.TotpLock.hasTotp(TotpState.setupOf(record))
 
     /** The list subtitle: username, else the card's masked last four, else the target, else the kind. */
     fun listSubtitle(t: Txt): String = when {
@@ -78,6 +87,7 @@ data class VaultItem(
     /** A login's password, or a Wi-Fi network's; null when empty or the kind has none. */
     val copyablePassword: String?
         get() {
+            if (locked) return null
             val p = record["password"].stringOrNull()
                 ?: if (kind == "wifi") record["payload"].objectOrNull()?.get("password").stringOrNull() else null
             return p?.takeIf { it.isNotEmpty() }
@@ -86,6 +96,7 @@ data class VaultItem(
     /** An http(s) address to open in the browser: a web login's site or a bookmark. */
     val openableUrl: String?
         get() {
+            if (locked) return null
             val raw = when (kind) {
                 "web" -> pageAddress(record["scope"].objectOrNull())
                 "bookmark" -> record["payload"].objectOrNull()?.get("url").stringOrNull()
@@ -114,18 +125,25 @@ data class VaultItem(
             return origin
         }
 
-        /** Live records of the snapshot: no tombstones, no licence states or emergency access plan, nothing without a record and a kind. */
-        fun items(snapshot: StoreSnapshot): List<VaultItem> = snapshot.itemRecords.mapNotNull { (id, wrapper) ->
-            if (snapshot.meta[id]?.deleted == true) return@mapNotNull null
-            val w = wrapper.objectOrNull() ?: return@mapNotNull null
-            val ns = w["ns"].stringOrNull() ?: return@mapNotNull null
-            if (ns == Namespace.LICENSE.wire || ns == Namespace.HEIR.wire) return@mapNotNull null
-            val r = w["record"] as? JsonValue.Obj ?: return@mapNotNull null
-            of(id, r)
+        /**
+         * Live records of the snapshot: no tombstones, no licence states or emergency access plan, nothing without a record
+         * and a kind. [waiting] marks the items waiting for Pro (default: the open vault's list).
+         */
+        fun items(snapshot: StoreSnapshot, waiting: (String) -> Boolean = WaitingItems::isWaiting): List<VaultItem> {
+            val icons = ItemIcons.choices(snapshot)
+            return snapshot.itemRecords.mapNotNull { (id, wrapper) ->
+                if (snapshot.meta[id]?.deleted == true) return@mapNotNull null
+                val w = wrapper.objectOrNull() ?: return@mapNotNull null
+                val ns = w["ns"].stringOrNull() ?: return@mapNotNull null
+                if (ns == Namespace.LICENSE.wire || ns == Namespace.HEIR.wire) return@mapNotNull null
+                val r = w["record"] as? JsonValue.Obj ?: return@mapNotNull null
+                val item = of(id, r, waiting) ?: return@mapNotNull null
+                icons[id]?.let { item.copy(icon = it) } ?: item
+            }
         }
 
-        /** Null when the record has no string `kind`. */
-        fun of(id: String, record: JsonValue.Obj): VaultItem? {
+        /** Null when the record has no string `kind`. [waiting]: as in [items]. */
+        fun of(id: String, record: JsonValue.Obj, waiting: (String) -> Boolean = WaitingItems::isWaiting): VaultItem? {
             val r = record.fields
             val kind = r["kind"].stringOrNull() ?: return null
             val scope = r["scope"].objectOrNull() ?: emptyMap()
@@ -145,6 +163,7 @@ data class VaultItem(
                 updatedAt = (r["updated_at"] as? JsonValue.Int)?.v ?: 0L,
                 createdAt = (r["created_at"] as? JsonValue.Int)?.v ?: 0L,
                 record = r,
+                locked = waiting(id),
             )
         }
 
@@ -160,7 +179,7 @@ data class VaultItem(
 
         private val kindLabelIds = mapOf(
             "web" to R.string.new_item_web, "desktop" to R.string.kind_desktop, "card" to R.string.new_item_card,
-            "bank_account" to R.string.new_item_bank_account, "ssh_key" to R.string.new_item_ssh_key, "api_key" to R.string.new_item_api_key,
+            "bank_account" to R.string.new_item_bank_account, "ssh_key" to R.string.new_item_ssh_key, "api_key" to R.string.new_item_api_key, "app_login" to R.string.new_item_app_login,
             "wifi" to R.string.new_item_wifi, "passkey" to R.string.new_item_passkey, "note" to R.string.kind_note,
             "identity" to R.string.new_item_identity, "purchase" to R.string.new_item_purchase, "subscription" to R.string.new_item_subscription,
             "warranty" to R.string.new_item_warranty, "license" to R.string.new_item_license, "bookmark" to R.string.new_item_bookmark,
@@ -183,7 +202,7 @@ data class VaultItem(
         }
 
         private val targetFields = mapOf(
-            "passkey" to listOf("relying_party_id"), "api_key" to listOf("service"), "wifi" to listOf("ssid"),
+            "passkey" to listOf("relying_party_id"), "api_key" to listOf("service"), "app_login" to listOf("app"), "wifi" to listOf("ssid"),
             "bank_account" to listOf("bank"), "license" to listOf("vendor", "product"),
             "purchase" to listOf("vendor", "product"), "warranty" to listOf("vendor", "product"),
             "subscription" to listOf("vendor", "provider", "product"), "ssh_key" to listOf("fingerprint"),

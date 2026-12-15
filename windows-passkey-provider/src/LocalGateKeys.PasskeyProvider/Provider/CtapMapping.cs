@@ -38,8 +38,8 @@ public static class CtapMapping
     public const int MaxRpIdBytes = 253;
     public const int MaxUserIdBytes = 64;          // WEBAUTHN_MAX_USER_ID_LENGTH (webauthn.h)
     public const int MaxCredentialIdBytes = 1023;  // passkeys.py limit
-    public const int MaxListEntries = 256;
-    public const int MaxAlgorithms = 64;
+    public const int MaxListEntries = 64;          // passkeys.py MAX_CREDENTIAL_LIST (allow/exclude lists)
+    public const int MaxAlgorithms = 64;           // passkeys.py MAX_CREDENTIAL_LIST (algorithms)
     public const int MaxStringChars = 1024;
 
     private const byte FlagUp = 0x01;

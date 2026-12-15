@@ -26,7 +26,11 @@ function harness({afterNative=null,response={ok:true},framePatch={},tabPatch={},
  });
 
  await test('DOMContentLoaded, completed and SPA navigation nudge the page to check pending saves',async()=>{
-  const h=harness();h.navListeners.dom({tabId:8,frameId:0,url:'https://example.test/home'});h.navListeners.completed({tabId:8,frameId:0,url:'https://example.test/home'});h.navListeners.history({tabId:8,frameId:0,url:'https://example.test/app'});
+  const h=harness();
+  // EXT-2: no capture from this tab, no nudge (and no native check).
+  await h.navListeners.dom({tabId:8,frameId:0,url:'https://example.test/home'});assert.equal(h.nudges.length,0);
+  await h.send({type:'capture_browser',username:'alice',password:'pw'});
+  await h.navListeners.dom({tabId:8,frameId:0,url:'https://example.test/home'});await h.navListeners.completed({tabId:8,frameId:0,url:'https://example.test/home'});await h.navListeners.history({tabId:8,frameId:0,url:'https://example.test/app'});
   assert.equal(h.nudges.length,3);assert.equal(h.nudges[0].message.command,'check_pending_save');
   assert.equal(h.nudges[0].options.frameId,0);
  });
@@ -57,28 +61,28 @@ function harness({afterNative=null,response={ok:true},framePatch={},tabPatch={},
   const h=harness();const r=await h.send({type:'release_identity_browser',identity_protocol:1,fields:['password']});
   assert.equal(r.error,'invalid_identity_fields');assert.equal(h.calls.length,0);
  });
- await test('native exit error becomes actionable non-sensitive message',async()=>{const h=harness({nativeError:{message:'Native host has exited.'}});const r=await h.send();assert.equal(r.error,'native_host_error');assert.match(r.message,/Connections/);});
+ await test('native exit error becomes actionable non-sensitive message',async()=>{const h=harness({nativeError:{message:'Native host has exited.'}});const r=await h.send();assert.equal(r.error,'native_host_error');assert.match(r.message,/restart/);assert.doesNotMatch(r.message,/native host|bridge/i);});
  await test('oversized username rejected',async()=>{const h=harness();assert.equal((await h.send({type:'save_browser',username:'x'.repeat(513),password:'dummy'})).ok,false);assert.equal(h.calls.length,0);});
  await test('identity rejection stays actionable, not app-offline',async()=>{
   const h=harness({response:{ok:false,error:'client_not_allowed',message:'ignored'}});
-  const r=await h.send();assert.equal(r.error,'client_not_allowed');assert.match(r.message,/repair_browser_bridge/);assert.equal(h.calls.length,1);
+  const r=await h.send();assert.equal(r.error,'client_not_allowed');assert.match(r.message,/open Browser extension in LocalGateKeys and click Repair connection/);assert.doesNotMatch(r.message,/scripts|repository|\.ps1|bridge/i);assert.equal(h.calls.length,1);
  });
  await test('bridge access denied is distinct from missing app',async()=>{
   const h=harness({response:{ok:false,error:'agent_access_denied',stage:'connect',winerror:5}});
-  const r=await h.send();assert.equal(r.error,'agent_access_denied');assert.match(r.message,/Windows denied/);assert.equal(r.winerror,5);
+  const r=await h.send();assert.equal(r.error,'agent_access_denied');assert.match(r.message,/Windows blocked/);assert.equal(r.winerror,5);
  });
  await test('older generic offline reply explains it may be a bridge error',async()=>{
   const h=harness({response:{ok:false,error:'agent_offline'}});
-  const r=await h.send();assert.match(r.message,/older native host/);assert.match(r.message,/already open/);
+  const r=await h.send();assert.match(r.message,/could not be reached/);assert.match(r.message,/already open/);
  });
  await test('lost sign-in reply is never automatically retried',async()=>{
   const h=harness({response:{ok:false,error:'agent_connection_lost'}});
   const r=await h.send({type:'submit_browser',entry_id:'demo',grant:'demo-grant'});
-  assert.equal(r.error,'agent_connection_lost');assert.equal(h.calls.length,1);assert.match(r.message,/No automatic retry/);
+  assert.equal(r.error,'agent_connection_lost');assert.equal(h.calls.length,1);assert.match(r.message,/try again/);
  });
  await test('missing state tells user to finish profile selection',async()=>{
   const h=harness({response:{ok:false,error:'agent_state_missing'}});
-  assert.match((await h.send()).message,/choosing a profile/);
+  assert.match((await h.send()).message,/Open the app and your vault/);
  });
  await test('gesture nonce is forwarded verbatim; malformed nonces are refused before native access',async()=>{
   const nonce='ab'.repeat(16);
@@ -104,7 +108,7 @@ function harness({afterNative=null,response={ok:true},framePatch={},tabPatch={},
   assert.equal((await inactive.send({type:'begin_gesture_browser'})).error,'destination_changed');assert.equal(inactive.calls.length,0);
  });
  await test('gesture errors get actionable messages',async()=>{
-  for(const [error,pattern] of [['gesture_nonce_invalid',/Click again/],['gesture_nonce_required',/Update the browser extension/],['user_gesture_required',/in-page LocalGateKeys button/]]){
+  for(const [error,pattern] of [['gesture_nonce_invalid',/Click again/],['gesture_nonce_required',/update the LocalGateKeys extension/],['user_gesture_required',/in-page LocalGateKeys button/]]){
    const h=harness({response:{ok:false,error}});
    const r=await h.send({type:'save_browser',username:'alice',password:'pw',gesture_nonce:'ef'.repeat(16)});
    assert.equal(r.error,error);assert.match(r.message,pattern);

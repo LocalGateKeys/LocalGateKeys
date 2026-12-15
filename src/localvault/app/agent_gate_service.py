@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from typing import Any
+from typing import Any, cast
 
 from ..agent_gate import AgentGate, AgentRequest, ClientInfo, Grant, Refusal, clean_text
 from ..agent_run_log import AgentRunLog, run_log_path
@@ -32,9 +32,11 @@ class _LockedSession:
         self._session = session
 
     def _hidden(self) -> frozenset[str]:
+        from .. import waiting_items
         from ..travel import hidden_id_set
 
-        return hidden_id_set(self._session)
+        # Items waiting for Pro do not exist for an agent either (L4), like travel-hidden ones.
+        return frozenset(hidden_id_set(self._session)) | waiting_items.waiting_set(self._session)
 
     def hidden_ids(self) -> frozenset[str]:
         """Ids travel mode hides on this device right now: they do not exist for an agent (contract 2.3)."""
@@ -81,8 +83,10 @@ class AgentGateService:
     def __init__(self, host: Any) -> None:
         self._host = host
         self.runs = AgentRunLog(lambda: run_log_path(getattr(host, "_controller", None)))
+        wait = getattr(host, "wait_developer_switches", None)
         self.gate = AgentGate(self._session, lambda: host.settings, self, self._record,
-                              request_unlock=self._request_unlock, run_log=self.runs.append)
+                              request_unlock=self._request_unlock, run_log=self.runs.append,
+                              await_switches=wait if callable(wait) else None)
 
     # ------------------------------------------------------------------ gate hooks
     def _session(self) -> Any:
@@ -105,7 +109,7 @@ class AgentGateService:
     def confirm_agent(self, request: AgentRequest) -> bool:
         """Ask in the palette window; with "Require Windows Hello for agents", Hello (or the master password) too."""
         host = self._host
-        port = getattr(host, "_port", None)
+        port: Any = getattr(host, "_port", None)
         approved = False
         if request.action == "list":
             # list_sites/list_secrets: shown with the "read" layout, the item being the list itself.
@@ -152,7 +156,7 @@ class AgentGateService:
                 result: Any = self.gate.list_sites(info, request.get("query") or "")
                 return _refused(result) if isinstance(result, Refusal) else {"ok": True, "sites": result}
             if action == "agent_request_login":
-                result = self.gate.request_login(info, request.get("site"), request.get("purpose") or "")
+                result = self.gate.request_login(info, cast(str, request.get("site")), request.get("purpose") or "")
                 if isinstance(result, Grant):
                     reply = {"ok": True, "grant": result.id, "site": result.domain, "expires_in": 300,
                              "method": result.method}
@@ -161,7 +165,7 @@ class AgentGateService:
                     return reply
                 return _refused(result)
             if action == "agent_fill_login":
-                result = self.gate.fill_login(info, request.get("grant"), clean_text(request.get("tab_hint"), 200))
+                result = self.gate.fill_login(info, cast(str, request.get("grant")), clean_text(request.get("tab_hint"), 200))
                 return _refused(result) if isinstance(result, Refusal) else {"ok": True, **result}
             if action == "agent_list_secrets":
                 result = self.gate.list_secrets(info, request.get("query") or "")
@@ -232,7 +236,7 @@ def _refused(refusal: Refusal, override: dict[str, str] | None = None) -> dict[s
     messages = {
         "disabled": "AI agent access is off. Turn on Settings > Developer > Allow AI agents to use LocalGateKeys.",
         "pro": "AI agent access needs LocalGateKeys Pro.",
-        "locked": "LocalGateKeys is locked. The user was asked to unlock it; try again after that.",
+        "locked": "LocalGateKeys is locked. Try again after the user unlocks it.",
         "not_found": "No login the agent may use is saved for that site.",
         "denied": "The user did not approve this request.",
         "invalid": "The request is malformed.",

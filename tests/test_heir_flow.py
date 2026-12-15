@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from localvault import vault as vault_module
 from localvault import envelope, heir, heir_flow
+from localvault import vault as vault_module
 from localvault.vault import DEFAULT_KDF, create_vault, entropy_from_phrase, unlock_vault
 
 TEST_KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
@@ -83,7 +83,7 @@ def test_request_is_pending_on_the_owner(owner, shared):
     assert path.parent == heir_flow.plan_dir(shared, owner["plan"].plan_id) and path.is_file()
     (pending,) = heir_flow.pending_requests(owner["session"], now=NOW + 2 * DAY)
     assert pending.holder == "Ben" and pending.holder_index == 2
-    assert pending.created == NOW + DAY and pending.days_left == 6
+    assert pending.created == NOW + DAY and pending.days_left == 7  # counted from the owner's first sight
     assert not pending.denied and not pending.granted
     assert heir_flow.pending_requests(owner["session"], now=NOW + 9 * DAY)[0].days_left == 0
 
@@ -621,7 +621,7 @@ def test_opening_the_emergency_page_writes_a_deleted_deny_again(owner, shared, m
 def test_a_restore_removes_the_used_request_from_the_owner_list(owner, shared, tmp_path):
     _backup(owner)
     identity, _path = _request(owner, shared, index=2, now=NOW + DAY)
-    assert heir_flow.pending_requests(owner["session"], now=NOW + 8 * DAY)
+    assert heir_flow.pending_requests(owner["session"], now=NOW + DAY)  # the owner's first sight: no later wait
     _restore(shared, owner["packages"][1:], identity, tmp_path, now=NOW + 8 * DAY)
     assert heir_flow.pending_requests(owner["session"], now=NOW + 8 * DAY) == []
 

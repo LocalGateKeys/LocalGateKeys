@@ -254,6 +254,29 @@ class FeaturePackTest {
     }
 
     @Test
+    fun merging_two_logins_keeps_the_union_of_their_collections() {
+        val ka = "aaaaaaaa-0000-4000-8000-000000000001"
+        val kb = "aaaaaaaa-0000-4000-8000-000000000002"
+        val fam = "3f2a6c1e-8b4d-4e7a-9c05-d1e2f3a4b5c6"
+        val work = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+        val a = JsonValue.Obj(login(ka, "https://a.example", "me", "pw", updated = 5).fields)
+        val b = JsonValue.Obj(login(kb, "https://a.example", "me", "pw", updated = 9).fields)
+        val base = snapshot(listOf(a, b))
+        val cs = app.localgatekeys.core.sync.CollectionStates
+        val records = base.records + mapOf(
+            cs.CATALOG_PREFIX + fam to cs.wrapper(cs.catalog(fam, "Family", "", 1, 1)),
+            cs.CATALOG_PREFIX + work to cs.wrapper(cs.catalog(work, "Work", "", 1, 1)),
+            cs.MEMBERSHIP_PREFIX + kb to cs.wrapper(cs.membership(kb, listOf(fam))),
+            cs.MEMBERSHIP_PREFIX + ka to cs.wrapper(cs.membership(ka, listOf(work))),
+        )
+        val store = CountingStore(base.copy(records = records))
+        val trash = PhoneTrash(InMemoryLocalData(), store, { true }, clock, EnglishTxt(), null, io = kotlinx.coroutines.Dispatchers.Unconfined)
+        val m = CleanUpModel(store, trash, clock, { true }, { it })
+        assertEquals(CleanUpModel.Result.Done, m.merge(kb, ka))
+        assertEquals(listOf(fam, work).sorted(), app.localgatekeys.core.sync.CollectionCatalog.memberships(kb, store.snapshot))
+    }
+
+    @Test
     fun merge_all_undo_reverts_a_keeper_merged_more_than_once() {
         // Same login three times; each copy has its own note, so every merge changes the keeper (and its digest).
         val a = JsonValue.Obj(login("a", "https://a.example", "me", "pw", updated = 5).fields + ("notes" to s("from a")))

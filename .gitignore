@@ -105,6 +105,24 @@ src/localvault/assets/ui/
 keystore.properties
 !tests/vectors/**/*.zip
 
+# Private keys, certificates with keys, provisioning profiles and local secrets
+# (licence / release signing keys, App Store Connect AuthKey_*.p8, wrangler .dev.vars)
+*.pem
+*.pfx
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+.dev.vars
+*.dev.vars
+# Vault exports and backups; the test vectors are fake and stay tracked.
+*.lgk
+*.lgkfull
+!tests/vectors/**/*.lgk
+!tests/vectors/**/*.lgkfull
+
 # Local agent reports
 
 # Throw-away browser profiles for store screenshots
@@ -134,3 +152,6 @@ reddit-giveaway-codes.csv
 *giveaway-codes*.csv
 
 .wrangler/
+
+# Owner-only key for /api/stats (also a Pages secret)
+website/.stats-key

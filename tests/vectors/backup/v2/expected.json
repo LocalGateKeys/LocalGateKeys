@@ -5,7 +5,7 @@
   ],
   "backup_password": "fixture backup password 2026",
   "created_at": 1793000000,
-  "full_sha256": "5a59bebd64979b7072d233f2f2871335de1f6c22055b001404524e4cf79ea8f3",
+  "full_sha256": "61acb236d45858e3967317db851956028835eccb2cadfbe96fe39bd3a76ee9d7",
   "kdf": {
     "memory_cost_kib": 8192,
     "parallelism": 1,
@@ -36,8 +36,8 @@
       {
         "kind": "settings",
         "member": "data/00000001.bin",
-        "sha256": "3b521741e4268b6c04985dd7a4b22a9b4f3ec4f54d9076eda9d1480a786f8362",
-        "size": 1654,
+        "sha256": "f7abd035f8a6fedf526e13951eb9e9fc4b0f212b1380525a597627735c26e71d",
+        "size": 1707,
         "target": "settings.json"
       },
       {

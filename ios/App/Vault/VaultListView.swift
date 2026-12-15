@@ -40,18 +40,48 @@ struct VaultListView: View {
     @State private var filter: VaultFilter = .all
     /// "Attach a file": Files, Photos or the camera (`AddFileFlow`).
     @State private var addingFile = false
+    /// Select mode: rows get checkmarks and a bar above the tab bar acts on the ticked items.
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var confirmingDelete = false
+    /// Move, Favorite / Unfavorite and Export confirm first, like Delete.
+    @State private var pendingBulk: PendingBulk?
+    private enum PendingBulk: Equatable { case move(id: String, name: String), favorite(Bool), export }
+    /// Export selected: the CXF sheet with the selection ticked, then the share sheet.
+    @State private var exportModel: ImportExportModel?
+    @State private var choosingExport = false
+    @State private var shared: SharedFile?
+    @Environment(\.phoneTrash) private var trash
     #if DEBUG
     @State private var screenshotItem: VaultItem?
     #endif
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            // Lazy: a vault at the 20,000-item import limit drew every row at once and SwiftUI aborted
+            // (AttributeGraph grow_region) at launch, 2026-11-20.
+            LazyVStack(alignment: .leading, spacing: 8) {
                 if let error = model.loadError {
                     Text(error).foregroundStyle(Palette.danger).padding(.horizontal, 4)
                 }
+                // UX audit 2026-11-18 #22: one free item left is said before Add opens the Upgrade sheet.
+                if !pro.isPro, ItemLimit.freeItems - model.usableCount == 1 {
+                    Label(ItemLimit.oneLeftText, systemImage: "info.circle").font(.footnote)
+                        .foregroundStyle(Palette.secondaryText).padding(.horizontal, 4)
+                        .accessibilityIdentifier("vault-one-free-left")
+                }
+                // Items waiting for Pro (contract 2026-12-01 L8): one line, a tap opens the Upgrade sheet.
+                if !pro.isPro, !model.waitingIDs.isEmpty {
+                    Button { showUpgrade = true } label: {
+                        Label(WaitingItems.waitingLine(model.waitingIDs.count), systemImage: "lock.fill").font(.footnote)
+                            .foregroundStyle(Palette.accentText)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("vault-waiting-line")
+                }
                 // The setup progress is a chip on the header's status line (UX refresh §4).
-                let codes = model.items.filter(\.hasTOTP)
+                let codes = model.items.filter { $0.hasTOTP && !model.waitingIDs.contains($0.id) }
                 if !codes.isEmpty, AppSettings.shared.showCodesRow { CodesRow(items: codes) }
                 // The type chips offer only the types in the chosen collection; the Codes row above stays every code.
                 if !model.items.isEmpty { VaultFilterBar(filter: $filter, options: listFilterOptions).padding(.top, 4) }
@@ -75,20 +105,25 @@ struct VaultListView: View {
                             Text("No items of this type.").foregroundStyle(Palette.secondaryText).frame(maxWidth: .infinity).padding(.top, 24)
                         }
                     } else {
-                        VaultGroupView(items: sorted, onFavorite: toggleFavorite)
+                        VaultGroupView(items: sorted, onFavorite: toggleFavorite, selection: selectionBinding)
                     }
                 } else if filter == .all {
                     ForEach(VaultGroup.groups(model.listItems)) { group in
                         SectionHeader(title: group.title)
-                        VaultGroupView(items: group.items, onFavorite: toggleFavorite)
+                        VaultGroupView(items: group.items, onFavorite: toggleFavorite, selection: selectionBinding)
                     }
                 } else {
                     let matches = VaultSearch.apply(model.listItems, query: "", filter: filter)
                     if matches.isEmpty {
                         Text("No items of this type.").foregroundStyle(Palette.secondaryText).frame(maxWidth: .infinity).padding(.top, 24)
                     } else {
-                        VaultGroupView(items: matches, onFavorite: toggleFavorite)
+                        VaultGroupView(items: matches, onFavorite: toggleFavorite, selection: selectionBinding)
                     }
+                }
+                // UX 2026-11: the PC first (the pairing on the Sync tab), then import, then a new vault (+).
+                if model.items.isEmpty && model.loadError == nil {
+                    PCConnectCard(onConnect: openSync)
+                        .padding(.top, 16)
                 }
                 if model.items.isEmpty && model.loadError == nil && !settings.importCardDismissed {
                     ImportCard(onImport: openImport,
@@ -104,21 +139,51 @@ struct VaultListView: View {
                 }
             }
             .padding(.horizontal, 16)
+            // The last row scrolls clear of the Select bar.
+            .padding(.bottom, selecting ? 96 : 0)
             .modifier(LegacyTabBarInset())
         }
         // The title and the + / avatar buttons sit in a top bar: rows start below it and fade out as they
         // scroll under it, and the buttons never cover (or take taps meant for) a row.
         .modifier(VaultHeaderBar(header: header))
+        // Not `.bottomBar`: inside the tab view that bar is drawn under the floating tab bar (as in Clean-up).
+        .safeAreaInset(edge: .bottom) { if selecting { selectionBar } }
+        // An alert, not a confirmation dialog: from this bar iOS 26 shows a dialog as a popover without Cancel.
+        .alert(String(localized: "Delete \(selected.count) items"), isPresented: $confirmingDelete) {
+            Button(String(localized: "Delete \(selected.count) items"), role: .destructive, action: deleteSelected)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let trash {
+                Text(String(localized: "They move to Recently deleted, where you can restore them for \(trash.retentionDays) days."))
+            }
+        }
+        .alert(pendingBulkTitle, isPresented: Binding(get: { pendingBulk != nil }, set: { if !$0 { pendingBulk = nil } })) {
+            Button(pendingBulkAction) { runPendingBulk() }
+            Button("Cancel", role: .cancel) { pendingBulk = nil }
+        }
+        .sheet(isPresented: $choosingExport) {
+            if let exportModel {
+                CXFExportSheet(model: exportModel, preselected: selected) { url in
+                    choosingExport = false
+                    shared = SharedFile(url: url)
+                }
+                .interactiveDismissDisabled(exportModel.exporting)
+            }
+        }
+        .sheet(item: $shared, onDismiss: { VaultExporter.discard(shared?.url) }) { file in
+            ExportShareSheet(url: file.url) { VaultExporter.discard(file.url); shared = nil }
+        }
+        .onChange(of: model.items) { selected = selected.filter { id in model.items.contains { $0.id == id } } }
         .lgkAuroraBackground()
         .toolbar(barVisibility, for: .navigationBar)
         .navigationTitle("Vault")
-        .navigationDestination(for: VaultItem.self) { ItemDetailView(item: $0, store: store, pro: pro, onChange: edited) }
+        .navigationDestination(for: VaultItem.self) { ItemDetailView(item: $0, store: store, pro: pro, sync: sync, onChange: edited) }
         .sheet(item: $newKind) { kind in
             EditorView(model: EditorModel(store: store, pro: pro, editing: nil, kind: kind, clock: SystemClock(),
                                           random: SystemRandomSource()),
                        pro: pro) { _ in edited() }
         }
-        .sheet(isPresented: $showUpgrade) { UpgradeView(pro: pro, itemsUsed: model.liveCount) }
+        .sheet(isPresented: $showUpgrade) { UpgradeView(pro: pro, itemsUsed: model.usableCount) }
         .sheet(isPresented: $showSyncStatus) { SyncStatusSheet(sync: sync, openSettings: openSync) }
         .sheet(isPresented: $showGenerator) { GeneratorView { SecretClipboard.shared.copy($0) } }
         .modifier(AddFileFlow(isPresented: $addingFile, store: store, pro: pro,
@@ -148,19 +213,32 @@ struct VaultListView: View {
         .onChange(of: sync.completedRuns) { reload() }
         .onChange(of: listFilterOptions) { if !listFilterOptions.contains(filter) { filter = .all } }
         #if DEBUG
-        .navigationDestination(item: $screenshotItem) { ItemDetailView(item: $0, store: store, pro: pro, onChange: edited) }
+        .navigationDestination(item: $screenshotItem) { ItemDetailView(item: $0, store: store, pro: pro, sync: sync, onChange: edited) }
         .task { openScreenshotScreen() }
         #endif
     }
 
     #if DEBUG
+    /// `-LGKScanLink` is fed to the scan flow once per launch.
+    private static var scanLinkUsed = false
+
     /// `-LGKScreen`: opens the requested screen once the list has loaded.
     private func openScreenshotScreen() {
         switch ScreenshotScreen.requested {
         case .item, .edit: screenshotItem = model.items.first(where: \.favorite) ?? model.items.first
         case .new: newKind = .web
         case .upgrade: showUpgrade = true
+        case .generator: showGenerator = true
         default: break
+        }
+        // `-LGKScanLink <otpauth link>`: the scan flow as if the camera had read that QR code (UI tests; the simulator
+        // has no camera, its Photos route never reaches the sheet, and Apple's Passwords app takes `otpauth://` links).
+        if let link = UserDefaults.standard.string(forKey: "LGKScanLink"), scanning == nil, !Self.scanLinkUsed {
+            Self.scanLinkUsed = true
+            guard pro.isPro else { showUpgrade = true; return }
+            let scan = TwoFactorScanModel(store: store, pro: pro)
+            scan.scanned([link])
+            scanning = scan
         }
     }
     #endif
@@ -174,7 +252,7 @@ struct VaultListView: View {
                     .lineLimit(1).minimumScaleFactor(0.5)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                headerButtons
+                if selecting { selectionHeaderButtons } else { headerButtons }
             }
             .frame(minHeight: 48)
             searchField
@@ -187,6 +265,15 @@ struct VaultListView: View {
     private var headerButtons: some View {
             LGKGlassContainer(spacing: 12) {
                 HStack(spacing: 12) {
+                    if !model.items.isEmpty {
+                        Button { selecting = true; selected = [] } label: {
+                            GlassCircleLabel { Image(systemName: "checkmark.circle").font(.system(size: 19, weight: .medium)) }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(String(localized: "Select")))
+                        .accessibilityHint(Text("Choose items to delete, move, favorite or export"))
+                            .accessibilityIdentifier("vault-select")
+                    }
                     moreMenu
                     NewItemMenu(onPick: { kind in
                         // Creating needs a free slot or Pro; existing items are never blocked.
@@ -244,12 +331,21 @@ struct VaultListView: View {
         }
     }
 
+    /// Screenshot runs (`-LGKScreen`) hide the setup card, as they skip the setup pages.
+    private static var screenshotRun: Bool {
+        #if DEBUG
+        ScreenshotScreen.requested != nil
+        #else
+        false
+        #endif
+    }
+
     private var syncPill: some View {
         SyncStatusPill(sync: sync) { showSyncStatus = true }
     }
 
     @ViewBuilder private var setupChip: some View {
-        if let onboarding, let text = onboarding.cardText {
+        if let onboarding, let text = onboarding.cardText, !Self.screenshotRun {
             Button { onboarding.showAgain() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "checklist").foregroundStyle(Palette.accentText)
@@ -317,6 +413,191 @@ struct VaultListView: View {
         case .syncStatus: showSyncStatus = true
         case .securityCheck, .trash, .settings, .importExport, .autoFill, .syncSettings, .showSetup: onNavigate(command)
         }
+    }
+
+    // MARK: Select mode
+
+    private var selectionBinding: Binding<Set<String>>? {
+        selecting ? $selected : nil
+    }
+
+    /// The rows the list shows now (type chips, collection and sort applied): what Select All ticks.
+    private var shownItems: [VaultItem] {
+        if model.collectionFilter != nil && model.listItems.isEmpty { return [] }
+        if let sorted = model.sortedItems(filter: filter) { return sorted }
+        if filter == .all { return VaultGroup.groups(model.listItems).flatMap(\.items) }
+        return VaultSearch.apply(model.listItems, query: "", filter: filter)
+    }
+
+    private var selectedItems: [VaultItem] { model.items.filter { selected.contains($0.id) } }
+
+    private var allShownSelected: Bool {
+        let shown = shownItems
+        return !shown.isEmpty && shown.allSatisfy { selected.contains($0.id) }
+    }
+
+    private var selectionHeaderButtons: some View {
+        HStack(spacing: 12) {
+            Button(allShownSelected ? String(localized: "Deselect All") : String(localized: "Select All")) {
+                if allShownSelected { selected.subtract(shownItems.map(\.id)) } else { selected.formUnion(shownItems.map(\.id)) }
+            }
+            .accessibilityIdentifier("vault-select-all")
+            Button(String(localized: "Done")) { endSelecting() }
+                .font(.body.weight(.semibold))
+                .accessibilityIdentifier("vault-select-done")
+        }
+        .foregroundStyle(Palette.accentText)
+        .padding(.horizontal, 14).frame(minHeight: 48)
+        .lgkGlass(in: Capsule())
+        .buttonStyle(.plain)
+    }
+
+    /// Delete, Move to collection, Favorite / Unfavorite and Export for the ticked items.
+    private var selectionBar: some View {
+        let none = selected.isEmpty
+        let allFavorites = !none && selectedItems.allSatisfy(\.favorite)
+        return VStack(spacing: 6) {
+            Text(String(localized: "\(selected.count) selected")).font(.footnote).foregroundStyle(Palette.secondaryText)
+                .accessibilityIdentifier("vault-selected-count")
+            HStack {
+                Button(role: .destructive) { confirmingDelete = true } label: {
+                    Label(String(localized: "Delete"), systemImage: "trash")
+                }
+                .disabled(none || trash == nil)
+                .accessibilityLabel(Text(String(localized: "Delete \(selected.count) items")))
+                .accessibilityIdentifier("vault-bulk-delete")
+                Spacer(minLength: 4)
+                Menu {
+                    if model.collections.isEmpty {
+                        Text("No collections yet.")
+                    }
+                    ForEach(model.collections, id: \.id) { collection in
+                        Button(CollectionCatalog.displayName(collection.name)) {
+                            pendingBulk = .move(id: collection.id, name: CollectionCatalog.displayName(collection.name))
+                        }
+                    }
+                } label: {
+                    Label(String(localized: "Move"), systemImage: "folder")
+                }
+                .disabled(none || model.collections.isEmpty)
+                .accessibilityLabel(Text(String(localized: "Move to collection")))
+                .accessibilityIdentifier("vault-bulk-move")
+                Spacer(minLength: 4)
+                Button { pendingBulk = .favorite(!allFavorites) } label: {
+                    Label(allFavorites ? String(localized: "Unfavorite") : String(localized: "Favorite"),
+                          systemImage: allFavorites ? "star.slash" : "star")
+                }
+                .disabled(none)
+                .accessibilityIdentifier("vault-bulk-favorite")
+                Spacer(minLength: 4)
+                Button { pendingBulk = .export } label: {
+                    Label(String(localized: "Export"), systemImage: "square.and.arrow.up")
+                }
+                .disabled(none)
+                .accessibilityLabel(Text(String(localized: "Export selected items")))
+                .accessibilityIdentifier("vault-bulk-export")
+            }
+            .labelStyle(.iconOnly)
+            .font(.title3)
+        }
+        .buttonStyle(.bordered)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func endSelecting() {
+        selecting = false
+        selected = []
+    }
+
+    private var pendingBulkTitle: String {
+        let n = selected.count
+        switch pendingBulk {
+        case .move(_, let name): return String(localized: "Move \(n) items to \(name)?")
+        case .favorite(true): return String(localized: "Add \(n) items to Favorites?")
+        case .favorite(false): return String(localized: "Remove \(n) items from Favorites?")
+        case .export: return String(localized: "Export \(n) selected items?")
+        case nil: return ""
+        }
+    }
+
+    private var pendingBulkAction: String {
+        switch pendingBulk {
+        case .move: return String(localized: "Move")
+        case .favorite(true): return String(localized: "Favorite")
+        case .favorite(false): return String(localized: "Unfavorite")
+        case .export: return String(localized: "Export")
+        case nil: return ""
+        }
+    }
+
+    private func runPendingBulk() {
+        let action = pendingBulk
+        pendingBulk = nil
+        switch action {
+        case .move(let id, _): moveSelected(to: id)
+        case .favorite(let on): setFavoriteSelected(on)
+        case .export: exportSelected()
+        case nil: break
+        }
+    }
+
+    /// Bulk delete is free (as on Mac, Android and Windows): the ticked items go to Recently deleted, with one Undo.
+    private func deleteSelected() {
+        guard let trash else { return }
+        let ids = selected.sorted()
+        let moved = trash.moveToTrash(ids: ids)
+        guard !moved.isEmpty else {
+            CopyToast.shared.show(HygieneActions.text(.failed) ?? "", for: .seconds(3))
+            return
+        }
+        endSelecting()
+        edited()
+        let isPro = pro.isPro
+        let text = moved.count < ids.count
+            ? String(localized: "\(moved.count) of \(ids.count) items moved to Recently deleted")
+            : String(localized: "Moved to Recently deleted")
+        UndoToast.shared.show(text) {
+            trash.restoreItems(moved, isPro: isPro)
+            edited()
+        }
+    }
+
+    private func moveSelected(to collection: String) {
+        let items = selectedItems.map { (id: $0.id, kind: $0.kind) }
+        let r = VaultListModel.moveToCollection(items, collection: collection, store: store)
+        if r.failed {
+            CopyToast.shared.show(HygieneActions.text(.failed) ?? "", for: .seconds(3))
+            return
+        }
+        if r.moved > 0 { edited() }
+        if r.refused > 0 {
+            CopyToast.shared.show(String(localized: "\(r.refused) items could not be moved (view only or changed)."), for: .seconds(3))
+        } else {
+            CopyToast.shared.show(String(localized: "Moved \(r.moved) items"))
+            endSelecting()
+        }
+    }
+
+    private func setFavoriteSelected(_ favorite: Bool) {
+        var saved = 0, readOnly = 0
+        for item in selectedItems {
+            switch VaultListModel.setFavorite(favorite, id: item.id, store: store, clock: SystemClock()) {
+            case .saved: saved += 1
+            case .invalid: readOnly += 1
+            default: break
+            }
+        }
+        if saved > 0 { edited() }
+        if readOnly > 0 { CopyToast.shared.show(EditorModel.readOnlyItemText, for: .seconds(3)) }
+    }
+
+    /// The Import & Export CXF flow with the ticked items: the plain-text warnings, the owner check (app password or
+    /// Face ID), travel-hidden and view-only items left out, then the share sheet.
+    private func exportSelected() {
+        exportModel = ImportExportModel.phone(store: store, sync: sync, pro: pro, trash: trash,
+                                              appVersion: SettingsView.shortVersion)
+        choosingExport = true
     }
 
     /// Long-press Favorite / Unfavorite on a row: writes the record (synced) and reloads.
@@ -424,10 +705,32 @@ struct VaultGroupView: View {
     let items: [VaultItem]
     /// Adds Favorite / Unfavorite to each row's long-press menu.
     var onFavorite: ((VaultItem) -> Void)? = nil
+    /// Select mode: a tap ticks or unticks the row instead of opening it.
+    var selection: Binding<Set<String>>? = nil
     var body: some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                let password = item.isLogin ? item.copyablePassword : nil
+                // An item waiting for Pro offers no copy button (contract 2026-12-01 L4).
+                let password = item.isLogin && !LockedItemsBox.shared.isWaiting(item.id) ? item.copyablePassword : nil
+                if let selection {
+                    let on = selection.wrappedValue.contains(item.id)
+                    Button {
+                        if on { selection.wrappedValue.remove(item.id) } else { selection.wrappedValue.insert(item.id) }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(on ? Palette.accentText : Palette.secondaryText)
+                                .accessibilityHidden(true)
+                            VaultRow(item: item)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? [.isSelected] : [])
+                    .accessibilityHint(Text(on ? "Double-tap to deselect" : "Double-tap to select"))
+                } else {
                 HStack(spacing: 0) {
                     NavigationLink(value: item) {
                         HStack {
@@ -444,24 +747,42 @@ struct VaultGroupView: View {
                     if let password {
                         // UX refresh §4: copy without opening the item (the same clipboard and auto-clear path
                         // as the long-press menu).
-                        Button {
+                        let copyPassword = {
                             Task {
                                 guard await AccessGate.shared.mayCopy(item) else { return }
                                 QuickActionsMenu.copy(password, String(localized: "Password copied"),
                                                       clearAfterAtMost: AccessGate.shared.copyLimit(item))
                             }
-                        } label: {
-                            Image(systemName: "doc.on.doc").font(.body.weight(.medium)).foregroundStyle(Palette.accentText)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                        }
+                        let icon = Image(systemName: "doc.on.doc").font(.body.weight(.medium)).foregroundStyle(Palette.accentText)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                        Group {
+                            if item.username.isEmpty {
+                                Button { _ = copyPassword() } label: { icon }
+                            } else {
+                                // A login with a username: the button asks which to copy (same paths as the long-press menu).
+                                Menu {
+                                    Button {
+                                        Task {
+                                            if await AccessGate.shared.mayCopy(item, secret: false) {
+                                                QuickActionsMenu.copy(item.username, String(localized: "Username copied"))
+                                            }
+                                        }
+                                    } label: { Label("Copy username", systemImage: "person") }
+                                    Button { _ = copyPassword() } label: { Label("Copy password", systemImage: "key") }
+                                } label: { icon }
+                            }
                         }
                         .buttonStyle(.plain)
                         .padding(.trailing, 6)
-                        .accessibilityLabel("Copy password")
+                        .accessibilityLabel(item.username.isEmpty ? "Copy password" : "Copy")
+                        .accessibilityIdentifier("row-copy")
                         .accessibilityShowsLargeContentViewer()
                     }
                 }
                 .contextMenu { QuickActionsMenu(item: item, onFavorite: onFavorite) }
+                }
                 if i < items.count - 1 { Rectangle().fill(Palette.separator).frame(height: 1).padding(.leading, 70) }
             }
         }
@@ -471,7 +792,6 @@ struct VaultGroupView: View {
 
 extension VaultItem: Hashable {
     func hash(into h: inout Hasher) { h.combine(id); h.combine(updatedAt) }
-    var hasTOTP: Bool { if case .object(let t)? = record["totp"], t["secret"] != nil { return true }; return false }
 }
 
 struct VaultRow: View {
@@ -500,6 +820,9 @@ struct VaultRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+        // Waiting for Pro (contract 2026-12-01 L8): listed blurred with "Pro required", never usable until Pro or
+        // "Use this item"; the row still opens the detail.
+        .waitingForProRow(LockedItemsBox.shared.isWaiting(item.id), title: item.title.isEmpty ? item.kindLabel : item.title)
     }
 
     static func tint(_ kind: String) -> Color {
@@ -521,6 +844,7 @@ struct VaultRow: View {
         case "identity": "person.text.rectangle"
         case "bookmark": "bookmark"
         case "wifi": "wifi"
+        case "app_login": "apps.iphone"
         case "passkey": "person.badge.key"
         case "ssh_key": "terminal"
         case "api_key": "chevron.left.forwardslash.chevron.right"
@@ -539,22 +863,72 @@ struct VaultRow: View {
 /// Settings clipboard time).
 struct CodesRow: View {
     let items: [VaultItem]
+    /// The iPad's list column: exactly three equal tiles across, the rest a swipe away that snaps to tiles. The
+    /// iPhone keeps its 160 pt tiles.
+    var threeAcross = false
+    @State private var stripWidth: CGFloat = 0
+
+    init(items: [VaultItem], threeAcross: Bool = false) {
+        self.items = items
+        self.threeAcross = threeAcross
+    }
+
+    static let gap: CGFloat = 12
+    static let inset: CGFloat = 14
+    static let phoneTileWidth: CGFloat = 160
+
+    /// The width of each of `count` equal tiles filling `stripWidth` (the inner width) with `gap` between them,
+    /// rounded down so no part of a further tile shows.
+    static func tileWidth(stripWidth: CGFloat, gap: CGFloat = gap, count: Int = 3) -> CGFloat {
+        guard count > 0 else { return 0 }
+        let width = (stripWidth - gap * CGFloat(count - 1)) / CGFloat(count)
+        return max(0, width.rounded(.down))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader(title: String(localized: "Codes"))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) { ForEach(items) { CodeTile(item: $0) } }.padding(14)
+            if threeAcross {
+                let inner = stripWidth - Self.inset * 2
+                let width = inner > 0 ? Self.tileWidth(stripWidth: inner) : Self.phoneTileWidth
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: Self.gap) { ForEach(items) { CodeTile(item: $0, width: width) } }
+                        .padding(.vertical, Self.inset)
+                        .scrollTargetLayout()
+                }
+                // The side insets as safe area so view-aligned snapping lands a tile at the inset, not the edge.
+                .safeAreaPadding(.horizontal, Self.inset)
+                .scrollTargetBehavior(.viewAligned)
+                .background {
+                    GeometryReader { g in
+                        Color.clear
+                            .onAppear { stripWidth = g.size.width }
+                            .onChange(of: g.size.width) { _, new in stripWidth = new }
+                    }
+                }
+                .lgkGroupSurface()
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    // Lazy: only the tiles on screen exist. Each tile ticks every second and animates its countdown bar,
+                    // so with all 80 tiles of a 300-item vault alive the main thread stayed about 30% busy while the row
+                    // was on screen, scrolling included (2026-11-25).
+                    LazyHStack(spacing: 12) { ForEach(items) { CodeTile(item: $0) } }.padding(14)
+                }
+                .lgkGroupSurface()
             }
-            .lgkGroupSurface()
         }
     }
 }
 
 struct CodeTile: View {
     let item: VaultItem
+    var width: CGFloat = CodesRow.phoneTileWidth
     @State private var model: ItemDetailModel
-    init(item: VaultItem) {
+    /// 2FA lock: a tap on a locked tile asks for the 2FA password instead of copying.
+    @State private var unlocking = false
+    init(item: VaultItem, width: CGFloat = CodesRow.phoneTileWidth) {
         self.item = item
+        self.width = width
         _model = State(initialValue: Self.model(for: item, current: nil))
     }
 
@@ -572,10 +946,13 @@ struct CodeTile: View {
             Button {
                 // Feature pack §4: the same access-rule check as the detail screen's copy (view only refuses,
                 // re-authenticate and copy once ask the owner).
+                if model.totpLocked { unlocking = true; return }
                 Task {
                     guard await AccessGate.shared.mayCopy(model.item) else { return }
                     if model.copyTOTP(clearAfterAtMost: AccessGate.shared.copyLimit(model.item)) {
                         CopyToast.shared.show(String(localized: "Code copied"))
+                    } else if model.totpLocked {
+                        unlocking = true
                     }
                 }
             } label: {
@@ -586,15 +963,21 @@ struct CodeTile: View {
                             .font(.subheadline).foregroundStyle(Palette.secondaryText).lineLimit(1)
                     }
                     if let t = model.totp {
-                        Text(Self.grouped(t.code)).font(.system(.title2, design: .monospaced).weight(.semibold))
+                        // Feature pack §4: a login whose rules mask its secrets shows its code masked here too, as on
+                        // the detail screen (reveal it there); a tap still copies through the check above.
+                        Text(AccessGate.shared.masksSecrets(model.item) ? ItemDetailModel.mask : Self.grouped(t.code))
+                            .font(.system(.title2, design: .monospaced).weight(.semibold))
                             .foregroundStyle(Palette.accentText)
                         CountdownBar(fraction: t.fractionRemaining, tint: Self.progressTint(secondsRemaining: t.secondsRemaining))
+                    } else if model.totpLocked {
+                        Label { Text(verbatim: TwoFactorLock.lockedLabel) } icon: { Image(systemName: "lock.fill") }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondaryText)
                     } else {
                         Text("—").foregroundStyle(Palette.secondaryText)
                     }
                 }
                 .padding(14)
-                .frame(width: 160, alignment: .leading)
+                .frame(width: width, alignment: .leading)
                 .background(Palette.innerTile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -602,6 +985,9 @@ struct CodeTile: View {
         }
         .accessibilityHint("Copies the code")
         .onChange(of: item) { _, new in model = Self.model(for: new, current: model) }
+        .sheet(isPresented: $unlocking) {
+            TwoFactorUnlockSheet(totp: model.item.totp) { _ in unlocking = false; model.tick() }
+        }
     }
 
     /// Blue normally, orange in the last 7 seconds.
@@ -647,11 +1033,13 @@ struct QuickActionsMenu: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if !item.username.isEmpty {
+        // An item waiting for Pro: no copy, only its website and Favorite (contract 2026-12-01 L4).
+        let waiting = LockedItemsBox.shared.isWaiting(item.id)
+        if !item.username.isEmpty && !waiting {
             // The username is not a secret: copy once neither counts it nor asks for it (feature pack §4.1).
             Button { Task { if await AccessGate.shared.mayCopy(item, secret: false) { Self.copy(item.username, String(localized: "Username copied")) } } } label: { Label("Copy username", systemImage: "person") }
         }
-        if let password = item.copyablePassword {
+        if !waiting, let password = item.copyablePassword {
             Button {
                 Task {
                     guard await AccessGate.shared.mayCopy(item) else { return }
@@ -659,16 +1047,21 @@ struct QuickActionsMenu: View {
                 }
             } label: { Label("Copy password", systemImage: "key") }
         }
-        if item.hasTOTP {
+        if item.hasTOTP && !waiting {
             Button {
                 Task {
                     guard await AccessGate.shared.mayCopy(item) else { return }
                     let m = ItemDetailModel(item: item, clipboard: SecretClipboard.shared, clock: SystemClock())
-                    if m.copyTOTP(clearAfterAtMost: AccessGate.shared.copyLimit(item)) { CopyToast.shared.show(String(localized: "Code copied")) }
+                    if m.copyTOTP(clearAfterAtMost: AccessGate.shared.copyLimit(item)) {
+                        CopyToast.shared.show(String(localized: "Code copied"))
+                    } else if m.totpLocked {
+                        // 2FA lock: no code while the codes are locked (unlock from the item or the Codes row).
+                        CopyToast.shared.show(TwoFactorLock.lockedMessage)
+                    }
                 }
             } label: { Label("Copy 2FA code", systemImage: "number") }
         }
-        if let url = item.openableURL {
+        if !waiting, let url = item.openableURL {
             Button { openURL(url) } label: { Label("Open website", systemImage: "safari") }
         }
         if let onFavorite {
@@ -687,10 +1080,10 @@ struct QuickActionsMenu: View {
 
 extension VaultItem {
     /// The password the long-press menu and the row's copy button copy: a login's password, or a Wi-Fi
-    /// network's; nil when empty.
+    /// network's or an app login's; nil when empty.
     var copyablePassword: String? {
         let payload = record["payload"]?.objectValue ?? [:]
-        guard let password = record["password"]?.stringValue ?? (kind == "wifi" ? payload["password"]?.stringValue : nil),
+        guard let password = record["password"]?.stringValue ?? (kind == "wifi" || kind == "app_login" ? payload["password"]?.stringValue : nil),
               !password.isEmpty else { return nil }
         return password
     }
@@ -722,8 +1115,7 @@ struct VaultFilterBar: View {
                         Text(option.label).font(.subheadline)
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .foregroundStyle(filter == option ? Palette.onAccent : Color.primary)
-                            .background(filter == option ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.thinMaterial),
-                                        in: Capsule())
+                            .lgkMaterial(.thinMaterial, in: Capsule(), tint: filter == option ? Palette.accent : nil)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(filter == option ? .isSelected : [])
@@ -753,6 +1145,33 @@ struct ImportCard: View {
                 Button("Not now", action: onNotNow).buttonStyle(.bordered)
             }
             .padding(.top, 4)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.groupSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// UX 2026-11: an empty vault offers "I already use LocalGateKeys on my PC" first. It opens the Sync tab, where the
+/// existing pairing (Scan QR code) brings the items over; nothing new is synced.
+struct PCConnectCard: View {
+    let onConnect: () -> Void
+
+    static let title = String(localized: "Already use LocalGateKeys on your PC?")
+    static var text: String {
+        DeviceText.isPad ? String(localized: "ipad.vaultList.pcCardText", defaultValue: "Get your items on this iPad: on your PC, choose Show QR code on the Wi-Fi card. Then tap Connect to my PC and choose Scan QR code.") : String(localized: "vaultList.pcCardText", defaultValue: "Get your items on this iPhone: on your PC, choose Show QR code on the Wi-Fi card. Then tap Connect to my PC and choose Scan QR code.")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(Self.title, systemImage: "desktopcomputer").font(.headline).foregroundStyle(Palette.text)
+            Text(Self.text).font(.subheadline).foregroundStyle(Palette.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Connect to my PC", action: onConnect)
+                .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                .padding(.top, 4)
+                .accessibilityIdentifier("vault-connect-pc")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

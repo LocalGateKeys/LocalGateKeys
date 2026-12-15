@@ -20,7 +20,7 @@ final class BackupScheduleModel {
     nonisolated static let needsPasswordText = String(localized: "Scheduled backups are off: set a backup password first.")
     nonisolated static let noneYetText = String(localized: "No scheduled backup yet.")
     nonisolated static let skippedText = String(localized: "Scheduled backup skipped: set a backup password first.")
-    nonisolated static let failedText = String(localized: "Scheduled backup failed; the previous backup was kept. See the error log.")
+    nonisolated static let failedText = String(localized: "Scheduled backup failed, and the previous backup was kept. Open the Recovery centre and choose Create… under Full backup to see what went wrong.")
     nonisolated static let savedText = String(localized: "Scheduled backup saved.")
     nonisolated static let mirroredText = String(localized: "Scheduled backup saved and copied to the mirror folder.")
     nonisolated static let chooseAgainText = String(localized: "Choose the backup folder again")
@@ -29,7 +29,7 @@ final class BackupScheduleModel {
     nonisolated static let mismatchText = String(localized: "The backup passwords do not match.")
     nonisolated static let tooShortText = String(localized: "The backup password must contain at least 12 characters.")
     nonisolated static let sameText = String(localized: "Choose a backup password different from your master password")
-    nonisolated static let passwordSavedText = String(localized: "Backup password set. Scheduled backups lock with its public key; the password itself is not stored on this Mac.")
+    nonisolated static let passwordSavedText = String(localized: "Backup password set. It is not stored on this Mac, so keep it in your Emergency Kit.")
     nonisolated static let passwordClearedText = String(localized: "Backup password removed. Scheduled backups are off.")
     nonisolated static let clearQuestion = String(localized: "Scheduled backups stop until you set a backup password again. Existing backup files keep the password they were made with.")
     nonisolated static let unavailableText = String(localized: "Scheduled backups aren't available in this build.")
@@ -40,7 +40,7 @@ final class BackupScheduleModel {
     nonisolated static let frequencyTitles = [String(localized: "Off"), String(localized: "Daily"), String(localized: "Weekly")]
 
     // Public-key backups (design sections 5-9, 16).
-    nonisolated static let upgradeNoticeText = String(localized: "Scheduled backups now lock with a public key. The app no longer stores your backup password.")
+    nonisolated static let upgradeNoticeText = String(localized: "Scheduled backups are now safer: the app no longer stores your backup password.")
     nonisolated static let upgradeRecommendText = String(localized: "Change your backup password to finish the upgrade.")
     nonisolated static let upgradeReminderText = String(localized: "Reminder: change your backup password to finish the upgrade. Copies of the vault from before the upgrade still hold the old one.")
     nonisolated static let keyMigratedText = String(localized: "Backup password: from before the upgrade (changing it is recommended)")
@@ -808,7 +808,7 @@ final class BackupScheduleModel {
                 guard let data = try? Data(contentsOf: url, options: .alwaysMapped),
                       FullBackup.headerVersion(data) == FullBackupV3.version,
                       let info = try? FullBackupV3.inspect(data), info.recipient.keyID == keyID else { continue }
-                _ = try FullBackup.open(data, password: password)
+                _ = try FullBackup.verify(data, password: password)
                 return Self.testOKText
             }
             return Self.testOlderKeyText
@@ -981,6 +981,18 @@ final class BackupScheduleModel {
     func rememberManualFolder(_ url: URL) {
         guard let bytes = try? bookmarks.bookmark(for: url) else { return }
         try? BackupFolderBookmark(bookmark: bytes, path: url.path).save(.manualBackupFolder, to: keychain)
+    }
+
+    /// `manualFolder()` with the bookmark resolved on a background queue (never blocks the main thread).
+    func manualFolderInBackground() async -> URL? {
+        guard let mark = BackupFolderBookmark.load(.manualBackupFolder, from: keychain) else { return nil }
+        let bookmarks = self.bookmarks
+        let bytes = mark.bookmark
+        guard let resolved = await Task.detached(priority: .userInitiated, operation: { try? bookmarks.resolve(bytes) }).value
+        else { return nil }
+        let (url, refreshed) = resolved
+        if let refreshed { try? BackupFolderBookmark(bookmark: refreshed, path: url.path).save(.manualBackupFolder, to: keychain) }
+        return url
     }
 
     func manualFolder() -> URL? {

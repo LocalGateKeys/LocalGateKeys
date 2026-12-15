@@ -5,10 +5,10 @@ import re
 from types import SimpleNamespace
 
 import pytest
+from broker_host import BrokerHostBase as RuntimeActions
 
 from localvault import uia as uia
 from localvault.browser_broker import BrowserBroker
-from broker_host import BrokerHostBase as RuntimeActions
 from localvault.session_guard import SessionGuard
 from localvault.settings import AppSettings
 from localvault.uia import ControlDescriptor, WindowSnapshot, validate_desktop_entry

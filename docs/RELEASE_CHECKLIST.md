@@ -8,7 +8,7 @@ Record the evidence for each gate with the release.
 release is the MSIX package uploaded to Partner Center
 (store/MICROSOFT_STORE_CHECKLIST.md);
 the Store signs and delivers it. The Inno Setup installer was removed on
-2026-11-18; steps marked *final installer release only* no longer apply.
+2026-11-18, with its manifest, checksum and update-feed steps.
 
 ## 1. Freeze the source
 
@@ -107,53 +107,18 @@ and the installer is retired (2026-11-09).
       no unsigned `.exe` or installer ships, and a build that prints "UNSIGNED build" is for local testing only.
       (Owner steps to get the certificate: `docs/store/SUBMISSION_CHECKLIST.md` section 6.)
 
-## 7. Manifest and checksums (final installer release only)
-
-- [ ] `LocalGateKeys-Setup-Personal.manifest.json` (schema 2): `git_commit`
-      matches the tag, `tools.pyinstaller` matches `pyproject.toml`'s pin,
-      `installer.sha256` equals `LocalGateKeys-Setup-Personal.sha256`.
-- [ ] Publish the installer, `.sha256`, manifest and SBOM together.
-
-## 8. Install validation
+## 7. Install validation
 
 - [ ] Clean Windows VM, network disabled: install the MSIX (sideload test build
       or the Store flight), first run, bridge repair, extension load, save/fill
       on the demo page, lock/unlock, uninstall keeps profile data. Record
       results in the release's validation document.
-- [ ] *Final installer release only:* from an installed installer build, update
-      to 0.4.12, unlock, and check the "moved to the Microsoft Store" notice and
-      its Settings row; uninstall the installer build, install from the Store,
-      and confirm the vault is still there.
 
-## 9. Update-feed publication (final installer release only)
+## 8. Licence checks (every release)
 
-Store builds are updated by the Store and never read the feed. The feed is
-published once more, for 0.4.12, then frozen: the update Worker
-(`LAST_INSTALLER_RELEASE` = `0.4.12`) refuses anything newer with a 410 that
-points to the Store. See [UPDATES.md](UPDATES.md). The licence items at the end
-of this section (`LICENSE_KEYS`, `--check-build --release`, `PURCHASE_URL`,
-`revocations.json`) apply to every release.
+Store builds are updated by the Store and never read the update feed, which
+stays frozen at 0.4.11 (see [UPDATES.md](UPDATES.md)).
 
-The installer app checks for updates only when the user asks and only against fixed
-HTTPS URLs compiled into `src/localvault/updates.py`.
-
-- [ ] `RELEASE_FEED_URL` (the Cloudflare Worker, must not change) and
-      `PUBLISHER_KEYS` are set; `BUILD_DATE` is bumped. See [UPDATES.md](UPDATES.md).
-- [ ] Sign the release manifest with a `--sequence` above the live one.
-- [ ] **Next release (audit 2026-10-24 I-11):** raise `min_supported_version`
-      in the manifest to this release's version, so clients from before the
-      Pillow 13 / dependency bump (`1de3cf1`) are told they are unsupported.
-      The latest feed manifest (`release-feed/stable-0.4.9.unsigned.json`)
-      says `0.4.7`; do not edit the live `stable.json`
-      by hand, publish the change with the release.
-- [ ] Sign `stable.json` with `--published` set to a timestamp on the
-      `BUILD_DATE` day (for example `2026-10-15T12:00:00Z`), so a licence that
-      ends near that date does not show a false "update not covered" warning.
-- [ ] Publish with `scripts/publish_release_feed.ps1`, which uploads the
-      installer first and `stable.json` last.
-- [ ] From an installed previous version, run **Check for updates**: it must
-      report the new version and open the release page only on request.
-- [ ] Confirm Strict offline mode still performs no request.
 - [ ] `LICENSE_KEYS` in `src/localvault/licensing.py` holds the licence public
       key. See [LICENSING.md](LICENSING.md).
 - [ ] Run the frozen `LocalGateKeys.exe --check-build --release`; it must exit 0
@@ -161,12 +126,13 @@ HTTPS URLs compiled into `src/localvault/updates.py`.
 - [ ] `PURCHASE_URL` is set in `src/localvault/app/licence_view.py` (empty hides the
       Buy buttons).
 - [ ] `revocations.json` is present in the R2 bucket
-      (`scripts\publish_revocations.ps1 -Key <release key>` signs and uploads
-      an empty list, so `/revocations.json` does not 404), and refunds the
+      (`scripts\publish_revocations.ps1 -IdsFile <ids> -Key <release key>` signs
+      and uploads the list; for a first, empty list pass `-Empty` instead of
+      `-IdsFile`, so `/revocations.json` does not 404), and refunds the
       licence Worker recorded since the last list are in it
       (cloudflare/license-issuer/README.md, "Refunds and revocation").
 
-## 9b. Accessibility (Windows)
+## 8b. Accessibility (Windows)
 
 - [ ] Narrator: the sidebar, sync pill, palette, item list, detail pane and setup guide read every button
       by name; Tab reaches every control with a visible focus ring.
@@ -174,6 +140,6 @@ HTTPS URLs compiled into `src/localvault/updates.py`.
       Settings, Sync status and setup pages, in the dark and the light theme.
 - [ ] `npm test` in webui/ passes `a11y.test.js` (axe audit and 4.5:1 token contrast, both themes).
 
-## 10. Announce
+## 9. Announce
 
 - [ ] Release notes = the CHANGELOG section plus the manifest/SBOM hashes.

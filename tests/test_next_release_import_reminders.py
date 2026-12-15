@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from pathlib import Path
 
 import pytest
@@ -19,16 +18,16 @@ MASTER = "next release import reminders master"
 
 
 @pytest.fixture
-def session():
-    directory = Path(".n08-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
+def session(tmp_path: Path):
+    directory = tmp_path / "vault"
+    directory.mkdir()
     return create_vault(directory / "vault.json", MASTER, kdf_overrides=KDF)
 
 
 @pytest.fixture
-def source_dir():
-    directory = Path(".n08-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
+def source_dir(tmp_path: Path):
+    directory = tmp_path / "source"
+    directory.mkdir()
     return directory
 
 

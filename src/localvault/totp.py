@@ -5,7 +5,8 @@ import hashlib
 import hmac
 import struct
 import time
-from typing import Any
+from collections.abc import Iterator
+from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .i18n import t
@@ -237,11 +238,12 @@ def _varint(data: bytes, pos: int) -> tuple[int, int]:
         shift += 7
 
 
-def _fields(data: bytes):
+def _fields(data: bytes) -> Iterator[tuple[int, int | bytes]]:
     pos = 0
     while pos < len(data):
         key, pos = _varint(data, pos)
         number, wire = key >> 3, key & 7
+        value: int | bytes
         if wire == 0:
             value, pos = _varint(data, pos)
         elif wire == 2:
@@ -260,7 +262,7 @@ def _fields(data: bytes):
         yield number, value
 
 
-def parse_migration_uri(uri: str) -> dict[str, object]:
+def parse_migration_uri(uri: str) -> dict[str, Any]:
     """Decode a Google Authenticator export URI.
 
     Returns {"accounts": [...], "skipped": [...], "batch_index", "batch_size"}.
@@ -291,9 +293,10 @@ def parse_migration_uri(uri: str) -> dict[str, object]:
     skipped: list[dict[str, str]] = []
     batch_index, batch_size = 0, 1
     for number, value in _fields(raw):
-        if number == 2 and isinstance(value, int):
+        # Google's MigrationPayload: 1 otp_parameters, 2 version, 3 batch_size, 4 batch_index, 5 batch_id.
+        if number == 3 and isinstance(value, int):
             batch_size = value
-        elif number == 3 and isinstance(value, int):
+        elif number == 4 and isinstance(value, int):
             batch_index = value
         elif number != 1 or not isinstance(value, bytes):
             continue
@@ -316,8 +319,8 @@ def parse_migration_uri(uri: str) -> dict[str, object]:
             if item["type"] not in _MIGRATION_TYPE_TOTP:
                 skipped.append({**label, "reason": _msg("totp.migration.hotpUnsupported", "Counter-based (HOTP) codes are not supported")})
                 continue
-            algorithm = _MIGRATION_ALGORITHMS.get(item["algorithm"])
-            digits = _MIGRATION_DIGITS.get(item["digits"])
+            algorithm = _MIGRATION_ALGORITHMS.get(cast(int, item["algorithm"]))  # checked int above
+            digits = _MIGRATION_DIGITS.get(cast(int, item["digits"]))
             if algorithm is None or digits is None:
                 skipped.append({**label, "reason": _msg("totp.migration.unsupportedAlgorithm", "Unsupported algorithm or digit count")})
                 continue

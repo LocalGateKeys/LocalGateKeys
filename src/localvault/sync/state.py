@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -330,7 +330,7 @@ class SyncState:
             raise SyncStateError("Retry bounds are malformed")
         delay = min(max_seconds, base_seconds * (2 ** min(self.retry_attempt, 10)))
         self.retry_attempt = min(self.retry_attempt + 1, 31)
-        return delay
+        return cast(float, delay)  # int ** int is typed Any
 
     def reset_retry(self) -> None:
         self.retry_attempt = 0

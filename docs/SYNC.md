@@ -33,6 +33,8 @@ cannot create one or show a code; set the group up on a PC or Mac.
 - Collections, and which items are in each, on Windows, Mac, iPhone and Android.
   Two devices that change the same item's collections at the same time keep both.
   Two collections with the same name get " (2)" on one of them.
+- Custom item icons (a picture, a logo or a symbol), between your own devices that have
+  the version that syncs them. They are never sent to people you share a collection with.
 
 ## Share a collection with family
 
@@ -74,7 +76,16 @@ sharing yet.
 - **Remove someone.** The app asks you to confirm. It does not ask for the master
   password. The share gets a new key, so the removed person gets no later changes.
   Their device shows that it was removed, and the shared items on it go to
-  Recently deleted. Their own items stay.
+  Recently deleted. Their own items stay. A share member is a device, not a person:
+  when the removed device syncs with other devices of its person (its own device
+  sync lists another device), it keeps the shared items instead and only leaves the
+  share, because one of those devices may still be in it and a delete would reach
+  the share through it (and, in an editable share, everyone in it). It says so ("Its
+  items stay on this PC ..."). If another of the person's devices is still in the
+  share, its share link comes back through device sync and the removed device is
+  that device's second device again; if none is, the items stay in an ordinary
+  collection, which the person can delete. This needs the update on the removed
+  device; an older version still moves the items to Recently deleted.
 - **Deletes.** Deleting a shared item moves it to Recently deleted on every device
   in the share. You can restore it.
 - **Pro.** Creating or joining a share needs Pro. If your Pro ends, you can still
@@ -163,9 +174,10 @@ can use Wi-Fi sync too (**Turn on Wi-Fi sync...**).
 The provider holds ciphertext and coarse metadata. It can see:
 
 - how many files are in `LocalGateKeys Sync` and their sizes and timestamps;
-- file names, which are random device ids (`devices/<id>.lgksync`);
+- file names, which are random device ids (`devices/<id>.lgksync`, and removal
+  records `removed/<id>.lgkrec` / `removed/<id>.lgkremoved`);
 - the key file's member list: each device's id, its public key and when it
-  joined. Device names (a PC calls itself "Windows PC") are encrypted with a
+  joined. Device names (a PC calls itself by its Device name or "Windows PC") are encrypted with a
   key derived from the group key, so the provider sees only their approximate
   length;
 - each device file's plain header: group id, device id, key epoch, a write
@@ -214,13 +226,14 @@ gets a cloud folder. The Cloud folder card of such a group offers two actions:
    that sync password. The device keeps its Wi-Fi pairings and starts writing
    its own file in the folder.
 
-If you removed a Wi-Fi device from this group since the sync key last changed,
+If you removed a Wi-Fi device as lost or stolen since the sync key last changed,
 that device still knows the key. **Add a cloud folder to this group...** then
 asks first and gives the folder a NEW key, so the removed device cannot read it.
-Wi-Fi cannot hand a new key to your other paired devices, so they stop syncing
-with this PC (they show "older sync key") until you pair each of them again
-(leave sync there, then scan a new QR code) or use **Join a folder...** there
-with the new sync password. The dialog names them.
+Your other paired devices get the new key over Wi-Fi the next time they sync with
+a device that has it, with no re-pairing. A device that never meets such a
+device shows "older sync key" and must pair again (leave sync there, then scan a
+new QR code) or use **Join a folder...** there with the new sync password. The
+dialog names them.
 
 If the folder already holds this group, **Add a cloud folder to this group...**
 uses it instead, with the password you typed. A folder that holds a different
@@ -264,9 +277,10 @@ Mac.
 4. After Accept the new device receives the group key over the connection that
    the code authenticates, and syncing starts. The first device shows **Paired:
    Device ...** with the start of the new device's key fingerprint and still
-   offers **Undo**, which removes it like **Remove a device...** (in a
-   cloud-folder group this also changes the sync password, because the device
-   already received the key).
+   offers **Undo**, which removes it like **Remove…**: the app asks "Do you
+   still have <name>?" (see "Remove a device"). Answer **Yes, I still have it**
+   for a device you just paired by mistake and still hold; no new password is
+   needed.
 
 Both devices must be unlocked and on the same network, and the first one must
 be listening (step 0). The code carries the first device's address, so the new
@@ -287,26 +301,70 @@ asks for permission first).
   copy of the key file from your cloud's version history, still opens the old
   group key.
 
-## Change the password, or remove a device
+## Change the password
 
-Both are the same operation. The app makes a new group key, wraps it to the
-devices that stay and to the new password, and moves everyone to the next epoch.
+**Change sync password...** makes a new group key, wraps it to the devices that
+stay and to the new password, and moves everyone to the next epoch.
 
-- **Change sync password...** is the button for a plain change. You must choose a
-  **new** password; only reuse of the *current* one is blocked. Not reusing
-  earlier ones is advice the app cannot check, so follow it.
+- You must choose a **new** password; only reuse of the *current* one is
+  blocked. Not reusing earlier ones is advice the app cannot check, so follow it.
 - Your other cloud-folder devices pick the change up on their next sync. A
   device you add later joins with the new password.
-- **Devices paired by QR cannot follow a password change. Pair them again.**
-  The dialog names them.
-- A removed device keeps what it already has, but cannot read anything written
-  afterwards.
-- **Unused members...** (shown when some device has no sync file or none for over
-  a year) lets you tick those devices and remove them in one password change.
+- Devices paired by QR get the new key over Wi-Fi the next time they sync with
+  any of your devices that already has it. You do not pair them again. Only a
+  device that is two or more key changes behind, or that never meets a device
+  with the new key, shows "older sync key" and must pair again.
+- Before it changes the key, this PC syncs once with the current key, so the last
+  changes of a removed (or unconfirmed) device that are already in the folder are
+  kept and passed on to the devices that stay.
 - The confirmation lists every device that gets the new key. Only those devices
   and this PC get it. A device another device added that you have not confirmed
   yet (**These are my devices**) is not on that list and loses access; so does a
   device that appears in the folder after you opened the confirmation.
+
+## Device names
+
+Your other devices show this PC by its **Device name** (Settings, or **Rename**
+next to this PC's name on the Sync screen). Leave it empty to use the computer's
+name. A new name reaches the other devices on the next sync.
+
+**Rename** on another device's row gives that device a name that only this PC
+shows (handy when two PCs are both called "Windows PC"). It wins over the name
+the device sends. It is kept in this vault only: it is not synced, not sent to
+the device and not written to the cloud folder. **Use the device's own name**
+removes it; removing the device from sync removes it too.
+
+## Remove a device
+
+Choose **Remove…** on the Sync screen and pick the device. The app asks
+"Do you still have <name>?"
+
+- **Yes, I still have it.** This is a plain removal. It needs no password and
+  the sync key stays the same. The device's file is deleted and a signed removal
+  record `removed/<device id>.lgkrec` is written to the cloud folder. Your other
+  devices drop it from the member list without the "disappeared from the member
+  list" warning. Devices paired by Wi-Fi learn about it over Wi-Fi. The removed
+  device is never erased. It shows "Another of your devices removed this device
+  from sync. It keeps what it already has. To sync again, pair or join this
+  device again." and stops syncing.
+- **No, it's lost or stolen.** In a group with a cloud folder, you type a new
+  sync password twice and the key changes, so the device gets nothing written
+  afterwards. The notice `removed/<id>.lgkremoved` is written too, so Erase on
+  removal works as before (Windows). Then the app shows the lost-device
+  checklist (see "A device is lost"). In a Wi-Fi-only group both answers remove
+  the device without a password; the lost answer still shows the checklist. If
+  you later use **Add a cloud folder to this group...**, the folder gets a fresh
+  key.
+- A removed device keeps what it already has, but after a lost removal it cannot
+  read anything written afterwards.
+- A removed device id never comes back. The device can join again under a new id.
+- **Unused members...** (shown when some device has no sync file or none for over
+  a year) lets you tick those devices and remove them in one step, without a
+  password.
+- Devices on an older build ignore the new files. Until they are updated they
+  show today's warnings (for example "A device disappeared from the member
+  list...") and a device paired by QR on an older build still needs pairing again
+  after a key change. Update all your devices together.
 
 ## New devices in the member list
 
@@ -314,20 +372,21 @@ Anyone who knows the sync password (or the group key) can add a device to the
 key file. Each PC therefore shows a device it did not know before as "added to
 this sync group by another device", marked "not confirmed" in the device list,
 until you choose **These are my devices**. If you don't recognise it, remove it
-(**Remove a device...**). This also catches a device about to be removed that
+(**Remove…**). This also catches a device about to be removed that
 adds a stand-in for itself: the stand-in never gets the new key unless you
 confirmed it.
 
 ## A device is lost
 
-1. On a device you still have, **I lost a device...** (or **Remove a device...**),
-   pick the lost one, and choose a new sync password. (**Unused members...**
-   lists devices with no recent sync file, for example a PC you retired, and
-   removes several at once the same way.) **I lost a device...** then shows a
-   short checklist of what to do next.
+1. On a device you still have, choose **Remove…**, pick the lost device, and
+   answer **No, it's lost or stolen**. In a cloud-folder group, choose a new sync
+   password twice. (**Unused members...** lists devices with no recent sync file,
+   for example a PC you retired, and removes them without a password.) The app
+   then shows a short checklist of what to do next. The separate **I lost a
+   device...** button is gone.
 2. Sign the lost device out of your cloud account, so it can no longer reach
    the folder. This matters: a removed device that can still reach the folder
-   is the one case the rotation can lose a race against (see limitations).
+   is the one case the key change can lose a race against (see limitations).
 3. If it was paired only by Wi-Fi, remove it from the paired devices; it stops
    being contacted.
 
@@ -353,7 +412,8 @@ sync** (on by default) turns this off on that PC. It checks at start, every
 This is a bonus, not a guarantee: a device kept offline, with its cloud app
 stopped or the vault file copied first, is not erased. It never happens on the
 "may have been removed" warnings below, which anyone with the sync password or
-folder access could cause, nor for a device removed only from Wi-Fi sync (no
+folder access could cause, nor for a device removed with **Yes, I still have it** (it gets a
+`.lgkrec` record, never an erase), nor for a device removed only from Wi-Fi sync (no
 notice reaches it), nor for a device that left sync itself before it was
 removed. Older Windows builds, the Mac, iPhone and Android ignore the notice
 (the Mac follows later). Design: `docs/design/security-2026-10-30/wp-a-design.md`.
@@ -368,11 +428,14 @@ removed. Older Windows builds, the Mac, iPhone and Android ignore the notice
 - **Leave sync...** stops syncing on this PC and forgets its paired devices.
   Your items stay. This PC's last file stays in the folder, so your other
   devices still receive the changes it made before leaving. On another device,
-  remove this PC (**Remove a device...**): that deletes its file and changes the
-  password. The key file keeps listing a leaving PC until someone does that.
+  remove this PC (**Remove…**): that deletes its file. The key file keeps listing a leaving PC until someone does that.
 - **Reset sync on this PC...** forgets the group, its keys and the sync history
   on this PC, after two confirmations. Your items stay. It is the way out of
   most of the stopped states below. To sync again you join or pair again.
+  Because the sync history is gone, items deleted on your other devices in the
+  meantime may come back on every device after you rejoin, and items changed
+  there may appear twice, once as a "(sync conflict)" copy. Delete the ones you
+  do not want. **Leave sync...** does not have this effect.
 
 A vault that is copied or restored onto another PC does not keep syncing under
 the old PC's identity. It asks you to join again on the new PC, so two PCs never
@@ -409,9 +472,10 @@ offer **Reset sync on this PC** where that is the way out.
 | Another of your devices removed this PC from sync | A signed removal notice was verified, and Erase on removal is off on this PC. Leave sync, or join the folder again. |
 | This PC must join sync again | It missed a password change or was removed. Join the folder with the current sync password. |
 | This PC has an older sync key than a paired device | Leave sync on this PC, then pair it again. |
-| A device disappeared from the member list without a password change | If you did not remove it, change the sync password. |
+| Another of your devices removed this device from sync | A signed removal record from one of your devices was verified. The device keeps what it has and stops syncing. Pair or join it again to sync again. |
+| A device disappeared from the member list without a password change | If you did not remove it, change the sync password. A device on an older build also shows this after another device removed one without a password change; update it. |
 | A device was added to this sync group by another device | If it is yours, choose These are my devices. If not, remove it. |
-| A Wi-Fi device removed from this PC still knows the current sync key | Change the sync password to cut it off from the cloud folder. |
+| A Wi-Fi device removed from this PC still knows the current sync key | Shown after a lost removal, or an old-style unpair. Change the sync password to cut it off from the cloud folder. |
 | Key file was altered / damaged / missing / could not be read | Sync stopped. Check the folder and that your cloud app has downloaded the file. If it persists, reset sync on this PC and join again. |
 | Key file was replaced by an older copy and could not be put back | Sync stopped. Check the folder, or reset and join again. |
 | A member has an unsafe name and is ignored | Harmless; that member's file is not read. |
@@ -424,6 +488,7 @@ offer **Reset sync on this PC** where that is the way out.
 | --- | --- |
 | Device has not synced for over a year and is ignored | Remove the device if it is gone. |
 | This PC had not synced for over a year | Items deleted elsewhere more than a year ago may come back. Delete them again if they do. |
+| The date or time on this PC or on a device looks wrong | A device wrote dates far in the future, or sent a delete older than a year for an item that is still here. Deletions between the two may not sync (Wi-Fi and cloud folder). Check the date and time on both devices. |
 | Unknown files were ignored | Cloud apps make copies such as `name (1).lgksync`. They are never merged. You can delete them. |
 | File is damaged or could not be verified, was skipped | Nothing was changed. If it persists, the owner device rewrites it on its next sync. |
 | File was replaced by an older copy | Cloud file history put an old version back. It was skipped. |
@@ -520,13 +585,81 @@ folder run. The iPhone, Mac and Android apps keep syncing as before but do not p
   shared collection (share v2) is not affected: the owner's signature covers the
   new key's wraps, the password wrap and the chain value, so only the owner can
   write a next-epoch key file that a device accepts.
-- **Wi-Fi-only peers cannot follow a rotation.** After a password change or
-  removal they show as "older sync key" and must pair again. The same applies
-  when a cloud folder gets a new key because a Wi-Fi device was removed.
-- **Wi-Fi removal is per PC.** Removing a Wi-Fi device on one PC does not remove
-  it on the others. If another PC that did not remove it adds the cloud folder,
-  the folder uses the key the removed device knows; change the sync password
-  afterwards.
+- **A plain removal keeps the key.** A device removed with **Yes, I still have
+  it** still has the sync key. If it also keeps access to the cloud folder, it
+  could read new changes and add itself back; it then shows as added by another
+  device, not confirmed. If you are not sure you hold the device, choose
+  **No, it's lost or stolen**: that changes the key and cuts it off.
+- **A lost device can race a key change over Wi-Fi.** The key handover over Wi-Fi
+  has no signature. A lost device that is unlocked with the master password and
+  is on the same Wi-Fi as one of your phones could hand that phone a fake next
+  key before the real one arrives. This is the same race as "A device that was
+  offline during a removal". Sign a lost device out of your cloud account and
+  check the member list afterwards. Your own devices never pass the new key to
+  a device that the key change removed. Each key change is signed by the device
+  that made it. If the phone has not heard of the lost device's removal yet, the
+  fake key change can also say which devices it removed: the phone then ignores
+  later removals signed by those devices, and undoes removals they made that it
+  already had, if the device they removed is in the fake member list. The phone
+  shows each removal it undid. Removals that reach it after the fake key change
+  are not undone. A device that already knows the lost device was removed takes
+  no orders from its key change, so a removed device cannot undo its own removal
+  this way.
+- **A key change made on an older build gives no Wi-Fi handover.** Only a key
+  change made by this version writes the note that lets your devices pass the
+  new key on over Wi-Fi. After a key change made on an older build, devices
+  paired only by Wi-Fi need pairing again, as before.
+- **Removals per device are limited.** Sync keeps track of at most 512 removed
+  devices per group and 64 removals signed by each device. A device that reached
+  its 64 cannot make more plain removals (the app says so and changes nothing);
+  a removal with a new sync password still works and still cuts the device off.
+- **A removed device can act before your other devices hear about the removal.**
+  Until a device has received the removal, it still accepts removals signed by
+  the removed device, including one that removes a device you use. Two devices
+  that remove each other both stay removed, on every device. After a removal
+  without a new sync password, a removed device that still has its sync keys
+  can answer by removing the device that removed it; both then stay removed.
+  Join or pair the device that did the removal again; a sync password change
+  made on another device leaves it out. After a lost device was removed with a
+  new sync password it cannot: each device that gets the new password together
+  with the new member list undoes the removals the lost device had made of
+  devices that stayed in (it shows each one), and ignores anything the lost
+  device sends later. A device that got the new password before the member
+  list does not undo them. A device that had already received the lost
+  device's removal of the device that changed the password (or receives it
+  together with the new password) does not undo anything either: there both
+  stay removed. A group synced only over Wi-Fi has no member list
+  to decide with. If a device shows it was removed by a device you removed,
+  pair or join it again. If it shows that a removed device tried to remove
+  another device, nothing changed: that removal was ignored. A device the new
+  sync password left out gets its own notice: its removals are ignored.
+- **A removed device can hide its removal for a while.** A device removed with
+  **Yes, I still have it** keeps the sync key. If it deletes the removal from
+  the cloud folder before another device reads it and then changes the sync
+  password itself, the other device takes its new key. If that key change
+  keeps your device in, it decides nothing on the other device, and the
+  removed device is out again once your device writes its removal back (it
+  does so on its next sync). If it leaves your device out, the other device
+  shows that your device was dropped, and your device shows that it was
+  removed or that the key changed elsewhere: pair or join it again. If the
+  removed device had also removed the device that removed it first, that one
+  stays out there until you pair or join it again; choose **No, it's lost or
+  stolen** when in doubt.
+- **A device that has the new sync key can weaken a key change.** A device the
+  key change kept can rewrite the member list to add back a device the key
+  change removed. Devices that take the new key after that do not undo the lost
+  device's removals; they behave like a device that got the new password before
+  the member list. Nothing is unlocked by this: the removed device still does
+  not get the new key.
+- **A lost Wi-Fi-only device can still read the removal list for a while.**
+  After a lost device is removed, an Android phone (or a device that only heard
+  about the removal) may still answer it over Wi-Fi with the list of removed
+  devices and the feature list, until the next sync key change. It gets no
+  passwords, no vault data and no new key.
+- **The same key version, two keys.** If two of your devices end up with
+  different sync keys of the same version (for example after two key changes at
+  the same moment), they report that they use a different sync key and cannot
+  sync until one of them is paired again. Removals still reach both.
 - **The Accept code checks the device, not the person.** Anyone who saw the
   QR code or the copied text can try to pair while it is shown; compare the
   6-digit code on both screens before choosing Accept.
@@ -625,7 +758,9 @@ pin every recipe byte for byte.
   They are sent only when every reader understands them: in a cloud folder each other member must have
   written its signed `attachments/<device>.lgkcol` file, on Wi-Fi the peer must have answered a
   `features` message. Two devices that change one item's collections at the same time keep both (no
-  conflict copy); two collections of one name get " (2)" on the one with the larger id. A share's group
+  conflict copy); two collections of one name made on two devices (the starters added on each, say)
+  become one, holding the items of both; when either is shared, the one with the larger id gets " (2)"
+  instead. A share's group
   id, keys, key file, members, folder and owner key never leave the device in device sync: your other
   devices learn only that the collection is shared, with which mode and role. They are not in the share;
   if it is read-only for you they refuse edits too, and the device in the share refuses edits, deletes
@@ -634,6 +769,18 @@ pin every recipe byte for byte.
   `ShareGroups.forgetLink` on Kotlin and Swift) drops it on a device that does not hold the share,
   and that device's next run publishes the tombstone; a device that still holds the share republishes
   its link above it. Code: `src/localvault/sync/vault_bridge.py` ("Personal collections").
+- **Custom icons (contract 2026-11-30).** An item's custom icon travels in device sync as its own state
+  `ic:<item id>` of namespace `icon` (`kind`, `item_id`, `updated_at` and one of `png`, `logo`,
+  `glyph`), never inside the item record, so setting an icon changes no item revision. The newest
+  `updated_at` wins and an icon conflict never makes a copy; an icon whose item is not live (yet) waits,
+  and moving an item to Recently deleted drops its icon (restored, it is automatic). Icon states are sent
+  and merged only when every reader understands them: in a cloud folder each other member must have
+  written its signed `attachments/<device>.lgkicon` file (a capability view with counter 2), on Wi-Fi
+  the peer's `features` list must contain `icons` (kept in `icon_peers` of the stored group state;
+  an older Windows build refuses a stored state with that key, as with `rekey_peers`). Otherwise they
+  are left out both ways and incoming ones are dropped without an issue. Share views, phone backups
+  and their restore, and exports never carry them. A vault holds at most 300 picture icons. Code:
+  `src/localvault/sync/vault_bridge_icons.py`; vectors: `tests/vectors/item_icons/`.
 
 ## Documents and files (2026-10-29)
 
@@ -652,6 +799,14 @@ and `attachment_flow.py`, and the vectors in `tests/vectors/sync/attachments/vec
   every other member wrote a signed capability file (`attachments/<device id>.lgkcap` plus `.lgksig`).
   Over Wi-Fi, they are sent only to peers in `attachment_peers`, which are learned from a `blob-get`
   probe. Older builds ignore the `attachments/` folder and answer the new messages with `bad-message`.
+- Second-kind capability files (2026-12-11): each device also writes `attachments/<device id>.lgkcap2`,
+  `.lgkcol2` and `.lgkicon2` (plus `.lgksig`) for documents, collections and icons. They are the same
+  zero-record signed view with a counter reserved for that feature (2^53-2, 2^53-3, 2^53-4); views and
+  witness files are never written with a counter of 2^53-16 or above, so no other signed file can stand in
+  for one. A member counts as capable with a valid file of either kind. A device-local pin per group that
+  makes only the second kind count is built in and switched off (`capability_pins.ENABLED`): it goes on
+  once every platform's released app writes the second kind, because a pinned group treats an app that
+  writes only the first kind as not capable. Older builds look only for the exact first-kind names.
 - Limits: 25 MiB per file, 500 per view, and the 1 GiB local attachment quota.
 
 ## Wi-Fi protocol version 3 (2026-11-12)
@@ -677,3 +832,10 @@ For implementers; byte rules in `docs/formats/LAN_SYNC_V3.md`, vectors in `tests
   10^6. The new device shows the code only after the reveal matched, and refuses a reply without it. A
   version-2 body for such a QR code gets `update-needed`; a new device that scans a version-1 QR code
   uses the version-2 body and code.
+
+## Removal v2 (2026-11-26)
+
+For implementers; byte rules in `docs/formats/REMOVAL_RECORDS_V2.md` (the signed `removed/<id>.lgkrec` record)
+and the removal-v2 section (§7) of `docs/formats/LAN_SYNC_V3.md` (Wi-Fi feature `removal-v2`: removal records and the
+new key handover between paired devices). Design: `docs/superpowers/specs/2026-11-26-remove-device-without-password-design.md`.
+A device without `removal-v2` ignores the new files and messages. Ship Windows, Android, iPhone and Mac together.

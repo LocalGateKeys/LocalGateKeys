@@ -5,12 +5,10 @@ import io
 import json
 import os
 import subprocess
-import uuid
 from pathlib import Path
 
 import pytest
 
-from localvault.i18n import t
 from localvault import export as export_module
 from localvault.export import (
     ExportError,
@@ -22,6 +20,7 @@ from localvault.export import (
     export_keepass_xml,
     export_records,
 )
+from localvault.i18n import t
 from localvault.importers import ImportedRecord, ImportPasswordError
 from localvault.importers.bitwarden import load_bitwarden_csv, load_bitwarden_json
 from localvault.importers.kdbx import load_kdbx, load_keepass_xml
@@ -33,9 +32,9 @@ FAST_ARGON = {"memory": 8 * 1024 * 1024, "iterations": 1, "parallelism": 1}
 
 
 @pytest.fixture
-def session():
-    directory = Path(".n08-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
+def session(tmp_path: Path):
+    directory = tmp_path / "export-vault"
+    directory.mkdir()
     vault = create_vault(directory / "vault.json", MASTER, kdf_overrides=KDF)
     entry_id = vault.upsert_web(origin="https://example.test", username="alice", password="pw-alice", label="Example")
     vault.set_details(entry_id, favorite=True, tags=["work"], notes="login note",
@@ -45,7 +44,8 @@ def session():
     vault.items.create_note("Memo", "remember the milk", fields=[{"name": "Where", "value": "fridge", "hidden": False}])
     vault.items.create_identity("Me", {"given_name": "Alice", "family_name": "Smith", "email": "a@example.test"})
     vault.items.create_bookmark("Docs", "https://docs.example.test", notes="handy")
-    return vault
+    yield vault
+    vault.lock()
 
 
 def _by_title(result):

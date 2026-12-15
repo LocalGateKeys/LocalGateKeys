@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">Aangepaste velden</string>
+    <string name="custom_fields_add">Veld toevoegen</string>
+    <string name="custom_fields_name">Veldnaam</string>
+    <string name="custom_fields_value">Waarde</string>
+    <string name="custom_fields_value_of">Waarde van %1$s</string>
+    <string name="custom_fields_hidden">Verborgen</string>
+    <string name="custom_fields_remove">Veld verwijderen</string>
+    <string name="custom_fields_name_required">Geef dit veld een naam.</string>
+    <string name="custom_fields_name_too_long">De naam is langer dan %1$d tekens.</string>
+    <string name="custom_fields_value_too_long">De waarde is langer dan %1$d tekens.</string>
+    <string name="custom_fields_limit">Maximaal %1$d aangepaste velden.</string>
+    <string name="editor_check_fields">Controleer de aangepaste velden.</string>
+</resources>

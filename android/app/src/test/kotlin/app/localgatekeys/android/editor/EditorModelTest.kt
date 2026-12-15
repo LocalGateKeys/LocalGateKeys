@@ -299,7 +299,7 @@ class EditorModelTest {
         e.set("title", "Locked"); e.set("body", "x")
         store.beginClose()
         assertEquals(SaveResult.FAILED, e.save())
-        assertEquals("The item could not be saved on this device.", e.error)
+        assertEquals("The item could not be saved on this device. Check that your phone has free storage, then try again.", e.error)
         store.close()
         val reopened = LocalStore.open(dir, key, CountingRandom(), null)
         assertTrue(reopened.load().records.isEmpty())
@@ -438,6 +438,29 @@ class EditorModelTest {
         }
         val p = PasskeyRenameModel(CountingStore(snapshot(listOf(passkeyItem()))), VaultItem.items(snapshot(listOf(passkeyItem())))[0], clock, EnglishTxt())
         assertFalse(p.toString().contains("BEGIN"))
+    }
+
+    @Test fun has_changes_only_after_an_edit_so_back_asks_before_discarding() {
+        val store = CountingStore(snapshot(listOf(webLogin)))
+        val e = ed(store, items(store)[0], EditorKind.WEB)
+        assertFalse(e.hasChanges)
+        e.set("password", "Hunter-2-secret")
+        assertTrue(e.hasChanges)
+        e.set("password", items(store)[0].record["password"].let { (it as JsonValue.Str).v })
+        assertFalse(e.hasChanges) // typed back to what is stored
+        e.addCustomField()
+        assertTrue(e.hasChanges)
+        // A new item: opening it is no change, typing a title is.
+        val n = ed(store)
+        assertFalse(n.hasChanges)
+        n.set("title", "Kept")
+        assertTrue(n.hasChanges)
+        // A restored draft that differs from the record counts as a change (leaving would delete the draft).
+        val restored = EditorModel(
+            store, items(store)[0], EditorKind.WEB, { false }, clock, app.localgatekeys.android.unlock.CountingRandom(), EnglishTxt(),
+            initialValues = items(store)[0].let { EditorModel.values(it.record, EditorKind.WEB) } + ("label" to "Draft title"),
+        )
+        assertTrue(restored.hasChanges)
     }
 
     @Test fun errors_name_the_field_the_screen_shows() {

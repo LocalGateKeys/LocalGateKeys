@@ -12,11 +12,14 @@ import Crypto
 final class QueueRandom: RandomSource, @unchecked Sendable {
     private var queue: [[UInt8]]
     private let lock = NSLock()
+    private var overreads = 0
     init(_ q: [[UInt8]]) { queue = q }
     var isEmpty: Bool { lock.withLock { queue.isEmpty } }
+    /// Reads past the queue (served from system randomness); vector tests assert none happened.
+    var extraReads: Int { lock.withLock { overreads } }
     func bytes(count: Int) -> [UInt8] {
         lock.lock(); defer { lock.unlock() }
-        guard !queue.isEmpty else { return SystemRandomSource().bytes(count: count) }
+        guard !queue.isEmpty else { overreads += 1; return SystemRandomSource().bytes(count: count) }
         let v = queue.removeFirst()
         precondition(v.count == count, "queued \(v.count) bytes, asked \(count)")
         return v
@@ -121,6 +124,7 @@ final class LanTests: XCTestCase {
             let raw = try Enrollment.buildRequest(offer: o, identity: b, endpoint: c.endpoint, name: str(c.req["name"]),
                                                   random: random, now: FixedClock(now: 1790000030))
             XCTAssertTrue(random.isEmpty)
+            XCTAssertEqual(random.extraReads, 0, "no random read past the recorded ones")
             let vector = Array(try Vectors.data(c.file))
             // Outer JSON: everything but `ct` is byte-identical (ct carries the hedged signature).
             var mine = obj(try CanonicalJSON.parse(Array(raw[Enrollment.requestMagic.count...])))
@@ -306,6 +310,7 @@ final class LanTests: XCTestCase {
         let mine = try SessionHello.make(identity: try identity("A"), groupID: Self.groupID, sessionID: Vectors.hex(str(s["session_id"])),
                                          counter: 9, random: random)
         XCTAssertTrue(random.isEmpty)   // the nonce, then the ephemeral key
+        XCTAssertEqual(random.extraReads, 0)
         XCTAssertEqual(try mine.signingBytes(), Vectors.hex(str(ini["signing_input_hex"])))
         XCTAssertEqual(mine.unsignedJSON, recorded.unsignedJSON)
         XCTAssertEqual(Vectors.hexString(mine.ephemeralPublic), str(ini["ephemeral_public_hex"]))
@@ -602,11 +607,11 @@ final class LanTests: XCTestCase {
             let key = try checkConnection(c)
             let request = try messagePlain(c, "request", key: key), response = try messagePlain(c, "response", key: key)
             let hello = obj(c["hello"])
+            let random = QueueRandom([Vectors.hex(str(c["session_id"])), Vectors.hex(str(obj(hello["initiator"])["nonce_hex"])),
+                                      Vectors.hex(str(obj(hello["initiator"])["ephemeral_private_hex"]))])
             let client = LanClient(identity: a, groupKey: try groupKey(),
                                    counters: HelloCounterSource(store: MemoryCounterStore(), clock: FixedClock(now: 0)),
-                                   random: QueueRandom([Vectors.hex(str(c["session_id"])), Vectors.hex(str(obj(hello["initiator"])["nonce_hex"])),
-                                                        Vectors.hex(str(obj(hello["initiator"])["ephemeral_private_hex"]))]),
-                                   clock: FixedClock(now: 0))
+                                   random: random, clock: FixedClock(now: 0))
             var seen: [UInt8] = []
             let conn = FakeConnection(b: b, pinnedA: try pinned("A"), counter: 1, nonce: Vectors.hex(str(obj(hello["responder"])["nonce_hex"])),
                                       eph: Vectors.hex(str(obj(hello["responder"])["ephemeral_private_hex"]))) {
@@ -615,6 +620,8 @@ final class LanTests: XCTestCase {
             let got = try await client.request(request, peer: try pinned("B"), connection: conn)
             XCTAssertEqual(got, response)
             XCTAssertEqual(seen, request)
+            XCTAssertTrue(random.isEmpty, "the session id, nonce and ephemeral key were all used")
+            XCTAssertEqual(random.extraReads, 0, "and nothing more was read")
             // The recorded version-2 hellos as version 3 (the client now seals a version-3 hello).
             func asV3(_ text: String) throws -> [String: JSONValue] {
                 var o = try SessionHello.parse(bytes(text)).unsignedJSON; o["version"] = .int(3); return o
@@ -748,6 +755,25 @@ final class LanTests: XCTestCase {
         do { _ = try await client.sync(peer: try pinned("B"), localStates: aStates, ownCounter: 7, connector: first); XCTFail() }
         catch is LanPeerNotAnswering {}
         XCTAssertEqual(first.opened.count, 1); XCTAssertEqual(sleeps.log, [])
+
+        // A later request that goes unanswered is retried once; when the retry is not answered either, it fails.
+        let b = try identity("B")
+        var n = 0
+        let later = ScriptConnector { i in
+            if i >= 1 { return DroppingConnection() }   // the second request and its retry get no answer
+            n += 1
+            return FakeConnection(b: b, pinnedA: try self.pinned("A"), counter: Int64(n), nonce: nil) { req in
+                guard case let .view(_, _, t, 0, _, _, _) = try LanMessages.parse(req) else { throw LanSyncError("unexpected") }
+                return try LanMessages.encode(.ack(transfer: t, seq: 0))
+            }
+        }
+        let retrySleeps = Sleeps()
+        let retrying = LanClient(identity: a, groupKey: gk, counters: HelloCounterSource(store: MemoryCounterStore(), clock: FixedClock(now: 1790000900)),
+                                 random: SystemRandomSource(), clock: FixedClock(now: 1790000900), sleep: retrySleeps.fn)
+        do { _ = try await retrying.sync(peer: try pinned("B"), localStates: aStates, ownCounter: 7, connector: later); XCTFail() }
+        catch is LanPeerNotAnswering {}
+        XCTAssertEqual(later.opened.count, 3, "the first request, the second, one retry of it; no more")
+        XCTAssertEqual(retrySleeps.log, [50_000_000])
     }
 
     func test_client_rejects_non_increasing_responder_counter() async throws {

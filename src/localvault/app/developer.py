@@ -1,5 +1,7 @@
 """Settings > Developer: the SSH agent switch, the vault's SSH keys, and the SSH_AUTH_SOCK / Git signing setup.
 
+The switches (SSH agent and keys, command line access and items, AI agents and agent items) are stored in the open
+vault's encrypted preferences (``developer_prefs``) and read as off while it is locked.
 Every setup action is opt-in and reversible: the values it replaces go into ``developer_saved_env`` /
 ``developer_saved_git`` (this device only) and Undo puts them back, unless the user changed them again meanwhile.
 The key list never runs the passphrase KDF: a key is judged from its stored format and public half, and only an
@@ -9,10 +11,10 @@ from __future__ import annotations
 
 import logging
 import threading
-from urllib.parse import quote
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from urllib.parse import quote
 
 from .. import dev_setup, distribution, lgk_refs
 from ..access_policy import enforced_policy
@@ -21,6 +23,7 @@ from ..i18n import t
 from ..item_schema import ItemSchemaError
 from ..ssh_keys import SshKeyError, _openssh_container, generate_ed25519, load_private_key
 from ..vault import ItemLimitReached, VaultError
+from .secrets import refuse_waiting
 from .setting_links import clipboard_result
 
 _log = logging.getLogger(__name__)
@@ -68,8 +71,33 @@ class DeveloperService:
             raise ApiError("locked", t("error.lockedProfile"))
         return self._controller.session
 
-    def _update(self, **changes: Any) -> None:
+    def _confirm_access(self) -> None:
+        """Re-authentication (Windows Hello or the master password) before another program gets more access:
+        the command line, AI agents, the SSH agent or one more item or key for them."""
+        from .secrets import SecretService
+
         controller = self._controller
+        lease = controller.guard.lease()
+        controller.require_lease(lease)
+        SecretService(controller, self._port).reauthenticate(t("developer.confirmAccess"), lease, allow_hello=True)
+
+    def _update(self, **changes: Any) -> None:
+        """Save changed settings: the developer switches in the open vault (``developer_prefs``), the rest (setup
+        values kept for Undo) in the settings file."""
+        from ..settings import VAULT_SWITCHES
+        from . import developer_prefs
+
+        controller = self._controller
+        switches = {name: changes.pop(name) for name in list(changes) if name in VAULT_SWITCHES}
+        if switches:
+            try:
+                developer_prefs.save(controller, **switches)
+            except RuntimeError:
+                raise ApiError("locked", t("error.lockedProfile")) from None
+            except VaultError:
+                raise ApiError("invalid", t("settings.error.notSaved")) from None
+        if not changes:
+            return
         candidate = replace(controller.settings, **changes)
         try:
             candidate.save()
@@ -127,6 +155,8 @@ class DeveloperService:
         offered = set(self._controller.settings.developer_ssh_keys)
         rows = []
         for item in session.item_service.list_items(kinds=["ssh_key"]):
+            if item.get("locked"):
+                continue  # an SSH key waiting for Pro is not offered (L4)
             state, reason = self._classify(session, item)
             payload = item.get("payload") or {}
             rows.append({"id": item["id"], "title": str(item.get("title") or ""),
@@ -182,8 +212,12 @@ class DeveloperService:
 
             if enabled and not _licence_is_pro():
                 raise ApiError("pro", t("agents.settings.proOnly"))
+            if enabled:
+                self._confirm_access()
             self._update(agents_enabled=bool(enabled))
         elif key == "hello":
+            if not enabled:
+                self._confirm_access()  # turning the Hello check off is more access for the agents
             self._update(require_hello_for_agents=bool(enabled))
         else:
             raise ApiError("invalid", t("bridge.invalidSwitchValue"))
@@ -231,6 +265,7 @@ class DeveloperService:
             if not self.agent_item(item_id)["available"]:
                 raise ApiError("not_found", t("typed.err.itemGone"))
             ids = ids[: MAX_ID_LIST - 1] + [item_id]
+            self._confirm_access()
         else:
             self._session()
         self._update(agent_items=ids)
@@ -240,6 +275,8 @@ class DeveloperService:
     def set_agent(self, enabled: bool) -> dict[str, Any]:
         """Save the switch and start/stop the pipe in the background (stopping can take a couple of seconds)."""
         self._session()
+        if enabled:
+            self._confirm_access()
         self._update(developer_ssh_agent=bool(enabled))
         apply = self.apply_agent
         bus = self._controller._bus
@@ -264,6 +301,7 @@ class DeveloperService:
                 raise ApiError("invalid", t("developer.err.needsPassphrase"))
             if state != "ok":
                 raise ApiError("invalid", t("developer.err.unsupported", reason=t(f"developer.reason.{reason}")))
+            self._confirm_access()
             ids.append(item_id)
         self._update(developer_ssh_keys=ids)
         return {"offered": bool(on)}
@@ -432,9 +470,13 @@ class DeveloperService:
 
     def _cli_rows(self, session: Any) -> list[dict[str, Any]]:
         listed = set(self._controller.settings.developer_cli_items)
+        # Items waiting for Pro are not offered for command line access (L4).
         rows = [{"id": s.id, "title": s.label, "kind": s.kind, "listed": s.id in listed,
-                 "strict": self._strict_login(session, s.id)} for s in session.summaries()]
+                 "strict": self._strict_login(session, s.id)} for s in session.summaries()
+                if not getattr(s, "locked", False)]
         for item in session.item_service.list_items():
+            if item.get("locked"):
+                continue
             item_id = str(item.get("id", ""))
             rows.append({"id": item_id, "title": str(item.get("title") or ""), "kind": str(item.get("kind") or ""),
                          "listed": item_id in listed, "strict": False})
@@ -452,6 +494,8 @@ class DeveloperService:
 
     def set_cli(self, enabled: bool) -> dict[str, Any]:
         self._session()
+        if enabled:
+            self._confirm_access()
         self._update(developer_cli=bool(enabled))
         return {"enabled": bool(enabled)}
 
@@ -464,6 +508,7 @@ class DeveloperService:
                 raise ApiError("not_found", t("typed.err.itemGone"))
             if row["strict"]:
                 raise ApiError("invalid", t("developer.cli.strictReason"))
+            self._confirm_access()
             ids.append(item_id)
         self._update(developer_cli_items=ids)
         return {"listed": bool(on)}
@@ -489,6 +534,7 @@ class DeveloperService:
     def copy_reference(self, item_id: str, field: str = "") -> dict[str, Any]:
         """Copy ``lgk://<id>/<field>`` as text (never a secret). The id is stable; a title breaks on rename."""
         session = self._session()
+        refuse_waiting(session, item_id)
         if not session.get_entry(item_id) and not session.item_service.get_item(item_id):
             raise ApiError("not_found", t("typed.err.itemGone"))
         name = self._reference_field(session, item_id, field)

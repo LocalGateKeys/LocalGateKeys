@@ -14,8 +14,8 @@ from localvault.app.controller import WebController
 from localvault.app.login_editor import LoginEditorService
 from localvault.app.login_extras import LoginExtrasService
 from localvault.app.sync import CONFIRM_SYNC, SyncWebService
-from localvault.i18n import t
 from localvault.app.transfer_web import TransferService
+from localvault.i18n import t
 from localvault.profiles import ProfileManager
 from localvault.secret_text import SecretText
 from localvault.settings import AppSettings

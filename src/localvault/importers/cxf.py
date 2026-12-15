@@ -29,6 +29,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
+from ..i18n import t
 from . import (
     MAX_JSON_BYTES,
     MAX_RECORDS,
@@ -38,7 +39,6 @@ from . import (
     totp_uri_from_secret,
 )
 from ._source import read_source_bytes
-from ..i18n import t
 
 SOURCE_FORMAT = "cxf"
 PASSKEY_KEYS = ("relying_party_id", "user_handle", "credential_id", "private_key", "algorithm", "user_name",
@@ -59,11 +59,17 @@ def _mend(value: str) -> str:
     return _LONE_SURROGATE.sub(chr(0xFFFD), value)
 
 
-def _text(value: Any, limit: int = _MAX_TEXT) -> str:
-    """An EditableField (``{"value": ...}``) or a bare string; anything else is empty."""
+def _text(value: Any, limit: int | None = _MAX_TEXT) -> str:
+    """An EditableField (``{"value": ...}``) or a bare string; anything else is empty.
+
+    ``limit=None`` keeps the whole value (the file itself is bounded): the import plan then moves a long note
+    into fields and keeps a login with a too-long password as a note, and says so, instead of cutting it here.
+    """
     if isinstance(value, dict):
         value = value.get("value")
-    return _mend(value[:limit]) if isinstance(value, str) else ""
+    if not isinstance(value, str):
+        return ""
+    return _mend(value if limit is None else value[:limit])
 
 
 def _b64(value: Any, max_bytes: int) -> bytes | None:
@@ -120,7 +126,7 @@ def _created(item: dict[str, Any]) -> str:
     stamp = item.get("creationAt")
     if isinstance(stamp, bool) or not isinstance(stamp, int) or not 0 < stamp < 253402300800:
         return ""
-    return _dt.datetime.fromtimestamp(stamp, _dt.timezone.utc).date().isoformat()
+    return _dt.datetime.fromtimestamp(stamp, _dt.UTC).date().isoformat()
 
 
 def _passkey(credential: dict[str, Any], title: str, urls: list[str], item: dict[str, Any]) -> ImportedRecord | None:
@@ -179,7 +185,7 @@ def _map_item(item: dict[str, Any], skipped: list[str]) -> list[ImportedRecord]:
             totps.append(credential)
         elif kind == "note":
             has_note = True
-            text = _text(credential.get("content"), 64 * 1024)
+            text = _text(credential.get("content"), None)
             if text:
                 notes.append(text)
         elif kind == "passkey":
@@ -193,10 +199,10 @@ def _map_item(item: dict[str, Any], skipped: list[str]) -> list[ImportedRecord]:
     note_text = "\n\n".join(notes)
     created = _created(item)
     for index, credential in enumerate(logins or ([{}] if totps else [])):
-        username = _text(credential.get("username"), 512)
+        username = _text(credential.get("username"), None)
         totp = _otpauth(totps[index], username) if index < len(totps) else ""
         record = ImportedRecord(kind="login", title=title, username=username,
-                                password=_text(credential.get("password")), urls=urls,
+                                password=_text(credential.get("password"), None), urls=urls,
                                 notes=note_text if index == 0 else "", totp_uri=totp)
         if created:
             record.created = int(item["creationAt"])
@@ -225,7 +231,7 @@ def parse_cxf(data: bytes) -> tuple[list[ImportedRecord], list[str]]:
             continue
         records.extend(_map_item(item, skipped))
         if len(records) > MAX_RECORDS:
-            raise ImportFormatError(t("cxf.tooManyItems", limit=MAX_RECORDS))
+            raise ImportFormatError(t("cxf.tooManyItems", limit=f"{MAX_RECORDS:,}"))
     return records, skipped
 
 

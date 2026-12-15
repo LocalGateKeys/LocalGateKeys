@@ -126,8 +126,9 @@ public final class LanClient: Sendable {
             throw LanTransportError.authentication("Session peer is not the expected paired device")
         }
         try SessionHello.verify(remoteHello, pinned: peer, groupID: groupKey.groupID)
-        try counters.acceptInbound(remoteHello.counter, peer: peer.deviceID)
         guard remoteHello.sessionID == sessionID else { throw LanTransportError.authentication("Session hello is bound to another session") }
+        // The peer's counter is stored only for a reply that passed every check above.
+        try counters.acceptInbound(remoteHello.counter, peer: peer.deviceID)
         var channel = try SecureChannel(local: identity, remote: peer, groupID: groupKey.groupID, sessionID: sessionID,
                                         role: .initiator, localHello: localHello, remoteHello: remoteHello)
         let response = try await connection.exchange(try channel.seal(plaintext))
@@ -162,14 +163,18 @@ public final class LanClient: Sendable {
     }
 
     /// `_reply_issue`: a responder error or an unexpected message.
-    static func replyIssue(_ m: LanMessage) -> LanSyncError {
+    static func replyIssue(_ m: LanMessage, peerID: String = "") -> LanSyncError {
         if case .error(let reason) = m {
+            // Removal v2: the views are of the same epoch under different keys; named by the peer (desktop
+            // `lan_sync` key-mismatch with `peer_id`).
+            if reason == "key-mismatch" { return LanSyncError("key-mismatch", peerID) }
             let mapped = ["epoch-behind": "epoch-behind", "peer-epoch-behind": "peer-epoch-behind",
                           "rejoin-required": "peer-rejoin-required", "not-joined": "peer-not-joined"]
             if let kind = mapped[reason] { return LanSyncError(kind) }
             return LanSyncError("peer-refused", reason)
         }
-        return LanSyncError("bad-reply", "\(m)")
+        // Only the message type: a message's text can carry key material (`key-update`) or vault data (`view`).
+        return LanSyncError("bad-reply", "unexpected \(m.typeName)")
     }
 
     /// One LAN sync with `peer`: send this device's view in chunks (each acknowledged but the
@@ -186,8 +191,15 @@ public final class LanClient: Sendable {
     /// `vaultGeneration` the own view is sent as format 2 (2026-10-29 rollback witnesses); send that only to a
     /// peer listed in `witnessPeers`. A refusal of the view throws `LanSyncError` `peer-refused` (detail: the
     /// responder's reason, `bad-view` when it could not read the view).
+    ///
+    /// `removal` (removal v2; nil for a licence-only run, as the desktop): the store holding this device's group
+    /// state. The reply to the first chunk goes through `LanRemoval.initiatorHandover` (the peer's epoch is noted, a
+    /// key handover in either direction ends the exchange by throwing `LanHandoverStop`), and the peer's view that
+    /// came after more chunks has its epoch noted too. `removalHost`: the phone's QR-paired host when `peer` is it and
+    /// it is not listed in `lanPeers` (`LanRemoval` treats it as a listed peer).
     public func exchange(peer: PinnedPeer, localStates: [ItemState], ownCounter: Int64, connector: any LanConnector,
-                         vaultGeneration: Int64? = nil, witness: [String: Int64]? = nil) async throws -> LanExchange {
+                         vaultGeneration: Int64? = nil, witness: [String: Int64]? = nil,
+                         removal: (any ItemStore)? = nil, removalHost: String? = nil) async throws -> LanExchange {
         let raw: [UInt8]
         do {
             raw = try ViewFile.encode(key: groupKey, deviceID: identity.deviceID, counter: ownCounter,
@@ -195,7 +207,7 @@ public final class LanClient: Sendable {
                                       vaultGeneration: vaultGeneration, witness: vaultGeneration == nil ? nil : (witness ?? [:]))
         } catch let e as SyncFormatError { throw LanSyncError("too-large", e.reason) }
         let parts = LanMessages.splitView(raw)
-        guard raw.count <= LanMessages.maxViewBytes, Int64(parts.count) <= LanMessages.maxChunks else {
+        guard !parts.isEmpty, raw.count <= LanMessages.maxViewBytes, Int64(parts.count) <= LanMessages.maxChunks else {
             throw LanSyncError("too-large", "view exceeds the LAN bound")
         }
         let transfer = lowerHex(random.bytes(count: 16))
@@ -204,11 +216,23 @@ public final class LanClient: Sendable {
                   total: Int64(parts.count), size: Int64(raw.count), view: Base64.encode(parts[seq]))
         }
         var reply = try await call(chunk(0), peer: peer, connector: connector, retry: false)  // unreachable: reported at once
+        let removalState = removal.flatMap { try? $0.load().sync }
+        if let removal, let removalState, reply != .error(reason: LanExchanges.busyReason),
+           let report = await LanRemoval.initiatorHandover(client: self, peer: peer, connector: connector, store: removal,
+                                                           state: removalState, reply: reply, host: removalHost) {
+            throw LanHandoverStop(report: report)
+        }
         for seq in 1..<max(parts.count, 1) {
-            guard reply == .ack(transfer: transfer, seq: Int64(seq - 1)) else { throw Self.replyIssue(reply) }
+            guard reply == .ack(transfer: transfer, seq: Int64(seq - 1)) else { throw Self.replyIssue(reply, peerID: peer.deviceID) }
             reply = try await call(chunk(seq), peer: peer, connector: connector)
         }
-        return try await receiveView(reply, peer: peer, connector: connector)
+        if parts.count > 1, let removal, let removalState, case let .view(group, epoch, _, _, _, _, _) = reply,
+           group == removalState.groupID {
+            // The peer's view came after the chunks.
+            LanRemoval.notePeerEpoch(peer.deviceID, epoch: epoch, store: removal, host: removalHost)
+        }
+        return try await receiveView(reply, peer: peer, connector: connector,
+                                     rekeyPeer: removalState?.rekeyPeers.contains(peer.deviceID) ?? false)
     }
 
     /// After a format-1 exchange: sends this device's witness file (`Witness.lanWitnessFile`) in one `witness`
@@ -260,12 +284,38 @@ public final class LanClient: Sendable {
     /// collection states; false: an older app (`bad-message`); nil: any other answer (nothing learnt, the next
     /// exchange asks again). The caller records true or false (`LanFeatures.peers`) and treats a thrown error as nil.
     public func exchangeFeatures(peer: PinnedPeer, connector: any LanConnector) async throws -> Bool? {
-        let reply = try await call(.features(LanFeatures.ours), peer: peer, connector: connector)
+        try await exchangeFeatureList(peer: peer, connector: connector).map(LanFeatures.readsCollections)
+    }
+
+    /// The features a peer answered to this version's list (desktop `_exchange_features`): its list, empty for an older
+    /// app (`bad-message`), nil for any other answer (nothing learnt). Record it with `LanRemoval.recordFeatures`
+    /// (`collectionPeers` and `rekeyPeers`); ask when `LanRemoval.featuresDue`. As the `first` request of an exchange
+    /// (before the view, desktop `_before_view`) it is sent once (no retry) and a `busy` answer throws `peer-refused`
+    /// `busy` (the peer's own exchange with this device is in flight).
+    public func exchangeFeatureList(peer: PinnedPeer, connector: any LanConnector,
+                                    first: Bool = false) async throws -> [String]? {
+        let reply = try await call(.features(LanFeatures.ours), peer: peer, connector: connector, retry: !first)
         switch reply {
-        case .features(let list): return LanFeatures.readsCollections(list)
-        case .error("bad-message"): return false
+        case .features(let list): return list
+        case .error("bad-message"): return []
+        case .error(LanExchanges.busyReason) where first: throw LanSyncError("peer-refused", LanExchanges.busyReason)
         default: return nil
         }
+    }
+
+    /// Removal v2: one `removals` or `key-update` request (`LanRemoval.exchangeRemovals`, `initiatorHandover`).
+    func removalCall(_ m: LanMessage, peer: PinnedPeer, connector: any LanConnector, retry: Bool) async throws -> LanMessage {
+        try await call(m, peer: peer, connector: connector, retry: retry)
+    }
+
+    /// Device names (desktop `_exchange_names`): after a view exchange, sends this device's `name` and returns the name
+    /// the peer answered about itself; nil for an older app (`bad-message`), a reply naming another device, or no answer.
+    public func exchangeName(_ name: String, peer: PinnedPeer, connector: any LanConnector) async -> String? {
+        guard let own = try? Enrollment.checkName(name),
+              let reply = try? await call(.name(deviceID: identity.deviceID, name: own), peer: peer, connector: connector,
+                                          retry: false),
+              case let .name(id, theirs) = reply, id == peer.deviceID else { return nil }
+        return theirs
     }
 
     /// After a view exchange, asks a peer not yet known to read the emergency access plan (desktop `_probe_heir`):
@@ -280,8 +330,11 @@ public final class LanClient: Sendable {
         }
     }
 
-    private func receiveView(_ first: LanMessage, peer: PinnedPeer, connector: any LanConnector) async throws -> LanExchange {
-        guard case let .view(group, epoch, transfer, _, total, size, _) = first else { throw Self.replyIssue(first) }
+    /// The peer's view, from its first chunk `first`. `rekeyPeer`: the peer is in `rekeyPeers`, so a view that fails
+    /// authentication is of this epoch under another key (`key-mismatch`, removal v2).
+    private func receiveView(_ first: LanMessage, peer: PinnedPeer, connector: any LanConnector,
+                             rekeyPeer: Bool = false) async throws -> LanExchange {
+        guard case let .view(group, epoch, transfer, _, total, size, _) = first else { throw Self.replyIssue(first, peerID: peer.deviceID) }
         guard group == groupKey.groupID else { throw LanSyncError("group-mismatch", peer.deviceID) }
         guard epoch == groupKey.epoch else {
             throw LanSyncError(epoch > groupKey.epoch ? "epoch-behind" : "peer-epoch-behind", peer.deviceID)
@@ -290,7 +343,7 @@ public final class LanClient: Sendable {
         var received = 0
         var message = first
         while true {
-            guard case let .view(g, e, t, seq, tot, sz, text) = message else { throw Self.replyIssue(message) }
+            guard case let .view(g, e, t, seq, tot, sz, text) = message else { throw Self.replyIssue(message, peerID: peer.deviceID) }
             guard t == transfer, seq == Int64(parts.count) else { throw LanSyncError("bad-reply", "chunk order") }
             guard g == groupKey.groupID, e == groupKey.epoch else { throw LanSyncError("bad-reply", "chunk group") }
             guard tot == total, sz == size else { throw LanSyncError("bad-chunk") }
@@ -308,6 +361,7 @@ public final class LanClient: Sendable {
             let view = try ViewFile.decode(parts.flatMap { $0 }, key: groupKey, expectedDeviceID: peer.deviceID)
             return LanExchange(states: view.states, header: view.header)
         } catch let e as SyncFormatError {
+            if e.reason == "auth-failed" && rekeyPeer { throw LanSyncError("key-mismatch", peer.deviceID) }
             throw LanSyncError(e.reason == "device-mismatch" ? "device-mismatch" : "bad-peer-data", "\(peer.deviceID): \(e.reason)")
         }
     }

@@ -2,9 +2,10 @@
 
 Status: phase 1 (import + guarded auto-fill) and the memory/validation/
 confirmation parts of phase 2, the `totp_confirm` settings switch and the
-export opt-in are implemented. The separate Hello-wrapped
-TOTP key (`totp_vault`, sections 1 and 7) and the write-only editor
-(section 3) are designed, **not built**.
+export opt-in are implemented. The separate key for 2FA secrets is now the
+**2FA lock** (section 1, contract `docs/superpowers/specs/2026-12-02-totp-lock.md`;
+desktop implemented 2026-12-02). The write-only editor (section 3) is
+designed, **not built**.
 
 ## Problem
 
@@ -17,7 +18,7 @@ sits at an unlocked PC — gets both factors. The goals below restore as much of
 
 | # | Threat | Mitigation | Status |
 |---|--------|------------|--------|
-| T1 | Vault file + master password stolen (malware, shoulder-surfing, reused password) | TOTP secrets encrypted under a separate TPM-bound Windows Hello key | Planned |
+| T1 | Vault file + master password stolen (malware, shoulder-surfing, reused password) | Optional 2FA lock: TOTP secrets sealed under a separate key wrapped by a second password (section 1) | Desktop implemented; phones per the 2026-12-02 contract |
 | T2 | Someone uses an unlocked, unattended PC | Optional per-code confirmation (`totp_confirm`); session lock wipes the TOTP section | Confirmation implemented (desktop dialog); Hello/face prompt planned |
 | T3 | Phishing page asks for the code | Codes are released only to the exact origin stored on the credential | Implemented |
 | T4 | Malicious page script / other extension scrapes codes | Code only after a trusted user click; one code per grant; no clipboard by default | Implemented |
@@ -29,26 +30,35 @@ sits at an unlocked PC — gets both factors. The goals below restore as much of
 Out of scope: an attacker already running code as the user while the vault is
 unlocked. They can wait for the next code release; we limit and log, not prevent.
 
-## 1. Separate TOTP key (planned, not built)
+## 1. Separate 2FA password: the 2FA lock (desktop implemented 2026-12-02)
 
-* On first TOTP enrolment create a random 256-bit **TOTP key (TK)**.
-* Store TOTP secrets in a separate encrypted blob `totp_vault` (AES-256-GCM
-  under TK, entry id as associated data), not in `entries[].totp`.
-* Wrap TK with a Windows Hello key (`windows_hello.WindowsHello.wrap`,
-  record id `totp-<profile_id>`). The Hello key is TPM-bound and non-exportable.
-* The master-password-derived vault key does **not** unlock TK. Unlocking the
-  vault yields passwords and TOTP *metadata* (issuer, digits, "has 2FA") only.
-* Producing a code calls `unwrap` (Hello prompt, or the Hello cache window if
-  the user allows it), decrypts that single secret, computes the code, wipes
-  both buffers.
-* Migration: on first unlock after upgrade, move existing `entries[].totp`
-  secrets into `totp_vault` and replace them with `{"enrolled": true, ...meta}`.
-* Machines without Hello: fall back to today's behaviour with a visible
-  "2FA secrets protected by master password only" warning in Security settings.
+Replaced by the contract `docs/superpowers/specs/2026-12-02-totp-lock.md`, which is binding for every
+platform; this section only summarises it.
 
-Today the secret still lives in `entries[].totp.secret` (Base32 string) under
-the master-password-derived vault key. `_release_totp_browser` is where the
-Hello unwrap will be inserted; the protocol does not change.
+* Optional, off by default. When on, every stored secret is sealed: `totp.secret` is removed and
+  `totp.sealed` (AES-256-GCM of the normalized Base32 secret under a random 256-bit **2FA key (TK)**,
+  AAD `lgk-totp-v1:<key_id>`) plus `totp.lock` (TK wrapped under Argon2id of a separate **2FA password**,
+  AAD `lgk-totp-lock-v1:<key_id>`) take its place. The sealed dict stays in `entries[].totp` /
+  `items[].payload.totp`, so sync, backups and history carry it as it is.
+* The master password does **not** open TK. Unlocking the vault shows logins and "has 2FA"; codes need
+  the 2FA password and lock again after a per-device timer (`AppSettings.totp_unlock_seconds`: 30 s,
+  1 min, 5 min (default), 1 h, or until the vault locks). TK and the cached password live in
+  bytearrays and are wiped at expiry, on "Lock 2FA now" and on vault lock.
+* Recovery code (spec section 7): every new lock also wraps TK under Argon2id of a one-time 25-character
+  recovery code (`rsalt` / `rwrapped`, AAD `lgk-totp-recovery-v1:<key_id>`). The code sets a new 2FA
+  password when the old one is forgotten; it is shown once and never stored.
+* Shared collections (spec section 8): web logins never travel to share members, so they are sealed with
+  the personal lock even in a shared collection. Typed items in a shared collection follow that
+  collection's own **share lock** (same format, its own key_id, TK, password and recovery code), which
+  only the owner manages; members unlock it with the password the owner gives them. Items in a shared
+  collection without a share lock stay plain (`shared_plain`).
+* While locked: codes, copy, CLI, hotkey and the browser broker answer `totp_locked` (the broker without
+  using up the grant); exports, shares and transfer packages leave the key out and say so.
+* Desktop code: `src/localvault/totp_lock.py` (format and crypto, shared vectors in
+  `tests/vectors/totp_lock/`), `src/localvault/vault_totp_lock.py` (session state, turn on/off, change,
+  forget, throttle), `src/localvault/app/totp_lock_web.py` and the `totp_lock_*` page calls.
+* Windows Hello may later unwrap TK as a convenience, never as the only way (the earlier Hello-only
+  `totp_vault` design is dropped). Sections 3 and 8 below are still open.
 
 ## 2. Per-code confirmation (implemented as a boolean)
 

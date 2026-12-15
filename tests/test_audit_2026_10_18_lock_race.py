@@ -60,7 +60,7 @@ def test_lock_waits_for_a_save_paused_before_encryption(session, monkeypatch):
     locker = _run(session.lock, lock_errors)
     locker.join(0.3)
     assert locker.is_alive(), "lock() must wait for the running save"
-    assert session._key is not None and any(session._key)
+    assert session._key is not None and any(session._key) and session._payload is not None
     release.set()
     saver.join(10)
     locker.join(10)
@@ -91,6 +91,7 @@ def test_lock_waits_for_a_transaction_on_another_thread(session):
     locker = _run(session.lock, lock_errors)
     locker.join(0.3)
     assert locker.is_alive(), "lock() must wait for the open transaction"
+    assert session._key is not None and session._payload is not None  # not wiped under the transaction
     release.set()
     worker.join(10)
     locker.join(10)

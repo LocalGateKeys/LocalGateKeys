@@ -37,7 +37,13 @@ final class AutoFillMacFlowTests: XCTestCase {
         bio = FakeBiometricKeyStore()
         suite = "lgk-autofillmac-\(UUID().uuidString)"
         settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+        // The fixtures' logins have `host` rows: QuickType identities exist for them only with "Include exact-site
+        // logins" on, and a record request is filled only for a published domain.
+        settings.quickTypeExactSites = true
     }
+
+    /// A record request's service identifier as Safari hands over a published identity (a domain).
+    private func site(_ host: String) -> RequestService { RequestService(identifier: host, isDomain: true) }
 
     override func tearDown() async throws {
         UserDefaults().removePersistentDomain(forName: suite)
@@ -93,6 +99,9 @@ final class AutoFillMacFlowTests: XCTestCase {
         m.query = "git"
         XCTAssertEqual(Set(m.searchResults.map(\.login.username)), ["sam", "kim"], "search all")
         m.select(m.searchResults.first { $0.login.username == "kim" }!)
+        XCTAssertEqual(m.otherSite?.login.username, "kim", "a login for another site waits for confirmation")
+        XCTAssertTrue(sink.outcomes.isEmpty, "nothing is filled before the user confirms")
+        m.confirmOtherSite()
         XCTAssertEqual(sink.outcomes, [.password("kim", "pw-gitlab.com")])
         XCTAssertTrue(m.all.isEmpty && m.matches.isEmpty, "the decrypted vault is dropped after the fill")
         // Plain HTTP pages are never offered an HTTPS login.
@@ -136,7 +145,7 @@ final class AutoFillMacFlowTests: XCTestCase {
         try await vault.addKeyFile(password: "correct horse", keyFile: try KeyFile.newKeepassXMLv2(random: SystemRandomSource()))
         let m = makeModel()
         XCTAssertTrue(m.needsFactors)
-        m.begin(.password(recordID: ids[0]))
+        m.begin(.password(recordID: ids[0], service: site("bank.example")))
         await m.unlock(password: "correct horse")
         XCTAssertEqual(m.message, MacAutoFillModel.factorsNeedApp)
         XCTAssertNil(ExtensionVaultOpener(directory: dir, biometric: bio, keychain: InMemoryKeychainVault()).retryAfter,
@@ -151,7 +160,7 @@ final class AutoFillMacFlowTests: XCTestCase {
     func testStrictLoginNeedsMasterPassword() async throws {
         let ids = try await createVault([("bank.example", "sam", true, false)])
         let m = makeModel()
-        m.begin(.password(recordID: ids[0]))
+        m.begin(.password(recordID: ids[0], service: site("bank.example")))
         await m.unlockWithTouchID()
         guard case .strict(let row) = m.screen else { return XCTFail("expected the strict prompt, got \(m.screen)") }
         XCTAssertEqual(row.login.id, ids[0])
@@ -171,8 +180,18 @@ final class AutoFillMacFlowTests: XCTestCase {
         m2.select(strictRow)
         XCTAssertEqual(m2.screen, .strict(strictRow))
         for _ in 1...6 { await m2.confirmStrict(password: "nope nope") }
-        XCTAssertEqual(m2.message, "Too many attempts. Try again in 2 s.")
+        XCTAssertEqual(m2.message, "Too many wrong tries. Try again in 2 seconds.")
         XCTAssertEqual(sink.outcomes.count, 1)
+    }
+
+    @MainActor func testThrottleMessageSwitchesToMinutesFrom120Seconds() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        XCTAssertEqual(MacAutoFillModel.throttleMessage(until: now.addingTimeInterval(119), now: now),
+                       "Too many wrong tries. Try again in 119 seconds.")
+        XCTAssertEqual(MacAutoFillModel.throttleMessage(until: now.addingTimeInterval(120), now: now),
+                       "Too many wrong tries. Try again in 2 minutes.")
+        XCTAssertEqual(MacAutoFillModel.throttleMessage(until: now.addingTimeInterval(121), now: now),
+                       "Too many wrong tries. Try again in 3 minutes.")
     }
 
     func testOneTimeCodeRequestReturnsCurrentCode() async throws {
@@ -180,7 +199,7 @@ final class AutoFillMacFlowTests: XCTestCase {
         let expected = try TOTP.code(secret: totpSecret, algorithm: "SHA1", digits: 6, period: 30,
                                      at: Int64(date.timeIntervalSince1970))
         let m = makeModel()
-        m.begin(.oneTimeCode(recordID: ids[0]))
+        m.begin(.oneTimeCode(recordID: ids[0], service: site("totp.example")))
         await m.unlock(password: "correct horse")
         XCTAssertEqual(sink.outcomes, [.code(expected)])
 
@@ -194,7 +213,7 @@ final class AutoFillMacFlowTests: XCTestCase {
 
         // A login without a secret is not found.
         let m3 = makeModel()
-        m3.begin(.oneTimeCode(recordID: ids[1]))
+        m3.begin(.oneTimeCode(recordID: ids[1], service: site("plain.example")))
         await m3.unlockWithTouchID()
         XCTAssertEqual(sink.outcomes.last, .cancelled(.credentialIdentityNotFound))
     }
@@ -250,7 +269,7 @@ final class AutoFillMacFlowTests: XCTestCase {
     func testStaleUnlockDoesNotDeliverIntoNewerRequest() async throws {
         let ids = try await createVault([("github.com", "sam", false, false), ("gitlab.com", "kim", false, false)])
         let m = makeModel()
-        m.begin(.password(recordID: ids[0]))
+        m.begin(.password(recordID: ids[0], service: site("github.com")))
         let stale = Task { await m.unlock(password: "correct horse") }
         await Task.yield()
         m.begin(.list(urls: ["https://gitlab.com/"]))
@@ -260,5 +279,67 @@ final class AutoFillMacFlowTests: XCTestCase {
         XCTAssertFalse(m.holdsSnapshot)
         await m.unlockWithTouchID()
         XCTAssertEqual(m.matches.map(\.login.username), ["kim"])
+    }
+
+    /// A record request (Safari's suggestion) fills only for the identity's own site: the list path's matcher and a
+    /// domain published for the login. Anything else is refused as an unknown identity, with nothing filled.
+    func testRecordRequestFillsOnlyForItsOwnSite() async throws {
+        let ids = try await createVault([("github.com", "sam", false, true)])
+        let ok = makeModel()
+        ok.begin(.password(recordID: ids[0], service: site("github.com")))
+        await ok.unlockWithTouchID()
+        XCTAssertEqual(sink.outcomes, [.password("sam", "pw-github.com")])
+
+        // A URL identifier on the login's own page is the same site.
+        let url = makeModel()
+        url.begin(.password(recordID: ids[0], service: RequestService(identifier: "https://github.com/login", isDomain: false)))
+        await url.unlockWithTouchID()
+        XCTAssertEqual(sink.outcomes.last, .password("sam", "pw-github.com"))
+
+        let refused: [RequestService?] = [
+            site("gitlab.com"), site("sub.github.com"), nil, site(""), site("github.com evil"),
+            RequestService(identifier: "http://github.com/login", isDomain: false),
+            RequestService(identifier: "https://github.com:8443/", isDomain: false),
+        ]
+        for service in refused {
+            let before = sink.outcomes.count
+            let m = makeModel()
+            m.begin(.password(recordID: ids[0], service: service))
+            await m.unlockWithTouchID()
+            XCTAssertEqual(sink.outcomes.count, before + 1, String(describing: service))
+            XCTAssertEqual(sink.outcomes.last, .cancelled(.credentialIdentityNotFound), String(describing: service))
+            XCTAssertFalse(m.holdsSnapshot)
+        }
+
+        // A one-time-code identity is checked the same way.
+        let code = makeModel()
+        code.begin(.oneTimeCode(recordID: ids[0], service: site("gitlab.com")))
+        await code.unlockWithTouchID()
+        XCTAssertEqual(sink.outcomes.last, .cancelled(.credentialIdentityNotFound))
+        let codeNone = makeModel()
+        codeNone.begin(.oneTimeCode(recordID: ids[0], service: nil))
+        await codeNone.unlockWithTouchID()
+        XCTAssertEqual(sink.outcomes.last, .cancelled(.credentialIdentityNotFound))
+        XCTAssertFalse(sink.outcomes.contains { if case .code = $0 { return true }; return false })
+    }
+
+    /// "Include exact-site logins" off: a login with only a `host` row publishes no identity, so a record request for
+    /// it is refused even for its own host.
+    func testRecordRequestFollowsTheExactSitesSetting() async throws {
+        let ids = try await createVault([("github.com", "sam", false, false)])
+        settings.quickTypeExactSites = false
+        let m = makeModel()
+        m.begin(.password(recordID: ids[0], service: site("github.com")))
+        await m.unlockWithTouchID()
+        XCTAssertEqual(sink.outcomes, [.cancelled(.credentialIdentityNotFound)])
+    }
+
+    /// The request reads the identity's service identifier (Safari's published domain).
+    func testRequestCarriesTheServiceIdentifier() {
+        let identity = ASPasswordCredentialIdentity(
+            serviceIdentifier: ASCredentialServiceIdentifier(identifier: "github.com", type: .domain),
+            user: "sam", recordIdentifier: "r1")
+        XCTAssertEqual(MacAutoFillRequest.of(ASPasswordCredentialRequest(credentialIdentity: identity)),
+                       .password(recordID: "r1", service: site("github.com")))
     }
 }

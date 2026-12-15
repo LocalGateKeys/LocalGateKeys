@@ -55,7 +55,8 @@ struct VaultExporter {
     }
 
     /// Seals every state; live documents carry their files while they fit (`PhoneBackup.selectFiles`: state id
-    /// order, 160 MiB, 500 files). A document whose file does not fit or is missing stays without it and is counted.
+    /// order, 128 MiB, 500 files). A document whose file does not fit or is missing stays without it and is counted.
+    /// A container over `PhoneBackup.maxFileBytes` throws `PhoneBackup.Error.tooLarge` (callers show `backupMessage(.tooLarge)`).
     func sealedBackup(password: String, confirmation: String, date: Date? = nil) async throws -> Sealed {
         guard password.count >= Self.minPasswordLength else { throw Error.weakPassword }
         guard password.utf8.elementsEqual(confirmation.utf8) else { throw Error.mismatch }
@@ -94,6 +95,8 @@ struct VaultExporter {
     func csvText() throws -> String {
         let snap = try store.load()
         let skip = leftOut(snap)
+        // 2FA lock: sealed secrets go out only while the codes are unlocked; locked, they are left out.
+        let keys = TwoFactorLock.shared.currentKeys()
         var rows: [(title: String, login: LoginFields)] = []
         for (id, wrapper) in snap.itemRecords where snap.meta[id]?.deleted != true && !skip.contains(id) {
             guard case .object(let w) = wrapper, w["ns"] == .string(Namespace.entry.rawValue),
@@ -103,11 +106,26 @@ struct VaultExporter {
                                     username: r["username"]?.stringValue ?? "",
                                     password: r["password"]?.stringValue ?? "",
                                     notes: r["notes"]?.stringValue ?? "",
-                                    otpauth: Self.otpauth(r["totp"], label: title))
+                                    otpauth: Self.otpauth(Self.openedTOTP(r["totp"], keys: keys), label: title))
             rows.append((title, login))
         }
         rows.sort { ($0.title.lowercased(), $0.login.url, $0.login.username) < ($1.title.lowercased(), $1.login.url, $1.login.username) }
         return CSVExport.appleCSV(logins: rows.map(\.login), titles: rows.map(\.title))
+    }
+
+    /// A sealed 2FA dict opened with `keys` (2FA lock); anything else as it is. A sealed dict without keys has no
+    /// `secret`, so `otpauth` leaves it out.
+    nonisolated static func openedTOTP(_ totp: JSONValue?, keys: TOTPLockKeys?) -> JSONValue? {
+        guard case .object(let t)? = totp, TOTPLock.isSealed(t), let keys,
+              let opened = try? TOTPLock.unsealing(t, keys: keys) else { return totp }
+        return .object(opened)
+    }
+
+    /// 2FA lock: an unencrypted export now would leave out at least one 2FA secret (sealed, and the codes are
+    /// locked). The export screens add `TwoFactorLock.leftOutNote`.
+    func leavesOutLockedTOTP() -> Bool {
+        guard let snap = try? store.load() else { return false }
+        return TwoFactorLock.shared.hasLockedSecrets(snap)
     }
 
     // MARK: CXF
@@ -152,7 +170,9 @@ struct VaultExporter {
     /// Throws `CXFExport.Failure` when `ids` hold nothing a CXF file can carry. Reads no private key: run it
     /// before the owner check, so a selection that cannot be written does not ask for it.
     func cxfCheck(ids: [String]) throws {
-        guard try CXFExport.plan(snapshot: store.load(), ids: ids).count > 0 else { throw CXFExport.Failure.nothingToExport }
+        guard try CXFExport.plan(snapshot: store.load(), ids: ids, totpKeys: TwoFactorLock.shared.currentKeys()).count > 0 else {
+            throw CXFExport.Failure.nothingToExport
+        }
     }
 
     /// The CXF file for the selected `ids` (only those). Passkey private keys are read here, from the vault as it
@@ -162,7 +182,7 @@ struct VaultExporter {
         let skip = leftOut(snap)
         let ids = ids.filter { !skip.contains($0) }
         return try CXFExport.export(snapshot: snap, ids: ids, release: { CXFExport.privateKeys(snapshot: snap, ids: $0) },
-                                    now: now(), random: random)
+                                    now: now(), random: random, totpKeys: TwoFactorLock.shared.currentKeys())
     }
 
     /// `cxfData` written to a temporary file for the share sheet, and what the file left out.
@@ -183,6 +203,8 @@ struct VaultExporter {
         case .fieldsLeftOut: return String(localized: "'\(title)': custom fields and recovery codes have no place in a CXF file and were left out.")
         case .passkeyNotesLeftOut: return String(localized: "'\(title)': passkey notes have no place in a CXF file and were left out.")
         case .passkeyUnreadable: return unreadablePasskey(title)
+        case .totpLocked:
+            return String(localized: "twofa.lock.cxfLeftOut", defaultValue: "'\(title)': 2FA codes are locked, so its 2FA secret was left out.")
         }
     }
 
@@ -193,10 +215,10 @@ struct VaultExporter {
     /// Why nothing was exported.
     nonisolated static func cxfFailure(_ e: CXFExport.Failure) -> String {
         switch e {
-        case .chooseItems: return String(localized: "Choose the items to export to the CXF file.")
+        case .chooseItems: return String(localized: "export.chooseItems", defaultValue: "Choose the items to export.")
         case .passkeyKeyMissing(let title): return String(localized: "The private key of passkey '\(title)' was not released; nothing was exported.")
         case .passkeyUnreadable(let title): return unreadablePasskey(title)
-        case .nothingToExport, .unsupportedKind: return String(localized: "None of the selected items can be written to a CXF file.")
+        case .nothingToExport, .unsupportedKind: return String(localized: "export.noneExportable", defaultValue: "None of the selected items can be exported for another password manager.")
         }
     }
 

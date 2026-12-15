@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">Loginy z różnymi hasłami: %1$d</item>
+        <item quantity="few">Loginy z różnymi hasłami: %1$d</item>
+        <item quantity="many">Loginy z różnymi hasłami: %1$d</item>
+        <item quantity="other">Loginy z różnymi hasłami: %1$d</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Wybierz, które zachować</string>
+    <string name="import_conflicts_list_title">Wymaga Twojego wyboru</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d hasło</item>
+        <item quantity="few">%1$d hasła</item>
+        <item quantity="many">%1$d haseł</item>
+        <item quantity="other">%1$d hasła</item>
+    </plurals>
+    <string name="import_conflict_heading">Które hasło jest aktualne?</string>
+    <string name="import_conflict_changed">%1$s · zmienione %2$s</string>
+    <string name="import_conflict_no_date">%1$s · brak daty w eksporcie</string>
+    <string name="import_conflict_and">%1$s i %2$s</string>
+    <string name="import_conflict_your_vault">Twój sejf</string>
+    <string name="import_conflict_note">Pozostałe zostają w historii haseł. „Zachowaj oba” zapisuje zaimportowane hasło jako bezpieczną notatkę.</string>
+    <string name="import_conflict_keep_this">Zachowaj to</string>
+    <string name="import_conflict_use_newest">Wszędzie użyj najnowszego</string>
+    <string name="import_conflict_position">%1$d z %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">Zachowano wybrane hasło w loginach: %1$d</item>
+        <item quantity="few">Zachowano wybrane hasło w loginach: %1$d</item>
+        <item quantity="many">Zachowano wybrane hasło w loginach: %1$d</item>
+        <item quantity="other">Zachowano wybrane hasło w loginach: %1$d</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">inne hasła zapisane w historii: %1$d</item>
+        <item quantity="few">inne hasła zapisane w historii: %1$d</item>
+        <item quantity="many">inne hasła zapisane w historii: %1$d</item>
+        <item quantity="other">inne hasła zapisane w historii: %1$d</item>
+    </plurals>
+</resources>

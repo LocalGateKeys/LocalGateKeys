@@ -97,7 +97,9 @@ class RemovalGuard:
         active = controller.profiles.active_profile()
         if active is not None and active.id == profile_id and controller.is_unlocked():
             controller.lock()
-        with controller._lock:  # no unlock can start while the files go
+        with controller._lock:  # no unlock or profile switch can start while the files go
+            # Read again under the lock: the profile may have been chosen and opened since the read above.
+            active = controller.profiles.active_profile()
             if active is not None and active.id == profile_id and (controller.is_unlocked() or controller._unlocking):
                 return False  # unlocked again meanwhile: the next check erases it
             left = self._erase(controller.profiles, profile_id)

@@ -60,20 +60,32 @@ public extension View {
     func lgkGroupSurface(cornerRadius: CGFloat = 22) -> some View { modifier(GroupSurface(cornerRadius: cornerRadius)) }
 }
 
-struct GroupSurface: ViewModifier {
+public struct GroupSurface: ViewModifier {
     let cornerRadius: CGFloat
     @Environment(\.colorScheme) private var scheme
 
-    func body(content: Content) -> some View {
+    /// The top highlight is drawn in a band at most this tall (4 corner radii: room for both continuous corners, so
+    /// its corners match the group's), fading out over the first quarter of it. Never the whole group: the Vault list
+    /// is one group per section, thousands of points tall with a few hundred items, and a gradient stroke over all of
+    /// it was redrawn in software (Core Animation backing store) each time the lazy list re-measured while scrolling,
+    /// which hung the main thread for 0.3 to 0.65 s at a time (2026-11-25, 321 items). The stroke itself is solid and a
+    /// gradient mask fades it: a gradient stroke is drawn on the CPU, and was repainted on every frame of the Codes
+    /// row's countdown animation, while Core Animation composites the mask.
+    public static func highlightBand(cornerRadius: CGFloat) -> CGFloat { cornerRadius * 4 }
+
+    public init(cornerRadius: CGFloat) { self.cornerRadius = cornerRadius }
+
+    public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .background {
                 shape.fill(Palette.groupSurface)
                     .shadow(color: .black.opacity(scheme == .dark ? 0.30 : 0.08), radius: 18, y: 6)
             }
-            .overlay {
-                shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(scheme == .dark ? 0.12 : 0.9), .clear],
-                                                  startPoint: .top, endPoint: .init(x: 0.5, y: 0.08)), lineWidth: 1)
+            .overlay(alignment: .top) {
+                shape.strokeBorder(Color.white.opacity(scheme == .dark ? 0.12 : 0.9), lineWidth: 1)
+                    .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.25)))
+                    .frame(maxHeight: Self.highlightBand(cornerRadius: cornerRadius), alignment: .top)
                     .allowsHitTesting(false)
             }
     }

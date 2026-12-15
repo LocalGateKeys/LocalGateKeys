@@ -37,8 +37,8 @@ internal object CsvTable {
         return best
     }
 
-    /** Windows `read_csv_table`: (raw header, rows). */
-    fun read(text: String, maxRows: Int = ImportSource.MAX_CSV_ROWS): Pair<List<String>, List<CsvRow>> {
+    /** Windows `read_csv_table`: (raw header, rows); more rows than one import takes is the record-cap error. */
+    fun read(text: String): Pair<List<String>, List<CsvRow>> {
         if (text.contains('\u0000')) throw ImportException.malformed("CSV contains null characters")
         val reader = Reader(text, sniffDelimiter(text))
         val header = reader.next()
@@ -54,7 +54,7 @@ internal object CsvTable {
             val dict = HashMap<String, String>()
             for ((k, v) in keys.zip(values)) if (k.isNotEmpty() && k !in dict) dict[k] = v
             rows.add(CsvRow(number, values, dict))
-            if (rows.size > maxRows) throw ImportException.malformed("At most ${Py.thousands(maxRows)} rows per CSV import")
+            if (rows.size > ImportSource.MAX_RECORDS) throw ImportException(ImportException.Kind.TOO_MANY_ROWS)
         }
         return raw to rows
     }
@@ -62,7 +62,7 @@ internal object CsvTable {
     fun header(text: String): List<String> = read(text).first
 
     /** CPython `_csv.c` reader (strict off, doublequote on, no escape character). */
-    private class Reader(text: String, val delimiter: Int) {
+    internal class Reader(text: String, val delimiter: Int) {
         enum class State { START_RECORD, START_FIELD, IN_FIELD, IN_QUOTED, QUOTE_IN_QUOTED, EAT_CRNL }
 
         val u = Py.cps(text)
@@ -213,13 +213,18 @@ internal object ImportRules {
     fun truthy(s: String): Boolean = Py.casefold(Py.strip(s)) in setOf("1", "true", "yes", "y", "on", "favorite")
 
     /** `totp_uri_from_secret`. */
-    fun totpUri(secret: String, label: String = ""): String {
+    fun totpUri(secret: String, label: String = "", digits: Long = 6, period: Long = 30, algorithm: String = "SHA1"): String {
         val value = Py.strip(secret)
         if (value.isEmpty()) return ""
         if (Py.casefold(value).startsWith("otpauth://")) return value
         val compact = Py.rstrip(Py.split(value.replace("-", "")).joinToString("").uppercase(), setOf('='.code))
         if (compact.isEmpty()) return ""
-        return "otpauth://totp/${Py.quote(label.ifEmpty { "account" }, "@:")}?secret=$compact"
+        val query = arrayListOf("secret=$compact")
+        if (digits != 6L) query.add("digits=$digits")
+        if (period != 30L) query.add("period=$period")
+        val alg = algorithm.ifEmpty { "SHA1" }.uppercase().replace("HMAC-", "").replace("-", "")
+        if (alg != "SHA1") query.add("algorithm=$alg")
+        return "otpauth://totp/${Py.quote(label.ifEmpty { "account" }, "@:")}?" + query.joinToString("&")
     }
 
     private val MONTHS = listOf(

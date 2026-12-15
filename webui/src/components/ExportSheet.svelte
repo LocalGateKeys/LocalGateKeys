@@ -1,6 +1,9 @@
 <script>
   /** Export to a file: format, optional 2FA secrets, the classic warnings; KDBX needs its own password.
-      CXF writes only the items ticked here (logins, notes, passkeys). */
+      CXF writes only the items ticked here (logins, notes, passkeys). With `ids` (the main list's select mode)
+      only CXF is offered and only those items are listed; the bridge still asks for the master password and
+      leaves out items travel mode hides. */
+  import { untrack } from 'svelte';
   import ErrorLogLink from './ErrorLogLink.svelte';
   import { formatNumber, t } from '../lib/i18n.svelte.js';
   import { call } from '../lib/api.js';
@@ -8,9 +11,10 @@
   import Button from './Button.svelte';
   import Field from './Field.svelte';
 
-  let { onclose } = $props();
+  let { onclose, ids = null } = $props();
   let info = $state(null);
-  let fmt = $state('kdbx');
+  let fmt = $state(untrack(() => (ids ? 'cxf' : 'kdbx'))); // a selection exports to CXF only
+  let skipped = $state(0);
   let totp = $state(false);
   let pw = $state('');
   let pw2 = $state('');
@@ -20,9 +24,13 @@
   let picked = $state(new Set());
   let coverage = $state([]);
 
+  let loadSeq = 0;
   async function load() {
+    const seq = ++loadSeq;
     const r = await call('export_formats', fmt, totp);
-    if (okOrToast(r, t('exportSheet.couldNotOpen'))) info = r;
+    if (seq !== loadSeq) return; // a newer format or 2FA choice is loading
+    if (!okOrToast(r, t('exportSheet.couldNotOpen'))) return;
+    info = ids ? { ...r, formats: r.formats.filter((f) => f.key === 'cxf') } : r;
   }
   $effect(() => { fmt; totp; load(); });
   // Per item kind: what an export of the whole vault leaves out or carries without its file (shown before exporting).
@@ -36,7 +44,13 @@
   async function loadItems() {
     items = [];
     const r = await call('export_items');
-    if (okOrToast(r, t('exportSheet.couldNotOpen'))) items = r.items;
+    if (!okOrToast(r, t('exportSheet.couldNotOpen'))) return;
+    if (ids) {
+      const wanted = new Set(ids);
+      items = r.items.filter((item) => wanted.has(item.id));
+      skipped = ids.length - items.length;
+      picked = new Set(items.map((item) => item.id));
+    } else items = r.items;
   }
   function toggle(id) {
     const next = new Set(picked);
@@ -51,22 +65,28 @@
   async function run() {
     if (busy) return;
     busy = true; error = '';
-    const r = fmt === 'cxf' ? await call('export_run', fmt, totp, '', '', [...picked])
-      : await call('export_run', fmt, totp, pw, pw2);
-    busy = false;
+    // Passwords leave component state as soon as they are sent.
+    const password = pw, repeat = pw2;
     pw = ''; pw2 = '';
+    const r = fmt === 'cxf' ? await call('export_run', fmt, totp, '', '', [...picked])
+      : await call('export_run', fmt, totp, password, repeat);
+    busy = false;
     if (r.ok) { toast(r.title, r.message); onclose(); return; }
     if (r.error.code !== 'cancelled') error = r.error.message;
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('exportSheet.export')}>
+<div class="sheet glass" role="region" aria-label={t('exportSheet.export')}>
   <header>
     <h2>{t('exportSheet.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>
   </header>
   {#if info}
     <p class="muted">{info.intro}</p>
+    {#if ids}
+      <p class="muted">{t('exportSheet.selectedOnly', { count: ids.length, number: formatNumber(ids.length) })}</p>
+      {#if skipped}<p class="warn">{t('exportSheet.selectedSkipped', { count: skipped, number: formatNumber(skipped) })}</p>{/if}
+    {/if}
     <div class="group">
       <label class="row"><span>{t('exportSheet.format')}</span>
         <select aria-label={t('exportSheet.format')} bind:value={fmt}>{#each info.formats as f (f.key)}<option value={f.key}>{f.label}</option>{/each}</select>

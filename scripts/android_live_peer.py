@@ -23,12 +23,23 @@ Commands (``send <command> [args...]``; the answer is printed as JSON):
     pending <offer id>                   the request waiting for Accept (name and verification code), or null
     accept <offer id> [code]             wait up to 60 s for the request, check the phone's code if given, Accept
     decline <offer id>                   Decline the request waiting on that offer (sync v2)
+    remove <device id>                   remove a paired Wi-Fi device, as the desktop Sync page does (revoked at once)
+    drop <device id...>                  remove devices you still have, as the desktop Sync page's Remove does now (signed
+                                         removal records, key file updated, the sync password stays)
+    join <code text>                     join another device's group from its pairing code (``lgk-pair:...``), as
+                                         the desktop does when it scans one; the code it shows is printed
     add-login <label> <url> <user> <pw>  a new website login
     add-note <title> <body>              a new note
+    collections                          each item's collection names
+    add-desktop <label> <user> <pw>      a new desktop app login (kind desktop)
+    add-document <file> <title>          a new document item holding a copy of <file> (needs Pro)
     edit-note <title> <body>             change a note's body
     edit-login <label> <password>        change a login's password
     sync                                 one sync run now (LAN serves the phone; the folder, if any, is read)
     add-folder <password>                give the group a cloud folder (<data dir>/Folder) with that sync password
+    create-folder <password>             start a new group in a cloud folder (<data dir>/Folder)
+    ack <device id...>                   acknowledge new members of the folder group
+    rotate <password> [device id...]     change the sync password (dropping those devices), as the desktop does
     check-folder <folder>                decode every device file in <folder> with the group key, as the desktop does
     restore <backup> <password> [fresh]  read a phone backup and restore it into this vault, or into a new one
     quit                                 stop the service and exit
@@ -162,6 +173,7 @@ class Peer:
             "group": None if state is None else {
                 "group_id": state.group_id, "epoch": state.epoch, "device_id": state.device_id,
                 "folder": state.folder_path, "lan_peers": [p.get("device_id") for p in state.lan_peers],
+                "lan_peer_names": {p.get("device_id"): p.get("name") for p in state.lan_peers},
                 "last_seen": dict(state.last_seen)},
             "listening": None if endpoint is None else f"{endpoint.host}:{endpoint.port}",
             "listen_issue": None if issue is None else issue.kind,
@@ -219,6 +231,31 @@ class Peer:
         declined = self.service.decide_enrollment(offer_id, False)
         return {"declined": declined, "recorded": self.service.enrollment_declined(offer_id)}
 
+    def drop(self, *device_ids: str) -> dict[str, Any]:
+        """Remove *device_ids* with "Yes, I still have it" (``sync_view.drop_job``, no key change)."""
+        from localvault.app.sync_view import drop_job
+
+        report = self.job(drop_job(device_ids, self.install_id, self.service.lan_transport), run_after=True)
+        return {"issues": [i.kind for i in getattr(report, "issues", ())], "status": self.status()}
+
+    def join(self, qr: str) -> dict[str, Any]:
+        """Join the group of the device that showed *qr* (``lan_sync_peers.enroll_from_qr``, as the desktop does)."""
+        from localvault.sync.lan_sync_peers import enroll_from_qr
+        from localvault.sync.transport import LANEndpoint
+
+        codes: list[str] = []
+        state = self.job(lambda s, lease, gate: enroll_from_qr(
+            qr.strip(), s, lease, install_id=self.install_id, endpoint=LANEndpoint(LISTEN_HOST, self.port),
+            on_code=codes.append))
+        return {"device_id": state.device_id, "code": codes[-1] if codes else None, "status": self.status()}
+
+    def remove(self, device_id: str) -> dict[str, Any]:
+        """Remove a paired Wi-Fi device the way the desktop Sync page does (``remove_lan_peer_job``)."""
+        from localvault.app.sync_view import remove_lan_peer_job
+
+        report = self.job(remove_lan_peer_job(device_id, self.install_id, self.service.lan_transport))
+        return {"removed": device_id, "report": repr(report), "status": self.status()}
+
     def _find(self, session: Any, ns: str, name: str) -> dict[str, Any]:
         key = "label" if ns == "entries" else "title"
         for row in session._payload.get(ns, []):
@@ -232,6 +269,29 @@ class Peer:
 
     def add_note(self, title: str, body: str) -> str:
         return self.job(lambda s, lease, gate: s.item_service.create_note(title, body))
+
+    def add_desktop(self, label: str, user: str, password: str) -> str:
+        """A desktop app login (kind ``desktop``), bound to a made-up program, as the desktop's binding sheet saves it."""
+        return self.job(lambda s, lease, gate: s.add_desktop(
+            label=label, username=user, password=password, exe_path=r"C:\Apps\example.exe", exe_sha256="a" * 64,
+            window_title="Sign in", control_fingerprint=[{"index": 0, "control_type": "Edit", "is_password": True}],
+            username_selector=None, password_selector={"automation_id": "pw", "class_name": "Edit", "name": "",
+                                                       "control_type": "Edit", "framework_id": "Win32"}))
+
+    def add_document(self, path: str, title: str) -> str:
+        """A document item holding a copy of ``path`` (needs Pro on this scratch vault, as on the desktop)."""
+        return self.job(lambda s, lease, gate: s.documents.create(Path(path), title=title))
+
+    def collections(self) -> dict[str, list[str]]:
+        """Each item's collection names, as the desktop reads them (``collection_ids`` on entries and items)."""
+        def read(s: Any, lease: Any, gate: Any) -> dict[str, list[str]]:
+            names = {str(c.get("id")): str(c.get("name", "")) for c in s.collections.list()}
+            out: dict[str, list[str]] = {}
+            for ns, key in (("entries", "label"), ("items", "title")):
+                for row in s._payload.get(ns, []):
+                    out[str(row.get(key))] = [names.get(str(cid), str(cid)) for cid in row.get("collection_ids") or []]
+            return out
+        return self.job(read)
 
     def edit_note(self, title: str, body: str) -> bool:
         return self.job(lambda s, lease, gate: s.item_service.update_item(self._find(s, "items", title)["id"],
@@ -256,6 +316,36 @@ class Peer:
         self.wait_idle()
         return {"folder": str(folder), "issues": [i.kind for i in getattr(report, "issues", ())],
                 "status": self.status()}
+
+    def create_folder(self, password: str) -> dict[str, Any]:
+        """Start a new sync group in a cloud folder (<data dir>/Folder), as the desktop's "Start a new folder"."""
+        from localvault.app.sync_view import create_group_job, default_device_name
+
+        folder = self.data_dir / "Folder"
+        folder.mkdir(exist_ok=True)
+        report = self.job(create_group_job(str(folder), password, default_device_name(), self.install_id),
+                          run_after=True)
+        self.wait_idle()
+        return {"folder": str(folder), "issues": [i.kind for i in getattr(report, "issues", ())],
+                "status": self.status()}
+
+    def acknowledge(self, *device_ids: str) -> dict[str, Any]:
+        """Acknowledge new group members (the desktop's "new device joined" confirmation)."""
+        from localvault.app.sync_view import acknowledge_job
+
+        self.job(acknowledge_job(device_ids, self.install_id), run_after=True)
+        return self.status()
+
+    def rotate(self, password: str, *remove: str) -> dict[str, Any]:
+        """Change the sync password (and drop *remove*), as the desktop Sync page does, without a sync run first.
+
+        Like the desktop (audit M10, ``rotation_plan``), members not acknowledged yet do not get the new key: run
+        ``ack <phone id>`` first, or the phone is dropped (the desktop names who gets the key before it rotates).
+        """
+        from localvault.app.sync_view import rotate_job
+
+        report = self.job(rotate_job(password, remove, self.install_id, lambda: None), run_after=True)
+        return {"issues": [i.kind for i in getattr(report, "issues", ())], "status": self.status()}
 
     def check_folder(self, folder: str) -> dict[str, Any]:
         from localvault.sync import keyring as kr
@@ -334,6 +424,16 @@ def serve(args: argparse.Namespace) -> int:
     control.mkdir(exist_ok=True)
     for old in control.iterdir():
         old.unlink()
+    from localvault.sync import lan_sync
+
+    if args.old_names:
+        # Act as a build from before the `name` message (LAN_SYNC_V3.md section 5): it answers bad-message, sends none.
+        lan_sync._FIELDS.pop("name", None)
+        lan_sync._exchange_names = lambda *a, **kw: None
+    if args.name:
+        from localvault.sync import service as sync_service
+
+        sync_service.computer_device_name = lambda: args.name  # the name this peer sends instead of the computer's
     peer = Peer(data_dir, args.port, args.advertise)
     print(f"LIVE_PEER_READY data={data_dir} listen={LISTEN_HOST}:{args.port} advertise={args.advertise}", flush=True)
     handlers = {
@@ -343,13 +443,22 @@ def serve(args: argparse.Namespace) -> int:
         "pending": lambda offer_id: peer.pending(offer_id),
         "accept": lambda offer_id, *code: peer.accept(offer_id, code[0] if code else None),
         "decline": lambda offer_id: peer.decline(offer_id),
+        "remove": lambda device_id: peer.remove(device_id),
+        "join": lambda qr: peer.join(qr),
+        "drop": lambda *ids: peer.drop(*ids),
         "add-login": lambda *a: peer.add_login(*a),
         "add-note": lambda *a: peer.add_note(*a),
+        "collections": lambda: peer.collections(),
+        "add-desktop": lambda *a: peer.add_desktop(*a),
+        "add-document": lambda *a: peer.add_document(*a),
         "edit-note": lambda *a: peer.edit_note(*a),
         "edit-login": lambda *a: peer.edit_login(*a),
         "sync": lambda: peer.sync(),
         "add-folder": lambda password: peer.add_folder(password),
         "check-folder": lambda folder: peer.check_folder(folder),
+        "create-folder": lambda password: peer.create_folder(password),
+        "ack": lambda *ids: peer.acknowledge(*ids),
+        "rotate": lambda password, *remove: peer.rotate(password, *remove),
         "restore": lambda path, password, *rest: peer.restore(path, password, bool(rest and rest[0] == "fresh")),
     }
     try:
@@ -408,6 +517,9 @@ def main() -> int:
     s.add_argument("--data-dir", required=True)
     s.add_argument("--port", type=int, default=47931)
     s.add_argument("--advertise", default="10.0.2.2", help="the address the phone dials (emulator: 10.0.2.2)")
+    s.add_argument("--name", default="", help="this peer's device name in the `name` message (default: the computer name)")
+    s.add_argument("--old-names", action="store_true",
+                   help="behave like a build before device names were exchanged (no `name` message)")
     c = sub.add_parser("send")
     c.add_argument("--data-dir", required=True)
     c.add_argument("command")

@@ -2,12 +2,51 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, cast
+
 from ..i18n import t
+
+if TYPE_CHECKING:
+    from webview import Window
 
 _log = logging.getLogger(__name__)
 # How long a page may take to load before the window is closed rather than run unlocked.
 _LOAD_TIMEOUT = 60
+
+
+# WebView2 reads these from the process environment and lets them override the app's own options: for example
+# WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=... would open a DevTools channel into the
+# unlocked window, and WEBVIEW2_BROWSER_EXECUTABLE_FOLDER would load another browser build (pentest W26-1).
+# A program running as the same user can set them in HKCU\Environment without admin rights.
+WEBVIEW2_ENV_PREFIX = "WEBVIEW2_"
+
+
+def scrub_webview2_environment(environ: Any = None) -> list[str]:
+    """Remove every ``WEBVIEW2_*`` variable before WebView2 starts; returns the names removed."""
+    import os
+
+    env = os.environ if environ is None else environ
+    removed = [name for name in list(env) if name.upper().startswith(WEBVIEW2_ENV_PREFIX)]
+    for name in removed:
+        env.pop(name, None)
+    if removed:
+        _log.warning("Ignored WebView2 environment overrides: %s", ", ".join(sorted(removed)))
+    return removed
+
+def build_icon_provider(controller: Any, bus: Any, factory: Callable[..., Any] | None = None) -> Any:
+    """Item icons (memory only): app icons for desktop logins; website icons only while "Show website icons" is on
+    (off by default) and strict offline mode is off. Both are read from ``controller.settings`` at each use, and the
+    icons are dropped at lock. ``factory`` defaults to ``app.icons.IconProvider``."""
+    if factory is None:
+        from ..app.icons import IconProvider
+
+        factory = IconProvider
+    icons = factory(offline=lambda: getattr(controller.settings, "strict_offline_mode", True) is not False,
+                    on_ready=lambda: bus.emit("items.changed", {}),
+                    website_icons=lambda: getattr(controller.settings, "website_icons", False) is True)
+    controller.on_lock.append(icons.clear)
+    return icons
 
 
 def run() -> None:
@@ -20,18 +59,36 @@ def run() -> None:
     from ..api.bridge import PAGE_CALLS, Api, page_api
     from ..app.controller import WebController
     from ..config import BRAND_NAME
-    from ..profiles import ProfileManager
     from ..settings import AppSettings
     from .bus import EventBus, QueuedSink
     from .ui_port import WebUiPort
-    from .window import (FileDialogs, PaletteWindow, PopupWindow, WindowOps, apply_glass, block_foreign_navigation,
-                         install_call_guard, native_handle, origin_of, ui_index_path)
+    from .window import (
+        OFF_SCREEN,
+        FileDialogs,
+        PaletteWindow,
+        PopupWindow,
+        WindowOps,
+        apply_glass,
+        block_foreign_navigation,
+        install_call_guard,
+        native_handle,
+        origin_of,
+        ui_index_path,
+    )
 
     index = ui_index_path()
     from ..app.startup import prepare_startup
 
     # The legacy-data decision comes first: nothing is written to the data folder before it.
     startup, profiles = prepare_startup()
+    if not startup.pending:
+        # A restore may have moved the previous vault aside before a crash. Recover it before settings and the
+        # controller inspect profile contents or report whether the vault exists.
+        active = profiles.active_profile()
+        if active is not None:
+            from ..vault_restore import recover_vault_restore
+
+            recover_vault_restore(profiles.vault_path(active.id))
 
     def secure_data_folder() -> None:
         # Main app only, once per launch (never the native host): skipped when the ACL is already owner-only.
@@ -85,9 +142,14 @@ def run() -> None:
 
     i18n.set_language(i18n.resolve(settings.language, i18n.os_locale()))
     controller = WebController(profiles=profiles, settings=settings, bus=bus)
+    from ..app import developer_prefs
+
+    # The developer switches come from the open vault: loaded before every other unlock hook, off before every
+    # other lock hook (the SSH agent pipe follows them).
+    developer_prefs.attach(controller)
     controller.on_lock.append(port.cancel_all)
     controller.startup = startup
-    startup.on_ready.append(controller._publish)
+    startup.on_ready.append(cast(Callable[[], None], controller._publish))
     ops: dict[str, Any] = {}
 
     class _LateOps:
@@ -131,7 +193,6 @@ def run() -> None:
         def choose_folder(self, title: str) -> Any:
             return ops["dialogs"].choose_folder(title)
 
-    import sys
 
     from .host import WebAgentHost
 
@@ -147,18 +208,19 @@ def run() -> None:
     # No --allow-file-access-from-files: the pages are served over the local http server.
     webview.settings["ALLOW_FILE_URLS"] = False
     # The small popup a fill started outside the app uses (classic compact unlock and account choice).
-    popup_window = webview.create_window(
+    # create_window is typed Window | None; it returns the new Window for these calls.
+    popup_window = cast("Window", webview.create_window(
         t("main.unlockLocalgatekeys"), url=str(index.with_name("popup.html")), js_api=js_api, width=460, height=620,
-        resizable=False, on_top=True, hidden=True, background_color="#0C1424",
+        x=OFF_SCREEN, y=OFF_SCREEN, resizable=False, on_top=True, hidden=True, background_color="#0C1424",
         text_select=False,
-    )
+    ))
     popup = PopupWindow(popup_window)
     host = WebAgentHost(controller, port, bus, window=late_ops, popup=popup)
     # The quick-search palette the quick-access shortcut opens (setting quick_access_palette).
-    palette_window = webview.create_window(
+    palette_window = cast("Window", webview.create_window(
         BRAND_NAME, url=str(index.with_name("palette.html")), js_api=js_api, width=640, height=420,
-        frameless=True, resizable=False, on_top=True, hidden=True, background_color="#0C1424", text_select=False,
-    )
+        x=OFF_SCREEN, y=OFF_SCREEN, frameless=True, resizable=False, on_top=True, hidden=True, background_color="#0C1424", text_select=False,
+    ))
     palette = PaletteWindow(palette_window)
     palette.disabled = True  # until its navigation lock is installed (attach_palette)
     host.palette = palette
@@ -175,15 +237,8 @@ def run() -> None:
     # A pipe name held by another account: SSH_AUTH_SOCK is removed until the agent starts properly again.
     host.on_ssh_agent_status = api._developer.agent_pipe_status
     api._developer.agent_pipe_status(host.ssh_agent_status())
-    from ..app.icons import IconProvider
-
-    # Item icons (memory only): app icons for desktop logins; website icons only while
-    # "Show website icons" is on (off by default) and strict offline mode is off.
-    icons = IconProvider(offline=lambda: getattr(controller.settings, "strict_offline_mode", True) is not False,
-                         on_ready=lambda: bus.emit("items.changed", {}),
-                         website_icons=lambda: getattr(controller.settings, "website_icons", False) is True)
+    icons = build_icon_provider(controller, bus)
     api._home.icons = icons
-    controller.on_lock.append(icons.clear)
 
     from .. import windows_passkey_provider
 
@@ -244,17 +299,17 @@ def run() -> None:
 
     controller.on_unlock.append(lambda: threading.Thread(target=open_shared_files, name="share-open-unlock",
                                                          daemon=True).start())
-    window = webview.create_window(
+    window = cast("Window", webview.create_window(
         BRAND_NAME, url=str(index), js_api=js_api, width=1180, height=760, min_size=(900, 600),
         background_color="#0C1424", text_select=False, hidden=background,
-    )
+    ))
     exiting = {"value": False}
 
     def exit_app() -> None:
         exiting["value"] = True
         try:
             popup_window.destroy()
-        except Exception:  # noqa: BLE001 - already gone
+        except Exception:  # noqa: BLE001, S110 - already gone
             pass
         try:
             palette_window.destroy()
@@ -269,7 +324,7 @@ def run() -> None:
     desktop = DesktopService(controller, host.popup_port, bus, serialise=lambda fn: host.run_on_ui(fn, timeout=90),
                              ensure_unlocked=host.ensure_unlocked, reauthenticate=host.reauthenticate,
                              raise_window=lambda: None)
-    api._desktop = desktop
+    api._desktop = desktop  # type: ignore[attr-defined]  # read back with getattr in bridge_core
     host.desktop_fill = desktop.fill_foreground
     host.desktop_fill_window = desktop.fill_window
     ops["ops"] = WindowOps(window)
@@ -289,7 +344,7 @@ def run() -> None:
         host.stop_integrations()
         controller.stop()
         # Locking sweeps decrypted document copies no app holds; finish_at_exit below takes care of the rest.
-        controller.lock("App closed.")
+        controller.lock(t("host.appClosed"))
         try:
             # A copied secret the lock could not clear (another app held the clipboard) is retried here:
             # the background retries end with the process.
@@ -405,4 +460,6 @@ def run() -> None:
         if background and not getattr(tray, "available", False):
             host.show_main_window()  # no tray to come back from: never stay invisible
 
-    webview.start(on_start, window, gui="edgechromium", debug=False, private_mode=True, http_server=True)
+    scrub_webview2_environment()
+    webview.start(on_start, window, gui="edgechromium", debug=False,  # type: ignore[arg-type]  # one arg, passed as is
+                  private_mode=True, http_server=True)

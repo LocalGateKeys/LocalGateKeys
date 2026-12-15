@@ -19,7 +19,7 @@ def test_fix_reaches_the_page_and_plain_errors_stay_unchanged():
 
 
 def test_skipped_backup_toast_links_to_backups_settings():
-    assert schedule.SKIPPED_ACTION == {"label": "Open Backups settings", "route": "settings",
+    assert schedule.skipped_action() == {"label": "Open Backups settings", "route": "settings",
                                        "params": {"section": "backups"}}
 
 
@@ -38,7 +38,9 @@ def test_copy_links_to_the_clipboard_setting_only_when_auto_clear_is_off():
 def test_scan_all_question_counts_unique_passwords_and_time():
     from localvault.app.health import scan_all_text
 
-    assert scan_all_text(1, 3).startswith("Checks 1 unique password from 3 logins")
+    text = scan_all_text(1, 3)
+    assert text.startswith("Your passwords never leave this PC")
+    assert "Checks 1 unique password from 3 logins" in text
     assert "(under a minute)" in scan_all_text(10, 12)
     assert "(about 3 minutes)" in scan_all_text(120, 150)
 

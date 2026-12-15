@@ -171,6 +171,13 @@ struct AutoFillRootView: View {
                 touchID: false, message: model.message, busy: model.busy,
                 onTouchID: {}, onSubmit: { p in Task { await model.confirmStrict(password: p) } },
                 onCancel: { model.cancelStrict() }, passwordAllowed: !model.needsFactors)
+        case .strictPasskey(let passkey):
+            AutoFillPasswordPrompt(
+                title: String(localized: "Master password required"),
+                detail: String(localized: "\(passkey.title.isEmpty ? passkey.rpID : passkey.title) needs your master password to fill."),
+                touchID: false, message: model.message, busy: model.busy,
+                onTouchID: {}, onSubmit: { p in Task { await model.confirmStrict(password: p) } },
+                onCancel: { model.cancelStrict() }, passwordAllowed: !model.needsFactors)
         }
     }
 

@@ -13,5 +13,10 @@
   "devDependencies": {
     "jsdom": "26.1.0",
     "web-ext": "10.8.0"
+  },
+  "overrides": {
+    "web-ext": {
+      "css-what": "8.1.0"
+    }
   }
 }

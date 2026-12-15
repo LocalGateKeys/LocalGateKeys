@@ -134,9 +134,9 @@ class HygieneTest {
     // MARK: shared vectors (tests/vectors/hygiene/)
 
     private fun cases(file: String): List<Map<String, JsonValue>> {
-        val root = Vectors.json(Vectors.optional("hygiene/$file"))
+        val root = Vectors.json(Vectors.file("hygiene/$file"))
         val list = (root as? JsonValue.Arr)?.items ?: ((root as JsonValue.Obj).fields["cases"] as JsonValue.Arr).items
-        return list.map { (it as JsonValue.Obj).fields }
+        return Vectors.nonEmpty(file, list).map { (it as JsonValue.Obj).fields }
     }
 
     private fun recs(v: JsonValue?): List<Map<String, JsonValue>> = (v as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }
@@ -229,7 +229,7 @@ class HygieneTest {
 
     @Test
     fun stricterPolicyMatchesPython() {
-        for (c in (crossKind.getValue("stricter_policy") as JsonValue.Arr).items.map { (it as JsonValue.Obj).fields }) {
+        for (c in Vectors.nonEmpty("stricter_policy", (crossKind.getValue("stricter_policy") as JsonValue.Arr).items).map { (it as JsonValue.Obj).fields }) {
             val a = c["a"]?.takeIf { it != JsonValue.Null }
             val b = c["b"]?.takeIf { it != JsonValue.Null }
             assertEq("$a + $b", c["expected"]?.takeIf { it != JsonValue.Null }, app.localgatekeys.core.access.AccessRules.stricterPolicy(a, b))

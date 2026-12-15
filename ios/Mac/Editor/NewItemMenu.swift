@@ -16,7 +16,7 @@ struct NewItemMenu: View {
     @Environment(\.macTheme) private var theme
 
     static let groups: [(String, [EditorKind])] = [
-        (String(localized: "Sign-ins"), [.web]),
+        (String(localized: "Sign-ins"), [.web, .appLogin]),
         (String(localized: "Money"), [.card, .bankAccount]),
         (String(localized: "Personal"), [.identity, .note]),
         (String(localized: "Tech"), [.sshKey, .apiKey, .wifi, .bookmark]),
@@ -28,6 +28,7 @@ struct NewItemMenu: View {
     static func label(_ kind: EditorKind) -> String {
         switch kind {
         case .web: String(localized: "Website login")
+        case .appLogin: String(localized: "App login")
         case .card: String(localized: "Payment card")
         case .bankAccount: String(localized: "Bank account")
         case .identity: String(localized: "Identity")

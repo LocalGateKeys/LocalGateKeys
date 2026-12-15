@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">已固定的验证码</string>
-    <string name="widget_codes_description">您已固定的双重验证码。</string>
+    <string name="widget_codes_description">您已固定的 2FA 验证码。</string>
     <string name="widget_codes_locked">解锁以查看验证码</string>
     <string name="widget_codes_empty">在 LocalGateKeys 中固定一个验证码</string>
     <string name="detail_pin_code">在小组件中显示</string>

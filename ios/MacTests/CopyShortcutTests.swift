@@ -58,5 +58,12 @@ final class CopyShortcutTests: XCTestCase {
     func testWindowWithAttachedSheetIsObstructed() {
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: true)
         XCTAssertTrue(MainWindow.isUnobstructed(window))
+        let sheet = NSWindow(contentRect: .init(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        window.beginSheet(sheet)
+        XCTAssertNotNil(window.attachedSheet, "the sheet attaches to the window")
+        XCTAssertFalse(MainWindow.isUnobstructed(window), "an attached sheet blocks the copy shortcuts")
+        XCTAssertFalse(MainWindow.isUnobstructed(sheet), "the sheet itself is not the main window")
+        window.endSheet(sheet)
+        XCTAssertTrue(MainWindow.isUnobstructed(window))
     }
 }

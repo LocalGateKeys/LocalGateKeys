@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SpaceBar
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -101,6 +106,15 @@ fun GeneratorSheet(model: GeneratorModel, onCancel: () -> Unit, onUse: (String) 
     val c = LgkTheme.colors
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.start() }
+    // Revealed recent passwords are hidden whenever the app leaves the foreground.
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle, model) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) model.hideAll()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); model.hideAll() }
+    }
     BackHandler(onBack = onCancel)
     // Takes every touch, so none reaches the editor underneath.
     Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }.testTag("generator")) {
@@ -138,6 +152,7 @@ fun GeneratorSheet(model: GeneratorModel, onCancel: () -> Unit, onUse: (String) 
                     },
                 )
                 OptionsCard(state.options, model)
+                if (state.recent.isNotEmpty()) RecentSection(state, model)
             }
         }
     }
@@ -338,14 +353,17 @@ private fun OptionsCard(o: GeneratorOptions, model: GeneratorModel) {
     Column(Modifier.fillMaxWidth().lgkGroupSurface().padding(vertical = 4.dp).testTag("generator-options")) {
         if (o.mode == Mode.PASSWORD) {
             LengthRow(o.length, model)
+            // Audit L4: the last character group that is on cannot be turned off (instead of an error afterwards).
+            val groupsOn = listOf(o.lowercase, o.uppercase, o.digits, o.symbols).count { it }
+            fun canChange(on: Boolean) = !on || groupsOn > 1
             Divider()
-            ToggleRow(stringResource(R.string.generator_lowercase), Icons.Filled.Abc, o.lowercase) { v -> set { it.copy(lowercase = v) } }
+            ToggleRow(stringResource(R.string.generator_lowercase), Icons.Filled.Abc, o.lowercase, canChange(o.lowercase)) { v -> set { it.copy(lowercase = v) } }
             Divider()
-            ToggleRow(stringResource(R.string.generator_uppercase), Icons.Filled.TextFormat, o.uppercase) { v -> set { it.copy(uppercase = v) } }
+            ToggleRow(stringResource(R.string.generator_uppercase), Icons.Filled.TextFormat, o.uppercase, canChange(o.uppercase)) { v -> set { it.copy(uppercase = v) } }
             Divider()
-            ToggleRow(stringResource(R.string.generator_digits), Icons.Filled.Numbers, o.digits) { v -> set { it.copy(digits = v) } }
+            ToggleRow(stringResource(R.string.generator_digits), Icons.Filled.Numbers, o.digits, canChange(o.digits)) { v -> set { it.copy(digits = v) } }
             Divider()
-            ToggleRow(stringResource(R.string.generator_symbols), Icons.Filled.Emergency, o.symbols) { v -> set { it.copy(symbols = v) } }
+            ToggleRow(stringResource(R.string.generator_symbols), Icons.Filled.Emergency, o.symbols, canChange(o.symbols)) { v -> set { it.copy(symbols = v) } }
             Divider()
             ToggleRow(stringResource(R.string.generator_avoid_ambiguous), Icons.Filled.VisibilityOff, o.avoidAmbiguous) { v ->
                 set { it.copy(avoidAmbiguous = v) }
@@ -379,17 +397,17 @@ private fun OptionIcon(icon: ImageVector) {
 }
 
 @Composable
-private fun ToggleRow(title: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(title: String, icon: ImageVector, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val c = LgkTheme.colors
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange)
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         OptionIcon(icon)
         Text(title, color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null, colors = lgkSwitchColors())
+        Switch(checked, onCheckedChange = null, enabled = enabled, colors = lgkSwitchColors())
     }
 }
 
@@ -496,3 +514,96 @@ internal val SEPARATORS = listOf(
     "-" to R.string.generator_separator_dash, " " to R.string.generator_separator_space, "." to R.string.generator_separator_dot,
     "_" to R.string.generator_separator_underscore, "" to R.string.common_none,
 )
+
+/**
+ * Recently generated (contract 2026-12-01 G9): the passwords taken from the generator in the last 30 days, newest first,
+ * masked, each with Show/Hide, Copy and Delete, then Clear all (with a confirm) and the footnote. Hidden when empty.
+ * TalkBack reads the row label (site and time), never the value; a reveal is announced politely without the value.
+ */
+@Composable
+private fun RecentSection(state: GeneratorModel.State, model: GeneratorModel) {
+    val c = LgkTheme.colors
+    var confirm by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("generator-recent"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.gen_history_title), color = c.text, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            TextButton({ confirm = true }, modifier = Modifier.testTag("generator-recent-clear")) {
+                Text(stringResource(R.string.gen_history_clear_all), color = c.danger)
+            }
+        }
+        Column(Modifier.fillMaxWidth().lgkGroupSurface().padding(vertical = 4.dp)) {
+            state.recent.forEachIndexed { i, e ->
+                if (i > 0) Divider()
+                RecentRow(e, e.id in state.revealed, state.copiedRecent == e.id, model)
+            }
+        }
+        Text(stringResource(R.string.gen_history_note), color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
+    }
+    if (confirm) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = false },
+            text = { Text(stringResource(R.string.gen_history_clear_confirm)) },
+            confirmButton = {
+                TextButton({ confirm = false; model.clearRecent() }, modifier = Modifier.testTag("generator-recent-clear-confirm")) {
+                    Text(stringResource(R.string.gen_history_cleared_confirm_button), color = c.danger)
+                }
+            },
+            dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun RecentRow(e: app.localgatekeys.core.password.GeneratedHistoryRules.Entry, revealed: Boolean, copied: Boolean, model: GeneratorModel) {
+    val c = LgkTheme.colors
+    val site = e.site ?: stringResource(R.string.gen_history_no_site)
+    val siteLine = if (e.site != null) stringResource(R.string.gen_history_made_for, site) else site
+    val time = android.text.format.DateUtils.getRelativeTimeSpanString(
+        e.createdAt * 1000, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
+    ).toString()
+    val rowLabel = stringResource(if (revealed) R.string.gen_history_a11y_row_shown else R.string.gen_history_a11y_row, site, time)
+    val revealedLabel = stringResource(R.string.gen_history_a11y_revealed)
+    val toggleLabel = stringResource(if (revealed) R.string.gen_history_hide_for else R.string.gen_history_reveal_for, site)
+    val copyLabel = stringResource(R.string.gen_history_copy_for, site)
+    val deleteLabel = stringResource(R.string.gen_history_delete_for, site)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("generator-recent-row"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            Modifier.weight(1f).semantics(mergeDescendants = true) {
+                contentDescription = rowLabel
+                if (revealed) {
+                    stateDescription = revealedLabel
+                    liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
+                }
+            },
+        ) {
+            Text(
+                if (revealed) e.value else MASK,
+                color = c.text, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace,
+                maxLines = if (revealed) 4 else 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag(if (revealed) "generator-recent-value" else "generator-recent-masked")
+                    .semantics { hideFromAccessibility() },
+            )
+            Text(
+                "$siteLine · $time", color = c.secondaryText, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { hideFromAccessibility() },
+            )
+        }
+        IconButton({ model.toggleReveal(e.id) }, Modifier.size(48.dp).testTag("generator-recent-reveal").semantics { contentDescription = toggleLabel }) {
+            Icon(if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = c.accentText)
+        }
+        IconButton({ model.copyRecent(e.id) }, Modifier.size(48.dp).testTag("generator-recent-copy").semantics { contentDescription = copyLabel }) {
+            Icon(if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy, null, tint = c.accentText)
+        }
+        IconButton({ model.deleteRecent(e.id) }, Modifier.size(48.dp).testTag("generator-recent-delete").semantics { contentDescription = deleteLabel }) {
+            Icon(Icons.Filled.Delete, null, tint = c.danger)
+        }
+    }
+}
+
+private const val MASK = "••••••••"

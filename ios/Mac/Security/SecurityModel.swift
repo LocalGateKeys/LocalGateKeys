@@ -306,39 +306,43 @@ final class SecurityModel {
         guard let health else { return [] }
         let present = Set(titles.keys)
         var out: [SecurityIssue] = []
+        // Every list is limited to the logins that still exist, so the counts agree with the list below.
         let breached = health.breached.intersection(present)
+        let weak = health.weak.intersection(present), reused = health.reused.intersection(present)
+        let noTwoFactor = health.noTwoFactor.intersection(present), old = health.old.intersection(present)
+        let insecure = health.insecure.intersection(present), passkey = health.passkeyAvailable.intersection(present)
         if !breached.isEmpty {
             out.append(SecurityIssue(key: .breached, count: breached.count, title: String(localized: "Found in a data breach"),
                                      description: String(localized: "\(names(breached, titles: titles)) · these passwords appear in known breach lists"),
                                      tone: .danger, actionLabel: String(localized: "Change passwords"), filter: .exposed))
         }
-        if !health.weak.isEmpty {
-            out.append(SecurityIssue(key: .weak, count: health.weak.count, title: String(localized: "Weak passwords"),
-                                     description: names(health.weak, titles: titles), tone: .warning,
-                                     actionLabel: String(localized: "Review \(health.weak.count)"), filter: .weak))
+        if !weak.isEmpty {
+            out.append(SecurityIssue(key: .weak, count: weak.count, title: String(localized: "Weak passwords"),
+                                     description: names(weak, titles: titles), tone: .warning,
+                                     actionLabel: String(localized: "Review \(weak.count)"), filter: .weak))
         }
-        if !health.reused.isEmpty {
-            out.append(SecurityIssue(key: .reused, count: health.reused.count, title: String(localized: "Reused passwords"),
-                                     description: String(localized: "\(names(health.reused, titles: titles)) share a password with another login"),
-                                     tone: .warning, actionLabel: String(localized: "Review \(health.reused.count)"), filter: .reused))
+        if !reused.isEmpty {
+            out.append(SecurityIssue(key: .reused, count: reused.count, title: String(localized: "Reused passwords"),
+                                     description: String(localized: "\(names(reused, titles: titles)) share a password with another login"),
+                                     tone: .warning, actionLabel: String(localized: "Review \(reused.count)"), filter: .reused))
         }
-        if !health.noTwoFactor.isEmpty {
-            out.append(SecurityIssue(key: .noTwoFactor, count: health.noTwoFactor.count, title: String(localized: "Two-factor not set up"),
-                                     description: String(localized: "Add a one-time code to these logins where the site offers it"),
+        if !noTwoFactor.isEmpty {
+            out.append(SecurityIssue(key: .noTwoFactor, count: noTwoFactor.count, title: String(localized: "Two-factor not set up"),
+                                     description: String(localized: "Add a 2FA code to these logins where the site offers it"),
                                      tone: .accent, actionLabel: String(localized: "Set up 2FA"), filter: .noTwoFactor))
         }
-        if !health.old.isEmpty {
-            out.append(SecurityIssue(key: .old, count: health.old.count, title: String(localized: "Not changed in over a year"),
+        if !old.isEmpty {
+            out.append(SecurityIssue(key: .old, count: old.count, title: String(localized: "Not changed in over a year"),
                                      description: String(localized: "Low risk; change when convenient"), tone: .neutral,
-                                     actionLabel: String(localized: "Review \(health.old.count)"), filter: .old))
+                                     actionLabel: String(localized: "Review \(old.count)"), filter: .old))
         }
-        if !health.insecure.isEmpty {
-            out.append(SecurityIssue(key: .http, count: health.insecure.count, title: String(localized: "Saved with a plain http:// address"),
+        if !insecure.isEmpty {
+            out.append(SecurityIssue(key: .http, count: insecure.count, title: String(localized: "Saved with a plain http:// address"),
                                      description: String(localized: "These logins use an unencrypted address. Check it and switch to https:// if the site supports it."),
                                      tone: .accent, actionLabel: String(localized: "Review addresses"), filter: .http))
         }
-        if !health.passkeyAvailable.isEmpty {
-            out.append(SecurityIssue(key: .passkey, count: health.passkeyAvailable.count, title: String(localized: "Passkey available"),
+        if !passkey.isEmpty {
+            out.append(SecurityIssue(key: .passkey, count: passkey.count, title: String(localized: "Passkey available"),
                                      description: String(localized: "These sites support passkeys, a safer way to sign in. Save one for each."),
                                      tone: .accent, actionLabel: String(localized: "Review sites"), filter: .passkey))
         }

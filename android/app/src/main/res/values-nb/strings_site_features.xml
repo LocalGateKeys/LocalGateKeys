@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_cat_http">Ikke HTTPS</string>
+    <string name="security_expl_http">Disse påloggingene bruker en ukryptert adresse. Sjekk den og bytt til https:// hvis nettstedet støtter det.</string>
+    <string name="security_cat_passkey">Passnøkkel tilgjengelig</string>
+    <string name="security_expl_passkey">Disse nettstedene støtter passnøkler, en tryggere måte å logge inn på. Lagre en for hvert.</string>
+</resources>

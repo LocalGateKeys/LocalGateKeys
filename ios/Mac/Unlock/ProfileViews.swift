@@ -41,7 +41,7 @@ struct ProfileHeader: View {
                         .help(p.name)
                         .accessibilityLabel(p.name)
                         .accessibilityAddTraits(p.id == session.active.id ? .isSelected : [])
-                        .disabled(session.lock.isBusy)
+                        .disabled(session.lock.isBusy || session.isRemovingProfile)
                     }
                 }
                 Text(session.active.name).font(.headline).foregroundStyle(theme.text)
@@ -64,7 +64,7 @@ struct LockScreenLinks: View {
         }
         .buttonStyle(.link)
         .font(.callout)
-        .disabled(session.lock.isBusy)
+        .disabled(session.lock.isBusy || session.isRemovingProfile)
         .sheet(item: $backup) { model in
             LockBackupSheet(model: model, onClose: { backup = nil }).macThemed()
         }
@@ -167,6 +167,7 @@ struct ProfileChooserSheet: View {
         }
         .padding(24)
         .frame(width: 460)
+        .disabled(session.isRemovingProfile)
         .sheet(isPresented: $showUpgrade) {
             MacUpgradeSheet(pro: pro, reason: .profiles, onClose: { showUpgrade = false }).macThemed()
         }

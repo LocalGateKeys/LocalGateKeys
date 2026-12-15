@@ -21,6 +21,8 @@ struct ItemDetailView: View {
     @State private var codeShown = false
     /// The Wi-Fi QR sheet (after the password is revealed).
     @State private var showingWifiQR = false
+    /// The icon picker (custom item icons, contract 2026-11-30 I6), opened by tapping the header avatar.
+    @State private var choosingIcon = false
     /// "Set expiry from token" could not be saved.
     @State private var expiryFailed = false
     /// The expiry was written; this screen keeps its model, so the button is hidden.
@@ -29,13 +31,29 @@ struct ItemDetailView: View {
     @State private var collectionNames: [String] = []
     /// In a collection shared with this vault as view only: no Edit, Delete or star.
     @State private var readOnly = false
+    /// The upgrade sheet ("Get Pro" on an item waiting for Pro).
+    @State private var showUpgrade = false
+    /// "Use this item" found no free place, or could not be saved.
+    @State private var waitingMessage: String?
+    /// Free places left when this waiting item may take one (read when the screen opens), else nil.
+    @State private var waitingPlaces: Int?
+    /// "Use this item" made the item usable (the screen shows it in full at once).
+    @State private var usedWaitingItem = false
+    /// "Export" on an item waiting for Pro (contract 2026-12-01 L4 "Export this item"): the vault list's CXF export
+    /// (plain-text warnings, owner check, travel-hidden and view-only items left out) with this item ticked.
+    @State private var exportModel: ImportExportModel?
+    @State private var choosingExport = false
+    @State private var exportedFile: SharedFile?
+    /// Where the CXF export reads the vault and the install id (nil: no Export, e.g. from the security check).
+    private let sync: SyncCoordinator?
     /// The per-device "Show formatting" switch under a note (Markdown, default on).
     @AppStorage(NoteFormatting.settingKey) private var showFormatting = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.phoneTrash) private var trash
     @Environment(\.phoneReminders) private var reminders
 
-    init(item: VaultItem, store: any ItemStore, pro: ProModel, onChange: @escaping () -> Void) {
+    init(item: VaultItem, store: any ItemStore, pro: ProModel, sync: SyncCoordinator? = nil, onChange: @escaping () -> Void) {
+        self.sync = sync
         _model = State(initialValue: ItemDetailModel(item: item, clipboard: SecretClipboard.shared, clock: SystemClock(),
                                                          concealSecrets: AccessGate.shared.concealsOnOpen(
                                                             item, setting: AppSettings.shared.concealSecretsInDetail)))
@@ -47,8 +65,84 @@ struct ItemDetailView: View {
     /// Feature pack §6.3: the site of this login supports passkeys and none is saved for it (nil: no prompt).
     @State private var passkeyDomain: String?
 
+    /// The item waits for Pro (contract 2026-12-01 L4): listed only, with the banner and "Use this item" or "Get Pro";
+    /// no reveal, copy, edit, open website, share, access rules, history, Wi-Fi QR or 2FA.
+    private var waiting: Bool { !usedWaitingItem && AccessGate.shared.waits(model.item) }
+
+    @ViewBuilder private var waitingBanner: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(WaitingItems.badge, systemImage: "lock.fill").font(.headline).foregroundStyle(Palette.text)
+                Text(WaitingItems.detailBanner).font(.footnote).foregroundStyle(Palette.secondaryText)
+                if let places = waitingPlaces {
+                    Button(WaitingItems.useThisItem) { useThisItem() }
+                        .buttonStyle(.borderless).foregroundStyle(Palette.accentText)
+                        .accessibilityIdentifier("waiting-use-item")
+                    Text(WaitingItems.freePlacesLine(places)).font(.footnote).foregroundStyle(Palette.secondaryText)
+                } else {
+                    Text(WaitingItems.noFreePlace).font(.footnote).foregroundStyle(Palette.secondaryText)
+                    Button(WaitingItems.getPro) { showUpgrade = true }
+                        .buttonStyle(.borderless).foregroundStyle(Palette.accentText)
+                        .accessibilityIdentifier("waiting-get-pro")
+                }
+                if let waitingMessage {
+                    Text(waitingMessage).font(.footnote).foregroundStyle(Palette.warning)
+                }
+                if sync != nil, WaitingItems.exportsAsCXF(kind: model.item.kind) {
+                    Button(String(localized: "Export")) { exportThisItem() }
+                        .buttonStyle(.borderless).foregroundStyle(Palette.accentText)
+                        .accessibilityIdentifier("waiting-export-item")
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
+        .listRowBackground(Palette.groupSurface)
+    }
+
+    /// Opens the CXF export with this item ticked (the same flow as the vault list's "Export selected").
+    private func exportThisItem() {
+        guard let sync else { return }
+        exportModel = ImportExportModel.phone(store: store, sync: sync, pro: pro, trash: trash,
+                                              appVersion: SettingsView.shortVersion)
+        choosingExport = true
+    }
+
+    /// The free places left when this item may take one ("Use this item"), else nil. Read once (not on every tick).
+    private func loadWaitingPlaces() {
+        guard waiting, let snapshot = try? store.load(),
+              WaitingItems.mayUse(model.item.id, snapshot: snapshot, isPro: pro.isPro) else { waitingPlaces = nil; return }
+        waitingPlaces = WaitingItems.freePlaces(snapshot, isPro: pro.isPro)
+    }
+
+    /// "Use this item": the item takes a free place (its 2FA key becomes a hidden field, as an import does).
+    private func useThisItem() {
+        let item = model.item
+        let result = WaitingItems.use(item.id, store: store, isPro: pro.isPro,
+                                      localData: { HistoryRecorder.shared.host?.localData },
+                                      commitLocal: { data in
+                                          guard let host = HistoryRecorder.shared.host else {
+                                              throw LocalDataError.invalid("locked")
+                                          }
+                                          try host.commitLocalData(data)
+                                      },
+                                      now: SystemClock().now)
+        switch result {
+        case .used:
+            waitingMessage = nil
+            usedWaitingItem = true
+            CopyToast.shared.show(WaitingItems.useThisItemDone(item.title.isEmpty ? item.kindLabel : item.title))
+            onChange()
+            itemChanged()
+        case .noFreePlace:
+            waitingMessage = WaitingItems.noFreePlace
+            loadWaitingPlaces()
+        case .failed:
+            waitingMessage = String(localized: "The item could not be saved on this device.")
+        }
+    }
+
     @ViewBuilder private var passkeyUpgradeCard: some View {
-        if let passkeyDomain, !readOnly {
+        if let passkeyDomain, !readOnly, !waiting {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(String(localized: "\(passkeyDomain) supports passkeys"), systemImage: "person.badge.key")
@@ -154,13 +248,14 @@ struct ItemDetailView: View {
     var body: some View {
         List {
             Section { header }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            if waiting { waitingBanner }
             accessBanner
             passkeyUpgradeCard
-            if let totp = model.totp {
+            if let totp = model.totp, !waiting {
                 // Feature pack §4: on a login whose rules mask its secrets, the live code is masked too until the
                 // owner confirms (final review S-M2; the Mac's DetailPanel does the same).
                 let codeMasked = !codeShown && AccessGate.shared.masksSecrets(model.item)
-                Section("One-time code") {
+                Section("2FA code") {
                     HStack(spacing: 16) {
                         TOTPRing(fraction: totp.fractionRemaining, seconds: totp.secondsRemaining)
                         Text(codeMasked ? ItemDetailModel.mask : totp.code)
@@ -187,9 +282,13 @@ struct ItemDetailView: View {
                     watchPinRow
                 }
                 .listRowBackground(Palette.groupSurface)
+            } else if model.totpLocked, !waiting {
+                // 2FA lock: the secret is sealed and the codes are locked, so no code, only Unlock.
+                Section("2FA code") { TwoFactorLockedRow(totp: model.item.totp) }
+                    .listRowBackground(Palette.groupSurface)
             }
             Section {
-                ForEach(model.fields) { field in
+                ForEach(waiting ? model.fields.filter(ItemDetailModel.listedWhileWaiting) : model.fields) { field in
                     let isNote = NoteFormatting.formats(kind: model.item.kind, fieldId: field.id)
                     // Formatting applies to revealed text only.
                     let formatted = isNote && showFormatting && (!field.isSecret || model.isRevealed(field))
@@ -216,14 +315,16 @@ struct ItemDetailView: View {
                                 .disabled(model.screenCaptured)
                                 .accessibilityLabel(model.isRevealed(field) ? String(localized: "Hide") : String(localized: "Reveal"))
                             }
-                            Button {
-                                Task {
-                                    guard await AccessGate.shared.mayCopy(model.item, secret: field.isSecret) else { return }
-                                    model.copy(field, clearAfterAtMost: field.isSecret ? AccessGate.shared.copyLimit(model.item) : nil)
-                                    CopyToast.shared.show(String(localized: "\(field.label) copied"))
-                                }
-                            } label: { Image(systemName: "doc.on.doc") }
-                                .buttonStyle(.borderless).accessibilityLabel("Copy \(field.label)")
+                            if !waiting {
+                                Button {
+                                    Task {
+                                        guard await AccessGate.shared.mayCopy(model.item, secret: field.isSecret) else { return }
+                                        model.copy(field, clearAfterAtMost: field.isSecret ? AccessGate.shared.copyLimit(model.item) : nil)
+                                        CopyToast.shared.show(String(localized: "\(field.label) copied"))
+                                    }
+                                } label: { Image(systemName: "doc.on.doc") }
+                                    .buttonStyle(.borderless).accessibilityLabel("Copy \(field.label)")
+                            }
                         }
                         if field.id == "password" {
                             StrengthMeter(level: GeneratorStrength.estimate(password: field.value)).padding(.top, 2)
@@ -233,14 +334,14 @@ struct ItemDetailView: View {
                 }
             }
             .listRowBackground(Palette.groupSurface)
-            ForEach(model.fields) { field in
+            ForEach(waiting ? [] : model.fields) { field in
                 if let info = model.token(for: field) { tokenSection(info, field: field) }
             }
-            if model.item.kind == "wifi" { wifiQRSection }
-            if model.item.kind == AttachmentDocuments.kind {
+            if model.item.kind == "wifi" && !waiting { wifiQRSection }
+            if model.item.kind == AttachmentDocuments.kind && !waiting {
                 DocumentSection(item: model.item, store: store, onChange: onChange)
             }
-            if model.item.kind == "web" {
+            if model.item.kind == "web" && !waiting {
                 let count = PasswordHistory.entries(model.item.record).count
                 Section {
                     NavigationLink {
@@ -253,7 +354,7 @@ struct ItemDetailView: View {
                 .listRowBackground(Palette.groupSurface)
             }
             // Feature pack §4: a login's access rules (Pro to set or tighten).
-            if model.item.kind == "web" && !readOnly {
+            if model.item.kind == "web" && !readOnly && !waiting {
                 Section {
                     NavigationLink {
                         AccessRulesView(item: model.item, store: store, pro: pro, onChange: itemChanged)
@@ -265,7 +366,7 @@ struct ItemDetailView: View {
                 .listRowBackground(Palette.groupSurface)
             }
             // Feature pack §1: earlier versions kept on this device.
-            if let history = HistoryRecorder.shared.host?.localData?.itemHistory {
+            if !waiting, let history = HistoryRecorder.shared.host?.localData?.itemHistory {
                 let versions = ItemHistory.versions(of: model.item.id, in: history).count
                 Section {
                     NavigationLink {
@@ -278,7 +379,7 @@ struct ItemDetailView: View {
                 .listRowBackground(Palette.groupSurface)
             }
             if !collectionNames.isEmpty || readOnly { collectionsSection }
-            if let reminders { ItemReminderSection(reminders: reminders, item: model.item) }
+            if !waiting, let reminders { ItemReminderSection(reminders: reminders, item: model.item) }
             if let copied = model.lastCopied {
                 Text("\(copied) copied. It clears from the clipboard in \(AppSettings.shared.clipboardExpiry.label).")
                     .font(.footnote).foregroundStyle(Palette.secondaryText).listRowBackground(Color.clear)
@@ -305,8 +406,16 @@ struct ItemDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 // Other kinds are read-only on the phone and kept intact; so is any item in a view-only shared
                 // collection (the Collections section says why).
+                // Feature pack §4: the editor can reveal and select the secrets, so a view-only login offers no Edit
+                // and a login whose rules mask its secrets asks the owner first (AccessGate.mayEdit).
                 if readOnly { EmptyView() }
-                else if EditorKind(kind: model.item.kind) != nil { Button("Edit") { editing = true } }
+                // An item waiting for Pro can always be deleted (contract 2026-12-01 L2), never edited.
+                else if waiting { Button("Delete", role: .destructive) { confirmDelete = true } }
+                else if EditorKind(kind: model.item.kind) != nil {
+                    if AccessGate.shared.offersEdit(model.item) {
+                        Button("Edit") { Task { if await AccessGate.shared.mayEdit(model.item) { editing = true } } }
+                    }
+                }
                 else if model.item.kind == "passkey" { Button("Edit") { editingPasskey = true } }
                 else if ItemDetailModel.offersDeleteOnly(kind: model.item.kind) {
                     Button("Delete", role: .destructive) { confirmDelete = true }
@@ -318,9 +427,14 @@ struct ItemDetailView: View {
             Button("Delete", role: .destructive) { deleteNow() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(model.item.kind == AttachmentDocuments.kind
-                 ? (DeviceText.isPad ? String(localized: "ipad.itemDetailView.itemAndItsFile", defaultValue: "The item and its file are removed from this iPad and from your other devices at the next sync.") : String(localized: "The item and its file are removed from this iPhone and from your other devices at the next sync."))
-                 : (DeviceText.isPad ? String(localized: "ipad.itemDetailView.removedFromAndFrom", defaultValue: "It is removed from this iPad and from your other devices at the next sync. It can only be edited on your PC.") : String(localized: "It is removed from this iPhone and from your other devices at the next sync. It can only be edited on your PC.")))
+            // Documents keep their file in Recently deleted too (PhoneTrash.restore), so every kind reads the same.
+            if let trash {
+                Text(String(localized: "It moves to Recently deleted, where you can restore it for \(trash.retentionDays) days."))
+            } else {
+                Text(model.item.kind == AttachmentDocuments.kind
+                     ? (DeviceText.isPad ? String(localized: "ipad.itemDetailView.itemAndItsFile", defaultValue: "The item and its file are removed from this iPad and from your other devices at the next sync.") : String(localized: "The item and its file are removed from this iPhone and from your other devices at the next sync."))
+                     : (DeviceText.isPad ? String(localized: "ipad.itemDetailView.removedFromAndFrom", defaultValue: "It is removed from this iPad and from your other devices at the next sync. It can only be edited on your PC.") : String(localized: "It is removed from this iPhone and from your other devices at the next sync. It can only be edited on your PC.")))
+            }
         }
         .alert(deleteAlertTitle, isPresented: Binding(get: { deleteResult == .unchanged || deleteResult == .failed },
                                                       set: { if !$0 { deleteResult = nil } })) {
@@ -332,7 +446,26 @@ struct ItemDetailView: View {
         .alert("The favorite could not be saved on this device.", isPresented: $favoriteFailed) { Button("OK") {} }
         .alert("Couldn't set the expiry.", isPresented: $expiryFailed) { Button("OK") {} }
         .sheet(isPresented: $sharing) { ShareItemSheet(item: storedItem) }
+        .sheet(isPresented: $showUpgrade) { UpgradeView(pro: pro) }
+        .sheet(isPresented: $choosingExport) {
+            if let exportModel {
+                CXFExportSheet(model: exportModel, preselected: [model.item.id]) { url in
+                    choosingExport = false
+                    exportedFile = SharedFile(url: url)
+                }
+                .interactiveDismissDisabled(exportModel.exporting)
+            }
+        }
+        .sheet(item: $exportedFile, onDismiss: { VaultExporter.discard(exportedFile?.url) }) { file in
+            ExportShareSheet(url: file.url) { VaultExporter.discard(file.url); exportedFile = nil }
+        }
         .sheet(isPresented: $showingWifiQR) { if let text = model.wifiQRText { WifiQRSheet(text: text) } }
+        .sheet(isPresented: $choosingIcon) {
+            ItemIconSheet(item: storedItem, store: store) {
+                itemChanged()
+                CopyToast.shared.show(ItemIconText.saved)
+            }
+        }
         // A screen capture drops the reveal, and the QR with it.
         .onChange(of: model.wifiQRText) { _, text in if text == nil { showingWifiQR = false } }
         .sheet(isPresented: $editingPasskey) {
@@ -341,7 +474,7 @@ struct ItemDetailView: View {
             }
         }
         .onReceive(ticker) { _ in model.tick() }
-        .task(id: model.item.id) { loadCollections(); await loadPasskeyUpgrade() }
+        .task(id: model.item.id) { loadCollections(); loadWaitingPlaces(); await loadPasskeyUpgrade() }
         .onChange(of: ScreenCaptureMonitor.shared.isCaptured, initial: true) { _, captured in
             model.screenCaptured = captured
             if captured { codeShown = false }
@@ -422,7 +555,9 @@ extension ItemDetailView {
     /// Big icon, name, what it is for, and Open website for logins and bookmarks.
     private var header: some View {
         VStack(spacing: 10) {
-            ItemAvatar(item: model.item, size: 72)
+            Button { choosingIcon = true } label: { ItemAvatar(item: model.item, size: 72) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(ItemIconText.changeFor(model.item.title.isEmpty ? model.item.kindLabel : model.item.title))
             Text(model.item.title.isEmpty ? model.item.kindLabel : model.item.title)
                 .font(.title2.bold()).foregroundStyle(Palette.text).multilineTextAlignment(.center)
             Text(model.item.isLogin ? (model.item.target.isEmpty ? model.item.kindLabel : model.item.target) : model.item.kindLabel)
@@ -446,7 +581,7 @@ extension ItemDetailView {
                             Label(name, systemImage: "folder").font(.subheadline)
                                 .padding(.horizontal, 10).padding(.vertical, 5)
                                 .foregroundStyle(Palette.text)
-                                .background(.thinMaterial, in: Capsule())
+                                .lgkMaterial(.thinMaterial, in: Capsule())
                         }
                     }
                 }

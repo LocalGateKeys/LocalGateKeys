@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 
 import pytest
+from test_broker_item_limit import KDF, _Broker
 
 from localvault.vault import create_vault
-from test_broker_item_limit import KDF, _Broker
 
 LOGIN = "https://login.paddle.com"
 LANDING = "https://vendors.paddle.com"
@@ -100,3 +100,5 @@ def test_handoff_ends_after_the_redirect_grace(broker, monkeypatch):
     real = module.time.monotonic
     monkeypatch.setattr(module.time, "monotonic", lambda: real() + broker.PENDING_REDIRECT_GRACE + 1)
     assert _request(broker, "pending_browser", LANDING, document="document-landing")["pending"] is False
+    # only the hand-off to the landing site ended: the capture is still pending where it was made
+    assert _request(broker, "pending_browser", LOGIN)["pending"] is True

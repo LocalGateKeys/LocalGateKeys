@@ -173,7 +173,7 @@ def test_save_kwargs_matches_vault_signatures():
     d = _draft(tags=[" a ", "a", "b"], recovery_codes=["c1", " "], policy={"fill": "never", "junk": 1})
     kwargs = lf.save_kwargs(d)
     save = set(inspect.signature(VaultSession.save_login).parameters) - {"self", "entry_id", "expected_token"}
-    create = set(inspect.signature(VaultSession.create_web_login).parameters) - {"self"}
+    create = set(inspect.signature(VaultSession.create_web_login).parameters) - {"self", "_allow_kept_totp"}  # importer only
     assert set(kwargs) == save == create
     assert kwargs["tags"] == ["a", "b"] and kwargs["recovery_codes"] == ["c1"]
     assert kwargs["label"] == "example.com" and kwargs["password"] is None

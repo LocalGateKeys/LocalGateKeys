@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sub-plan 06: the pinned-codes home-screen widget and the detail screen's "Show in widget" switch. -->
+    <string name="widget_codes_name">Festede koder</string>
+    <string name="widget_codes_description">Dine festede 2FA-koder.</string>
+    <string name="widget_codes_locked">Lås opp for å vise koder</string>
+    <string name="widget_codes_empty">Fest en kode i LocalGateKeys</string>
+    <string name="detail_pin_code">Vis i widget</string>
+    <string name="detail_pin_code_note">Widgeten på startskjermen viser denne koden mens LocalGateKeys er ulåst, til det låses automatisk.</string>
+    <string name="detail_pin_full">Du kan feste opptil %1$d koder.</string>
+    <string name="widget_codes_locked_immediately">Sett Autolås til 1 minutt eller lengre for å se koder her</string>
+    <string name="detail_pin_code_note_immediately">Autolås er satt til Umiddelbart, så LocalGateKeys låses når du forlater det, og widgeten kan ikke vise denne koden. Sett Autolås til 1 minutt eller lengre i Innstillinger for å se den på startskjermen.</string>
+    <!-- Sub-plan 06: the Quick Settings tile (it never shows a code). -->
+    <string name="tile_codes_name">Kopier kode</string>
+    <string name="tile_codes_empty">Ingen festede koder</string>
+    <string name="tile_codes_locked">Lås opp for å kopiere</string>
+    <string name="tile_codes_locked_subtitle">Låst</string>
+    <string name="tile_codes_tap_to_copy">Trykk for å kopiere</string>
+    <string name="tile_codes_copied">Kopiert</string>
+    <string name="tile_codes_no_code">Ingen kode</string>
+</resources>

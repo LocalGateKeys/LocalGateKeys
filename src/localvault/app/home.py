@@ -10,35 +10,38 @@ from __future__ import annotations
 import base64
 import time
 from datetime import date
-from typing import Any
+from typing import Any, cast
 
+from .. import site_features, waiting_items
 from ..access_policy import enforced_policy
-from ..travel import hidden_id_set, visible_collections
 from ..api.result import ApiError
-from ..origin import host_of
-from .. import site_features
+from ..i18n import current as i18n_current
 from ..i18n import t
+from ..item_icon_choice import live_map, to_view
+from ..origin import host_of
 from ..password_tools import vault_health
 from ..shell.nav import build_nav, recent_ids
 from ..shell.overview_model import backup_status, health_overview, upcoming_lines
+from ..totp_lock import has_totp, locked_state
+from ..travel import hidden_id_set, visible_collections
 from .catalog import (
     _FILTER_LABELS_STATIC,
+    DEFAULT_SORT,
+    SORT_OPTIONS,
     _safe_display,
     _summary_title,
     filter_kind_label,
     filter_options,
     kind_label,
     matches_filter,
-    DEFAULT_SORT,
-    SORT_OPTIONS,
-    sort_label,
     rank_search_results,
     row_target,
     search_fields,
     sort_items,
+    sort_label,
 )
 from .presentation import auto_lock_text, encrypted_text, shortcut_hint
-from .secrets import live_code
+from .secrets import live_code, opened_config
 
 SETTINGS_ENTRY = {"label": "home.settings", "action": "settings_clicked"}  # label: catalog key
 STALE_BACKUP_SECONDS = 7 * 86400
@@ -50,12 +53,17 @@ _CONTEXT_KEYS = {key: f"home.context.{key}" for key in
 # ``id`` is what the page acts on; the shown action text is translated.
 _EMPTY_LOCKED = {"key": "home.empty.locked", "id": "unlock"}
 _EMPTY_FILTERED = {"key": "home.empty.filtered", "id": "clear_filters"}
-_EMPTY_NONE = {"key": "home.empty.none", "id": "new_item"}
+# An empty vault also offers Import next to New item (audit L6).
+_EMPTY_NONE = {"key": "home.empty.none", "id": "new_item", "second": "home.import", "second_id": "import"}
 
 
 def _empty(spec: dict[str, str]) -> dict[str, str]:
-    return {"title": t(spec["key"] + ".title"), "text": t(spec["key"] + ".text"),
-            "action": t(spec["key"] + ".action"), "action_id": spec["id"]}
+    empty = {"title": t(spec["key"] + ".title"), "text": t(spec["key"] + ".text"),
+             "action": t(spec["key"] + ".action"), "action_id": spec["id"]}
+    if spec.get("second"):
+        empty["action2"] = t(spec["second"])
+        empty["action2_id"] = spec["second_id"]
+    return empty
 
 
 _FLAG_ORDER = ("breached", "weak", "reused")
@@ -95,8 +103,9 @@ class HomeService:
         if session is None:
             return {"rows": [], "profile": profile}
         hidden = hidden_id_set(session)
+        # Quick access copies and fills from its rows: items waiting for Pro are not offered (L4).
         found = [s for s in session.item_service.search_metadata(query, kinds=self.QUICK_KINDS.get(kind) if kind else None)
-                 if str(s.id) not in hidden]
+                 if str(s.id) not in hidden and not getattr(s, "locked", False)]
         rows = []
         for summary in sorted(found, key=lambda s: (not s.favorite, s.title.casefold())):
             item_kind = str(summary.kind)
@@ -120,7 +129,8 @@ class HomeService:
 
     @staticmethod
     def _signature(session: Any, summaries: list[Any]) -> Any:
-        return (id(session), getattr(session, "workspace_session_generation", 0),
+        # The language is part of it: the health label is translated text (a language switch redraws it).
+        return (id(session), getattr(session, "workspace_session_generation", 0), i18n_current(),
                 frozenset((str(s.id), getattr(s, "updated_at", 0), getattr(s, "revision", 0)) for s in summaries))
 
     def _refresh_health(self, session: Any, summaries: list[Any]) -> None:
@@ -158,7 +168,9 @@ class HomeService:
     def _expiring_ids(session: Any) -> set[str]:
         try:
             rows = [*session.reminders.overdue(), *session.reminders.upcoming(days=30)]
-            return {str(row.get("item_id")) for row in rows if row.get("item_id")}
+            waiting = waiting_items.waiting_set(session)  # no reminders for items waiting for Pro (L4)
+            return {str(row.get("item_id")) for row in rows if row.get("item_id")
+                    and str(row.get("item_id")) not in waiting}
         except Exception:  # noqa: BLE001 - reminders are optional decoration
             return set()
 
@@ -228,6 +240,7 @@ class HomeService:
 
         projections = self._projections(session)
         icons = self._captured_icons(session)
+        choices = self._item_icon_choices(session)
         rows: list[tuple[Any, str]] = []
         for summary in summaries:
             if not matches_filter(summary, filter_kind, view_ids, flag_ids=flag_ids):
@@ -247,7 +260,7 @@ class HomeService:
             ordered = sort_items([s for s, _t in rows], option, favorites_first, title=_summary_title)
             rows = [(s, targets[id(s)]) for s in ordered]
 
-        items = [self._row(summary, target, icons) for summary, target in rows]
+        items = [self._row(summary, target, icons, choices) for summary, target in rows]
         key = _filter_key(filter_kind)
         title = t("home.title.all") if filter_kind is None else labels.get(filter_kind) or (
             filter_kind_label(filter_kind) if filter_kind in _FILTER_LABELS_STATIC or ":" not in filter_kind
@@ -257,9 +270,13 @@ class HomeService:
         empty = None
         if not items:
             empty = _empty(_EMPTY_FILTERED if (query or filter_kind or chip) else _EMPTY_NONE)
+        # Items waiting for Pro in the vault (travel-hidden ones left out): the one-line note above the list.
+        waiting = sum(1 for summary in summaries if getattr(summary, "locked", False))
         return {"items": items, "count": len(items), "chips": chips,
                 "context": {"title": title, "text": text}, "empty": empty, "sort": self.sort_state(),
-                "import_card": not summaries and not self._import_card_dismissed()}
+                "import_card": not summaries and not self._import_card_dismissed(),
+                "waiting": waiting,
+                "waiting_line": t("locked.waitingLine", count=waiting) if waiting else ""}
 
     # ---------------------------------------------------------- import card
     def _import_card_dismissed(self) -> bool:
@@ -318,8 +335,37 @@ class HomeService:
         if session is None:
             return {"codes": [], "collapsed": self._codes_collapsed()}
         icons = self._captured_icons(session)
+        choices = self._item_icon_choices(session)
         codes: list[dict[str, Any]] = []
+        governed_by = getattr(session, "totp_governed_items", None)
+        governed: dict[str, str] = governed_by() if governed_by is not None else {}
         for summary in self._summaries(session):
+            if getattr(summary, "locked", False):
+                continue  # an item waiting for Pro shows no code (L4)
+            if str(summary.kind) == "app_login":
+                # An app login's 2FA key sits in its payload; it has no access rules, so its code always shows.
+                item = session.item_service.get_item(str(summary.id), include_protected=True)
+                payload = (item or {}).get("payload")
+                payload = payload if isinstance(payload, dict) else {}
+                try:
+                    totp = payload.get("totp")
+                    if not has_totp(totp):
+                        continue
+                    config: dict[str, Any] | None = dict(totp)
+                    username = str(payload.get("username") or "")
+                finally:
+                    payload.clear()
+                row = self._row(summary, "", icons, choices)
+                entry = {key: row[key] for key in ("ref", "title", "username", "origin", "icon", "icon_choice")}
+                entry["username"] = entry["username"] or _safe_display(username)
+                _add_code(entry, session, cast(dict[str, Any], config))  # set just above for an app login
+                cid = governed.get(str(summary.id))
+                if cid:
+                    # Governed by a shared collection's 2FA lock: its Unlock opens that collection's prompt.
+                    entry["totp_lock_collection"] = cid
+                    entry["totp_lock_collection_name"] = session.totp_collection_name(cid)
+                codes.append(entry)
+                continue
             if str(summary.kind) not in ("web", "desktop"):
                 continue
             detail = session.credential_detail(str(summary.id))
@@ -327,24 +373,22 @@ class HomeService:
                 continue
             try:
                 totp = detail.get("totp")
-                if not (isinstance(totp, dict) and totp.get("secret")):
+                if not has_totp(totp):
                     continue
                 strict = bool(enforced_policy(detail).get("require_master_password"))
                 config = None if strict else dict(totp)
             finally:
                 detail.clear()
-            row = self._row(summary, "", icons)
-            entry = {key: row[key] for key in ("ref", "title", "username", "origin", "icon")}
+            row = self._row(summary, "", icons, choices)
+            entry = {key: row[key] for key in ("ref", "title", "username", "origin", "icon", "icon_choice")}
             if config is None:
+                entry["has_totp"] = True
                 entry["hidden"] = True
             else:
-                try:
-                    entry.update(live_code(config))
-                except ApiError as exc:
-                    entry["error"] = exc.message
+                _add_code(entry, session, config)
             codes.append(entry)
         codes.sort(key=lambda c: (c["title"].casefold(), c["username"].casefold()))
-        return {"codes": codes, "collapsed": self._codes_collapsed()}
+        return {"codes": codes, "collapsed": self._codes_collapsed(), "totp_lock": session.totp_lock_status()}
 
     def _codes_collapsed(self) -> bool:
         settings = getattr(self._controller, "settings", None)
@@ -363,14 +407,22 @@ class HomeService:
                 pass  # the choice still applies until the app closes
         return {"collapsed": collapsed}
 
-    def _row(self, summary: Any, target: str, icons: dict[str, str]) -> dict[str, Any]:
+    def _row(self, summary: Any, target: str, icons: dict[str, str],
+             choices: dict[str, dict[str, str]] | None = None) -> dict[str, Any]:
         kind = str(summary.kind)
+        custom = (choices or {}).get(str(summary.id))
         title = _safe_display(_summary_title(summary))
         flag = next((name for name in _FLAG_ORDER if str(summary.id) in self._health_flags.get(name, ())), None)
         scope = getattr(summary, "scope", None) or {}
         origin = str(scope.get("origin", "")) if kind == "web" else ""
-        icon = icons.get(origin) if origin else None
-        if icon is None and self.icons is not None:
+        icon_choice: dict[str, str] | None = None
+        if custom is not None and custom.get("type") == "image":
+            icon: str | None = custom["url"]
+        elif custom is not None:
+            icon, icon_choice = None, custom
+        else:
+            icon = icons.get(origin) if origin else None
+        if icon is None and custom is None and self.icons is not None:
             if kind == "web" and origin:
                 # Downloading a favicon tells the site this vault has an account there:
                 # only with "Show website icons" on (off by default) and strict offline mode off.
@@ -390,6 +442,10 @@ class HomeService:
             # The UI draws the tile: icon, else the bundled site logo for origin, else the kind's glyph.
             "origin": origin or None,
             "icon": icon,
+            # A chosen logo or glyph (custom icon); a chosen picture is in "icon" instead.
+            "icon_choice": icon_choice,
+            # Waits for Pro: the row shows the badge and offers no copy, fill or reveal.
+            **({"locked": True} if getattr(summary, "locked", False) else {}),
         }
 
     @staticmethod
@@ -402,9 +458,9 @@ class HomeService:
 
     def _bookmark_host(self, session: Any, summary: Any) -> str:
         """Host of a bookmark's protected URL, decrypted once per item revision and session."""
-        if summary.kind != "bookmark":
-            return ""
-        cache = getattr(self, "_host_cache", None)
+        if summary.kind != "bookmark" or getattr(summary, "locked", False):
+            return ""  # a bookmark waiting for Pro is not decrypted (L4); not cached, so Pro shows the host
+        cache: tuple[Any, dict[tuple[Any, ...], str]] | None = getattr(self, "_host_cache", None)
         if cache is None or cache[0] is not session:
             cache = (session, {})
             self._host_cache = cache
@@ -419,6 +475,19 @@ class HomeService:
             host = ""
         cache[1][key] = host
         return host
+
+    def _item_icon_choices(self, session: Any) -> dict[str, dict[str, str]]:
+        """Custom item icons of live items, read once per list build, as page views."""
+        try:
+            stored = live_map(session._require_payload())
+        except Exception:  # noqa: BLE001
+            return {}
+        out: dict[str, dict[str, str]] = {}
+        for item_id, value in stored.items():
+            view = to_view(value)
+            if view is not None:
+                out[item_id] = view
+        return out
 
     def _captured_icons(self, session: Any) -> dict[str, str]:
         """Icons the browser extension captured, read fresh each time (a newly saved one shows at once)."""
@@ -444,13 +513,13 @@ class HomeService:
     def overview(self) -> dict[str, Any]:
         session = self._session()
         if session is None:
-            return {"health": None, "reminders": [], "backup": None}
+            return {"health": None, "reminders": [], "backup": None, "collapsed": self._overview_collapsed()}
         summaries = self._summaries(session)
         self._refresh_health(session, summaries)
         health = self._health
         titles = {str(s.id): _summary_title(s) for s in summaries}
         try:
-            hidden = hidden_id_set(session)
+            hidden = hidden_id_set(session) | waiting_items.waiting_set(session)
             rows = {str(r.get("id")): r for r in [*session.reminders.overdue(), *session.reminders.upcoming(days=90)]
                     if str(r.get("item_id")) not in hidden}
         except Exception:  # noqa: BLE001
@@ -469,7 +538,25 @@ class HomeService:
                           for line in lines],
             "backup": {"last_at": backup.last_at, "count": backup.count, "warning": backup.warning,
                        "stale": backup.last_at is None or time.time() - backup.last_at > STALE_BACKUP_SECONDS},
+            "collapsed": self._overview_collapsed(),
         }
+
+    def _overview_collapsed(self) -> bool:
+        settings = getattr(self._controller, "settings", None)
+        return getattr(settings, "overview_collapsed", False) is True
+
+    def set_overview_collapsed(self, collapsed: Any) -> dict[str, Any]:
+        """Remember whether the Home overview is folded to its summary line (this device only)."""
+        if not isinstance(collapsed, bool):
+            raise ApiError("invalid", t("bridge.invalid", name="collapsed"))
+        settings = getattr(self._controller, "settings", None)
+        if settings is not None:
+            settings.overview_collapsed = collapsed
+            try:
+                settings.save()
+            except OSError:
+                pass  # the choice still applies until the app closes
+        return {"collapsed": collapsed}
 
     # ---------------------------------------------------------------- status
     def status(self) -> dict[str, Any]:
@@ -483,3 +570,21 @@ class HomeService:
             "encrypted": encrypted_text(),
             "hint": shortcut_hint(),
         }
+
+
+def _add_code(entry: dict[str, Any], session: Any, config: dict[str, Any]) -> None:
+    """Put the live code in a codes-strip row, or ``totp_locked`` (no code) while 2FA is locked (spec section 4).
+
+    Clears ``config``."""
+    entry["has_totp"] = True
+    if locked_state(session, config):
+        config.clear()
+        entry["totp_locked"] = True
+        return
+    try:
+        entry.update(live_code(opened_config(session, config)))
+    except ApiError as exc:
+        if exc.code == "totp_locked":
+            entry["totp_locked"] = True
+        else:
+            entry["error"] = exc.message

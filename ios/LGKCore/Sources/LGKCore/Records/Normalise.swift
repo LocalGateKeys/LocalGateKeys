@@ -26,11 +26,11 @@ public enum Normalise {
     /// Everything the desktop syncs except `document` (its file never leaves the PC).
     public static let phoneItemKinds: Set<String> = ["note", "card", "identity", "passkey", "bookmark", "license",
                                                      "purchase", "warranty", "subscription", "bank_account", "ssh_key",
-                                                     "api_key", "wifi"]
+                                                     "api_key", "wifi", "app_login"]
     /// Desktop `item_schema.ITEM_KINDS`; a kind outside it is rejected, not passed through.
     static let itemKinds: Set<String> = ["web", "desktop", "note", "bookmark", "document", "license", "purchase", "warranty",
                                          "subscription", "identity", "card", "bank_account", "ssh_key", "api_key", "wifi",
-                                         "passkey"]
+                                         "passkey", "app_login"]
 
     static let entryFields: Set<String> = ["id", "kind", "label", "username", "password", "scope", "created_at", "updated_at",
                                            "favorite", "tags", "notes", "totp", "recovery_codes", "custom_fields", "policy",
@@ -127,8 +127,7 @@ public enum Normalise {
         let fields = try list(rec["custom_fields"] ?? .array([]), max: 50, "Custom fields are malformed")
         for row in fields { try scalarDict(row, "custom field") }
         if let totp = rec["totp"], totp != .null {
-            try scalarDict(totp, "TOTP")
-            try checkTOTP(totp)
+            try totpDict(totp)
         }
         let history = try list(rec["password_history"] ?? .array([]), max: passwordHistoryLimit, "Password history is malformed")
         var canonicalHistory: [JSONValue] = []
@@ -197,11 +196,29 @@ public enum Normalise {
         }
     }
 
+    /// A `totp` dict: scalars, plus (2FA lock, contract 2026-12-02 section 6) a `lock` dict of scalars that validates as
+    /// a `TOTPLockRecord`. `sealed` is text like any other scalar key (at most 4096).
+    static func totpDict(_ v: JSONValue) throws {
+        guard case .object(var o) = v else { throw reject("TOTP is malformed") }
+        if let lock = o.removeValue(forKey: "lock") {
+            try scalarDict(lock, "TOTP lock")
+            guard TOTPLockRecord(lock) != nil else { throw reject("TOTP lock is malformed") }
+        }
+        // The 16-key limit counts the scalar keys only; `lock` is not counted (contract 2 "Exact shared rules").
+        guard o.count <= 16 else { throw reject("TOTP is malformed") }
+        try scalarDict(.object(o), "TOTP")
+        try checkTOTP(v)
+    }
+
     static func checkTOTP(_ v: JSONValue) throws {
         guard case .object(let t) = v else { return }
-        for name in ["secret", "algorithm"] where t[name] != nil {
+        for name in ["secret", "algorithm", "sealed"] where t[name] != nil {
             guard case .string? = t[name] else { throw reject("TOTP \(name) must be text") }
         }
+        if t["secret"] != nil && t["sealed"] != nil { throw reject("TOTP has both a secret and a sealed secret") }
+        // The 2FA lock rules, exactly as Python `totp_lock.check_totp_dict` (contract 2): `lock` needs `sealed`,
+        // `sealed` needs a valid `lock` with its key_id, `sealed` parses.
+        do { try TOTPLock.checkDict(t) } catch { throw reject("TOTP 2FA lock is malformed") }
         if let d = t["digits"] {
             guard case .int(let n) = d, (6...8).contains(n) else { throw reject("TOTP digits are unsupported") }
         }
@@ -301,8 +318,29 @@ public enum Normalise {
         return .string(try text(t, "template id", 128, allowEmpty: false))
     }
 
+    /// Most custom field rows an item holds, and the longest name and value (a note's `payload.fields`, a login's
+    /// `custom_fields`).
+    public static let maxCustomFields = 50
+    public static let maxCustomFieldName = 100
+    public static let maxCustomFieldValue = 4096
+
+    /// Typed kinds that may carry custom fields beside a note (contract 2026-11-18 F1): every phone kind but `note` (its
+    /// own path) and `passkey`. Same shape and limits as a note's `fields`; an empty list is left out of the normal form,
+    /// so a record without custom fields stays byte for byte what older builds write and accept.
+    public static let fieldKinds: Set<String> = phoneItemKinds.subtracting(["note", "passkey"])
+
     static func validatePayload(_ kind: String, _ value: JSONValue) throws -> Obj {
-        guard case .object(let p) = value else { throw reject("\(kind) payload must be an object") }
+        guard case .object(var p) = value else { throw reject("\(kind) payload must be an object") }
+        if fieldKinds.contains(kind) {
+            let rows = try customFields(p.removeValue(forKey: "fields") ?? .null)
+            var rest = try kindPayload(kind, p)
+            if !rows.isEmpty { rest["fields"] = .array(rows) }
+            return rest
+        }
+        return try kindPayload(kind, p)
+    }
+
+    static func kindPayload(_ kind: String, _ p: Obj) throws -> Obj {
         switch kind {
         case "note":
             if !Set(p.keys).isSubset(of: ["body", "fields", "template_id"]) { throw reject("note payload contains unsupported data") }
@@ -323,6 +361,7 @@ public enum Normalise {
         case "ssh_key": return try sshKey(p)
         case "api_key": return try apiKey(p)
         case "wifi": return try wifi(p)
+        case "app_login": return try appLogin(p)
         default: throw NormaliseError.notPhoneKind
         }
     }
@@ -364,6 +403,15 @@ public enum Normalise {
             throw reject("bookmark URL is malformed")
         }
         return url
+    }
+
+    /// item_schema `_website`: an optional address held to the bookmark URL rules, stripped, empty for none.
+    static func website(_ v: JSONValue) throws -> String {
+        let value = pyStrip(try text(v, "website", 4096, allowEmpty: true))
+        if value.isEmpty { return "" }
+        do { return try bookmarkURL(.string(value)) } catch NormaliseError.rejected(let message) {
+            throw reject(message.replacingOccurrences(of: "bookmark URL", with: "website"))
+        }
     }
 
     // MARK: licences, purchases, warranties, subscriptions
@@ -581,10 +629,11 @@ public enum Normalise {
     // MARK: API keys, Wi-Fi
 
     static func apiKey(_ p: Obj) throws -> Obj {
-        if !Set(p.keys).isSubset(of: ["service", "key", "secret", "expires", "notes", "template_id"]) {
+        if !Set(p.keys).isSubset(of: ["service", "website", "key", "secret", "expires", "notes", "template_id"]) {
             throw reject("API key payload contains unsupported data")
         }
-        return [
+        let site = try website(p["website"] ?? .string(""))
+        var result: Obj = [
             "service": .string(try text(p["service"] ?? .string(""), "service", 512, allowEmpty: true)),
             "key": .string(try text(p["key"] ?? .string(""), "API key", 4096, allowEmpty: true)),
             "secret": .string(try text(p["secret"] ?? .string(""), "API secret", 4096, allowEmpty: true)),
@@ -592,6 +641,39 @@ public enum Normalise {
             "notes": .string(try text(p["notes"] ?? .string(""), "API key notes", 20_000, allowEmpty: true)),
             "template_id": try optionalTemplateID(p),
         ]
+        // Kept only when set, so API keys without one stay what schema 4 builds write and accept.
+        if !site.isEmpty { result["website"] = .string(site) }
+        return result
+    }
+
+    /// An app sign-in with no website (desktop `item_schema` `app_login`).
+    static func appLogin(_ p: Obj) throws -> Obj {
+        if !Set(p.keys).isSubset(of: ["app", "username", "password", "android_package", "totp", "notes", "template_id"]) {
+            throw reject("App login payload contains unsupported data")
+        }
+        var result: Obj = [
+            "app": .string(try text(p["app"] ?? .string(""), "App", 512, allowEmpty: true)),
+            "username": .string(try text(p["username"] ?? .string(""), "username", 512, allowEmpty: true)),
+            "password": .string(try text(p["password"] ?? .string(""), "password", 4096, allowEmpty: true)),
+            "android_package": .string(try androidPackage(p["android_package"] ?? .string(""))),
+            "notes": .string(try text(p["notes"] ?? .string(""), "App login notes", 20_000, allowEmpty: true)),
+            "template_id": try optionalTemplateID(p),
+        ]
+        // Same shape and checks as a web login's record-level `totp`; omitted when missing or null.
+        if let totp = p["totp"], totp != .null {
+            try totpDict(totp)
+            result["totp"] = totp
+        }
+        return result
+    }
+
+    /// An Android application id ("com.example.app"), stripped; empty is allowed.
+    static func androidPackage(_ v: JSONValue) throws -> String {
+        let s = pyStrip(try text(v, "Android app", 256, allowEmpty: true))
+        if s.isEmpty { return s }
+        let ok = s.range(of: #"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$"#, options: .regularExpression) != nil
+        guard ok, s.allSatisfy(\.isASCII) else { throw reject("Android app must be a package name like com.example.app") }
+        return s
     }
 
     public static let wifiSecurityTypes = ["none", "wep", "wpa", "wpa2", "wpa3", "wpa2-enterprise", "wpa3-enterprise"]
@@ -618,13 +700,15 @@ public enum Normalise {
 
     static func customFields(_ v: JSONValue) throws -> [JSONValue] {
         if v == .null { return [] }
-        guard case .array(let a) = v, a.count <= 50 else { throw reject("template fields must be a list of at most 50 values") }
+        guard case .array(let a) = v, a.count <= maxCustomFields else {
+            throw reject("template fields must be a list of at most 50 values")
+        }
         return try a.map { f in
             guard case .object(let o) = f else { throw reject("template field must be an object") }
             if !Set(o.keys).isSubset(of: ["name", "value", "hidden"]) { throw reject("template field contains unsupported data") }
             return .object([
-                "name": .string(try text(o["name"] ?? .string(""), "field name", 100, allowEmpty: false)),
-                "value": .string(try text(o["value"] ?? .string(""), "field value", 4096, allowEmpty: true)),
+                "name": .string(try text(o["name"] ?? .string(""), "field name", maxCustomFieldName, allowEmpty: false)),
+                "value": .string(try text(o["value"] ?? .string(""), "field value", maxCustomFieldValue, allowEmpty: true)),
                 "hidden": .bool((o["hidden"] ?? .bool(false)) == .bool(true)),
             ])
         }

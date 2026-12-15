@@ -10,7 +10,7 @@
     <string name="security_expl_reused">Ces mots de passe sont utilisés pour plusieurs identifiants. Si un site fuit, les autres sont exposés.</string>
     <string name="security_expl_weak">Ces mots de passe sont courts ou faciles à deviner.</string>
     <string name="security_expl_old">Ces mots de passe n’ont pas changé depuis plus d’un an. L’ancienneté seule n’est pas une raison de les changer.</string>
-    <string name="security_expl_no_2fa">Ce site propose des codes à deux facteurs, mais cet identifiant n\'en a aucun.</string>
+    <string name="security_expl_no_2fa">Ce site propose des codes 2FA, mais cet identifiant n’en a aucun.</string>
     <string name="security_blocked_offline">Le mode hors ligne strict est activé : les vérifications des fuites sont bloquées. Désactivez-le dans Paramètres › Vérification des fuites.</string>
     <string name="security_blocked_disabled">Les vérifications des fuites sont désactivées. Activez-les dans Paramètres › Vérification des fuites.</string>
     <string name="security_status_cancelled">Vérification des fuites annulée.</string>

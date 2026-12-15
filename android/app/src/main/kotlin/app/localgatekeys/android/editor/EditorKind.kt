@@ -18,10 +18,13 @@ enum class EditorKind(val raw: String, @StringRes val newTitle: Int, @StringRes 
     WEB("web", R.string.login_editor_new_website, R.string.typed_title_edit_web), NOTE("note", R.string.typed_title_new_note, R.string.typed_title_edit_note), CARD("card", R.string.typed_title_new_card, R.string.typed_title_edit_card), IDENTITY("identity", R.string.typed_title_new_identity, R.string.typed_title_edit_identity),
     BANK_ACCOUNT("bank_account", R.string.typed_title_new_bank_account, R.string.typed_title_edit_bank_account), PURCHASE("purchase", R.string.typed_title_new_purchase, R.string.typed_title_edit_purchase), SUBSCRIPTION("subscription", R.string.typed_title_new_subscription, R.string.typed_title_edit_subscription), WARRANTY("warranty", R.string.typed_title_new_warranty, R.string.typed_title_edit_warranty),
     WIFI("wifi", R.string.editor_new_wifi, R.string.editor_edit_wifi), LICENSE("license", R.string.typed_title_new_license, R.string.typed_title_edit_license), API_KEY("api_key", R.string.typed_title_new_api_key, R.string.typed_title_edit_api_key), SSH_KEY("ssh_key", R.string.typed_title_new_ssh_key, R.string.typed_title_edit_ssh_key), BOOKMARK("bookmark", R.string.typed_title_new_bookmark, R.string.typed_title_edit_bookmark),
+    APP_LOGIN("app_login", R.string.typed_title_new_app_login, R.string.typed_title_edit_app_login),
     ;
 
     val ns: Namespace get() = if (this == WEB) Namespace.ENTRY else Namespace.ITEM
     fun label(t: Txt): String = VaultItem.kindLabel(raw, t)
+    /** Has the "2FA secret (TOTP)" field (a website login's record-level `totp`, an app login's `payload.totp`). */
+    val hasTotp: Boolean get() = this == WEB || this == APP_LOGIN
     val isPurchaseLike: Boolean get() = this == PURCHASE || this == WARRANTY || this == SUBSCRIPTION
 
     enum class Keyboard { TEXT, URL, EMAIL, NUMBER, PHONE, DECIMAL }
@@ -118,8 +121,17 @@ enum class EditorKind(val raw: String, @StringRes val newTitle: Int, @StringRes 
                 date("purchase_date", R.string.typed_field_license_purchase_date_short), date("expiration_date", R.string.typed_field_license_expiration_date_short), notes,
             )
             API_KEY -> listOf(
-                title(), words("service", R.string.typed_field_api_key_service), Field("key", R.string.typed_field_api_key_key, secret = true),
+                title(), words("service", R.string.typed_field_api_key_service),
+                Field("website", R.string.detail_pane_website, keyboard = Keyboard.URL, hint = R.string.hint_bookmark_url),
+                Field("key", R.string.typed_field_api_key_key, secret = true),
                 Field("secret", R.string.typed_field_api_key_secret, secret = true), date("expires", R.string.typed_field_api_key_expires_short), notes,
+            )
+            APP_LOGIN -> listOf(
+                title(), words("app", R.string.typed_field_app_login_app), Field("username", R.string.detail_pane_username),
+                Field("password", R.string.detail_pane_password, secret = true),
+                Field("totp", R.string.field_totp, secret = true),
+                Field("android_package", R.string.typed_field_app_login_android_package, keyboard = Keyboard.URL, hint = R.string.hint_android_package),
+                notes,
             )
             SSH_KEY -> listOf(
                 title(), Field("private_key", R.string.typed_field_passkey_private_key, secret = true, multiline = true),
@@ -148,7 +160,7 @@ enum class EditorKind(val raw: String, @StringRes val newTitle: Int, @StringRes 
 
         /** The New item menu, in sections. */
         val menuSections: List<List<EditorKind>> = listOf(
-            listOf(WEB, NOTE, CARD, IDENTITY),
+            listOf(WEB, APP_LOGIN, NOTE, CARD, IDENTITY),
             listOf(BANK_ACCOUNT, PURCHASE, SUBSCRIPTION, WARRANTY),
             listOf(WIFI, LICENSE, API_KEY, SSH_KEY, BOOKMARK),
         )

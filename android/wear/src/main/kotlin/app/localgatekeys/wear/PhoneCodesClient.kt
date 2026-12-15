@@ -45,14 +45,16 @@ object PhoneCodesClient {
     /**
      * The phone's messages on [WearCodes.PATH_CODES]. Exported because Google Play services binds it (the base class
      * accepts only Play services as the caller). A replace from a node that is not nearby is dropped; a forget is
-     * always applied (it only removes). Anything malformed is dropped. Nothing is logged.
+     * always applied (it only removes), and one that is not nearby never lowers the stored order. Anything malformed
+     * is dropped. Nothing is logged.
      */
     class Listener : WearableListenerService() {
         override fun onMessageReceived(event: MessageEvent) {
             if (event.path != WearCodes.PATH_CODES) return
             val message = WearCodes.decode(event.data ?: return) ?: return
-            if (message is WearCodes.Replace && !isNearby(this, event.sourceNodeId)) return
-            if (WatchCodesStore.of(this).apply(message)) {
+            val nearby = isNearby(this, event.sourceNodeId)
+            if (message is WearCodes.Replace && !nearby) return
+            if (WatchCodesStore.of(this).apply(message, nearby)) {
                 TileService.getUpdater(this).requestUpdate(CodesTileService::class.java)
             }
         }

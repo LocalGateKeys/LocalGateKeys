@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Runs the local CI before every push (enable once: git config core.hooksPath .githooks).
-# Only the jobs whose files the push changes run: a docs-only push runs nothing.
-# Windows: scripts/ci_local.ps1 without the slow build job and the network security scans.
-# macOS: the Swift package tests, when ios/ or the shared test vectors change.
+# Only the jobs whose files the push changes run (a docs-only push runs just supplychain).
+# Windows: scripts/ci_local.ps1 without the slow build job and the pip/npm audit scans.
+# macOS: supplychain; ruff and the Python tests when Python files change (needs .venv); the Swift
+# package tests when ios/ or the shared test vectors change.
+# The supplychain job (Gitleaks + OSV-Scanner) runs on every push, docs-only included.
 # A push that only deletes branches skips the checks. LGK_PUSH_FULL=1 runs every job.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -25,11 +27,14 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
 done
 [ "$pushing" -eq 0 ] && exit 0
 
-python=0; node=0; webui=0; kotlin=0; worker=0; dotnet=0; swift=0
+python=0; node=0; webui=0; kotlin=0; worker=0; dotnet=0; swift=0; pycode=0
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   case "$f" in
     docs/*|*.md|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.csv) continue ;;
+  esac
+  case "$f" in
+    src/*|tests/*.py|tests/vectors/*|scripts/*.py|pyproject.toml|requirements*.txt) pycode=1 ;;
   esac
   case "$f" in
     ios/*) swift=1 ;;
@@ -48,6 +53,18 @@ done <<< "$files"
 
 case "$(uname -s)" in
   Darwin)
+    # Secrets and dependency scans on every push, as on Windows (a missing tool only warns locally).
+    py3="python3"; [ -x .venv/bin/python ] && py3=".venv/bin/python"
+    "$py3" -I scripts/supply_chain_scan.py
+    # Python changes: ruff (advisory, as in CI) and the Python tests, when the venv exists.
+    if [ "$full" = 1 ] || [ "$pycode" = 1 ]; then
+      if [ -x .venv/bin/python ]; then
+        .venv/bin/python -m ruff check src tests scripts --quiet || echo "pre-push: ruff findings (advisory)"
+        .venv/bin/python -m pytest -q -p no:cacheprovider
+      else
+        echo "pre-push: WARNING: Python files changed but .venv/bin/python is missing; Python tests skipped"
+      fi
+    fi
     if [ "$full" = 1 ] || [ "$swift" = 1 ]; then exec scripts/ci_local_mac.sh --core-only; fi
     echo "pre-push: no Swift changes, skipping the Swift tests"; exit 0 ;;
 esac
@@ -59,6 +76,6 @@ jobs=""
 for j in python node webui kotlin worker dotnet; do
   [ "${!j}" = 1 ] && jobs="$jobs${jobs:+,}$j"
 done
-if [ -z "$jobs" ]; then echo "pre-push: nothing testable changed, skipping the local CI"; exit 0; fi
+jobs="$jobs${jobs:+,}supplychain"
 echo "pre-push: running $jobs"
 exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/ci_local.ps1 -NoInstall -SkipSecurity -Only "$jobs"

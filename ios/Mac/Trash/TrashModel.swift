@@ -83,6 +83,27 @@ final class TrashModel {
         return out
     }
 
+    /// How long a deleted item can be restored, for delete confirmations (the same preferences as `retentionText`).
+    var restoreHint: String { hint(many: false) }
+
+    /// `restoreHint` for several items ("them").
+    var restoreManyHint: String { hint(many: true) }
+
+    private func hint(many: Bool) -> String {
+        let prefs = local.localData?.preferences ?? LocalData.LocalPreferences()
+        let days = prefs.trashRetentionDays
+        if !prefs.trashAutoPurge {
+            return many ? String(localized: "You can restore them from Recently deleted until you delete them there.")
+                        : String(localized: "You can restore it from Recently deleted until you delete it there.")
+        }
+        if days == 1 {
+            return many ? String(localized: "You can restore them from Recently deleted for 1 day.")
+                        : String(localized: "You can restore it from Recently deleted for 1 day.")
+        }
+        return many ? String(localized: "You can restore them from Recently deleted for \(days) days.")
+                    : String(localized: "You can restore it from Recently deleted for \(days) days.")
+    }
+
     var retentionText: String {
         let prefs = local.localData?.preferences ?? LocalData.LocalPreferences()
         if prefs.trashAutoPurge {
@@ -115,7 +136,7 @@ final class TrashModel {
         guard var data = local.localData else { throw Failure.locked }
         let snap: StoreSnapshot
         do { snap = try store.load() } catch { throw Failure.store }
-        guard !CollectionStates.isStateID(id), case .object(let wrapper)? = snap.records[id], case .object? = wrapper["record"],
+        guard !CollectionStates.isStateID(id), !IconStates.isStateID(id), case .object(let wrapper)? = snap.records[id], case .object? = wrapper["record"],
               let record = AttachmentDocuments.trashRecord(.object(wrapper)) else { throw Failure.notFound }
         if EditorModel.itemIsReadOnly(id, in: snap) { throw Failure.readOnly }
         let row: LocalData.TrashRow
@@ -217,10 +238,13 @@ final class TrashModel {
         guard var data = local.localData, let stored = data.trash.indices.contains(row.index) ? data.trash[row.index] : nil,
               stored.deletedAt == row.deletedAt else { return .failed(String(localized: "It is no longer in Recently deleted.")) }
         guard case .object(let record)? = try? stored.record(), case .string(let id)? = record["id"], !id.isEmpty,
-              !CollectionStates.isStateID(id),
+              !CollectionStates.isStateID(id), !IconStates.isStateID(id),
               case .string(let kind)? = record["kind"] else { return .failed(String(localized: "This entry can't be restored.")) }
         guard let snap = try? store.load() else { return .failed(String(localized: "The vault could not be read.")) }
-        guard ItemLimit.allows(.restore, snapshot: snap, isPro: isPro()) else { return .limit }
+        // An item that was waiting for Pro comes back waiting, so it needs no free place (contract 2026-12-01 L2).
+        let pro = isPro()
+        guard ItemLimit.allowsRestore(of: id, snapshot: snap, isPro: pro,
+                                      locked: pro ? [] : data.lockedItems.idSet) else { return .limit }
         if snap.records[id] != nil, snap.meta[id]?.deleted != true { return .failed(String(localized: "An item with the same ID already exists.")) }
         let ns: Namespace = kind == "web" || kind == "desktop" ? .entry : .item
         var next = snap
@@ -270,7 +294,7 @@ final class TrashModel {
     func purge(_ ids: Set<String>) {
         failures = []
         let wanted = rows.filter { ids.contains($0.id) }
-        guard !wanted.isEmpty, var data = local.localData else { message = String(localized: "Permanently deleted 0 item(s)."); return }
+        guard !wanted.isEmpty, var data = local.localData else { message = String(localized: "Permanently deleted \(0) item(s)."); return }
         for index in wanted.map(\.index).sorted(by: >) { data.trash.remove(at: index) }
         // Deleted for good: its earlier versions go too (scan 2026-11-15 W-M5, A-M3).
         if let snap = try? store.load() { data.forgetHistoryOfPurgedItems(snap) }
@@ -278,7 +302,7 @@ final class TrashModel {
             try local.commitLocalData(data)
         } catch {
             failures = [String(localized: "Recently deleted could not be saved on this Mac.")]
-            message = String(localized: "Permanently deleted 0 item(s).")
+            message = String(localized: "Permanently deleted \(0) item(s).")
             return
         }
         selected = []

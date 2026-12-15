@@ -37,13 +37,12 @@ def is_on(setting: Any) -> bool:
 
 
 def hidden(record: Mapping[str, Any], setting: Any, *, collections: Iterable[str] | None = None) -> bool:
-    """Contract 2.2: on && ((typed item && a collection is chosen) || a tag is chosen, compared folded)."""
+    """Contract 2.2: on && (in a chosen collection || a tag is chosen, compared folded), for every kind (logins too)."""
     on, cols, tags = _setting_parts(setting)
     if not on:
         return False
-    kind = record.get("kind")
     member_of = collections if collections is not None else record.get("collection_ids", record.get("collections"))
-    if kind not in LOGIN_KINDS and isinstance(member_of, (list, tuple, set, frozenset)):
+    if isinstance(member_of, (list, tuple, set, frozenset)):
         if any(isinstance(value, str) and value in cols for value in member_of):
             return True
     record_tags = record.get("tags")

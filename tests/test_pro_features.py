@@ -143,7 +143,7 @@ def test_login_editor_refuses_a_new_key_at_once_and_says_so(controller):
     with pytest.raises(ApiError) as refused:
         editor.update(view["draft_id"], {"totp_text": TOTP["secret"]})
     assert refused.value.code == "pro_required"
-    assert port.upgrades and "two-factor" in port.upgrades[0]
+    assert port.upgrades and "2FA" in port.upgrades[0]
     # Everything else in the editor still works on the free plan.
     view = editor.update(view["draft_id"], {"urls": [{"url": "example.test", "match": "exact_origin"}],
                                             "username": "ann"})

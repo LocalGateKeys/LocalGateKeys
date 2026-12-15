@@ -12,10 +12,11 @@ import time
 from collections.abc import Iterable
 from typing import Any
 
-from .. import access_policy, hygiene, item_history, travel
+from .. import access_policy, hygiene, item_history, travel, waiting_items
 from ..api.result import ApiError
 from ..i18n import t
 from ..vault import ProFeatureRequired, VaultError, require_pro_feature
+from .ui_port import confirm_action
 
 CREDENTIAL_KINDS = ("web", "desktop")
 
@@ -58,13 +59,16 @@ def _payload(session: Any) -> dict[str, Any]:
     return session._require_payload()
 
 
-def _record(session: Any, ref: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _record(session: Any, ref: dict[str, Any], *, locked_ok: bool = False) -> tuple[str, dict[str, Any]]:
     """``(ns, live record)`` of a ref, straight from the payload (the caller never hands it out).
 
-    A travel-hidden id is refused like a missing one (finding L7)."""
-    from .secrets import refuse_travel_hidden
+    A travel-hidden id is refused like a missing one (finding L7). An item waiting for Pro is refused with
+    ``item_locked`` (history, merge) unless ``locked_ok`` (delete and its undo: always allowed, L2)."""
+    from .secrets import refuse_travel_hidden, refuse_waiting
 
     refuse_travel_hidden(session, ref.get("id"))
+    if not locked_ok:
+        refuse_waiting(session, ref.get("id"))
     payload = _payload(session)
     if ref.get("source") == "credential":
         rows, ns = payload.get("entries", []), "entry"
@@ -81,9 +85,32 @@ def _known_collections(session: Any) -> set[str]:
     return {str(row["id"]) for row in rows if isinstance(row, dict) and "id" in row}
 
 
+def _sealed_totp(session: Any, current: dict[str, Any], proposed: dict[str, Any]) -> dict[str, Any]:
+    """While the 2FA lock is on, a plain key coming back from history (or a merge) is sealed before it is stored;
+    an unchanged one keeps its exact sealed text (``TotpLocked`` when a new key must be sealed while locked)."""
+    store = getattr(session, "totp_for_store", None)
+    if store is None:
+        return proposed
+    proposed = copy.deepcopy(proposed)
+    pairs: list[tuple[dict[str, Any], Any]] = [(proposed, current)]
+    if isinstance(proposed.get("payload"), dict):
+        pairs.append((proposed["payload"], current.get("payload") if isinstance(current.get("payload"), dict) else {}))
+    for holder, before in pairs:
+        totp = holder.get("totp")
+        if isinstance(totp, dict) and (totp.get("secret") or totp.get("sealed")):
+            # In a shared collection the key is stored plain (a sealed one is opened, TotpLocked while locked).
+            holder["totp"] = store(totp, before.get("totp"), record=proposed)
+    return proposed
+
+
 def _replace(session: Any, ns: str, current: dict[str, Any], proposed: dict[str, Any], change_type: str) -> None:
     """Write ``proposed`` over the live record ``current`` with a history row of kind ``change_type``."""
+    proposed = _sealed_totp(session, current, proposed)
     if ns == "entry":
+        from ..item_service import check_membership_writable
+
+        # A login is never shared, but it is not moved into or out of a read-only collection either.
+        check_membership_writable(session, current.get("collection_ids") or [], proposed.get("collection_ids") or [])
         session.mark_history_change([str(current.get("id"))], change_type)
         original = copy.deepcopy(current)
         current.clear()
@@ -138,9 +165,10 @@ class AccessRulesService(_Base):
     def _detail(self, session: Any, ref: dict[str, Any]) -> dict[str, Any]:
         if ref.get("source") != "credential":
             raise ApiError("invalid", t("loginExtras.chooseALogin"))
-        from .secrets import refuse_travel_hidden
+        from .secrets import refuse_travel_hidden, refuse_waiting
 
         refuse_travel_hidden(session, ref["id"])
+        refuse_waiting(session, ref["id"])  # no access rules for an item waiting for Pro (L4)
         detail = session.credential_detail(ref["id"])
         if detail is None:
             raise ApiError("not_found", t("loginExtras.credentialIsNoLongerAvailable"))
@@ -345,7 +373,7 @@ class ItemHistoryService(_Base):
             ns, current = _record(session, ref)
             kind = str(current.get("kind") or "")
         snapshot = self._snapshot(session, ns, str(current["id"]), snapshot_id)
-        rows = item_history.diff(snapshot, current, kind, reveal=reveal)
+        rows = item_history.diff(snapshot, current, kind, reveal=reveal, opener=getattr(session, "totp_plain", None))
         if reveal and ns != "entry" and _master_hidden_changed(kind, rows) and not strict:
             raise ApiError("changed", t("typed.err.changed"))
         for row in rows:
@@ -517,7 +545,8 @@ class HygieneService(_Base):
 
     @staticmethod
     def _records(session: Any) -> list[dict[str, Any]]:
-        hidden = travel.hidden_id_set(session)
+        # Items waiting for Pro are skipped like travel-hidden ones: a merge would copy their secrets (L4).
+        hidden = frozenset(travel.hidden_id_set(session)) | waiting_items.waiting_set(session)
         rows = [r for r in _payload(session).get("entries", []) if isinstance(r, dict)]
         rows += [r for r in session._require_typed_catalog().get("items", []) if isinstance(r, dict)]
         return [r for r in rows if str(r.get("id")) not in hidden]
@@ -638,7 +667,7 @@ class HygieneService(_Base):
         bulk = len(refs) > 1
         if bulk:
             self._require_pro(session, "hygiene_bulk")
-        if not self._port.confirm(t("hygiene.delete"), t("hygiene.deleteSelected", count=len(refs))):
+        if not confirm_action(self._port, t("hygiene.delete"), t("hygiene.deleteConfirm", count=len(refs)), confirm_label=t("confirm.delete"), cancel_label=t("confirm.keep"), danger=False):
             raise ApiError("cancelled", t("error.cancelled"))
         self._require(lease)
         hidden = travel.hidden_id_set(session)
@@ -647,7 +676,7 @@ class HygieneService(_Base):
             try:
                 with session.transaction():
                     for ref in refs:
-                        ns, record = _record(session, ref)
+                        ns, record = _record(session, ref, locked_ok=True)
                         item_id = str(record.get("id"))
                         if item_id in hidden:
                             continue
@@ -670,6 +699,9 @@ class HygieneService(_Base):
             journal, self._journal = self._journal, None
             if journal is None:
                 return {"message": t("hygiene.none")}
+            # Rows whose restore failed stay in the journal, so Undo can be tried again.
+            retry: dict[str, Any] = {"merged": [], "trashed": []}
+            skipped = 0
             for row in journal["trashed"]:
                 try:
                     if row["ns"] == "entry":
@@ -677,23 +709,32 @@ class HygieneService(_Base):
                     else:
                         session.item_service.restore_item(row["id"])
                 except (VaultError, ValueError):
-                    continue
+                    retry["trashed"].append(row)
+                    skipped += 1
             for row in journal["merged"]:
                 try:
                     ns, current = _record(session, {"source": "credential" if row["ns"] == "entry" else "typed",
                                                     "id": row["id"]})
                 except ApiError:
+                    skipped += 1
                     continue
                 if item_history.canon(current) != row["after"]:
+                    skipped += 1
                     continue  # changed since the merge: kept as it is
                 before = copy.deepcopy(row["before"])
                 before["updated_at"] = int(time.time())
                 try:
                     _replace(session, ns, current, before, "restore")
                 except (VaultError, ValueError):
-                    continue
+                    retry["merged"].append(row)
+                    skipped += 1
+            if retry["trashed"] or retry["merged"]:
+                self._journal = retry
         self._controller.touch()
-        return {"message": t("hygiene.undone")}
+        if skipped:
+            return {"message": t("hygiene.undonePartly", count=skipped), "not_restored": skipped,
+                    "can_undo": self._journal is not None}
+        return {"message": t("hygiene.undone"), "not_restored": 0}
 
 
 __all__ = ["AccessRulesService", "HygieneService", "ItemHistoryService", "TravelService"]

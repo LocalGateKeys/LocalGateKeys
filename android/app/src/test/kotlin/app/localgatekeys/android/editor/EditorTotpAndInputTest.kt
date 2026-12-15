@@ -45,7 +45,7 @@ class EditorTotpAndInputTest {
         assertTrue(e.showUpgrade)
         assertEquals(ProFeatures.totpMessage(EnglishTxt()), e.totpError)
         assertTrue(e.totpErrorIsPro)
-        assertEquals("Two-factor codes need Pro.", e.error)
+        assertEquals("2FA codes need Pro.", e.error)
         assertEquals(0, store.commits)
         e.set("totp", "")
         assertEquals(e.error, SaveResult.SAVED, e.save())
@@ -128,7 +128,7 @@ class EditorTotpAndInputTest {
             e.set("totp", bad)
             assertEquals(bad, SaveResult.INVALID, e.save())
             assertNotNull(bad, e.totpError)
-            assertEquals(bad, "Check the 2FA secret.", e.error)
+            assertEquals(bad, "Check the 2FA setup key.", e.error)
         }
         assertEquals(0, store.commits)
         e.set("totp", "JBSWY3DPEHPK3PXP")

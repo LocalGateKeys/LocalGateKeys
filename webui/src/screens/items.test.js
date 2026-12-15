@@ -37,6 +37,17 @@ describe('TypedEditor', () => {
     expect(number).toHaveAttribute('placeholder', 'Saved · enter a new value to replace');
   });
 
+  it('shows no empty form while typed_open waits (master-password prompt), then the filled form', async () => {
+    let answer;
+    const api = fakeApi({ typed_open: vi.fn(() => new Promise((resolve) => { answer = resolve; })) });
+    render(TypedEditor, { kind: 'card', ref: CARD, onclose: vi.fn() });
+    await waitFor(() => expect(api.typed_open).toHaveBeenCalledWith(CARD));
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    answer({ ok: true, kind: 'card', title: 'Visa', tags: [], favorite: false, collection_ids: [], revision: 1,
+      values: { cardholder: 'Ann' }, protected_present: {} });
+    expect(await screen.findByLabelText('Title')).toHaveValue('Visa');
+  });
+
   it('a note the agents may use shows the AI agents switch and saves it at once', async () => {
     const NOTE = { source: 'typed', id: 'n1', kind: 'note' };
     const api = fakeApi({
@@ -109,6 +120,79 @@ describe('TypedEditor', () => {
     expect(screen.queryByRole('switch')).toBeNull();
   });
 
+  it('custom fields: stored rows load, a hidden value is kept unseen, rows are added and removed', async () => {
+    const api = fakeApi({
+      typed_open: vi.fn().mockResolvedValue({ ok: true, kind: 'card', title: 'Visa', tags: [], favorite: false,
+        collection_ids: [], revision: 3, values: { cardholder: 'Ann' }, protected_present: { number: true },
+        custom_fields: [{ index: 0, name: 'PIN', value: null, hidden: true }, { index: 1, name: 'Branch', value: 'Main', hidden: false },
+          { index: 2, name: 'Old', value: 'x', hidden: false }] }),
+    });
+    render(TypedEditor, { kind: 'card', ref: CARD, onclose: vi.fn() });
+    const pin = await screen.findByLabelText('Value of PIN');
+    expect(pin).toHaveValue('');
+    expect(pin).toHaveAttribute('type', 'password');
+    expect(pin).toHaveAttribute('placeholder', 'Saved · enter a new value to replace');
+    expect(screen.getByLabelText('Value of Branch')).toHaveValue('Main');
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[2]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Add field' }));
+    const names = screen.getAllByLabelText('Field name');
+    await fireEvent.input(names[2], { target: { value: ' Color ' } });
+    await fireEvent.input(screen.getByLabelText('Value of Color'), { target: { value: 'red' } });
+    await fireEvent.input(screen.getByLabelText('Value of Branch'), { target: { value: 'North' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.typed_save).toHaveBeenCalled());
+    const [, kind, data] = api.typed_save.mock.calls[0];
+    expect(kind).toBe('card');
+    expect(data.custom_fields).toEqual([
+      { index: 0, name: 'PIN', value: null, hidden: true },
+      { index: 1, name: 'Branch', value: 'North', hidden: false },
+      { name: 'Color', value: 'red', hidden: true },
+    ]);
+    expect(data.custom_fields_removed).toEqual([2]);
+  });
+
+  it('custom fields: a row without a name or over a limit shows an inline error and is not saved', async () => {
+    const api = fakeApi();
+    render(TypedEditor, { kind: 'note', ref: null, onclose: vi.fn() });
+    await fireEvent.input(await screen.findByLabelText('Title'), { target: { value: 'Wi-Fi notes' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add field' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findAllByText('Enter a name for this field.')).length).toBeGreaterThan(0);
+    expect(api.typed_save).not.toHaveBeenCalled();
+    await fireEvent.input(screen.getByLabelText('Field name'), { target: { value: 'n'.repeat(101) } });
+    expect((await screen.findAllByText('A field name can be at most 100 characters.')).length).toBeGreaterThan(0);
+    await fireEvent.input(screen.getByLabelText('Field name'), { target: { value: 'Code' } });
+    await fireEvent.input(screen.getByLabelText('Value of Code'), { target: { value: 'v'.repeat(4097) } });
+    expect(await screen.findByText('A field value can be at most 4096 characters.')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.typed_save).not.toHaveBeenCalled();
+    await fireEvent.input(screen.getByLabelText('Value of Code'), { target: { value: '1234' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.typed_save).toHaveBeenCalled());
+    expect(api.typed_save.mock.calls[0][2].custom_fields).toEqual([{ name: 'Code', value: '1234', hidden: true }]);
+    expect(api.typed_save.mock.calls[0][2].custom_fields_removed).toEqual([]);
+  });
+
+  it('custom fields: Add field stops at the row limit', async () => {
+    fakeApi({ typed_schema: vi.fn().mockResolvedValue({ ok: true, custom_field_limits: { rows: 1, name: 100, value: 4096 },
+      kinds: [{ kind: 'card', label: 'Payment card', note: '', custom_fields: true, fields: [] }] }) });
+    render(TypedEditor, { kind: 'card', ref: null, onclose: vi.fn() });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add field' }));
+    expect(screen.getByRole('button', { name: 'Add field' })).toBeDisabled();
+    expect(screen.getByText('An item can have at most 1 custom fields.')).toBeInTheDocument();
+  });
+
+  it('a kind without custom fields shows no section and sends none', async () => {
+    const api = fakeApi({ typed_schema: vi.fn().mockResolvedValue({ ok: true,
+      kinds: [{ kind: 'passkey', label: 'Passkey', note: '', custom_fields: false, fields: [] }] }) });
+    render(TypedEditor, { kind: 'passkey', ref: null, onclose: vi.fn() });
+    await fireEvent.input(await screen.findByLabelText('Title'), { target: { value: 'P' } });
+    expect(screen.queryByRole('button', { name: 'Add field' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.typed_save).toHaveBeenCalled());
+    expect(api.typed_save.mock.calls[0][2]).not.toHaveProperty('custom_fields');
+  });
+
   it('a document asks Python for the file', async () => {
     const api = fakeApi();
     render(TypedEditor, { kind: 'document', ref: null, onclose: vi.fn() });
@@ -125,6 +209,24 @@ describe('Typed detail', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'Reveal number' }));
     expect(await screen.findByText('4111111111111111')).toBeInTheDocument();
     expect(api.typed_reveal).toHaveBeenCalledWith(CARD, 'number');
+  });
+
+  it('shows custom fields; a hidden one is masked and revealed or copied by its index', async () => {
+    const api = fakeApi({
+      typed_detail: vi.fn().mockResolvedValue({ ok: true, kind: 'card', title: 'Visa', subtitle: 'Payment card', favorite: false,
+        tags: [], revision: 3, fields: [],
+        custom_fields: [{ index: 0, name: 'PIN', value: null, hidden: true }, { index: 1, name: 'Branch', value: 'Main', hidden: false }] }),
+      typed_reveal: vi.fn().mockResolvedValue({ ok: true, value: '4321', mask_after: 30 }),
+    });
+    render(DetailPane, { selected: CARD });
+    expect(await screen.findByText('Custom fields')).toBeInTheDocument();
+    expect(screen.getByText('Main')).toBeInTheDocument();
+    expect(screen.queryByText('4321')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Reveal PIN' }));
+    expect(await screen.findByText('4321')).toBeInTheDocument();
+    expect(api.typed_reveal).toHaveBeenCalledWith(CARD, 'custom:0');
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy PIN' }));
+    await waitFor(() => expect(api.typed_copy).toHaveBeenCalledWith(CARD, 'custom:0'));
   });
 });
 
@@ -270,7 +372,7 @@ describe('NewItem and GA import', () => {
       username: 'ann', password_set: true, favorite: false, tags: [], notes: '', totp_configured: true, totp_allowed: false, policy: {}, errors: [], strength: null, dirty: false };
     const api = fakeApi({ login_new: vi.fn().mockResolvedValue(view) });
     render(LoginEditor, { ref: null, onclose: vi.fn() });
-    expect(await screen.findByText('Adding or changing two-factor codes needs LocalGateKeys Pro. Codes you already saved keep working.')).toBeInTheDocument();
+    expect(await screen.findByText('Adding or changing 2FA codes needs LocalGateKeys Pro. Codes you already saved keep working.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Setup key')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Scan with camera' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));

@@ -532,8 +532,8 @@ def test_feed_request_identifies_as_the_app_not_python_urllib(publisher: Publish
 @pytest.mark.parametrize(
     ("code", "message"),
     [(404, "No release has been published yet."),
-     (403, "The release feed returned an unexpected response."),
-     (500, "The release feed returned an unexpected response.")],
+     (403, "The update server gave an unexpected response. Try again later."),
+     (500, "The update server gave an unexpected response. Try again later.")],
 )
 def test_http_errors_are_not_reported_as_unreachable(
     publisher: Publisher, code: int, message: str

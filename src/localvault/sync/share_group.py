@@ -48,10 +48,11 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .. import licensing
 from ..item_schema import MAX_COLLECTIONS, ItemSchemaError, validate_collections
+from ..secret_text import SecretText
 from ..updates import canonical_json
 from ..vault import ProFeatureRequired
 from .engine import is_valid_id
@@ -151,7 +152,7 @@ def require_share_sync() -> None:
 # --- stored state -------------------------------------------------------------------------------------
 
 def _payload(session: Any) -> dict[str, Any]:
-    return session._require_typed_catalog()
+    return cast("dict[str, Any]", session._require_typed_catalog())
 
 
 def _bad() -> ShareGroupError:
@@ -321,7 +322,7 @@ def shared_twice(session: Any, collection_id: str) -> bool:
         own = share_links(session)
     except ShareGroupError:
         return False
-    return bool(own) and collection_id in own and _link(session, collection_id) is not None
+    return bool(own) and collection_id in (own or {}) and _link(session, collection_id) is not None
 
 
 def forget_share_link(session: Any, collection_id: str) -> None:
@@ -340,9 +341,14 @@ def forget_share_link(session: Any, collection_id: str) -> None:
     """
     if _shared_on_this_device(session, collection_id):
         raise ShareGroupError("shared-here", "that collection is shared on this device")
-    if _link(session, collection_id) is None:
+    link = _link(session, collection_id)
+    if link is None:
         raise ShareGroupError("no-link", "that collection has no share link")
     with session.transaction():
+        if link.get("role") == "owner":
+            restore_unshared_totp(session, collection_id)  # this person owned the share: it ends here
+        else:
+            release_share_totp(session, collection_id)  # a member's link: never refused for 2FA reasons
         _drop_link(session, collection_id)
 
 
@@ -387,7 +393,7 @@ def _gk(state: SyncGroupState) -> GroupKey:
 
 def _group(state: SyncGroupState) -> ShareGroup:
     ring = parse_keyring(state.keyring)
-    meta = keyring_metadata(ring)
+    meta = cast("dict[str, Any]", keyring_metadata(ring))  # a stored share keyring carries its metadata
     names = member_names(ring, _gk(state))
     signed = approved_members(ring) or frozenset()
     members = tuple(Member(m["device_id"], names[m["device_id"]], m["added_at"], m["device_id"] in signed)
@@ -418,7 +424,7 @@ def needs_upgrade(session: Any, group_id: str) -> bool:
             and share_version(parse_keyring(state.keyring)) == 1)
 
 
-def upgrade_share(session: Any, group_id: str, *, password: str,
+def upgrade_share(session: Any, group_id: str, *, password: str | SecretText,
                   _kdf_override: tuple[int, int, int] | None = None) -> ShareGroup:
     """The owner upgrades share v1 *group_id* to share v2 (works without Pro: a security action).
 
@@ -468,11 +474,11 @@ def _with_state(record: Mapping[str, Any], state: SyncGroupState) -> dict[str, A
     return {**record, "state": state.to_dict()}
 
 
-def _member_ids(ring: Mapping) -> tuple[str, ...]:
+def _member_ids(ring: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(sorted(m["device_id"] for m in ring["members"]))
 
 
-def _pending(ring: Mapping, own: str) -> tuple[str, ...]:
+def _pending(ring: Mapping[str, Any], own: str) -> tuple[str, ...]:
     """Members the owner has not approved (never this device itself)."""
     approved = approved_members(ring) or frozenset()
     return tuple(d for d in _member_ids(ring) if d not in approved and d != own)
@@ -480,7 +486,7 @@ def _pending(ring: Mapping, own: str) -> tuple[str, ...]:
 
 _SAME_EPOCH_FIXED = ("format", "group_id", "epoch", "kdf", "password_wrap", "metadata", "prev_mac")
 
-def _check_same_epoch_growth(old: Mapping, new: Mapping) -> None:
+def _check_same_epoch_growth(old: Mapping[str, Any], new: Mapping[str, Any]) -> None:
     """At one epoch a share keyring may only grow: ``tampered`` for anything else.
 
     Within an epoch the only legitimate changes are a password join (one member entry and its
@@ -502,12 +508,12 @@ def _check_same_epoch_growth(old: Mapping, new: Mapping) -> None:
     old_content, new_content = old.get("content"), new.get("content")
     if (old_content is None) != (new_content is None):
         raise KeyringError("tampered", "a share keyring changed its version within its epoch")
-    if old_content is not None and (old_content["commit"] != new_content["commit"] or any(
-            new_content["wraps"].get(d) != w for d, w in old_content["wraps"].items())):
+    if old_content is not None and (old_content["commit"] != cast(Any, new_content)["commit"] or any(
+            cast(Any, new_content)["wraps"].get(d) != w for d, w in old_content["wraps"].items())):
         raise KeyringError("tampered", "a share keyring changed its content key or a content wrap within its epoch")
 
 
-def grows_from(old: Mapping, new: Mapping) -> bool:
+def grows_from(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
     """Whether share keyring *new* is a later state of *old* (a later epoch, or growth within one).
 
     Used by the transport to decide that the folder holds an older keyring than this device's
@@ -560,7 +566,7 @@ def _add_shared_collection(session: Any, collection_id: str, name: str, group_id
 
 # --- operations ---------------------------------------------------------------------------------------
 
-def create_share_group(session: Any, collection_id: str, *, password: str, device: str,
+def create_share_group(session: Any, collection_id: str, *, password: str | SecretText, device: str,
                        shared_mode: str = "read", install_id: str | None = None,
                        _kdf_override: tuple[int, int, int] | None = None) -> ShareGroup:
     """Share *collection_id*: a new share group with this device (named *device*) as its owner.
@@ -579,6 +585,12 @@ def create_share_group(session: Any, collection_id: str, *, password: str, devic
         raise ShareGroupError("already-shared", "that collection is already shared")
     spec = check_share_spec({"kind": "share", "collection_id": collection_id, "name": row["name"],
                              "shared_mode": shared_mode})
+    # 2FA lock (spec 2026-12-02 section 8): the sealed 2FA keys of the collection's typed items that no share
+    # lock governs are opened when it is shared (web logins stay personal), so 2FA must be unlocked (TotpLocked
+    # before any key derivation otherwise).  The owner can then lock them with the collection's own 2FA lock.
+    open_sealed = getattr(session, "totp_open_in_collections", None)
+    if open_sealed is not None:
+        open_sealed([collection_id], check_only=True)
     identity = DeviceIdentity.generate()
     ring, gk = create_group(password, identity, device, metadata=spec, share_format=_NEW_SHARE_FORMAT,
                             _kdf_override=_kdf_override)
@@ -587,10 +599,12 @@ def create_share_group(session: Any, collection_id: str, *, password: str, devic
     with session.transaction():
         _store(session, gk.group_id, _new_record(ring["metadata"], "owner", state))
         _mark_collection(session, collection_id, gk.group_id)
+        if open_sealed is not None:
+            open_sealed([collection_id])
     return _group(state)
 
 
-def join_share_group(session: Any, keyring_bytes: bytes, *, password: str, device: str,
+def join_share_group(session: Any, keyring_bytes: bytes, *, password: str | SecretText, device: str,
                      install_id: str | None = None,
                      _kdf_override: tuple[int, int, int] | None = None) -> ShareGroup:
     """Join the share group of *keyring_bytes* with its share password, as device *device*.
@@ -629,7 +643,7 @@ def join_share_group(session: Any, keyring_bytes: bytes, *, password: str, devic
     rows = _collections(session)
     existing = next((r for r in rows if r.get("id") == meta["collection_id"]), None)
     link = _link(session, meta["collection_id"]) if existing is not None else None
-    if link is not None and link["role"] == "owner" and existing.get("shared_group_id") is None:
+    if link is not None and link["role"] == "owner" and cast(Any, existing).get("shared_group_id") is None:
         # Shared by this person's own other device: it already syncs here through device sync.
         raise ShareGroupError("own-share", "you shared this collection from another of your devices")
     if existing is not None and existing.get("shared_group_id") != group_id and link is None:
@@ -758,7 +772,7 @@ def superseded_join(session: Any, group_id: str, keyring_bytes: bytes, *,
     return True
 
 
-def _owner_signed_ahead(record: Mapping[str, Any], state: SyncGroupState, ring: Mapping, *,
+def _owner_signed_ahead(record: Mapping[str, Any], state: SyncGroupState, ring: Mapping[str, Any], *,
                         _kdf_override: tuple[int, int, int] | None = None) -> bool:
     """Whether *ring* is a later epoch of this share, signed by the pinned owner key.
 
@@ -776,7 +790,7 @@ def _owner_signed_ahead(record: Mapping[str, Any], state: SyncGroupState, ring: 
         return False
 
 
-def _authenticates_at_epoch(record: Mapping[str, Any], state: SyncGroupState, ring: Mapping, *,
+def _authenticates_at_epoch(record: Mapping[str, Any], state: SyncGroupState, ring: Mapping[str, Any], *,
                             _kdf_override: tuple[int, int, int] | None = None) -> bool:
     """Whether *ring* (at the trusted epoch) has a valid MAC under ``G`` and the pinned owner's signature."""
     try:
@@ -808,7 +822,7 @@ def restores_over(session: Any, group_id: str, keyring_bytes: bytes, *,
         record, state = _record(session, group_id)
     except ShareGroupError:
         return False
-    owner = record["role"] == "owner" and state.device_id == record["owner"]
+    owner: bool = record["role"] == "owner" and state.device_id == record["owner"]
     try:
         ring = parse_keyring(keyring_bytes)
     except KeyringError:
@@ -863,7 +877,28 @@ def leave_share_group(session: Any, group_id: str) -> None:
     """
     record, _ = _record(session, group_id)
     with session.transaction():
+        if record.get("role") == "owner":
+            restore_unshared_totp(session, record["collection_id"])
+        else:
+            release_share_totp(session, record["collection_id"])
         _forget(session, group_id, record)
+
+
+def release_share_totp(session: Any, collection_id: str, *, count_only: bool = False) -> int:
+    """A member leaves (2FA lock spec section 8, member leave): keys sealed under the collection's share lock
+    are stored again under this device's own lock when the share key is unlocked here, else removed from this
+    device's copies.  Never needs a key, never refused.  Returns how many live codes lose their key."""
+    release = getattr(session, "totp_release_share", None)
+    return int(release([collection_id], count_only=count_only)) if release is not None else 0
+
+
+def restore_unshared_totp(session: Any, collection_id: str, *, check_only: bool = False) -> None:
+    """The owner ends a share (2FA lock spec section 8): keys sealed under the collection's share lock are
+    stored again under the lock that governs them afterwards, in the same save as the stop.  ``TotpLocked``
+    (naming the collection) when a needed key is locked: the caller's transaction then changes nothing."""
+    restore = getattr(session, "totp_restore_unshared", None)
+    if restore is not None:
+        restore([collection_id], check_only=check_only)
 
 
 def _forget(session: Any, group_id: str, record: Mapping[str, Any]) -> None:
@@ -878,7 +913,7 @@ def _forget(session: Any, group_id: str, record: Mapping[str, Any]) -> None:
         _mark_collection(session, record["collection_id"], None)
 
 
-def remove_member(session: Any, group_id: str, device_id: str, *, new_password: str,
+def remove_member(session: Any, group_id: str, device_id: str, *, new_password: str | SecretText,
                   now: int | None = None, _kdf_override: tuple[int, int, int] | None = None) -> bytes:
     """Remove *device_id* from *group_id* (owner only); returns the signed removal notice to write.
 
@@ -938,21 +973,63 @@ def verify_share_notice(session: Any, group_id: str, raw: bytes, folder_keyring:
     return verify_notice(raw, watch, folder_keyring)
 
 
-def apply_share_removal(session: Any, group_id: str, raw: bytes, folder_keyring: bytes) -> int:
-    """The pinned owner removed this device from *group_id*: trash this collection's items, leave the group.
+@dataclass(frozen=True)
+class ShareRemoval:
+    """What ``apply_share_removal`` did: *moved* items went to the trash, or (*kept*) nothing was trashed."""
+
+    moved: int
+    kept: bool
+
+
+def _other_own_devices(session: Any) -> bool:
+    """True when this vault's personal sync group lists another device (a member or an unrevoked LAN peer).
+
+    Such a device may still hold the share; trashing here would sync to it and, in an edit share, on to the
+    owner and every member (owner decisions 2026-11-19, Rule A).  A state that cannot be read counts as True
+    (keeping the items is the safe side).
+    """
+    try:
+        state = load_sync_state(session)
+        if state is None:
+            return False
+        if any(member != state.device_id for member in state.members):
+            return True
+        return any(peer.get("device_id") != state.device_id and peer.get("revoked") is not True
+                   for peer in state.lan_peers)
+    except (BridgeError, ValueError, KeyError, TypeError, AttributeError):
+        return True
+
+
+def apply_share_removal(session: Any, group_id: str, raw: bytes, folder_keyring: bytes) -> ShareRemoval:
+    """The pinned owner removed this device from *group_id*: leave the group, and trash the collection's
+    items unless another of this person's devices may still hold the share.
 
     *raw* must verify as a notice from the owner for this device (``verify_share_notice``; refused
-    on the owner's own device).  Every live item tagged with the shared collection goes to the trash
-    (recoverable), documents last; a tagged document still linked from an item outside the
-    collection stays (the vault refuses to trash it).  Nothing else in the vault is touched
-    (personal items, other collections, the personal sync group).  Returns how many items were
-    moved.  Allowed without Pro.  A trash too full for these items, a full history or any other
-    item error refuses the whole removal with ``ShareGroupError("trash-full" | "history-quota" |
-    "history-error" | "item-error")`` and nothing changes: the user frees space (or fixes the
-    item) and the next run tries again.
+    on the owner's own device).
+
+    Rule A (owner decisions 2026-11-19): when this vault's personal sync group lists another device
+    (``_other_own_devices``), nothing is trashed: the group is forgotten exactly as by
+    ``leave_share_group`` and every item, login and document keeps its collection id.  Returns
+    ``ShareRemoval(0, kept=True)``.  If another own device still holds the share, its share link comes
+    back through personal sync and this device becomes its second device again; trashing here would sync
+    on to that device and, in an edit share, to the owner and every member.
+
+    Otherwise every live typed item (not a document) tagged with the shared collection goes to the
+    trash (recoverable).  Logins and documents are never shared, so the ones in the collection are this
+    device's own: they stay live and only lose that collection id (contract 2026-11-18, C3).  Nothing
+    else in the vault is touched (personal items, other collections, the personal sync group).  Returns
+    ``ShareRemoval(moved, kept=False)``.  Allowed without Pro.  A trash too full for these items, a full
+    history or any other item error refuses the whole removal with ``ShareGroupError("trash-full" |
+    "history-quota" | "history-error" | "item-error")`` and nothing changes: the user frees space (or
+    fixes the item) and the next run tries again.
     """
     verify_share_notice(session, group_id, raw, folder_keyring)
     record, _ = _record(session, group_id)
+    if _other_own_devices(session):
+        with session.transaction():
+            release_share_totp(session, record["collection_id"])
+            _forget(session, group_id, record)
+        return ShareRemoval(0, True)
     collection_id = record["collection_id"]
     from .. import item_service
     from ..history import HistoryError, HistoryQuotaError
@@ -962,15 +1039,29 @@ def apply_share_removal(session: Any, group_id: str, raw: bytes, folder_keyring:
     moved = 0
     try:
         with session.transaction(), item_service.sync_writes():
-            rows = [i for i in _payload(session).get("items", [])
-                    if isinstance(i, dict) and collection_id in (i.get("collection_ids") or ())]
-            rows.sort(key=lambda i: i.get("kind") == "document")  # linking items first, then documents
+            # Before the items leave: the share's current lock is read from its live items.  The trashed copies
+            # then follow the member-leave rule too.
+            release_share_totp(session, collection_id)
+            tagged = [i for i in _payload(session).get("items", [])
+                      if isinstance(i, dict) and collection_id in (i.get("collection_ids") or ())]
+            rows = [i for i in tagged if i.get("kind") != "document"]
             if rows and len(_payload(session).get("trash", [])) + len(rows) > item_service.MAX_ITEMS:
                 raise ShareGroupError("trash-full", "the trash cannot hold this collection's items")
             for row in rows:
-                if row.get("kind") == "document" and _linked_document(session, row["id"]):
-                    continue
                 moved += bool(service.delete_item(row["id"]))
+            # A document or a login is never shared (only its owner's devices hold it): it is never trashed
+            # here, it only leaves the collection.
+            for document in tagged:
+                if document.get("kind") == "document":
+                    document["collection_ids"] = [c for c in document["collection_ids"] if c != collection_id]
+            for entry in _payload(session).get("entries", []):
+                ids = entry.get("collection_ids") if isinstance(entry, dict) else None
+                if isinstance(ids, list) and collection_id in ids:
+                    kept = [c for c in ids if c != collection_id]
+                    if kept:
+                        entry["collection_ids"] = kept
+                    else:
+                        entry.pop("collection_ids")
             _forget(session, group_id, record)
     except HistoryQuotaError as exc:
         raise ShareGroupError("history-quota", str(exc)) from None
@@ -979,20 +1070,11 @@ def apply_share_removal(session: Any, group_id: str, raw: bytes, folder_keyring:
     except (ItemSchemaError, VaultError) as exc:
         # Not the trash limit (checked above): an item the vault refuses to move, reported as it is.
         raise ShareGroupError("item-error", str(exc)) from None
-    return moved
-
-
-def _linked_document(session: Any, document_id: str) -> bool:
-    """Whether a live item still links *document_id* (``payload.document_ids``)."""
-    for item in _payload(session).get("items", []):
-        typed = item.get("payload") if isinstance(item, dict) else None
-        if isinstance(typed, dict) and document_id in (typed.get("document_ids") or ()):
-            return True
-    return False
+    return ShareRemoval(moved, False)
 
 
 __all__ = [
-    "Member", "ProRequired", "ShareGroup", "ShareGroupError", "adopt_keyring", "apply_share_removal",
+    "Member", "ProRequired", "ShareGroup", "ShareGroupError", "ShareRemoval", "adopt_keyring", "apply_share_removal",
     "approve_members", "linked_read_only_collection_ids", "pending_members", "read_only_collection_ids",
     "reconcile_owner_keyring", "share_links",
     "removed_members", "superseded_join",

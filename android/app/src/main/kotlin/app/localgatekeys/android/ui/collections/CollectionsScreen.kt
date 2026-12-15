@@ -71,7 +71,7 @@ fun CollectionsScreen(model: CollectionsModel, onChange: () -> Unit, onBack: () 
     val c = LgkTheme.colors
     val scope = rememberCoroutineScope()
     val state by model.state.collectAsStateWithLifecycle()
-    // Sub-plan 07 Task 5m: collections this phone was removed from since unlock (their items went to Recently deleted).
+    // Sub-plan 07 Task 5m: collections this phone was removed from since unlock (their items went to Recently deleted, or stayed: Rule A).
     val removedShares = share?.sync?.removedShares?.collectAsStateWithLifecycle()?.value ?: emptyMap()
     // The open share sheet: a collection's id, or JOIN for "Join a shared collection".
     var sharing by remember { mutableStateOf<String?>(null) }
@@ -108,6 +108,7 @@ fun CollectionsScreen(model: CollectionsModel, onChange: () -> Unit, onBack: () 
                     if (index > 0) HorizontalDivider(thickness = 0.5.dp, color = c.separator)
                     CollectionRow(
                         row, enabled = !busy, removed = row.id in removedShares && !row.isShared,
+                        kept = removedShares[row.id]?.kind == "share-removed-kept",
                         onRename = { renaming = row }, onDelete = { deleting = row },
                         onShare = share?.let { { model.clearMessage(); sharing = row.id } },
                     )
@@ -194,6 +195,8 @@ private fun CollectionRow(
     row: CollectionsModel.Row,
     enabled: Boolean,
     removed: Boolean,
+    /** The removal kept the items here (Rule A, `share-removed-kept`). */
+    kept: Boolean,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onShare: (() -> Unit)?,
@@ -211,7 +214,7 @@ private fun CollectionRow(
             Text(app.localgatekeys.android.collections.collectionDisplayName(row.name), color = c.text, style = MaterialTheme.typography.bodyLarge)
             if (removed) {
                 Text(
-                    stringResource(R.string.collection_share_removed_badge), color = c.secondaryText, style = MaterialTheme.typography.labelSmall,
+                    stringResource(if (kept) R.string.collection_share_removed_kept_badge else R.string.collection_share_removed_badge), color = c.secondaryText, style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.testTag("collection-removed-badge"),
                 )
             }

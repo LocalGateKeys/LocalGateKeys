@@ -121,6 +121,56 @@ class SystemClipboardSinkRulesTest {
         assertEquals("user text", port.clip?.text)
     }
 
+    /** A new process over the same clipboard and tag store: the earlier one was stopped before its expiry ran. */
+    private fun restarted(store: MemoryStore): Pair<SystemClipboardSink, SecretClipboard> {
+        val s = SystemClipboardSink(port, store)
+        return s to SecretClipboard(s, AppSettings(MemoryStore()), scheduler, clock)
+    }
+
+    @Test fun a_copy_left_by_a_stopped_process_is_cleared_on_the_next_focus() {
+        val store = MemoryStore()
+        SystemClipboardSink(port, store).set("s3cret", true)
+        port.focused = false
+        val (_, next) = restarted(store)
+        next.focusChanged(false)
+        assertEquals("s3cret", port.clip?.text)
+        port.focused = true
+        next.focusChanged(true)
+        assertNull(port.clip); assertEquals(1, port.clears)
+        next.focusChanged(true) // the tag was dropped: no second clear
+        assertEquals(1, port.clears)
+    }
+
+    @Test fun a_copy_left_by_a_stopped_process_is_cleared_at_the_next_lock() {
+        val store = MemoryStore()
+        SystemClipboardSink(port, store).set("s3cret", true)
+        val (_, next) = restarted(store)
+        next.clearIfOwned()
+        assertNull(port.clip); assertEquals(1, port.clears)
+    }
+
+    @Test fun a_leftover_tag_spares_a_later_foreign_copy() {
+        val store = MemoryStore()
+        SystemClipboardSink(port, store).set("s3cret", true)
+        port.focused = false
+        port.foreign("copied in the browser") // unseen by the stopped process
+        port.focused = true
+        val (_, next) = restarted(store)
+        next.focusChanged(true)
+        assertEquals("copied in the browser", port.clip?.text); assertEquals(0, port.clears)
+    }
+
+    @Test fun a_cleared_copy_leaves_no_tag_behind() {
+        val store = MemoryStore()
+        val first = SystemClipboardSink(port, store)
+        first.set("s3cret", true)
+        first.clear()
+        port.put("again", true, "other-tag") // something else with a tag; nothing remembered to match
+        val clearsBefore = port.clears
+        restarted(store).second.focusChanged(true)
+        assertEquals("again", port.clip?.text); assertEquals(clearsBefore, port.clears)
+    }
+
     @Test fun to_string_never_shows_the_copy() {
         sink.set("s3cret-Maple", true)
         assertFalse(sink.toString().contains("s3cret"))

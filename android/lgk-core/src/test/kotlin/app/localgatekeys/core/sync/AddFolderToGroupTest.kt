@@ -29,6 +29,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -150,5 +151,10 @@ class AddFolderToGroupTest {
         assertEquals(removed.groupId, s.groupId)
         assertNotEquals(removed.groupKey(), s.groupKey())
         assertEquals(s.groupKey(), Keyring.accept(Keyring.parse(folder.read(KEYRING_PATH, 1 shl 20)), s.groupKey(), s.identity))
+        // Its rotation note lists the removed peer, never a member of the new key file: it has authority (re-review R6-M1).
+        val held = assertNotNull(RemovalRecords.heldNote(s))
+        assertTrue(s.noteBound)
+        assertEquals(listOf("gone-1"), held.removed)
+        assertTrue(RemovalRecords.noteAuthority(s, held, members = RemovalRecords.ringMembers(s, s.epoch)))
     }
 }

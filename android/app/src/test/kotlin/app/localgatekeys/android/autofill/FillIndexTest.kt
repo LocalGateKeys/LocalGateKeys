@@ -145,6 +145,15 @@ class SaveDecisionTest {
     }
 
     @Test
+    fun a_travel_hidden_login_counts_as_absent() {
+        val s = snapshot(listOf(login("a", "https://accounts.example.com", "me@example.com", "old")))
+        val idx = FillIndex.build(s)
+        val hidden = setOf("a")
+        assertEquals(SaveDecision.New, SaveDecision.decide(s, web, "me@example.com", "new", false, matcher, idx, hidden))
+        assertEquals(SaveDecision.New, SaveDecision.decide(s, web, "me@example.com", "old", false, matcher, idx, hidden))
+    }
+
+    @Test
     fun free_limit_blocks_new_only() {
         val s = snapshot((1..ItemLimit.FREE_ITEMS).map { login("l$it", "https://s$it.example.com", "u") })
         val idx = FillIndex.build(s)

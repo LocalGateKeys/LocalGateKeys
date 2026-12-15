@@ -10,7 +10,7 @@ const card = (key, title, actions) => ({ key, title, state: 'off', state_text: '
 const VIEW = { ok: true, intro: 'Keep this vault in step.', status_line: '', banner: null, skipped: [], available: true, busy: false,
   advice: 'Write this password down. Never reuse an earlier sync password.',
   cards: [card('wifi', 'Wi-Fi sync', [{ id: 'wifi-enable', label: 'Turn on Wi-Fi sync', primary: true }, { id: 'show-qr', label: 'Show pairing code', primary: false }]),
-    card('folder', 'Cloud folder', [{ id: 'create-group', label: 'Create sync group', primary: true }, { id: 'leave', label: 'Leave sync', primary: false }])] };
+    card('folder', 'Cloud folder', [{ id: 'create-group', label: 'Create sync group', primary: true }, { id: 'leave', label: 'Stop syncing this PC', primary: false }])] };
 
 function api(overrides = {}) {
   return fakeApi({ sync_view: vi.fn().mockResolvedValue(VIEW), sync_refresh: vi.fn().mockResolvedValue(VIEW), ...overrides });
@@ -37,6 +37,20 @@ describe('SyncPage', () => {
     await waitFor(() => expect(screen.queryByText("Can't find your PC on this network")).toBeNull());
   });
 
+  it('shows how many items were combined from two devices only when there are some', async () => {
+    const v = { ...VIEW, status_line: '1 conflict copy made since unlock: the same detail was changed on two devices. Look for items marked as conflict copies.',
+      merged_text: 'Changes from two devices were combined in 3 items since you unlocked.' };
+    api({ sync_view: vi.fn().mockResolvedValue(v), sync_refresh: vi.fn().mockResolvedValue(v) });
+    const { unmount } = render(SyncPage, { onclose: vi.fn() });
+    expect(await screen.findByText('Changes from two devices were combined in 3 items since you unlocked.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('the same detail was changed on two devices');
+    unmount();
+    api();
+    render(SyncPage, { onclose: vi.fn() });
+    expect(await screen.findByText('Keep this vault in step.')).toBeInTheDocument();
+    expect(screen.queryByTestId('sync-merged')).toBeNull();
+  });
+
   it('shows the This device line only when there is one', async () => {
     const v = { ...VIEW, own_id: 'This device: Desk PC · Device 1a2b3c4d' };
     api({ sync_view: vi.fn().mockResolvedValue(v), sync_refresh: vi.fn().mockResolvedValue(v) });
@@ -61,26 +75,113 @@ describe('SyncPage', () => {
     await waitFor(() => expect(screen.queryByLabelText('Sync password')).not.toBeInTheDocument());
   });
 
-  it('I lost a device: removes the picked device with a new password, then shows the checklist', async () => {
-    const joined = { ...VIEW, cards: [VIEW.cards[0], card('folder', 'Cloud folder', [{ id: 'lost-device', label: 'I lost a device…', primary: false }])] };
-    const a = api({
+  // Remove a device: one Remove… per device, then "Do you still have it?" (spec 2026-11-26, section A).
+  const member = (id, name) => ({ id, name, detail: '', is_self: false, removable: true });
+  const joinedView = () => ({ ...VIEW, cards: [VIEW.cards[0], {
+    ...card('folder', 'Cloud folder', [{ id: 'remove-device', label: 'Remove a device…', primary: false }, { id: 'leave', label: 'Stop syncing this PC', primary: false }]),
+    members: [{ id: 'me', name: 'This PC', detail: 'This PC', is_self: true, removable: false }, member('d2', 'Laptop')] }] });
+  function removeApi(extra = {}) {
+    const joined = joinedView();
+    return api({
       sync_view: vi.fn().mockResolvedValue(joined), sync_refresh: vi.fn().mockResolvedValue(joined),
-      sync_remove_info: vi.fn().mockResolvedValue({ ok: true, needs_password: true, devices: [{ id: 'd2', name: 'Laptop', detail: '' }] }),
+      sync_remove_info: vi.fn().mockResolvedValue({ ok: true, lost_needs_password: true, devices: [{ id: 'd2', name: 'Laptop', detail: '' }] }),
       sync_password_check: vi.fn().mockResolvedValue({ ok: true, label: 'Strong', message: 'Good.' }),
-      sync_lost_device: vi.fn().mockResolvedValue({ ...joined, message: 'Laptop was removed.', checklist: ['Change passwords.', 'Sign it out.'] }),
+      ...extra,
     });
+  }
+  async function openRemove() {
+    const row = await screen.findByRole('group', { name: 'Laptop' });
+    await fireEvent.click(within(row).getByRole('button', { name: 'Remove…' }));
+    return screen.findByRole('dialog', { name: 'Do you still have Laptop?' });
+  }
+
+  it('remove asks still-have first', async () => {
+    removeApi();
     render(SyncPage, { onclose: vi.fn() });
-    await fireEvent.click(await screen.findByRole('button', { name: 'I lost a device…' }));
-    expect(await screen.findByText(/Pick the lost device/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByLabelText(/Laptop/));
-    await fireEvent.input(screen.getByLabelText('Sync password'), { target: { value: 'violet-orbit-cactus-91' } });
-    await fireEvent.input(screen.getByLabelText('Enter it again'), { target: { value: 'violet-orbit-cactus-91' } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(a.sync_lost_device).toHaveBeenCalledWith('folder', 'd2', 'violet-orbit-cactus-91', 'violet-orbit-cactus-91'));
+    const ask = await openRemove();
+    expect(within(ask).getByRole('button', { name: 'Yes, I still have it' })).toBeInTheDocument();
+    expect(within(ask).getByRole('button', { name: "No, it's lost or stolen" })).toBeInTheDocument();
+    expect(within(ask).queryByLabelText('Sync password')).toBeNull();
+    // This PC has no Remove… button.
+    expect(within(screen.getByRole('group', { name: 'This PC' })).queryByRole('button')).toBeNull();
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Do you still have Laptop?' })).toBeNull());
+  });
+
+  it('yes path shows no password field and calls sync_remove_device with lost=false', async () => {
+    const a = removeApi({ sync_remove_device: vi.fn().mockResolvedValue({ ...joinedView(), message: 'Laptop was removed. Your other devices update on their own.' }) });
+    const seen = [];
+    window.addEventListener('lgk', (e) => { if (e.detail.name === 'toast') seen.push(e.detail.detail); });
+    render(SyncPage, { onclose: vi.fn() });
+    const ask = await openRemove();
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Yes, I still have it' }));
+    const plain = await screen.findByRole('dialog', { name: 'Remove Laptop from sync?' });
+    expect(within(plain).getByText(/Your sync password stays the same/)).toBeInTheDocument();
+    expect(within(plain).getByText(/Lost or stolen\? Choose that instead/)).toBeInTheDocument();
+    expect(within(plain).queryByLabelText('Sync password')).toBeNull();
+    await fireEvent.click(within(plain).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(a.sync_remove_device).toHaveBeenCalledWith('folder', 'd2', false));
+    await waitFor(() => expect(seen.some((d) => d.title === 'Laptop was removed. Your other devices update on their own.')).toBe(true));
+    expect(screen.queryByRole('dialog', { name: 'What to do now' })).toBeNull();
+  });
+
+  it('lost path shows two password fields and the checklist', async () => {
+    const a = removeApi({ sync_remove_device: vi.fn().mockResolvedValue({ ...joinedView(), message: 'Laptop was removed from sync.', checklist: ['Change passwords.', 'Sign it out.'] }) });
+    render(SyncPage, { onclose: vi.fn() });
+    const ask = await openRemove();
+    await fireEvent.click(within(ask).getByRole('button', { name: "No, it's lost or stolen" }));
+    const lost = await screen.findByRole('dialog', { name: 'I lost a device' });
+    await fireEvent.input(within(lost).getByLabelText('Sync password'), { target: { value: 'violet-orbit-cactus-91' } });
+    await fireEvent.input(within(lost).getByLabelText('Enter it again'), { target: { value: 'violet-orbit-cactus-91' } });
+    expect(within(lost).getAllByText(/Remove Laptop from sync\?/)).toHaveLength(1);
+    await fireEvent.click(within(lost).getByRole('button', { name: 'Remove and change password' }));
+    await waitFor(() => expect(a.sync_remove_device).toHaveBeenCalledWith('folder', 'd2', true, 'violet-orbit-cactus-91', 'violet-orbit-cactus-91'));
     const sheet = await screen.findByRole('dialog', { name: 'What to do now' });
     expect(within(sheet).getByText('Change passwords.')).toBeInTheDocument();
     await fireEvent.click(within(sheet).getByRole('button', { name: 'OK' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'What to do now' })).toBeNull());
+  });
+
+  it('Wi-Fi-only group: no password sentence, no cloud-folder hint, and lost removes without a password', async () => {
+    const a = removeApi({
+      sync_remove_info: vi.fn().mockResolvedValue({ ok: true, lost_needs_password: false, devices: [{ id: 'd2', name: 'Laptop', detail: '' }] }),
+      sync_remove_device: vi.fn().mockResolvedValue({ ...joinedView(), message: 'Laptop was removed.', checklist: ['Change passwords.'] }),
+    });
+    render(SyncPage, { onclose: vi.fn() });
+    let ask = await openRemove();
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Yes, I still have it' }));
+    let plain = await screen.findByRole('dialog', { name: 'Remove Laptop from sync?' });
+    expect(within(plain).getByText('Laptop stops syncing with your devices. It keeps what it already has.')).toBeInTheDocument();
+    expect(within(plain).queryByText(/sync password/)).toBeNull();
+    expect(within(plain).queryByText(/cloud folder/)).toBeNull();
+    await fireEvent.click(within(plain).getByRole('button', { name: 'Cancel' }));
+    ask = await openRemove();
+    await fireEvent.click(within(ask).getByRole('button', { name: "No, it's lost or stolen" }));
+    plain = await screen.findByRole('dialog', { name: 'Remove Laptop from sync?' });
+    expect(within(plain).queryByLabelText('Sync password')).toBeNull();
+    expect(within(plain).queryByText(/sync password/)).toBeNull();
+    await fireEvent.click(within(plain).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(a.sync_remove_device).toHaveBeenCalledWith('folder', 'd2', true));
+    expect(await screen.findByRole('dialog', { name: 'What to do now' })).toBeInTheDocument();
+  });
+
+  it('says so when the device is no longer in the group', async () => {
+    removeApi({ sync_remove_info: vi.fn().mockResolvedValue({ ok: true, lost_needs_password: true, devices: [] }) });
+    const seen = [];
+    window.addEventListener('lgk', (e) => { if (e.detail.name === 'toast') seen.push(e.detail.detail); });
+    render(SyncPage, { onclose: vi.fn() });
+    const row = await screen.findByRole('group', { name: 'Laptop' });
+    await fireEvent.click(within(row).getByRole('button', { name: 'Remove…' }));
+    await waitFor(() => expect(seen.some((d) => d.title === 'That device is no longer in this sync group.')).toBe(true));
+    expect(screen.queryByRole('dialog', { name: 'Do you still have Laptop?' })).toBeNull();
+  });
+
+  it('no separate lost button', async () => {
+    removeApi();
+    render(SyncPage, { onclose: vi.fn() });
+    await screen.findByRole('group', { name: 'Laptop' });
+    expect(screen.queryByRole('button', { name: 'I lost a device…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove a device…' })).toBeNull(); // one Remove… per device instead
   });
 
   it('on the free plan shows the Pro card instead of the setup cards', async () => {
@@ -90,7 +191,7 @@ describe('SyncPage', () => {
     render(SyncPage, { onclose: vi.fn(), onlicence });
     expect(await screen.findByText('Device sync is part of LocalGateKeys Pro.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create sync group' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Enter licence' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Enter license' }));
     expect(onlicence).toHaveBeenCalled();
   });
 
@@ -112,6 +213,24 @@ describe('SyncPage', () => {
     expect(await screen.findByText('Code: 123-456')).toBeInTheDocument();
     await fireEvent.click(within(screen.getByRole('dialog', { name: 'Pair a device' })).getByRole('button', { name: 'Close' }));
     expect(a.sync_qr_close).toHaveBeenCalledWith('o1');
+  });
+
+  it('a poll reply that arrives after Close does not bring the pairing dialog back', async () => {
+    let answer;
+    const poll = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    api({
+      sync_qr_show: vi.fn().mockResolvedValue({ ok: true, offer_id: 'o1', code: '123-456', image: 'data:image/png;base64,AA', countdown: '2:00' }),
+      sync_qr_poll: poll,
+      sync_qr_close: vi.fn().mockResolvedValue({ ok: true }),
+    });
+    render(SyncPage, { onclose: vi.fn() });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Show pairing code' }));
+    await screen.findByText('Code: 123-456');
+    await waitFor(() => expect(poll).toHaveBeenCalledWith('o1'), { timeout: 3000 });
+    await fireEvent.click(within(screen.getByRole('dialog', { name: 'Pair a device' })).getByRole('button', { name: 'Close' }));
+    answer({ ok: true, state: 'waiting', countdown: '1:58' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('dialog', { name: 'Pair a device' })).not.toBeInTheDocument();
   });
 
   it('asks Accept or Decline with the verification code before a scanned device joins', async () => {
@@ -175,7 +294,7 @@ describe('SyncPage', () => {
   it('shows a refused leave as an error-free cancel', async () => {
     const a = api({ sync_leave: vi.fn().mockResolvedValue({ ok: false, error: { code: 'cancelled', message: 'Cancelled.' } }) });
     render(SyncPage, { onclose: vi.fn() });
-    await fireEvent.click(await screen.findByRole('button', { name: 'Leave sync' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Stop syncing this PC' }));
     expect(a.sync_leave).toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -340,5 +459,48 @@ describe('SyncPage unmount', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(a.sync_dismiss_peer_rollback).toHaveBeenCalledWith('peer-1'));
     await waitFor(() => expect(screen.queryByText('Phone is now using an older copy of its vault.')).toBeNull());
+  });
+});
+
+// Device names (2026-11-27): this PC's own name, and a nickname for another device kept on this PC only.
+describe('SyncPage device names', () => {
+  const peer = { id: 'd2', name: 'Windows PC', detail: '', is_self: false, removable: true, renamable: true, nickname: '' };
+  const named = (members, deviceName = { value: '', default: 'ILIAS-PC' }) => ({ ...VIEW, device_name: deviceName,
+    cards: [VIEW.cards[0], { ...card('folder', 'Cloud folder', [{ id: 'remove-device', label: 'Remove a device…', primary: false }]),
+      members: [{ id: 'me', name: 'Study PC', detail: 'This PC', is_self: true, removable: false, renamable: false, nickname: '' }, ...members] }] });
+
+  it('renames another device on this PC only and can clear the nickname', async () => {
+    const v = named([peer]);
+    const after = named([{ ...peer, name: 'Work laptop', nickname: 'Work laptop' }]);
+    const a = api({ sync_view: vi.fn().mockResolvedValue(v), sync_refresh: vi.fn().mockResolvedValue(v),
+      sync_rename_device: vi.fn().mockResolvedValueOnce({ ...after, message: 'Name saved. Only this PC shows it.' })
+        .mockResolvedValueOnce({ ...v, message: 'The device shows its own name again.' }) });
+    render(SyncPage, { onclose: vi.fn() });
+    const row = await screen.findByRole('group', { name: 'Windows PC' });
+    expect(within(row).queryByRole('button', { name: 'Rename' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Study PC' })).queryByRole('button', { name: 'Rename' })).toBeNull();
+    await fireEvent.click(within(row).getByRole('button', { name: 'Rename' }));
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: ' Work laptop ' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(a.sync_rename_device).toHaveBeenCalledWith('d2', 'Work laptop'));
+    const renamed = await screen.findByRole('group', { name: 'Work laptop' });
+    await fireEvent.click(within(renamed).getByRole('button', { name: 'Rename' }));
+    await fireEvent.click(screen.getByRole('button', { name: "Use the device's own name" }));
+    await waitFor(() => expect(a.sync_rename_device).toHaveBeenLastCalledWith('d2', ''));
+  });
+
+  it("sets this PC's name from the Sync screen", async () => {
+    const v = named([peer]);
+    const a = api({ sync_view: vi.fn().mockResolvedValue(v), sync_refresh: vi.fn().mockResolvedValue(v),
+      sync_set_device_name: vi.fn().mockResolvedValue({ ...named([peer], { value: 'Study PC', default: 'ILIAS-PC' }), message: 'Saved' }) });
+    render(SyncPage, { onclose: vi.fn() });
+    expect(await screen.findByText("This PC's name: ILIAS-PC")).toBeInTheDocument();
+    const own = screen.getByText("This PC's name: ILIAS-PC").closest('.member');
+    await fireEvent.click(within(own).getByRole('button', { name: 'Rename' }));
+    expect(screen.getByLabelText('Name')).toHaveAttribute('placeholder', 'ILIAS-PC');
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Study PC' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(a.sync_set_device_name).toHaveBeenCalledWith('Study PC'));
+    expect(await screen.findByText("This PC's name: Study PC")).toBeInTheDocument();
   });
 });

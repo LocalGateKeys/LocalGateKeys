@@ -31,6 +31,14 @@ data class SwitchReport(
     val notCarried: List<NotCarried>,
     /** Rows the file could not provide (listed by their messages in the review's notes). */
     val unreadableRows: Int,
+    /** Logins with different passwords kept as one, and the other passwords saved in their history (spec 2026-11-21 rule 9). */
+    val keptOne: Int = 0,
+    val savedInHistory: Int = 0,
+    /**
+     * Rows brought over whose new items wait for Pro (contract 2026-12-01 L9): counted in [written] and [added] like every
+     * other row, never in [notCarried].
+     */
+    val waiting: Int = 0,
 ) {
     data class KindCount(val kind: String, val count: Int)
 
@@ -52,7 +60,7 @@ data class SwitchReport(
     val skipped: Int get() = notCarried.size + unreadableRows
 
     override fun toString(): String =
-        "SwitchReport(total=$total, written=$written, added=$added, updated=$updated, kinds=$kinds, skipped=$skipped)"
+        "SwitchReport(total=$total, written=$written, added=$added, updated=$updated, kinds=$kinds, skipped=$skipped, waiting=$waiting)"
 
     /** "Imported 6 of 7." or "Imported 6 of 7, 1 skipped (already in the vault: 1)." (Windows `toast_text`). */
     fun summary(t: Txt): String {
@@ -64,11 +72,24 @@ data class SwitchReport(
         return t.s(R.string.import_report_toast_skipped, written, total, skipped, why.ifEmpty { reasonText(SkipReason.UNREADABLE, t) })
     }
 
+    /** "2 logins: kept the password you chose, 3 other passwords saved in history"; null when no login was kept as one. */
+    fun conflictLine(t: Txt): String? {
+        if (keptOne <= 0) return null
+        return t.plural(R.plurals.import_report_conflicts_kept, keptOne, keptOne) + ", " +
+            t.plural(R.plurals.import_report_conflicts_saved, savedInHistory, savedInHistory)
+    }
+
+    /** "23 items arrived and wait for Pro."; null when none wait. */
+    fun waitingLine(t: Txt): String? = if (waiting <= 0) null else t.plural(R.plurals.switch_report_waiting, waiting, waiting)
+
     companion object {
         /** The stored kind of an import row (Windows `_ROW_KIND`: a login is `web`). */
         fun kindOf(k: ImportDraft.Kind): String = if (k == ImportDraft.Kind.LOGIN) "web" else k.raw
 
-        /** Taken = written (Windows `RowFacts.taken`): not skipped and not held back by the free plan. */
+        /**
+         * Taken = written (Windows `RowFacts.taken`): not skipped and not held back. A row that waits for Pro IS written
+         * (contract 2026-12-01: it is brought over; only a hold-back without a waiting list is not).
+         */
         fun taken(r: ImportRow): Boolean = r.decision != ImportDecision.SKIP && !r.limited
 
         fun reason(r: ImportRow): SkipReason = when {
@@ -105,7 +126,12 @@ data class SwitchReport(
          * record, read back from that commit). New ids are counted by their committed `kind`.
          */
         fun build(rows: List<ImportRow>, before: Map<String, Map<String, JsonValue>>, after: Map<String, Map<String, JsonValue>>): SwitchReport {
+            // A row whose password went into another row's login ("Keep this one") was brought over with it: written
+            // when that row was, never counted as an update of its own.
+            val byId = rows.associateBy { it.id }
+            fun taken(r: ImportRow): Boolean = r.mergedInto?.let { byId[it]?.let(::taken) ?: false } ?: Companion.taken(r)
             val facts = rows.filter { it.base != ImportRowStatus.SKIPPED_SOURCE }
+            val merged = facts.count { it.mergedInto != null && taken(it) }
             // Windows `skipped_rows`: source rows the file could not give. That is a row the review dropped (it has a row
             // number) or a reader message that ends in "skipped." ("Item 7: in the Bitwarden trash; skipped."); other
             // reader messages are notes about the file ("Bitwarden does not export passkeys ..."), listed in the notes only.
@@ -130,13 +156,14 @@ data class SwitchReport(
                 total = facts.size + unreadable,
                 written = written,
                 added = added,
-                updated = maxOf(0, written - added),
+                updated = maxOf(0, written - merged - added),
                 kinds = kinds,
                 passkeys = Passkeys(passkeyRows.size, passkeysIn + passkeysUpdated, maxOf(0, passkeyRows.size - passkeysIn - passkeysUpdated)),
                 fieldsKept = taken.sumOf { it.draft.customFields.size },
                 duplicates = facts.count { it.base == ImportRowStatus.DUPLICATE },
                 notCarried = facts.filterNot(::taken).map { NotCarried(it.sourceRow, it.title.ifEmpty { it.origin }, reason(it)) },
                 unreadableRows = unreadable,
+                waiting = taken.count { it.waiting && it.mergedInto == null },
             )
         }
     }

@@ -18,21 +18,22 @@ class SyncWording(private val t: Txt) {
     /** Shown under the verification code while the inviting device waits for its user's Accept. */
     val verificationCodeHint: String get() = t.s(R.string.sync_verification_code_hint)
 
-    /** The iPhone's texts with "this phone"; the iPhone-only Local Network privacy case does not exist on Android. */
+    /**
+     * Audit H7: plain steps (same Wi-Fi, a new code, Allow when Windows asks) instead of addresses, ipconfig and
+     * firewall settings. This departs from the iPhone's wording on purpose; the address is still on the Sync screen.
+     */
     fun enrollFailureText(e: EnrollConnectException): String {
-        val at = hostPort(e.endpoint)
         when (e.failure) {
-            LanFailure.CLOSED_BY_PEER -> return t.s(R.string.sync_enroll_closed, at)
+            LanFailure.CLOSED_BY_PEER -> return t.s(R.string.sync_enroll_closed)
             LanFailure.CANCELLED -> return t.s(R.string.sync_enroll_cancelled)
             else -> {}
         }
-        val subnet = e.offSubnet
-        if (subnet != null) return t.s(R.string.sync_enroll_off_subnet, e.endpoint.host, subnet)
+        if (e.offSubnet != null) return t.s(R.string.sync_enroll_off_subnet)
         return when (e.failure) {
-            LanFailure.REFUSED -> t.s(R.string.sync_enroll_refused, at)
-            LanFailure.UNREACHABLE -> t.s(R.string.sync_enroll_unreachable, at)
-            LanFailure.TIMED_OUT -> t.s(R.string.sync_enroll_timed_out, at)
-            else -> t.s(R.string.sync_enroll_other, at)
+            LanFailure.REFUSED -> t.s(R.string.sync_enroll_refused)
+            LanFailure.UNREACHABLE -> t.s(R.string.sync_enroll_unreachable)
+            LanFailure.TIMED_OUT -> t.s(R.string.sync_enroll_timed_out)
+            else -> t.s(R.string.sync_enroll_other)
         }
     }
 
@@ -96,7 +97,7 @@ class SyncWording(private val t: Txt) {
         var h = if (detail.isEmpty()) "" else head(detail)
         if (k == "bad-peer-record") h = trimSpaces(detail.substringBefore(':'))
         if (k == "device-mismatch" && !h.endsWith(DEVICE_SUFFIX)) k = "bad-peer-data"
-        if (k in DEVICE_KINDS) {
+        if (k in DEVICE_KINDS || k in REMOVAL_DEVICE_KINDS) {
             if (h.isEmpty()) return t.s(R.string.sync_another_device)
             // Code-point comparison (Kotlin String equality already is; device ids and names come from peers).
             if (ownID != null && h == ownID) return t.s(R.string.sync_subject_this_device)
@@ -114,9 +115,11 @@ class SyncWording(private val t: Txt) {
         val detail = issue.detail
         val kind = effectiveKind(kind = issue.kind, detail = detail)
         if (kind == REMOVAL_NOTICE_KIND) return t.s(R.string.sync_removal_notice_verified)
+        // Removal v2: a signed record names this device; sync stops, nothing is erased.
+        if (kind == REMOVED_BY_DEVICE_KIND) return t.s(R.string.sync_removed_by_device)
         if (kind == "rejoin-required" && detail == "install-mismatch") return t.s(R.string.sync_issue_install_mismatch)
         if (kind == "member-dropped" && ownID != null && detail == ownID) return t.s(R.string.sync_issue_self_dropped)
-        var template: Int = (if (kind == "epoch-behind" && folder) R.string.sync_issue_epoch_behind_folder else ISSUE_COPY[kind])
+        var template: Int = (if (kind == "epoch-behind" && folder) R.string.sync_issue_epoch_behind_folder else ISSUE_COPY[kind] ?: REMOVAL_COPY[kind])
             ?: return t.s(R.string.sync_sync_reported_aproblem_details)
         val subject = subject(kind, detail, names, ownID)
         if (kind == "device-mismatch" && !head(detail).endsWith(DEVICE_SUFFIX)) template = R.string.sync_sent_data_signed_for_a
@@ -139,7 +142,7 @@ class SyncWording(private val t: Txt) {
             out.add(IssueView(kind, severity(kind), text, kind in RESET_KINDS, if (kind == "peer-vault-rollback") issue.detail else ""))
         }
         fun rank(v: IssueView): Int =
-            if (v.kind == REMOVAL_NOTICE_KIND) -1 else PRIORITY.indexOf(v.kind).let { if (it < 0) PRIORITY.size else it }
+            if (v.kind == REMOVAL_NOTICE_KIND || v.kind == REMOVED_BY_DEVICE_KIND) -1 else RANKED.indexOf(v.kind).let { if (it < 0) RANKED.size else it }
         return out.sortedWith(compareBy<IssueView>({ it.severity.ordinal }, { rank(it) }))
     }
 
@@ -161,6 +164,8 @@ class SyncWording(private val t: Txt) {
     fun shareCopy(issue: SyncIssue): String? = when (issue.kind) {
         "superseded" -> t.s(R.string.collection_share_superseded)
         "share-removed" -> t.s(R.string.collection_share_removed_from_share)
+        // Rule A: another of this person's devices may still be in the share, so the items stayed here.
+        "share-removed-kept" -> t.s(R.string.collection_share_removed_kept)
         "keyring-merged" -> t.s(R.string.collection_share_keyring_merged)
         "awaiting-approval" -> t.s(R.string.collection_share_awaiting_approval)
         // The owner replaced another share's keyring in this folder (final review A1): a warning, so two owners writing
@@ -199,11 +204,12 @@ class SyncWording(private val t: Txt) {
 
     /**
      * The confirmation before a folder is added to a group a Wi-Fi device was removed from (audit M9; desktop
-     * `lan_removed_folder_text`): the folder gets a new key, so the paired devices in [peers] pair again or join it.
+     * `lan_removed_folder_text`): the folder gets a new key; the paired devices in [peers] take it over Wi-Fi.
      */
     fun newKeyFolderText(peers: List<String>): String {
         var text = t.s(R.string.sync_wifi_device_removed_new_key)
-        if (peers.isNotEmpty()) text += t.s(R.string.sync_lan_peers_cannot_rekey_device, peers.joinToString(", "))
+        // Devices paired by QR code take the new key over Wi-Fi (removal v2): no re-pair needed.
+        if (peers.isNotEmpty()) text += "\n\n" + t.s(R.string.sync_qr_peers_get_new_key)
         return text + "\n\n" + t.s(R.string.common_continue_question)
     }
 
@@ -211,6 +217,7 @@ class SyncWording(private val t: Txt) {
     fun errorText(reason: String): String {
         ERROR_COPY[reason]?.let { return t.s(it) }
         PHONE_ERROR_COPY[reason]?.let { return t.s(it) }
+        REMOVAL_ERROR_COPY[reason]?.let { return t.s(it) }
         if (ISSUE_COPY.containsKey(reason)) return text(SyncIssue(reason))
         return t.s(R.string.sync_sync_could_not_finish_that)
     }
@@ -232,8 +239,6 @@ class SyncWording(private val t: Txt) {
         @StringRes val LEAVE_TEXT = R.string.sync_leave_text
         @StringRes val LEAVE_WIFI_TEXT = R.string.sync_leave_wifi_text
 
-        /** Second confirmation of Leave (the desktop asks once; the phone asks twice like Reset). */
-        @StringRes val LEAVE_TEXT_2 = R.string.sync_leave_text_2
         @StringRes val RESET_TEXT_1 = R.string.sync_reset_text_1
         @StringRes val RESET_TEXT_2 = R.string.sync_reset_text_2
         @StringRes val VERIFICATION_CODE_HINT = R.string.sync_verification_code_hint
@@ -324,6 +329,7 @@ class SyncWording(private val t: Txt) {
         "no-group-paired" to R.string.sync_no_sync_group_paired,
         "different-group" to R.string.sync_this_vault_already_syncs_with,
         "keyring-changed" to R.string.sync_another_device_changed_the_sync,
+        "stale-trust" to R.string.sync_another_device_changed_the_group,
         "folder-error" to R.string.sync_the_folder_could_not_be,
         "folder-missing" to R.string.sync_that_folder_does_not_exist,
         "too-many-members" to R.string.sync_this_sync_group_already_has,
@@ -416,11 +422,61 @@ class SyncWording(private val t: Txt) {
          * it is removed from sync" is off (on, the app erases instead).
          */
         const val REMOVAL_NOTICE_KIND = "removal-notice"
+        /** Removal v2: a kept signed record names this device (`removed-by-device`); never erases (spec 2026-11-26). */
+        const val REMOVED_BY_DEVICE_KIND = "removed-by-device"
+
+        /**
+         * Removal fix wave (2026-11-26, desktop `sync_view.py` `ISSUE_COPY`, the Windows catalog texts with "this phone"):
+         * kinds the iPhone's tables do not have yet, kept apart from the shared tables ([ISSUE_COPY], [DEVICE_KINDS],
+         * [ERROR_KINDS], [NOTICE_KINDS], [PRIORITY]) that the copy test compares with the iPhone's verbatim, as
+         * [REMOVED_BY_DEVICE_KIND] is. Two devices removed each other (both out); a record not kept (over quota); a record
+         * naming this device refused (its signer was removed); a known record a rotation note overrode (the device it
+         * named is back); a record naming another current member refused (once per signer); unreadable record files in
+         * the folder; a view of the same epoch under another key.
+         */
+        val REMOVAL_COPY: Map<String, Int> = mapOf(
+            "removal-conflict" to R.string.sync_removal_conflict,
+            "removal-records-full" to R.string.sync_removal_records_full,
+            "removal-refused" to R.string.sync_removal_refused,
+            "removal-voided" to R.string.sync_removal_voided,
+            "removal-refused-member" to R.string.sync_removal_refused_member,
+            "removal-refused-note" to R.string.sync_removal_refused_note,
+            "removal-note-dropped" to R.string.sync_removal_note_dropped,
+            "removal-records-unreadable" to R.string.sync_removal_records_unreadable,
+            "key-mismatch" to R.string.sync_key_mismatch,
+        )
+
+        /** [REMOVAL_COPY] kinds whose detail starts with a device id (desktop `_DEVICE_KINDS`). */
+        val REMOVAL_DEVICE_KINDS: Set<String> =
+            setOf(
+                "removal-records-full", "removal-refused", "removal-voided", "removal-refused-member", "removal-refused-note",
+                "removal-note-dropped", "key-mismatch",
+            )
+
+        /** The refused removal action (desktop `ERROR_COPY` `removal-records-full`, `sync.thisPcCannotRemoveMore`). */
+        val REMOVAL_ERROR_COPY: Map<String, Int> = mapOf("removal-records-full" to R.string.sync_error_removal_records_full)
+
+        /**
+         * The banner order: [PRIORITY] with the [REMOVAL_COPY] kinds where the desktop's `_PRIORITY` has them
+         * (`key-mismatch` after `epoch-behind`; the removal reports after `history-quota` in the desktop order).
+         */
+        val RANKED: List<String> = PRIORITY.flatMap {
+            when (it) {
+                "epoch-behind" -> listOf(it, "key-mismatch")
+                "history-quota" -> listOf(
+                    it, "removal-conflict", "removal-refused", "removal-voided", "removal-note-dropped", "removal-refused-member",
+                    "removal-refused-note", "removal-records-full",
+                )
+                else -> listOf(it)
+            }
+        }
 
         fun severity(kind: String): Severity = when (kind) {
-            REMOVAL_NOTICE_KIND -> Severity.ERROR
+            REMOVAL_NOTICE_KIND, REMOVED_BY_DEVICE_KIND -> Severity.ERROR
             in ERROR_KINDS -> Severity.ERROR
+            "key-mismatch" -> Severity.ERROR
             in NOTICE_KINDS -> Severity.NOTICE
+            "removal-records-unreadable" -> Severity.NOTICE
             else -> Severity.WARNING
         }
 
@@ -470,4 +526,8 @@ class SyncStatus(private val t: Txt) {
 
     fun conflictText(count: Int): String? =
         if (count <= 0) null else t.plural(R.plurals.sync_status_conflict_copies, count, count)
+
+    /** Field merge (contract 2026-12-01 F9): items whose edits on two devices were combined since unlock. */
+    fun mergedText(count: Int): String? =
+        if (count <= 0) null else t.plural(R.plurals.sync_status_merged_changes, count, count)
 }

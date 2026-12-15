@@ -1,0 +1,2635 @@
+{
+  "arrivals": [
+    {
+      "costs": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "expect": [
+        "usable",
+        "usable",
+        "locked",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "two free places",
+      "usable": 5
+    },
+    {
+      "costs": [
+        2,
+        1,
+        1
+      ],
+      "expect": [
+        "locked",
+        "usable",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "greedy fit",
+      "usable": 6
+    },
+    {
+      "costs": [
+        1
+      ],
+      "expect": [
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "over the limit",
+      "usable": 9
+    },
+    {
+      "costs": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "expect": [
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "fresh vault",
+      "usable": 0
+    },
+    {
+      "costs": [
+        0,
+        1
+      ],
+      "expect": [
+        "usable",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "replace costs nothing",
+      "usable": 7
+    },
+    {
+      "costs": [
+        1,
+        2
+      ],
+      "expect": [
+        "usable",
+        "usable"
+      ],
+      "is_pro": true,
+      "name": "pro",
+      "usable": 7
+    },
+    {
+      "costs": [],
+      "expect": [],
+      "is_pro": false,
+      "name": "empty import",
+      "usable": 3
+    },
+    {
+      "costs": [
+        7
+      ],
+      "expect": [
+        "usable"
+      ],
+      "is_pro": false,
+      "name": "one row exactly fills the plan",
+      "usable": 0
+    },
+    {
+      "costs": [
+        8
+      ],
+      "expect": [
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "one row bigger than the plan waits whole",
+      "usable": 0
+    },
+    {
+      "costs": [
+        1,
+        0,
+        2,
+        0
+      ],
+      "expect": [
+        "locked",
+        "usable",
+        "locked",
+        "usable"
+      ],
+      "is_pro": false,
+      "name": "full: everything waits except cost-0 rows",
+      "usable": 7
+    },
+    {
+      "costs": [
+        0,
+        0
+      ],
+      "expect": [
+        "usable",
+        "usable"
+      ],
+      "is_pro": false,
+      "name": "over the limit: cost-0 rows still fit",
+      "usable": 12
+    },
+    {
+      "costs": [
+        2,
+        2,
+        1,
+        1
+      ],
+      "expect": [
+        "usable",
+        "locked",
+        "usable",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "greedy does not stop at the first miss",
+      "usable": 4
+    },
+    {
+      "costs": [
+        2,
+        2
+      ],
+      "expect": [
+        "locked",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "a card and its note wait together",
+      "usable": 6
+    },
+    {
+      "costs": [
+        6,
+        2,
+        1
+      ],
+      "expect": [
+        "usable",
+        "locked",
+        "usable"
+      ],
+      "is_pro": false,
+      "name": "big row first, small rows fill the rest",
+      "usable": 0
+    },
+    {
+      "costs": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "expect": [
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "usable",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "large free import",
+      "usable": 0
+    },
+    {
+      "costs": [
+        1,
+        1,
+        1
+      ],
+      "expect": [
+        "usable",
+        "locked",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "phone restore into a vault with one free place",
+      "usable": 6
+    },
+    {
+      "costs": [
+        5,
+        1,
+        0
+      ],
+      "expect": [
+        "usable",
+        "usable",
+        "usable"
+      ],
+      "is_pro": true,
+      "name": "pro over the limit",
+      "usable": 17
+    },
+    {
+      "costs": [],
+      "expect": [],
+      "is_pro": true,
+      "name": "pro, empty import",
+      "usable": 0
+    },
+    {
+      "costs": [
+        1,
+        0,
+        1
+      ],
+      "expect": [
+        "locked",
+        "usable",
+        "locked"
+      ],
+      "is_pro": false,
+      "name": "usable far over the limit gives no place",
+      "usable": 70
+    }
+  ],
+  "cases": [
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7"
+      ],
+      "locked": [],
+      "may_add": {
+        "0": true,
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {
+        "u1": true
+      },
+      "name": "free, full, nothing waiting",
+      "offset": 0,
+      "usable": 7
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "w1",
+        "w2",
+        "w3"
+      ],
+      "locked": [
+        "w1",
+        "w2",
+        "w3"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "u1": true,
+        "w1": false
+      },
+      "name": "free import of 10: 7 usable, 3 waiting",
+      "offset": 0,
+      "usable": 7
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "u8",
+        "u9"
+      ],
+      "locked": [],
+      "may_add": {
+        "0": false,
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {
+        "u8": true,
+        "u9": true
+      },
+      "name": "legacy over-limit vault stays fully usable",
+      "offset": 0,
+      "usable": 9
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "w1",
+        "w2"
+      ],
+      "locked": [
+        "w1",
+        "w2"
+      ],
+      "may_add": {
+        "1": true,
+        "2": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "u1": false,
+        "w1": true
+      },
+      "may_use": {
+        "w1": false
+      },
+      "name": "one usable deleted: a free place",
+      "offset": 0,
+      "usable": 6
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": true
+      },
+      "may_restore": {
+        "w1": true
+      },
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "w1": false
+      },
+      "name": "waiting item in Recently deleted is not counted and cannot be unlocked",
+      "offset": 0,
+      "usable": 6
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "w1"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "w1": false
+      },
+      "name": "other vaults count (Windows offset)",
+      "offset": 2,
+      "usable": 7
+    },
+    {
+      "is_pro": true,
+      "live": [
+        "u1",
+        "w1"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": true,
+        "500": true
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "u1": true,
+        "w1": true
+      },
+      "name": "pro uses everything",
+      "offset": 0,
+      "usable": 1
+    },
+    {
+      "is_pro": false,
+      "live": [],
+      "locked": [],
+      "may_add": {
+        "0": true,
+        "1": true,
+        "7": true,
+        "8": false
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {
+        "anything": true
+      },
+      "name": "empty vault, empty list",
+      "offset": 0,
+      "usable": 0
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6"
+      ],
+      "locked": [],
+      "may_add": {
+        "1": true,
+        "2": false
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {
+        "u1": true
+      },
+      "name": "boundary: 6 usable",
+      "offset": 0,
+      "usable": 6
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "w1"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": true,
+        "2": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": true
+      },
+      "may_use": {
+        "u6": true,
+        "w1": false
+      },
+      "name": "boundary: 6 usable and one waiting: it may take the last place",
+      "offset": 0,
+      "usable": 6
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "w1"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "0": true,
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "w1": false
+      },
+      "name": "boundary: 7 usable and one waiting",
+      "offset": 0,
+      "usable": 7
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "u8",
+        "w1"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "u8": true,
+        "w1": false
+      },
+      "name": "boundary: 8 usable (legacy) and one waiting",
+      "offset": 0,
+      "usable": 8
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "w1",
+        "w2",
+        "w3"
+      ],
+      "locked": [
+        "w1",
+        "w2",
+        "w3"
+      ],
+      "may_add": {
+        "7": true,
+        "8": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": true,
+        "w2": true,
+        "w3": true
+      },
+      "may_use": {
+        "w1": false,
+        "w3": false
+      },
+      "name": "everything waiting, nothing usable",
+      "offset": 0,
+      "usable": 0
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "w1",
+        "w2",
+        "w3",
+        "w4",
+        "w5",
+        "w6",
+        "w7",
+        "w8",
+        "w9",
+        "w10",
+        "w11",
+        "w12",
+        "w13",
+        "w14",
+        "w15",
+        "w16",
+        "w17",
+        "w18",
+        "w19",
+        "w20"
+      ],
+      "locked": [
+        "w1",
+        "w2",
+        "w3",
+        "w4",
+        "w5",
+        "w6",
+        "w7",
+        "w8",
+        "w9",
+        "w10",
+        "w11",
+        "w12",
+        "w13",
+        "w14",
+        "w15",
+        "w16",
+        "w17",
+        "w18",
+        "w19",
+        "w20"
+      ],
+      "may_add": {
+        "2": true,
+        "3": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": true,
+        "w20": true
+      },
+      "may_use": {
+        "w20": false
+      },
+      "name": "many waiting, two free places",
+      "offset": 0,
+      "usable": 5
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6"
+      ],
+      "locked": [
+        "gone1",
+        "gone2"
+      ],
+      "may_add": {
+        "1": true,
+        "2": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "gone1": false
+      },
+      "may_use": {
+        "gone1": false,
+        "u1": true
+      },
+      "name": "listed ids that are not live are ignored for counting",
+      "offset": 0,
+      "usable": 6
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6"
+      ],
+      "locked": [
+        "lic:abc",
+        "heir:plan",
+        "doc1"
+      ],
+      "may_add": {
+        "1": true
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "doc1": false,
+        "heir:plan": false,
+        "lic:abc": false
+      },
+      "may_use": {
+        "u1": true
+      },
+      "name": "records that are never items (licence, heir, documents) do not count even when listed",
+      "offset": 0,
+      "usable": 6
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "w1"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {
+        "not-in-vault": true,
+        "u1": true,
+        "u7": true
+      },
+      "name": "an id not in the list is never waiting",
+      "offset": 0,
+      "usable": 7
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "A",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7"
+      ],
+      "locked": [
+        "a"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "A": false,
+        "a": false
+      },
+      "may_use": {
+        "A": true,
+        "a": false
+      },
+      "name": "ids compare exactly (case)",
+      "offset": 0,
+      "usable": 7
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "w1"
+      ],
+      "locked": [
+        "w1",
+        "w1"
+      ],
+      "may_add": {
+        "2": true,
+        "3": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": true
+      },
+      "may_use": {
+        "w1": false
+      },
+      "name": "duplicate list ids count once",
+      "offset": 0,
+      "usable": 5
+    },
+    {
+      "is_pro": false,
+      "live": [],
+      "locked": [],
+      "may_add": {
+        "0": true,
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {},
+      "name": "offset alone fills the plan",
+      "offset": 7,
+      "usable": 7
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "w1"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "w1": false
+      },
+      "name": "offset over the limit: a waiting item cannot take a place",
+      "offset": 9,
+      "usable": 9
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "w1",
+        "w2"
+      ],
+      "locked": [
+        "w1",
+        "w2"
+      ],
+      "may_add": {
+        "1": true,
+        "2": false
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": true,
+        "w2": true
+      },
+      "may_use": {
+        "w2": false
+      },
+      "name": "offset leaves one free place",
+      "offset": 6,
+      "usable": 6
+    },
+    {
+      "is_pro": true,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7"
+      ],
+      "locked": [],
+      "may_add": {
+        "1": true,
+        "1000": true
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {
+        "u1": true
+      },
+      "name": "pro ignores the offset",
+      "offset": 50,
+      "usable": 57
+    },
+    {
+      "is_pro": true,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "u8",
+        "u9",
+        "u10"
+      ],
+      "locked": [],
+      "may_add": {
+        "1": true
+      },
+      "may_restore": {},
+      "may_unlock": {},
+      "may_use": {
+        "u10": true
+      },
+      "name": "pro with an empty list",
+      "offset": 0,
+      "usable": 10
+    },
+    {
+      "is_pro": true,
+      "live": [
+        "u1",
+        "u2",
+        "w1",
+        "w2"
+      ],
+      "locked": [
+        "w1",
+        "w2"
+      ],
+      "may_add": {
+        "1": true
+      },
+      "may_restore": {},
+      "may_unlock": {
+        "w1": false,
+        "w2": false
+      },
+      "may_use": {
+        "w1": true,
+        "w2": true
+      },
+      "name": "pro: waiting ids are usable and the free-place action does not exist",
+      "offset": 0,
+      "usable": 2
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {
+        "t1": false,
+        "w1": true
+      },
+      "may_unlock": {
+        "w1": false
+      },
+      "may_use": {
+        "w1": false
+      },
+      "name": "restore: a waiting item always comes back, a usable one needs a free place",
+      "offset": 0,
+      "usable": 7
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6"
+      ],
+      "locked": [],
+      "may_add": {
+        "1": true
+      },
+      "may_restore": {
+        "t1": true
+      },
+      "may_unlock": {},
+      "may_use": {},
+      "name": "restore: a usable item fits into a free place",
+      "offset": 0,
+      "usable": 6
+    },
+    {
+      "is_pro": false,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "u8",
+        "u9"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": false
+      },
+      "may_restore": {
+        "t1": false,
+        "w1": true
+      },
+      "may_unlock": {},
+      "may_use": {
+        "w1": false
+      },
+      "name": "restore: legacy over-limit vault cannot bring back a usable item",
+      "offset": 0,
+      "usable": 9
+    },
+    {
+      "is_pro": true,
+      "live": [
+        "u1",
+        "u2",
+        "u3",
+        "u4",
+        "u5",
+        "u6",
+        "u7",
+        "u8",
+        "u9"
+      ],
+      "locked": [
+        "w1"
+      ],
+      "may_add": {
+        "1": true
+      },
+      "may_restore": {
+        "t1": true,
+        "w1": true
+      },
+      "may_unlock": {},
+      "may_use": {
+        "w1": true
+      },
+      "name": "restore on pro",
+      "offset": 0,
+      "usable": 9
+    }
+  ],
+  "comment": [
+    "Items waiting for Pro (docs/superpowers/specs/2026-12-01-free-import-locked-items.md L1, L2, L5), written by scripts/make_locked_items_vectors.py from localvault/locked_items.py. See README.md in this folder for the shape.",
+    "free_limit must equal the platform's free item constant. Ids are opaque strings compared exactly."
+  ],
+  "dump": [
+    {
+      "error": false,
+      "ids": [
+        "a",
+        "b"
+      ],
+      "name": "writes schema 1",
+      "raw": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "error": false,
+      "ids": [
+        "b",
+        "a",
+        "b"
+      ],
+      "name": "writer collapses duplicates, first position kept",
+      "raw": {
+        "ids": [
+          "b",
+          "a"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "error": false,
+      "ids": [],
+      "name": "empty list",
+      "raw": {
+        "ids": [],
+        "schema": 1
+      }
+    },
+    {
+      "error": false,
+      "ids": [
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      ],
+      "name": "128-char id is written",
+      "raw": {
+        "ids": [
+          "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "error": true,
+      "ids": [
+        "a",
+        ""
+      ],
+      "name": "writer refuses an empty id",
+      "raw": null
+    },
+    {
+      "error": true,
+      "ids": [
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      ],
+      "name": "writer refuses a 129-char id",
+      "raw": null
+    }
+  ],
+  "free_limit": 7,
+  "max_id_length": 128,
+  "max_ids": 40000,
+  "parse": [
+    {
+      "ids": [
+        "a",
+        "b"
+      ],
+      "name": "normal",
+      "raw": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "missing",
+      "raw": null
+    },
+    {
+      "ids": [],
+      "name": "empty list",
+      "raw": {
+        "ids": [],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "a"
+      ],
+      "name": "duplicates collapse",
+      "raw": {
+        "ids": [
+          "a",
+          "a"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "b",
+        "a",
+        "c"
+      ],
+      "name": "duplicates keep the first position",
+      "raw": {
+        "ids": [
+          "b",
+          "a",
+          "b",
+          "c",
+          "a"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "A",
+        "a"
+      ],
+      "name": "ids compare exactly, no case folding",
+      "raw": {
+        "ids": [
+          "A",
+          "a"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        " a",
+        "a ",
+        "a"
+      ],
+      "name": "ids are not trimmed",
+      "raw": {
+        "ids": [
+          " a",
+          "a ",
+          "a"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "1",
+        "entry-12",
+        "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
+      ],
+      "name": "legacy and uuid ids are opaque",
+      "raw": {
+        "ids": [
+          "1",
+          "entry-12",
+          "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "lic:abc",
+        "heir:plan"
+      ],
+      "name": "reserved-looking ids are kept (they are never live, so they never count)",
+      "raw": {
+        "ids": [
+          "lic:abc",
+          "heir:plan"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "z"
+      ],
+      "name": "id of 1 char",
+      "raw": {
+        "ids": [
+          "z"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "name": "id of 128 chars",
+      "raw": {
+        "ids": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "id of 129 chars voids the list",
+      "raw": {
+        "ids": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "one long id voids the whole list",
+      "raw": {
+        "ids": [
+          "a",
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11"
+      ],
+      "name": "128 code points outside the BMP are valid (256 UTF-16 units)",
+      "raw": {
+        "ids": [
+          "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "129 code points outside the BMP void the list",
+      "raw": {
+        "ids": [
+          "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [
+        "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301"
+      ],
+      "name": "length counts code points, not graphemes (64 graphemes, 128 code points)",
+      "raw": {
+        "ids": [
+          "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "length counts code points, not graphemes (65 graphemes, 130 code points)",
+      "raw": {
+        "ids": [
+          "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301"
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "future schema reads empty",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "schema": 2
+      }
+    },
+    {
+      "ids": [],
+      "name": "schema 0 reads empty",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "schema": 0
+      }
+    },
+    {
+      "ids": [],
+      "name": "schema -1 reads empty",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "schema": -1
+      }
+    },
+    {
+      "ids": [],
+      "name": "schema as a string reads empty",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "schema": "1"
+      }
+    },
+    {
+      "ids": [],
+      "name": "schema true reads empty",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "schema": true
+      }
+    },
+    {
+      "ids": [],
+      "name": "schema 1.0 (not an integer token) reads empty",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "schema": 1.0
+      }
+    },
+    {
+      "ids": [],
+      "name": "schema null reads empty",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "schema": null
+      }
+    },
+    {
+      "ids": [],
+      "name": "schema missing",
+      "raw": {
+        "ids": [
+          "a"
+        ]
+      }
+    },
+    {
+      "ids": [],
+      "name": "ids missing",
+      "raw": {
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "empty object",
+      "raw": {}
+    },
+    {
+      "ids": [],
+      "name": "extra key voids the list",
+      "raw": {
+        "ids": [
+          "a"
+        ],
+        "note": "x",
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "ids not a list",
+      "raw": {
+        "ids": "a",
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "ids an object",
+      "raw": {
+        "ids": {
+          "a": true
+        },
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "ids null",
+      "raw": {
+        "ids": null,
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "non-string id voids the list",
+      "raw": {
+        "ids": [
+          "a",
+          5
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "null id voids the list",
+      "raw": {
+        "ids": [
+          "a",
+          null
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "boolean id voids the list",
+      "raw": {
+        "ids": [
+          true
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "nested list id voids the list",
+      "raw": {
+        "ids": [
+          [
+            "a"
+          ]
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "object id voids the list",
+      "raw": {
+        "ids": [
+          {
+            "id": "a"
+          }
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "empty id voids the list",
+      "raw": {
+        "ids": [
+          ""
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "empty id after good ids voids the list",
+      "raw": {
+        "ids": [
+          "a",
+          "b",
+          ""
+        ],
+        "schema": 1
+      }
+    },
+    {
+      "ids": [],
+      "name": "top level is a list",
+      "raw": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "ids": [],
+      "name": "top level is a JSON text, not an object",
+      "raw": "{\"schema\": 1, \"ids\": [\"a\"]}"
+    },
+    {
+      "ids": [],
+      "name": "top level is a number",
+      "raw": 1
+    },
+    {
+      "ids": [],
+      "name": "top level is true",
+      "raw": true
+    }
+  ],
+  "parse_sized": [
+    {
+      "count": 40000,
+      "first": "id-0",
+      "ids_count": 40000,
+      "last": "id-39999",
+      "last_repeats_first": false,
+      "name": "40,000 distinct ids are read"
+    },
+    {
+      "count": 40001,
+      "first": null,
+      "ids_count": 0,
+      "last": null,
+      "last_repeats_first": false,
+      "name": "40,001 distinct ids void the list"
+    },
+    {
+      "count": 40001,
+      "first": null,
+      "ids_count": 0,
+      "last": null,
+      "last_repeats_first": true,
+      "name": "40,001 entries void the list even when only 40,000 are distinct"
+    },
+    {
+      "count": 40000,
+      "first": "id-0",
+      "ids_count": 39999,
+      "last": "id-39998",
+      "last_repeats_first": true,
+      "name": "40,000 entries with one duplicate read as 39,999"
+    }
+  ],
+  "prune": [
+    {
+      "expect": [
+        "w1",
+        "w2"
+      ],
+      "known": [
+        "u1",
+        "w1",
+        "w2"
+      ],
+      "locked": [
+        "w1",
+        "w2"
+      ],
+      "name": "live and Recently deleted ids stay"
+    },
+    {
+      "expect": [
+        "w1",
+        "w2"
+      ],
+      "known": [
+        "w2",
+        "w1"
+      ],
+      "locked": [
+        "w1",
+        "gone",
+        "w2"
+      ],
+      "name": "ids neither live nor deleted go"
+    },
+    {
+      "expect": [
+        "w3",
+        "w1",
+        "w2"
+      ],
+      "known": [
+        "w1",
+        "w2",
+        "w3"
+      ],
+      "locked": [
+        "w3",
+        "w1",
+        "w2"
+      ],
+      "name": "order of the list is kept"
+    },
+    {
+      "expect": [],
+      "known": [],
+      "locked": [
+        "w1"
+      ],
+      "name": "nothing known: empty"
+    },
+    {
+      "expect": [],
+      "known": [
+        "u1"
+      ],
+      "locked": [],
+      "name": "empty list stays empty"
+    },
+    {
+      "expect": [
+        "w1"
+      ],
+      "known": [
+        "w1"
+      ],
+      "locked": [
+        "w1",
+        "w1"
+      ],
+      "name": "duplicates collapse"
+    }
+  ],
+  "schema": 1,
+  "sequences": [
+    {
+      "name": "free import, Pro clears the list once, losing Pro locks nothing again",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5"
+        ],
+        "locked": [],
+        "offset": 0,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [
+              "a3",
+              "a4"
+            ],
+            "may_use": {
+              "a1": true,
+              "a3": false
+            },
+            "placements": [
+              "usable",
+              "usable",
+              "locked",
+              "locked"
+            ],
+            "usable_after": 7
+          },
+          "may_use": [
+            "a1",
+            "a3"
+          ],
+          "op": "import",
+          "rows": [
+            {
+              "new": [
+                "a1"
+              ]
+            },
+            {
+              "new": [
+                "a2"
+              ]
+            },
+            {
+              "new": [
+                "a3"
+              ]
+            },
+            {
+              "new": [
+                "a4"
+              ]
+            }
+          ]
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "may_use": {
+              "a3": true,
+              "a4": true
+            },
+            "usable_after": 9
+          },
+          "may_use": [
+            "a3",
+            "a4"
+          ],
+          "op": "pro_seen"
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "may_use": {
+              "a3": true,
+              "a4": true
+            },
+            "usable_after": 9
+          },
+          "may_use": [
+            "a3",
+            "a4"
+          ],
+          "op": "pro_lost"
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "ok": false,
+            "usable_after": 9
+          },
+          "id": "x1",
+          "op": "add"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "b1"
+            ],
+            "may_use": {
+              "a3": true,
+              "b1": false
+            },
+            "placements": [
+              "locked"
+            ],
+            "usable_after": 9
+          },
+          "may_use": [
+            "a3",
+            "b1"
+          ],
+          "op": "import",
+          "rows": [
+            {
+              "new": [
+                "b1"
+              ]
+            }
+          ]
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "may_use": {
+              "b1": true
+            },
+            "usable_after": 10
+          },
+          "may_use": [
+            "b1"
+          ],
+          "op": "pro_seen"
+        }
+      ]
+    },
+    {
+      "name": "delete, restore and purge a waiting item",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5",
+          "u6",
+          "w1"
+        ],
+        "locked": [
+          "w1"
+        ],
+        "offset": 0,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [
+              "w1"
+            ],
+            "usable_after": 6
+          },
+          "id": "w1",
+          "op": "delete"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w1"
+            ],
+            "ok": false,
+            "usable_after": 6
+          },
+          "id": "w1",
+          "op": "unlock"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w1"
+            ],
+            "ok": true,
+            "usable_after": 7
+          },
+          "id": "n1",
+          "op": "add"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w1"
+            ],
+            "may_use": {
+              "w1": false
+            },
+            "ok": true,
+            "usable_after": 7
+          },
+          "id": "w1",
+          "may_use": [
+            "w1"
+          ],
+          "op": "restore"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w1"
+            ],
+            "usable_after": 7
+          },
+          "id": "w1",
+          "op": "delete"
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "usable_after": 7
+          },
+          "id": "w1",
+          "op": "purge"
+        }
+      ]
+    },
+    {
+      "name": "a free place made by deleting a usable item",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5",
+          "u6",
+          "u7",
+          "w1",
+          "w2"
+        ],
+        "locked": [
+          "w1",
+          "w2"
+        ],
+        "offset": 0,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [
+              "w1",
+              "w2"
+            ],
+            "ok": false,
+            "usable_after": 7
+          },
+          "id": "w1",
+          "op": "unlock"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w1",
+              "w2"
+            ],
+            "usable_after": 6
+          },
+          "id": "u1",
+          "op": "delete"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w2"
+            ],
+            "may_use": {
+              "w1": true,
+              "w2": false
+            },
+            "ok": true,
+            "usable_after": 7
+          },
+          "id": "w1",
+          "may_use": [
+            "w1",
+            "w2"
+          ],
+          "op": "unlock"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w2"
+            ],
+            "ok": false,
+            "usable_after": 7
+          },
+          "id": "u1",
+          "op": "restore"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w2"
+            ],
+            "ok": false,
+            "usable_after": 7
+          },
+          "id": "w2",
+          "op": "unlock"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "w2"
+            ],
+            "usable_after": 7
+          },
+          "id": "u1",
+          "op": "purge"
+        }
+      ]
+    },
+    {
+      "name": "import undo removes waiting arrivals and their ids",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5",
+          "u6"
+        ],
+        "locked": [],
+        "offset": 0,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [
+              "a2",
+              "a3"
+            ],
+            "placements": [
+              "usable",
+              "locked",
+              "locked"
+            ],
+            "usable_after": 7
+          },
+          "op": "import",
+          "rows": [
+            {
+              "new": [
+                "a1"
+              ]
+            },
+            {
+              "new": [
+                "a2"
+              ]
+            },
+            {
+              "new": [
+                "a3"
+              ]
+            }
+          ]
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "usable_after": 6
+          },
+          "ids": [
+            "a1",
+            "a2",
+            "a3"
+          ],
+          "op": "undo_import"
+        }
+      ]
+    },
+    {
+      "name": "an update row keeps its target's state; new rows still wait",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5",
+          "u6",
+          "u7",
+          "w1"
+        ],
+        "locked": [
+          "w1"
+        ],
+        "offset": 0,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [
+              "w1",
+              "n1"
+            ],
+            "may_use": {
+              "n1": false,
+              "u1": true,
+              "w1": false
+            },
+            "placements": [
+              "usable",
+              "usable",
+              "locked"
+            ],
+            "usable_after": 7
+          },
+          "may_use": [
+            "w1",
+            "u1",
+            "n1"
+          ],
+          "op": "import",
+          "rows": [
+            {
+              "new": [],
+              "target": "w1"
+            },
+            {
+              "new": [],
+              "target": "u1"
+            },
+            {
+              "new": [
+                "n1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pro seen while a waiting item is in Recently deleted",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5",
+          "u6"
+        ],
+        "locked": [
+          "w1"
+        ],
+        "offset": 0,
+        "trash": [
+          "w1"
+        ]
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [],
+            "usable_after": 6
+          },
+          "op": "pro_seen"
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "usable_after": 6
+          },
+          "op": "pro_lost"
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "may_use": {
+              "w1": true
+            },
+            "ok": true,
+            "usable_after": 7
+          },
+          "id": "w1",
+          "may_use": [
+            "w1"
+          ],
+          "op": "restore"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "a1"
+            ],
+            "placements": [
+              "locked"
+            ],
+            "usable_after": 7
+          },
+          "op": "import",
+          "rows": [
+            {
+              "new": [
+                "a1"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Windows offset: other vaults use places",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3"
+        ],
+        "locked": [],
+        "offset": 3,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [
+              "c1",
+              "c1note",
+              "a2"
+            ],
+            "placements": [
+              "usable",
+              "locked",
+              "locked"
+            ],
+            "usable_after": 7
+          },
+          "op": "import",
+          "rows": [
+            {
+              "new": [
+                "a1"
+              ]
+            },
+            {
+              "new": [
+                "c1",
+                "c1note"
+              ]
+            },
+            {
+              "new": [
+                "a2"
+              ]
+            }
+          ]
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "c1",
+              "c1note",
+              "a2"
+            ],
+            "ok": false,
+            "usable_after": 7
+          },
+          "id": "a2",
+          "op": "unlock"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "c1",
+              "c1note",
+              "a2"
+            ],
+            "usable_after": 6
+          },
+          "id": "u1",
+          "op": "delete"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "c1",
+              "c1note"
+            ],
+            "ok": true,
+            "usable_after": 7
+          },
+          "id": "a2",
+          "op": "unlock"
+        }
+      ]
+    },
+    {
+      "name": "legacy over-limit vault: an import adds only waiting items, nothing already there locks",
+      "start": {
+        "is_pro": false,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5",
+          "u6",
+          "u7",
+          "u8",
+          "u9"
+        ],
+        "locked": [],
+        "offset": 0,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [
+              "a1"
+            ],
+            "may_use": {
+              "a1": false,
+              "u1": true,
+              "u2": true,
+              "u3": true,
+              "u4": true,
+              "u5": true,
+              "u6": true,
+              "u7": true,
+              "u8": true,
+              "u9": true
+            },
+            "placements": [
+              "locked",
+              "usable"
+            ],
+            "usable_after": 9
+          },
+          "may_use": [
+            "u1",
+            "u2",
+            "u3",
+            "u4",
+            "u5",
+            "u6",
+            "u7",
+            "u8",
+            "u9",
+            "a1"
+          ],
+          "op": "import",
+          "rows": [
+            {
+              "new": [
+                "a1"
+              ]
+            },
+            {
+              "new": [],
+              "target": "u1"
+            }
+          ]
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "a1"
+            ],
+            "usable_after": 8
+          },
+          "id": "u1",
+          "op": "delete"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "a1"
+            ],
+            "ok": false,
+            "usable_after": 8
+          },
+          "id": "a1",
+          "op": "unlock"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "a1"
+            ],
+            "usable_after": 7
+          },
+          "id": "u2",
+          "op": "delete"
+        },
+        {
+          "expect": {
+            "locked_after": [
+              "a1"
+            ],
+            "usable_after": 6
+          },
+          "id": "u3",
+          "op": "delete"
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "ok": true,
+            "usable_after": 7
+          },
+          "id": "a1",
+          "op": "unlock"
+        }
+      ]
+    },
+    {
+      "name": "Pro import: nothing waits",
+      "start": {
+        "is_pro": true,
+        "live": [
+          "u1",
+          "u2",
+          "u3",
+          "u4",
+          "u5",
+          "u6",
+          "u7"
+        ],
+        "locked": [],
+        "offset": 0,
+        "trash": []
+      },
+      "steps": [
+        {
+          "expect": {
+            "locked_after": [],
+            "placements": [
+              "usable",
+              "usable"
+            ],
+            "usable_after": 9
+          },
+          "op": "import",
+          "rows": [
+            {
+              "new": [
+                "a1"
+              ]
+            },
+            {
+              "new": [
+                "a2"
+              ]
+            }
+          ]
+        },
+        {
+          "expect": {
+            "locked_after": [],
+            "may_use": {
+              "a1": true
+            },
+            "usable_after": 9
+          },
+          "may_use": [
+            "a1"
+          ],
+          "op": "pro_lost"
+        }
+      ]
+    }
+  ],
+  "unlock_sequence": {
+    "is_pro": false,
+    "live": [
+      "u1",
+      "u2",
+      "u3",
+      "u4",
+      "u5",
+      "u6",
+      "w1",
+      "w2"
+    ],
+    "locked": [
+      "w1",
+      "w2"
+    ],
+    "steps": [
+      {
+        "locked_after": [
+          "w2"
+        ],
+        "ok": true,
+        "unlock": "w1",
+        "usable_after": 7
+      },
+      {
+        "locked_after": [
+          "w2"
+        ],
+        "ok": false,
+        "unlock": "w2",
+        "usable_after": 7
+      },
+      {
+        "locked_after": [
+          "w2"
+        ],
+        "ok": false,
+        "unlock": "u1",
+        "usable_after": 7
+      },
+      {
+        "locked_after": [
+          "w2"
+        ],
+        "ok": false,
+        "unlock": "not-in-vault",
+        "usable_after": 7
+      }
+    ]
+  }
+}

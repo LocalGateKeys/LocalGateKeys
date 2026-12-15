@@ -26,6 +26,7 @@ import app.localgatekeys.core.sync.Documents
 import app.localgatekeys.core.sync.ItemStore
 import app.localgatekeys.core.sync.Observation
 import app.localgatekeys.core.sync.PeerSeenAt
+import app.localgatekeys.core.sync.RemovalRecords
 import app.localgatekeys.core.sync.RunReport
 import app.localgatekeys.core.sync.StoreChange
 import app.localgatekeys.core.sync.StoreSnapshot
@@ -65,7 +66,18 @@ class LanHostService(
     private val collections: Boolean = false,
     /** This device's share records, read from the very snapshot a merge uses. */
     private val collectionShares: (StoreSnapshot) -> CollectionShares = { CollectionShares.NONE },
+    /** This device's name, answered to a `name` message (LAN_SYNC_V3.md section 5); null answers `bad-message`. */
+    private val ownName: () -> String? = { null },
+    /** One exchange at a time per pair of devices ([LanExchanges]); shared with this device's initiator. */
+    private val exchanges: LanExchanges = LanExchanges.shared,
+    /** Custom item icons (contract 2026-11-30, I4): answers `icons` in `features` and carries icon states with listed peers. */
+    private val icons: Boolean = false,
 ) {
+    /** What this host tells a peer it reads: without personal collections or icons, those are left out. */
+    private fun ourFeatures(): List<String> = LanFeatures.OURS.filter {
+        (collections || it != LanFeatures.COLLECTIONS) && (icons || it != LanFeatures.ICONS)
+    }
+
     sealed interface Opening {
         /** A hello of another protocol version (or a pinned peer's clear-text hello): send this payload, then close. */
         class Refuse(val payload: ByteArray) : Opening
@@ -143,7 +155,12 @@ class LanHostService(
             if (peer == null || peer.deviceId == state.deviceId) {
                 throw LanTransportException(LanTransportException.Kind.AUTHENTICATION, "Peer is not explicitly paired")
             }
-            if (peer.revoked) throw LanTransportException(LanTransportException.Kind.AUTHENTICATION, "Peer device has been revoked")
+            if ((peer.revoked || LanRemoval.isGone(state, peer.deviceId)) && !RemovalRecords.plainlyRemoved(state, peer.deviceId)) {
+                // Revoked, or named by a kept removal record (removal v2): refused like a revoked peer. A peer removed
+                // with a `drop` record only is let in to learn its removal ([serveLocked] answers `features` and
+                // `removals`, everything else `revoked`).
+                throw LanTransportException(LanTransportException.Kind.AUTHENTICATION, "Peer device has been revoked")
+            }
             val pinned = peer.pinned
             SessionHello.verify(remote, pinned, state.groupId)
             counters.acceptInbound(remote.counter, peer.deviceId)
@@ -192,7 +209,7 @@ class LanHostService(
      * hands out the rest. Refusals are `error` messages ([LanMessages.errorReasons]).
      */
     fun serve(peer: LanPeer, request: ByteArray): ByteArray = synchronized(lock) {
-        val (reply, run) = serveLocked(peer, request)
+        val (reply, run) = serveLocked(peer, request, noted = false)
         if (run != null) report = run
         reply
     }
@@ -232,7 +249,7 @@ class LanHostService(
         }
     }
 
-    private fun serveLocked(peer: LanPeer, request: ByteArray): Pair<ByteArray, RunReport?> {
+    private fun serveLocked(peer: LanPeer, request: ByteArray, noted: Boolean): Pair<ByteArray, RunReport?> {
         val now = clock.now
         inbox.expire(now)
         val extra: Extra?
@@ -252,8 +269,24 @@ class LanHostService(
         }
         val state = snapshot.sync ?: return fail("not-joined")
         if (state.installId != installId) return fail("rejoin-required", SyncIssue("rejoin-required", "install-mismatch"))
+        // A kept removal record names this device: no Wi-Fi sync (never an erase).
+        LanRemoval.removedBy(state)?.let { return fail("revoked", SyncIssue("removed-by-device", it)) }
+        // This device's own exchange with the peer is in flight: one at a time ([LanExchanges]).
+        if (!exchanges.serve(state.deviceId, peer.deviceId)) return fail(LanExchanges.BUSY_REASON)
         val entry = LanPeers.entry(state, peer.deviceId)
-        if (entry?.revoked == true) return fail("revoked", SyncIssue("peer-revoked", peer.deviceId))
+        if (entry?.revoked == true || LanRemoval.isGone(state, peer.deviceId)) {
+            if (entry != null && entry.signingPublic.contentEquals(peer.signingPublic) && RemovalRecords.plainlyRemoved(state, peer.deviceId)) {
+                // A plain removal: the peer only learns of it (desktop `_serve`). Its `features` (so it sends `removals`)
+                // and `removals` (this device's kept records; the peer's are not merged) are answered, nothing is saved.
+                val ours = ourFeatures()
+                when (msg) {
+                    is LanMessage.Features -> return encode(LanMessage.Features(ours)) to null
+                    is LanMessage.Removals -> return encode(LanRemoval.removalsMessage(state)) to null
+                    else -> {}
+                }
+            }
+            return fail("revoked", SyncIssue("peer-revoked", peer.deviceId))
+        }
         if (entry == null || !entry.signingPublic.contentEquals(peer.signingPublic) ||
             !entry.exchangePublic.contentEquals(peer.exchangePublic) || entry.groupId != peer.groupId || peer.revoked ||
             peer.groupId != state.groupId
@@ -278,17 +311,58 @@ class LanHostService(
                 return serveWitness(state, peer.deviceId, msg, now)
             }
             is LanMessage.Features -> {
-                if (restricted || !collections) return fail("bad-message") // what an older app answers
-                if (LanFeatures.setPeer(peer.deviceId, LanFeatures.readsCollections(msg.features), store) == null) {
+                if (restricted) return fail("bad-message") // what an older app answers
+                if (collections && LanFeatures.setPeer(peer.deviceId, LanFeatures.readsCollections(msg.features), store) == null) {
                     return fail("local-data", SyncIssue("local-data", "collection peers could not be saved"))
                 }
-                return encode(LanMessage.Features(LanFeatures.OURS)) to null
+                if (icons && LanFeatures.setIconPeer(peer.deviceId, LanFeatures.readsIcons(msg.features), store) == null) {
+                    return fail("local-data", SyncIssue("local-data", "icon peers could not be saved"))
+                }
+                LanRemoval.setRekeyPeer(store, peer.deviceId, LanFeatures.readsRemovals(msg.features))
+                // Without personal collections (or icons) this host leaves them out.
+                val ours = ourFeatures()
+                return encode(LanMessage.Features(ours)) to null
+            }
+            is LanMessage.Removals -> {
+                if (restricted) return fail("bad-message")
+                return try {
+                    LanRemoval.serveRemovals(store, peer.deviceId, msg).let { encode(it.first) to it.second }
+                } catch (e: Exception) {
+                    fail("local-data", SyncIssue("local-data", detail(e)))
+                }
+            }
+            is LanMessage.KeyUpdate -> {
+                if (restricted) return fail("bad-message")
+                return try {
+                    LanRemoval.serveKeyUpdate(store, peer.deviceId, msg).let { encode(it.first) to it.second }
+                } catch (e: Exception) {
+                    fail("local-data", SyncIssue("local-data", detail(e)))
+                }
+            }
+            is LanMessage.Name -> {
+                if (restricted) return fail("bad-message")
+                val own = ownName()?.let { runCatching { Enrollment.checkDeviceName(it) }.getOrNull() } ?: return fail("bad-message")
+                // Desktop `_serve`: stored only for the authenticated peer's own id; a name for another id is ignored.
+                if (msg.deviceId == peer.deviceId) LanPeers.setName(peer.deviceId, msg.name, store)
+                return encode(LanMessage.Name(state.deviceId, own)) to null
             }
             is LanMessage.View -> msg
             else -> return fail("bad-message")
         }
         if (view.groupId != state.groupId) return fail("group-mismatch", SyncIssue("group-mismatch", peer.deviceId))
-        if (view.epoch < state.epoch) return fail("epoch-behind", SyncIssue("peer-epoch-behind", peer.deviceId))
+        // Removal v2: the peer's epoch; once noted (a commit), served again from the new snapshot (no second note).
+        if (!noted && view.seq == 0L && !restricted && LanRemoval.notePeerEpoch(store, peer.deviceId, view.epoch)) {
+            return serveLocked(peer, request, noted = true)
+        }
+        if (view.epoch < state.epoch) {
+            // Removal v2: a peer in rekeyPeers exactly one epoch behind gets the key (LAN_SYNC_V3.md section 7).
+            val update = if (restricted) null else LanRemoval.keyUpdateMessage(state, peer.deviceId, view.epoch)
+            if (update != null) {
+                inbox.dropIncoming(peer.deviceId)
+                return encode(update) to null
+            }
+            return fail("epoch-behind", SyncIssue("peer-epoch-behind", peer.deviceId))
+        }
         if (view.epoch > state.epoch) return fail("peer-epoch-behind", SyncIssue("epoch-behind", peer.deviceId))
         val raw = try {
             inbox.receive(peer.deviceId, view.transfer, view.seq, view.total, view.size, view.view, now)
@@ -306,7 +380,10 @@ class LanHostService(
         val decoded = try {
             ViewFile.decode(raw, gk, peer.deviceId)
         } catch (e: SyncFormatException) {
-            return if (e.reason == "device-mismatch") {
+            return if (e.reason == "auth-failed" && peer.deviceId in state.rekeyPeers) {
+                // Removal v2: a view of this epoch under another key (LAN_SYNC_V3.md section 7).
+                fail("key-mismatch", SyncIssue("key-mismatch", peer.deviceId))
+            } else if (e.reason == "device-mismatch") {
                 fail("device-mismatch", SyncIssue("device-mismatch", "${peer.deviceId}: ${e.reason}"))
             } else {
                 fail("bad-view", SyncIssue("bad-peer-data", "${peer.deviceId}: ${e.reason}"))
@@ -319,6 +396,8 @@ class LanHostService(
         val states = if (restricted) decoded.second.filter { it.itemId.startsWith(License.ID_PREFIX) } else decoded.second
         // The same merge as the initiator (SyncCoordinator.lanRun): fold, then one commit when anything changed.
         val withCollections = collections && !restricted && peer.deviceId in state.collectionPeers
+        // Icon states only with a peer that listed `icons`; otherwise stripped both ways.
+        val withIcons = icons && !restricted && peer.deviceId in state.iconPeers
         val shares = try {
             collectionShares(snapshot)
         } catch (e: Exception) {
@@ -328,7 +407,7 @@ class LanHostService(
         val present: ((AttachmentRef) -> Boolean)? = vault?.let { v -> { ref: AttachmentRef -> v.has(ref) } }
         var run = SyncRunner.run(
             snapshot, listOf(PeerView(peer.deviceId, states)), state.deviceId, now, licenseKeys, documents = present,
-            collections = withCollections, shares = shares,
+            collections = withCollections, shares = shares, icons = withIcons,
         )
         val allOwn = run.ownStates ?: return encode(LanMessage.Error("local-data")) to run
         // Documents only to a peer that asked for a blob (older builds refuse them).
@@ -336,9 +415,11 @@ class LanHostService(
         val own: List<ItemState> = if (restricted) emptyList() else Heir.publishable(Documents.publishable(allOwn, documents), peer.deviceId in state.heirPeers)
         val records = run.records ?: snapshot.records
         val meta = run.meta ?: snapshot.meta
-        if (records != snapshot.records || meta != snapshot.meta) {
+        if (records != snapshot.records || meta != snapshot.meta || run.siblings != StoreChange.Siblings.Keep) {
             try {
-                store.commit(StoreChange(snapshot.revision, records, meta, snapshot.sync?.syncedWith(listOf(peer.deviceId), now)))
+                store.commit(
+                    StoreChange(snapshot.revision, records, meta, snapshot.sync?.syncedWith(listOf(peer.deviceId), now), bases = run.bases, siblings = run.siblings),
+                )
             } catch (e: Exception) {
                 run = run.copy(issues = run.issues + SyncIssue("busy", detail(e)))
                 return encode(LanMessage.Error("local-data")) to run

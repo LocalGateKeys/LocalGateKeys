@@ -112,6 +112,17 @@ The files are binary and byte-exact (`tests/vectors/** -text`, `*.lgksync` and `
 - `SystemUnlockDeviceTest` drives the real system prompt with UiAutomator: it sets screen-lock PIN 1234 itself (skips on a
   device that already has a screen lock), erases the debug app's vault before and after, and removes the PIN at the end.
   Run on both `LGK_API36` and `LGK_API29` (the API 29 run waits 31 s for the auth window to close).
+- Device-test opt-in arguments (`androidTest/.../DeviceTestGate.kt`). Tests that touch what a person may own on a real
+  phone run on an emulator, or on a phone only when asked for. Pass them with `adb shell am instrument -e <name> <value>`
+  or through Gradle:
+  `android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.lgkErase=1`.
+  - `lgkErase=1`: lets `SystemUnlockDeviceTest` run on a real phone. It erases the installed debug app's vault, so use it
+    only on a test phone (on an emulator it runs without the argument).
+  - `lgkLive=1`: runs `TileUnpinWhileOpenDeviceTest`, a live check that needs a person at the device (skipped
+    otherwise, also on an emulator).
+  - `lgkTestPin=<pin>`: the screen-lock PIN `ScreenOffReceiverTest` types to clear the lock screen. On an emulator it
+    defaults to 1234; on a real phone no PIN is typed without it (a wrong PIN counts as a failed unlock attempt).
+  The value must be `1` for the two switches (`true` is not accepted).
 - `src/debug/AndroidManifest.xml` keeps the Compose test host activity (from `ui-test-manifest`) unexported.
 
 ## Vault list (Task 6)
@@ -119,7 +130,8 @@ The files are binary and byte-exact (`tests/vectors/** -text`, `*.lgksync` and `
 - `vault/` holds the plain models (`VaultItem`, `VaultGroup`, `VaultSearch` with `SequenceRatio`, `VaultListModel`, `CodeTileModel`,
   `TotpState`, `QuickActions`, `NewItemGate`, `SiteLogos`); `ui/vault/` has `VaultScreen`, `SearchScreen`, `CodeTile`, `ItemAvatar`.
   The screens take their outside world as `VaultSeams` (clipboard, Pro state, editor, upgrade sheet, detail, sync); `MainActivity`
-  passes no-ops until Tasks 7, 8, 10, 11 and 13 provide them. No website icon is downloaded: bundled logos only.
+  passes no-ops until Tasks 7, 8, 10, 11 and 13 provide them. Row icons: the site's own icon when Settings › Privacy ›
+  "Show website icons" is on (off by default; `vault/SiteIcons.kt`, sealed per vault), else a bundled logo, else the kind.
 - Site logos: `scripts/make_android_logos.py` (run with the repo Python, no arguments) turns the iPhone image sets into
   `res/drawable/logo_<slug>.xml` vector drawables, writes `vault/SiteLogoImages.kt` (slug to `R.drawable` id) and copies
   `src/localvault/assets/site_logos.json` to `app/src/main/assets/`. It is deterministic and stops if the table and the images differ.

@@ -9,6 +9,8 @@ import app.localgatekeys.android.sync.SessionGate
 import app.localgatekeys.android.unlock.CountingRandom
 import app.localgatekeys.android.unlock.TestClock
 import app.localgatekeys.core.backup.PhoneBackupFormat
+import app.localgatekeys.core.json.JsonValue
+import app.localgatekeys.core.records.SyncMeta
 import app.localgatekeys.core.sync.ItemStore
 import app.localgatekeys.core.sync.StoreSnapshot
 import java.time.ZoneOffset
@@ -92,13 +94,24 @@ class BackupFlowsTest {
         assertEquals(text.readFailed, f.error.value)
     }
 
-    @Test fun a_backup_of_this_phone_says_so() = runBlocking {
-        val store = CountingStore(StoreSnapshot(sync = syncState(OTHER_PHONE)))
+    @Test fun a_backup_of_this_phone_adds_only_what_is_missing() = runBlocking {
+        val kept = noteRecord(noteId(1), "Note 1", 1_799_000_001L)
+        val records = mapOf<String, JsonValue>(noteId(1) to wrap(kept))
+        val meta = mapOf(noteId(1) to SyncMeta.live(wrap(kept), mapOf(OTHER_PHONE to 1L)))
+        val store = CountingStore(StoreSnapshot(records, meta, syncState(OTHER_PHONE)))
         val f = flow(store)
         f.chose(file())
         f.updatePassword(good); f.open()
-        assertEquals("This backup was made on this phone, so there is nothing to restore.", f.error.value)
-        assertEquals(RestoreFlow.Step.PASSWORD, f.step.value)
+        assertNull(f.error.value)
+        assertEquals(RestoreFlow.Step.PREVIEW, f.step.value)
+        assertEquals(
+            listOf("This backup was made on this phone. Only items missing here are added; nothing here is changed or deleted.",
+                "2 new items", "1 already here"),
+            f.lines.value,
+        )
+        assertTrue(f.restore())
+        assertEquals(listOf("2 new items", "1 already here"), f.lines.value)
+        assertEquals(3, store.snapshot.records.size)
     }
 
     @Test fun lock_during_the_restore_step_writes_nothing() = runBlocking {
@@ -207,7 +220,7 @@ class BackupFlowsTest {
         )
         assertEquals("Phone backup restored. 1 item this version cannot read was skipped.", text.reportStatus(report))
         assertEquals(
-            "Phone backup restored. Your Pro licence was restored. Restore again to bring back the 3 held-back items.",
+            "Phone backup restored. Your Pro license was restored. Restore again to bring back the 3 held-back items.",
             text.reportStatus(RestoreReport(new = 1, heldBack = 3, licenseRestored = true)),
         )
         assertEquals("Nothing was restored: 2 items this version cannot read were skipped.", text.reportStatus(RestoreReport(skipped = 2)))

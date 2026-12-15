@@ -13,6 +13,9 @@ struct EditorDraft: Equatable, Sendable, CustomStringConvertible {
     let baseHash: String?
     let values: [String: String]
     let createdAt: Int64
+    /// The custom field rows (contract 2026-11-18 F4); nil in a draft written before custom fields, which keeps the
+    /// rows the item has.
+    var customFields: [EditorCustomField]? = nil
 
     /// `.sameItem` reopens the item; the others continue as a new item.
     enum Status: Equatable { case newItem, sameItem, itemChanged, itemDeleted }
@@ -23,7 +26,9 @@ struct EditorDraft: Equatable, Sendable, CustomStringConvertible {
         return Self.recordHash(item.record) == baseHash ? .sameItem : .itemChanged
     }
 
-    var description: String { "EditorDraft(kind: \(kind), isNew: \(itemID == nil), fields: \(values.keys.sorted()))" }
+    var description: String {
+        "EditorDraft(kind: \(kind), isNew: \(itemID == nil), fields: \(values.keys.sorted()), customFields: \(customFields?.count ?? 0))"
+    }
 
     /// Hex SHA-256 of the record's canonical JSON (nil when it cannot be encoded).
     static func recordHash(_ record: [String: JSONValue]) -> String? {
@@ -36,14 +41,14 @@ extension EditorModel {
     /// The form as an unsaved draft, stamped `now`.
     func draft(now: Int64) -> EditorDraft {
         EditorDraft(kind: kind, itemID: editingID, baseHash: originalRecord.flatMap(EditorDraft.recordHash),
-                    values: values, createdAt: now)
+                    values: values, createdAt: now, customFields: customFields)
     }
 
     /// The form differs from what the editor opened with (the item's fields, or a new item's defaults); empty fields
     /// count as absent. An untouched editor leaves no draft behind on lock (review L2).
     var formChanged: Bool {
         let opened = originalRecord.map { Self.values(of: $0, kind: kind) } ?? kind.defaults
-        return values.filter { !$0.value.isEmpty } != opened.filter { !$0.value.isEmpty }
+        return values.filter { !$0.value.isEmpty } != opened.filter { !$0.value.isEmpty } || customFieldsChanged
     }
 }
 
@@ -144,14 +149,19 @@ final class EditorDraftStore {
     }
 
     nonisolated static func encode(_ d: EditorDraft) throws -> [UInt8] {
-        try CanonicalJSON.encode(.object([
+        var o: [String: JSONValue] = [
             "v": .int(1),
             "kind": .string(d.kind.rawValue),
             "item_id": d.itemID.map { .string($0) } ?? .null,
             "base_hash": d.baseHash.map { .string($0) } ?? .null,
             "values": .object(d.values.mapValues { .string($0) }),
             "created_at": .int(d.createdAt),
-        ]), dialect: .utf8)
+        ]
+        // Every row as typed (empty ones too), so the form comes back as it was left. Older builds ignore the key.
+        if let rows = d.customFields {
+            o["custom_fields"] = .array(rows.map { .object(["name": .string($0.name), "value": .string($0.value), "hidden": .bool($0.hidden)]) })
+        }
+        return try CanonicalJSON.encode(.object(o), dialect: .utf8)
     }
 
     struct Malformed: Error {}
@@ -167,7 +177,18 @@ final class EditorDraftStore {
         }
         let itemID: String? = if case .string(let s)? = o["item_id"] { s } else { nil }
         let baseHash: String? = if case .string(let s)? = o["base_hash"] { s } else { nil }
-        return EditorDraft(kind: kind, itemID: itemID, baseHash: baseHash, values: values, createdAt: created)
+        // Absent in a draft written before custom fields: nil keeps the item's rows.
+        var customFields: [EditorCustomField]?
+        if let rows = o["custom_fields"] {
+            guard case .array(let list) = rows else { throw Malformed() }
+            customFields = try list.map { row -> EditorCustomField in
+                guard case .object(let f) = row, case .string(let name)? = f["name"], case .string(let value)? = f["value"],
+                      case .bool(let hidden)? = f["hidden"] else { throw Malformed() }
+                return EditorCustomField(name: name, value: value, hidden: hidden)
+            }
+        }
+        return EditorDraft(kind: kind, itemID: itemID, baseHash: baseHash, values: values, createdAt: created,
+                           customFields: customFields)
     }
 }
 
@@ -186,6 +207,17 @@ enum EditorDraftText {
             String(localized: "The item you were editing was deleted since. Continue saves your changes as a new item.")
         }
     }
+}
+
+/// Whether an editor is on screen: the "Save from Safari?" sheet waits for it to close (presenting it over the
+/// editor closed the editor and lost the unsaved edit).
+@MainActor @Observable
+final class EditorPresence {
+    static let shared = EditorPresence()
+    private(set) var count = 0
+    var isOpen: Bool { count > 0 }
+    func opened() { count += 1 }
+    func closed() { count = max(0, count - 1) }
 }
 
 private struct EditorDraftsKey: EnvironmentKey {

@@ -129,6 +129,31 @@ class EmergencyAccessTest {
         assertTrue(folder.files.keys.any { it.startsWith("$dir/deny-${listed.requestId}") })
     }
 
+    @Test fun the_owner_phone_remembers_its_first_sight_across_a_restart() {
+        withPlan()
+        val file = File(tempDir("heir-seen"), "secrets.bin")
+        fun reopen() = SecretSlots(file, ByteArray(32) { 4 }, SystemRandomSource())
+        val a = access(reopen())
+        a.setFolder("content://heir")
+        val r = v.getValue("request").obj().fields
+        val request = "$dir/${r.getValue("file").str()}"
+        folder.files[request] = r.getValue("data").str().toByteArray(Charsets.UTF_8)
+        val first = r.getValue("created").long() + 3 * 86_400 // a request dated three days before the owner's first look
+        clock.now = first
+        assertEquals(7, a.pending().requests.single().daysLeft)
+        val seen = "$dir/seen-${r.getValue("id").str()}.lgkheirseen"
+        assertTrue(seen in folder.files)
+        folder.files.remove(seen)
+        clock.now = first + 86_400
+        val b = access(reopen()) // a restart: the remembered time is read back from the slots
+        assertEquals(6, b.pending().requests.single().daysLeft)
+        assertTrue(seen in folder.files) // written again, with the remembered time
+        folder.files.remove(request)
+        assertTrue(b.pending().requests.isEmpty())
+        val kept = CanonicalJson.parse(reopen().read(app.localgatekeys.android.vault.Slot.HEIR_SEEN)!!)
+        assertTrue((kept as JsonValue.Obj).fields.getValue("seen").arr().isEmpty()) // the request is gone: so is its entry
+    }
+
     @Test fun the_holder_phone_asks_follows_the_status_and_recovers_the_phrase() {
         val a = access(slots())
         a.setFolder("content://heir")

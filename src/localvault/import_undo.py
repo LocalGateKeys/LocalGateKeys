@@ -22,8 +22,10 @@ def digest(record: Mapping[str, Any]) -> str:
 
 def plan(journal: Mapping[str, Any], current: Iterable[Mapping[str, Any]], now: int) -> dict[str, Any]:
     """``{"records": live records after undo (input order), "trashed": ids, "restored": ids, "kept": ids}``."""
-    created = journal.get("created") if isinstance(journal.get("created"), Mapping) else {}
-    replaced = journal.get("replaced") if isinstance(journal.get("replaced"), Mapping) else {}
+    created_raw = journal.get("created")
+    created: Mapping[str, Any] = created_raw if isinstance(created_raw, Mapping) else {}
+    replaced_raw = journal.get("replaced")
+    replaced: Mapping[str, Any] = replaced_raw if isinstance(replaced_raw, Mapping) else {}
     records: list[dict[str, Any]] = []
     trashed: list[str] = []
     restored: list[str] = []

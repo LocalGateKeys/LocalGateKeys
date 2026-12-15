@@ -23,8 +23,8 @@ from argon2.low_level import Type as _ArgonType
 from argon2.low_level import hash_secret_raw
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from ..i18n import t
 
+from ..i18n import t
 from . import (
     ImportedRecord,
     ImportFormatError,
@@ -40,11 +40,13 @@ from . import (
 from ._source import (
     as_list,
     decode_text,
+    keep_extra_columns,
     parse_timestamp,
     pick,
     read_csv_table,
     read_source_bytes,
     truthy,
+    uninert,
 )
 
 # KDF ceilings match what Bitwarden itself accepts for an account/export
@@ -237,13 +239,13 @@ def item_to_record(item: Mapping[str, Any], folders: Mapping[str, str], *, sourc
             folder = folders.get(str(collection_id), "")
             if folder:
                 break
-    base = {
+    base: dict[str, Any] = {
         "title": name, "notes": str(item.get("notes") or ""), "folder": folder, "favorite": bool(item.get("favorite")),
         "created": parse_timestamp(item.get("creationDate")), "modified": parse_timestamp(item.get("revisionDate")),
         "source_row": source_row,
     }
     if item_type == TYPE_LOGIN:
-        login = item.get("login") if isinstance(item.get("login"), dict) else {}
+        login = raw if isinstance(raw := item.get("login"), dict) else {}
         uris = [str(uri.get("uri")) for uri in as_list(login.get("uris")) if isinstance(uri, dict) and uri.get("uri")]
         record = ImportedRecord(kind="login", username=str(login.get("username") or ""),
                                 password=str(login.get("password") or ""), urls=uris,
@@ -251,7 +253,7 @@ def item_to_record(item: Mapping[str, Any], folders: Mapping[str, str], *, sourc
     elif item_type == TYPE_NOTE:
         record = ImportedRecord(kind="note", **base)
     elif item_type == TYPE_CARD:
-        card = item.get("card") if isinstance(item.get("card"), dict) else {}
+        card = raw if isinstance(raw := item.get("card"), dict) else {}
         values = {"cardholder": _text(card.get("cardholderName")), "number": _text(card.get("number")),
                   "cvv": _text(card.get("code")), "brand": _text(card.get("brand"))}
         record = ImportedRecord(kind="card", card=values, **base)
@@ -262,7 +264,7 @@ def item_to_record(item: Mapping[str, Any], folders: Mapping[str, str], *, sourc
             raw = "/".join(_text(card.get(key)) for key in ("expMonth", "expYear") if card.get(key))
             add_custom_field(record, "Expiry", raw)
     elif item_type == TYPE_IDENTITY:
-        identity = item.get("identity") if isinstance(item.get("identity"), dict) else {}
+        identity = raw if isinstance(raw := item.get("identity"), dict) else {}
         values = {target: str(identity[key]) for key, target in _IDENTITY_MAP.items() if identity.get(key)}
         full_name = " ".join(str(identity.get(key)) for key in ("firstName", "middleName", "lastName") if identity.get(key))
         if full_name:
@@ -273,12 +275,12 @@ def item_to_record(item: Mapping[str, Any], folders: Mapping[str, str], *, sourc
         for key, label in _IDENTITY_SENSITIVE.items():
             add_custom_field(record, label, identity.get(key), hidden=True)
     elif item_type == TYPE_SSH_KEY:
-        key = item.get("sshKey") if isinstance(item.get("sshKey"), dict) else {}
+        ssh = raw if isinstance(raw := item.get("sshKey"), dict) else {}
         record = ImportedRecord(kind="note", **base)
         add_custom_field(record, "Bitwarden item type", "SSH key")
-        add_custom_field(record, "Private key", key.get("privateKey"), hidden=True)
-        add_custom_field(record, "Public key", key.get("publicKey"))
-        add_custom_field(record, "Fingerprint", key.get("keyFingerprint"))
+        add_custom_field(record, "Private key", ssh.get("privateKey"), hidden=True)
+        add_custom_field(record, "Public key", ssh.get("publicKey"))
+        add_custom_field(record, "Fingerprint", ssh.get("keyFingerprint"))
     else:
         return None
     _custom_fields(item, record)
@@ -384,11 +386,13 @@ def load_bitwarden_csv(source: Path | str | bytes) -> ImportResult:
     for row in rows:
         number = int(row["__row__"])
         kind = pick(row, "type").casefold() or "login"
-        name = pick(row, "name")
-        notes = pick(row, "notes")
-        uris = [uri.strip() for uri in _URI_SPLIT.split(pick(row, "login_uri")) if uri.strip()]
-        base = {"title": name, "notes": notes, "folder": pick(row, "folder"), "favorite": truthy(pick(row, "favorite")),
-                "source_row": number}
+        # The cells ``export.render_csv`` guards against formulas (folder, name, notes, fields, login_uri) lose that
+        # guard again; user names, passwords and one-time password cells are never changed.
+        name = uninert(pick(row, "name"))
+        notes = uninert(pick(row, "notes"))
+        uris = [uri.strip() for uri in _URI_SPLIT.split(uninert(pick(row, "login_uri"))) if uri.strip()]
+        base: dict[str, Any] = {"title": name, "notes": notes, "folder": uninert(pick(row, "folder")),
+                                "favorite": truthy(pick(row, "favorite")), "source_row": number}
         if kind == "note":
             record = ImportedRecord(kind="note", **base)
         elif kind in {"login", ""}:
@@ -397,8 +401,9 @@ def load_bitwarden_csv(source: Path | str | bytes) -> ImportResult:
         else:
             result.diagnostics.append(t("bitwarden.rowUnsupportedTypeImportedAs", number=number, kind=kind))
             record = ImportedRecord(kind="note", **base)
-        _parse_fields_column(record, pick(row, "fields"))
+        _parse_fields_column(record, uninert(pick(row, "fields")))
         result.records.append(record)
+    keep_extra_columns(result.records, rows)
     result.records = enforce_record_limit(result.records)
     return result
 

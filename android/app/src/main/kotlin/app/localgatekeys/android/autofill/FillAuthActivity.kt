@@ -1,5 +1,6 @@
 package app.localgatekeys.android.autofill
 
+import app.localgatekeys.android.vault.TotpState
 import app.localgatekeys.android.R
 import androidx.compose.ui.res.stringResource
 import android.app.Activity
@@ -35,7 +36,7 @@ import app.localgatekeys.core.records.UrlMatcher
 import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.core.sync.TravelMode
 import app.localgatekeys.android.access.AccessGate
-import app.localgatekeys.core.totp.Totp
+import app.localgatekeys.android.pro.WaitingItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,8 +76,8 @@ class FillAuthActivity : VaultGateActivity() {
                     val travel = app.travelFor(vault)
                     val built = if (travel == null) FillIndex.build(StoreSnapshot()) else FillIndex.build(snap, travel = travel)
                     // The same match the suggestions use (FillMatcher.match): ordering only, every login stays listed.
-                    val matchIds = FillMatcher(app.urlMatcher).match(stored ?: built, target).map { it.id }
-                    FillPickerOrder.split(built.entries.map { FillPickerOrder.Row(it.id, it.title, it.username) }, matchIds)
+                    val matchIds = FillMatcher(app.urlMatcher).listed(stored ?: built, target).map { it.id }
+                    FillPickerOrder.split(built.entries.filter { target is FillTarget.App || !it.isAppLogin }.map { FillPickerOrder.Row(it.id, it.title, it.username) }, matchIds)
                 }
             }
         }
@@ -158,7 +159,7 @@ class FillAuthActivity : VaultGateActivity() {
      * picked by hand for [target]: null fills at once, else the question to ask first.
      */
     private suspend fun check(vault: UnlockedVault, snap: StoreSnapshot, target: FillTarget.Web, id: String): SitePrompt? {
-        val record = SaveDecision.recordOf(snap, id) ?: return null // fill() then finishes
+        val record = SaveDecision.fillRecordOf(snap, id) ?: return null // fill() then finishes
         return withContext(Dispatchers.IO) {
             val index = app.fillIndex.read() ?: FillIndex.build(snap)
             val matches = FillMatcher(app.urlMatcher).recordMatches(record, id, target, index)
@@ -169,10 +170,10 @@ class FillAuthActivity : VaultGateActivity() {
 
     /** Audit A3: a login picked for an app it is not yet paired with asks first ([SiteCheck.pickedApp]). */
     private suspend fun checkApp(snap: StoreSnapshot, target: FillTarget.App, id: String): SitePrompt? {
-        val record = SaveDecision.recordOf(snap, id) ?: return null // fill() then finishes
+        val record = SaveDecision.fillRecordOf(snap, id) ?: return null // fill() then finishes
         return withContext(Dispatchers.IO) {
             val index = app.fillIndex.read() ?: FillIndex.build(snap)
-            SiteCheck.pickedApp(target, id, index, UrlMatcher.entryUrls(record).map { it.url })
+            SiteCheck.pickedApp(target, id, index, UrlMatcher.entryUrls(record).map { it.url }, FillIndex.appPackageOf(record))
         }
     }
 
@@ -181,26 +182,31 @@ class FillAuthActivity : VaultGateActivity() {
      * asked); otherwise it must still match the target, on a page whose scheme the browser named.
      */
     private suspend fun fill(snap: StoreSnapshot, target: FillTarget, id: String, chosen: Boolean) {
-        val record = SaveDecision.recordOf(snap, id) ?: return finish()
+        val record = SaveDecision.fillRecordOf(snap, id) ?: return finish()
         val matcher = FillMatcher(app.urlMatcher)
         val index = withContext(Dispatchers.IO) { app.fillIndex.read() } ?: FillIndex.build(snap)
         if (!chosen && (!matcher.recordMatches(record, id, target, index) || (target is FillTarget.Web && !target.schemeKnown))) return finish()
+        // An app login is never filled into a web page, even when picked by hand.
+        if (target is FillTarget.Web && record["kind"] != JsonValue.Str("web")) return finish()
+        // An app login bound here to this package under another signing certificate is never filled (nor re-bound).
+        if (target is FillTarget.App && record["kind"] == JsonValue.Str("app_login") && FillMatcher.boundElsewhere(index, target, id)) return finish()
         // Access rules (contract section 4.3), re-read from the stored login: never autofill refuses; re-authenticate
         // asks for the owner unless this fill's own unlock just did; travel mode hides it.
         // Travel mode from the open vault's own local data; unreadable fills nothing (fail closed, scan A-M4).
         val travel = withContext(Dispatchers.IO) { app.lock.vault.value?.let { app.travelFor(it) } } ?: return finish()
         if (id in TravelMode.hiddenIds(snap, travel)) return finish()
+        // An item waiting for Pro is never filled (contract 2026-12-01 L4), also when picked by its id.
+        if (WaitingItems.isWaiting(id)) return finish()
         when (AccessGate.fill(AccessGate.effective(record), unlockedJustNow = !wasUnlockedAtStart)) {
             AccessGate.Need.REFUSED -> return finish()
             AccessGate.Need.OWNER -> if (!app.confirmOwner(getString(R.string.access_reauth))) return finish()
             AccessGate.Need.NOTHING -> Unit
         }
         if (chosen && target is FillTarget.App) withContext(Dispatchers.IO) { app.fillIndex.pair(snap, target.pairKey, id) }
-        val username = (record["username"] as? JsonValue.Str)?.v ?: ""
-        val password = (record["password"] as? JsonValue.Str)?.v ?: ""
+        val (username, password) = SaveDecision.credentials(record)
         val users = ids(USERS)
         val passwords = ids(PASSWORDS)
-        val title = (record["label"] as? JsonValue.Str)?.v ?: username
+        val title = SaveDecision.titleOf(record)
         val dataset = Presentations.filled(Presentations.row(this, title, username), users, passwords, username, password)
         setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset))
         if (app.settings.copyCodeOnFill) copyCode(record)
@@ -208,18 +214,17 @@ class FillAuthActivity : VaultGateActivity() {
     }
 
     private fun copyCode(record: Map<String, JsonValue>) {
-        val t = (record["totp"] as? JsonValue.Obj)?.fields ?: return
-        val secret = (t["secret"] as? JsonValue.Str)?.v ?: return
-        try {
-            val code = Totp.code(
-                secret, (t["algorithm"] as? JsonValue.Str)?.v ?: "SHA1", ((t["digits"] as? JsonValue.Int)?.v ?: 6).toInt(),
-                ((t["period"] as? JsonValue.Int)?.v ?: 30).toInt(), SystemClock().now,
-            )
-            app.clipboard.copy(code)
-            app.copyToast.show(getString(R.string.autofill_code_copied))
-        } catch (e: Exception) {
-            // a bad secret: nothing copied
+        // 2FA lock (spec 2026-12-02 section 4): a locked code is skipped with a message, never copied.
+        if (TotpState.isLocked(record)) {
+            app.copyToast.show(getString(R.string.totp_locked_message))
+            return
         }
+        // The same copy rule as every other copy outside the detail screen: re-authenticate, copy once, view only on
+        // phones, expired or an unknown rule keep the code in the detail screen (this path has no copy-once ledger).
+        if (!AccessGate.mayQuickCopy(record)) return
+        val state = TotpState.of(record, SystemClock().now) ?: return // a bad secret: nothing copied
+        app.clipboard.copy(state.code)
+        app.copyToast.show(getString(R.string.autofill_code_copied))
     }
 
     @Suppress("DEPRECATION")

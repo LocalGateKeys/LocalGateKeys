@@ -39,6 +39,7 @@ private struct ImportReportForm: View {
         Form {
             Section {
                 ForEach(report.counts, id: \.kind) { Text(ImportReport.countLine($0)) }
+                if let line = ImportReport.pickedLine(report.picked) { Text(line) }
             } footer: {
                 Text(ImportReport.checkHint)
             }
@@ -250,10 +251,30 @@ private struct ImportReviewList: View {
                 .foregroundStyle(Palette.accentText)
             }
             .listRowBackground(Palette.groupSurface)
+            if !review.conflicts.isEmpty {
+                // Import conflicts (spec 2026-11-21): logins with different passwords are chosen as groups.
+                Section {
+                    NavigationLink {
+                        ImportConflictList(review: review)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "key.fill").foregroundStyle(Palette.warning).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ImportReviewModel.conflictTitle(review.conflicts.count)).fontWeight(.semibold)
+                                Text(ImportReviewModel.conflictSubtitle).font(.footnote).foregroundStyle(Palette.secondaryText)
+                            }
+                        }
+                        .foregroundStyle(Palette.text)
+                    }
+                    .accessibilityIdentifier("import-conflicts-card")
+                }
+                .listRowBackground(Palette.groupSurface)
+            }
             Section {
-                ForEach(review.rows) { row in rowView(row) }
+                ForEach(review.listedRows) { row in rowView(row) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
+                    if let header = review.freePlanHeader { Text(header) }
                     Text(review.summary).fontWeight(.medium)
                     Text(Self.footer)
                     if let m = model.message { Text(m).foregroundStyle(Palette.warning) }
@@ -278,13 +299,13 @@ private struct ImportReviewList: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(model.busy ? String(localized: "Importing…") : String(localized: "Import")) { Task { await model.commitReview() } }
-                    .disabled(model.busy || !review.rows.contains { $0.decision != .skip && !$0.limited })
+                    .disabled(model.busy || !review.writesAnything)
             }
         }
     }
 
     private func setAll(_ pick: (ImportRow) -> ImportDecision?) {
-        for row in review.rows { if let d = pick(row) { review.set(d, for: row.id) } }
+        review.setAll(pick)
     }
 
     private func rowView(_ row: ImportRow) -> some View {
@@ -293,18 +314,25 @@ private struct ImportReviewList: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title.isEmpty ? String(localized: "Untitled") : row.title).lineLimit(1)
                 Text(Self.detail(row)).font(.footnote).foregroundStyle(Palette.secondaryText).lineLimit(2)
-                Text(Self.statusLabel(row)).font(.caption)
-                    .foregroundStyle(row.limited ? Palette.warning : Palette.secondaryText)
+                HStack(spacing: 4) {
+                    if row.limited && review.importsWaiting {
+                        Image(systemName: "lock.fill").accessibilityHidden(true)
+                    }
+                    Text(Self.statusLabel(row, waits: review.importsWaiting))
+                }
+                .font(.caption)
+                .foregroundStyle(row.limited ? Palette.warning : Palette.secondaryText)
             }
             Spacer(minLength: 8)
             let options = Self.options(for: row)
-            if options.count > 1 && !row.limited {
+            // A row that waits for Pro is imported, so it keeps its choices (contract 2026-12-01 L9).
+            if options.count > 1 && (!row.limited || review.importsWaiting) {
                 Picker("", selection: Binding(get: { row.decision }, set: { review.set($0, for: row.id) })) {
                     ForEach(options, id: \.label) { option in Text(option.label).tag(option.decision) }
                 }
                 .labelsHidden().pickerStyle(.menu)
             } else {
-                Text(row.limited ? String(localized: "Not imported") : row.stateLabel).font(.footnote).foregroundStyle(Palette.secondaryText)
+                Text(review.stateText(row)).font(.footnote).foregroundStyle(Palette.secondaryText)
             }
         }
         .foregroundStyle(Palette.text)
@@ -324,12 +352,13 @@ private struct ImportReviewList: View {
         return out
     }
 
-    static func statusLabel(_ row: ImportRow) -> String {
+    /// `waits`: rows past the free places are imported and wait for Pro.
+    static func statusLabel(_ row: ImportRow, waits: Bool = false) -> String {
         switch row.status {
         case .new: String(localized: "New")
         case .duplicate: row.inImportDuplicate ? String(localized: "Repeated in file") : String(localized: "Already here")
         case .conflict: String(localized: "Different password")
-        case .limited: String(localized: "Needs Pro")
+        case .limited: waits ? ImportReviewModel.waitsForProLabel : String(localized: "Needs Pro")
         case .skipped: String(localized: "Unreadable")
         }
     }
@@ -348,5 +377,188 @@ private struct ImportReviewList: View {
         case .identity: "person.text.rectangle"
         case .passkey: "person.badge.key"
         }
+    }
+}
+
+/// The site's icon (or initial) for an import conflict group, as the vault list shows a login.
+private struct ImportConflictAvatar: View {
+    let group: ImportConflictGroup
+    var size: CGFloat = 36
+
+    var body: some View {
+        if let item = VaultItem(id: "import-conflict-\(group.id)",
+                                record: ["kind": .string("web"), "label": .string(group.title),
+                                         "scope": .object(["origin": .string(group.origin)])]) {
+            ItemAvatar(item: item, size: size)
+        }
+    }
+
+    static func site(_ g: ImportConflictGroup) -> String { OriginLabel.friendly(g.origin) }
+}
+
+/// "Needs your choice" (spec 2026-11-21-import-conflicts): one row per login with different passwords (a check
+/// mark once decided), then "Use newest for all".
+private struct ImportConflictList: View {
+    @ObservedObject var review: ImportReviewModel
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(review.conflicts) { group in
+                    NavigationLink {
+                        ImportConflictChooser(review: review, start: group.id)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ImportConflictAvatar(group: group, size: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ImportConflictAvatar.site(group)).lineLimit(1)
+                                Text(Self.detail(group)).font(.footnote).foregroundStyle(Palette.secondaryText).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            if group.decided {
+                                Image(systemName: "checkmark").foregroundStyle(Palette.accentText)
+                            }
+                        }
+                        .foregroundStyle(Palette.text)
+                    }
+                }
+            }
+            .listRowBackground(Palette.groupSurface)
+            Section {
+                Button(ImportReviewModel.useNewestForAllLabel) { review.useNewestForAll() }
+                    .foregroundStyle(Palette.accentText)
+            }
+            .listRowBackground(Palette.groupSurface)
+        }
+        .scrollContentBackground(.hidden)
+        .lgkAuroraBackground()
+        .navigationTitle(ImportReviewModel.needsYourChoice)
+    }
+
+    /// "ada@example.com · 2 passwords".
+    static func detail(_ g: ImportConflictGroup) -> String {
+        let count = ImportReviewModel.passwordCount(g.options.count)
+        return g.username.isEmpty ? count : g.username + " · " + count
+    }
+}
+
+/// One conflict group at a time: which password is current (newest pre-selected), the history note, Keep this one,
+/// Keep both, Skip (vault logins only) and "1 of N". A decision moves on to the next group; after the last one the
+/// list comes back. Passwords show masked until Show and are never logged.
+private struct ImportConflictChooser: View {
+    @ObservedObject var review: ImportReviewModel
+    @State private var index: Int
+    /// The option chosen per group before Keep this one (otherwise the group's current pick).
+    @State private var choices: [Int: Int] = [:]
+    /// Options shown in clear, as [group id, option id]; cleared on every decision and when the page closes.
+    @State private var revealed: Set<[Int]> = []
+    @Environment(\.dismiss) private var dismiss
+
+    init(review: ImportReviewModel, start: Int) {
+        _review = ObservedObject(wrappedValue: review)
+        _index = State(initialValue: start)
+    }
+
+    var body: some View {
+        List {
+            if review.conflicts.indices.contains(index) {
+                content(review.conflicts[index])
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .lgkAuroraBackground()
+        .navigationTitle(ImportReviewModel.needsYourChoice)
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { revealed = [] }
+        // Never in clear text while the screen is recorded, mirrored or shared (as the detail screen does).
+        .onChange(of: ScreenCaptureMonitor.shared.isCaptured, initial: true) { _, captured in if captured { revealed = [] } }
+    }
+
+    @ViewBuilder
+    private func content(_ group: ImportConflictGroup) -> some View {
+        Section {
+            VStack(spacing: 6) {
+                ImportConflictAvatar(group: group, size: 64)
+                Text(ImportConflictAvatar.site(group)).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
+                if !group.username.isEmpty {
+                    Text(group.username).foregroundStyle(Palette.secondaryText).multilineTextAlignment(.center)
+                }
+                Text(ImportReviewModel.foundIn(group.places)).font(.footnote).foregroundStyle(Palette.secondaryText)
+            }
+            .foregroundStyle(Palette.text)
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+        }
+        Section {
+            ForEach(group.options) { option in optionRow(group, option) }
+        } header: {
+            Text(ImportReviewModel.chooserHeading)
+        } footer: {
+            Text(ImportReviewModel.historyNote)
+        }
+        .listRowBackground(Palette.groupSurface)
+        Section {
+            VStack(spacing: 12) {
+                Button { decide(.pick(choice(group)), group) } label: {
+                    Text(ImportReviewModel.keepThisOne).fontWeight(.semibold).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+                .controlSize(.large)
+                .accessibilityIdentifier("import-conflict-keep")
+                Button(ImportReviewModel.keepBothLabel) { decide(.keepBoth, group) }
+                    .buttonStyle(.borderless).foregroundStyle(Palette.accentText)
+                if group.hasVault {
+                    Button(ImportReviewModel.skipLabel) { decide(.skip, group) }
+                        .buttonStyle(.borderless).foregroundStyle(Palette.accentText)
+                }
+                Text(ImportReviewModel.position(index + 1, of: review.conflicts.count))
+                    .font(.footnote).foregroundStyle(Palette.secondaryText)
+            }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private func optionRow(_ group: ImportConflictGroup, _ option: ImportConflictOption) -> some View {
+        let selected = choice(group) == option.id
+        let key = [group.id, option.id]
+        let captured = ScreenCaptureMonitor.shared.isCaptured
+        let shown = revealed.contains(key) && !captured
+        return HStack(spacing: 12) {
+            Button { choices[group.id] = option.id } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(shown ? option.password : ImportReviewModel.masked(option.password))
+                            .font(.body.monospaced()).lineLimit(1).truncationMode(.middle)
+                            .privacySensitive()
+                        Text(review.optionLine(option)).font(.footnote).foregroundStyle(Palette.secondaryText)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "checkmark").foregroundStyle(Palette.accentText).opacity(selected ? 1 : 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            Button(shown ? String(localized: "Hide") : String(localized: "Show")) {
+                if shown { revealed.remove(key) } else { revealed.insert(key) }
+            }
+            .disabled(captured)
+            .buttonStyle(.borderless).font(.footnote).foregroundStyle(Palette.accentText)
+        }
+        .foregroundStyle(Palette.text)
+    }
+
+    /// The selected option of `group`: the one tapped here, else the group's pick (the newest by default).
+    private func choice(_ group: ImportConflictGroup) -> Int {
+        if let c = choices[group.id] { return c }
+        if case .pick(let o) = group.decision { return o }
+        return 0
+    }
+
+    private func decide(_ d: ImportConflictDecision, _ group: ImportConflictGroup) {
+        review.setConflict(d, for: group.id)
+        revealed = []
+        if index + 1 < review.conflicts.count { index += 1 } else { dismiss() }
     }
 }

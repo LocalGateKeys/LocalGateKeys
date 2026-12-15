@@ -35,6 +35,10 @@ protocol Unlocking: AnyObject {
 
     /// Sub-plan 08: the last unlock opened the duress password's second vault.
     var secondSession: Bool { get }
+
+    /// UX 2026-11: a master password can be set on this device (the app-group store exists). With it off, the
+    /// unlock opens the old way and then asks for one (`AppLockModel.needsMasterPassword`).
+    var canSetPassword: Bool { get }
 }
 
 extension Unlocking {
@@ -42,6 +46,7 @@ extension Unlocking {
     var biometricShortcut: Bool { false }
     var factorSpecs: [FactorSpec] { [] }
     var secondSession: Bool { false }
+    var canSetPassword: Bool { false }
     func unlock(password: String, factors: FactorSecrets) async throws -> any ItemStore { try await unlock(password: password) }
     func unlock(password: String) async throws -> any ItemStore { throw AppPasswordError.required }
     func recover(phrase: String, newPassword: String) async throws -> any ItemStore { throw AppPasswordError.required }
@@ -63,7 +68,7 @@ final class AppLockModel {
     private(set) var eraseFailed = false
     /// The vault's files are here but their key is not (a restored backup): only Start fresh can help.
     private(set) var vaultUnreadable = false
-    /// Task 7: the unlock screen shows the app password field (and "Forgot app password?").
+    /// Task 7: the unlock screen shows the master password field (and "Forgot master password?").
     private(set) var needsPassword = false
     /// Sub-plan 08: the open vault is the duress password's second vault (no sync, no Safari or AutoFill data, no
     /// passkeys). Nothing on screen says so; it is kept after the lock until the next unlock.
@@ -80,6 +85,11 @@ final class AppLockModel {
     private(set) var rememberedKeyFile: RememberedKeyFile?
     /// "Don't remember this key file": after the unlock the bookmark is removed instead of saved.
     var dontRememberKeyFile = false
+    /// UX 2026-11: the vault opened the old way (device passcode) and no master password is set yet, so the
+    /// one-time "Create your master password" screen shows instead of the vault (`RootView`). Nothing about the
+    /// old unlock changes until that screen has set and checked the password; locking (or a kill) drops this, and
+    /// the next unlock the old way sets it again.
+    private(set) var needsMasterPassword = false
     /// Shown once after the unlock (a phrase reset dropped the factors), until read.
     private(set) var unlockNotice: String?
     func dismissUnlockNotice() { unlockNotice = nil }
@@ -167,7 +177,8 @@ final class AppLockModel {
             await attempt { try await $0.unlock(password: password) }
             return
         }
-        let picked = pickedKeyFile, forget = dontRememberKeyFile, keyCheck = keyFileSpec?.check
+        // Settings › "Remember the key file location" off (as Android): nothing is remembered, the bookmark goes.
+        let picked = pickedKeyFile, forget = dontRememberKeyFile || !settings.rememberKeyFile, keyCheck = keyFileSpec?.check
         let opened = await attempt { unlocker in
             let input = try await self.factorInput()
             return try await unlocker.unlock(password: password, factors: input)
@@ -188,6 +199,8 @@ final class AppLockModel {
         guard state == .locked, !isErasing, !settings.erasePending else { return }
         refreshFactors()
         let hadFactors = !factorSpecs.isEmpty
+        // Commas, numbers and line breaks between the words are fine (`PhraseProgress.cleaned`).
+        let phrase = PhraseProgress.cleaned(phrase)
         let opened = await attempt { try await $0.recover(phrase: phrase, newPassword: newPassword) }
         guard opened, hadFactors else { return }
         factors?.forgetKeyFile()
@@ -206,6 +219,7 @@ final class AppLockModel {
             store = opened
             keychain = unlocker.keychain
             secondSession = unlocker.secondSession
+            needsMasterPassword = unlocker.canSetPassword && !unlocker.passwordOn && !secondSession && !Self.skipsMasterPasswordScreen
             state = .unlocked
             needsPassword = false
             noteActivity()
@@ -220,10 +234,42 @@ final class AppLockModel {
         }
     }
 
-    static let wrongPasswordMessage = String(localized: "That app password is not right.")
+    /// UX 2026-11: the master password was set (and checked) on the one-time screen. The app locks, because the
+    /// open session still holds the old Keychain view; the next unlock is the password (or the biometric shortcut,
+    /// turned on with it when the device has biometrics).
+    func masterPasswordCreated() {
+        needsMasterPassword = false
+        lock()
+        needsPassword = unlocker.passwordOn
+        refreshFactors()
+        unlockNotice = unlocker.biometricShortcut ? Self.masterPasswordSetBiometricNotice : Self.masterPasswordSetNotice
+    }
+
+    /// DEBUG builds only: UI tests and screenshots (`-LGKDemoData YES`, or `-LGKSkipMasterPassword YES`) open the
+    /// vault without the one-time screen. Release builds always show it.
+    static var skipsMasterPasswordScreen: Bool {
+        #if DEBUG
+        return DemoData.requestedAtLaunch || UserDefaults.standard.bool(forKey: "LGKSkipMasterPassword")
+        #else
+        return false
+        #endif
+    }
+
+    static let masterPasswordSetNotice = String(localized: "Your master password is set. Keep your recovery phrase somewhere safe.")
+    static var masterPasswordSetBiometricNotice: String {
+        String(localized: "Your master password is set. \(Biometry.current.name) unlock is on too. You can turn it off in Settings › Lock & security.")
+    }
+
+    static let wrongPasswordMessage = String(localized: "That master password is not right.")
     static let wrongPhraseMessage = String(localized: "This recovery phrase does not belong to this vault.")
-    static let biometricChangedMessage = String(localized: "Your Face ID changed, so the Face ID shortcut was turned off. Type your app password.")
-    static let biometricKeyMissingMessage = String(localized: "Face ID unlock is no longer set up on this device. Type your app password, then turn Face ID on again in Settings.")
+    static var biometricChangedMessage: String {
+        let name = Biometry.current.name
+        return String(localized: "Your \(name) changed, so \(name) unlock was turned off. Type your master password.")
+    }
+    static var biometricKeyMissingMessage: String {
+        let name = Biometry.current.name
+        return String(localized: "\(name) unlock is no longer set up on this device. Type your master password, then turn \(name) on again in Settings.")
+    }
 
     static func waitMessage(_ seconds: Int64) -> String {
         seconds >= 120 ? String(localized: "Too many wrong tries. Try again in \((seconds + 59) / 60) minutes.")
@@ -232,7 +278,10 @@ final class AppLockModel {
 
     static let vaultWithoutKeyMessage = DeviceText.isPad ? String(localized: "ipad.appLockModel.hasVaultFilesBut", defaultValue: "This iPad has vault files but not their key (for example after restoring a backup), so they cannot be opened. Start fresh to erase them and set up an empty vault, then sync with your PC to get your items back.") : String(localized: "This iPhone has vault files but not their key (for example after restoring a backup), so they cannot be opened. Start fresh to erase them and set up an empty vault, then sync with your PC to get your items back.")
 
-    static let biometryLockoutMessage = DeviceText.isPad ? String(localized: "ipad.appLockModel.faceIdLockedAfter", defaultValue: "Face ID is locked after too many attempts. Lock and unlock your iPad with its passcode, then try again.") : String(localized: "Face ID is locked after too many attempts. Lock and unlock your iPhone with its passcode, then try again.")
+    static var biometryLockoutMessage: String {
+        let name = Biometry.current.name
+        return DeviceText.isPad ? String(localized: "ipad.appLockModel.biometryLockedAfter", defaultValue: "\(name) is locked after too many attempts. Lock and unlock your iPad with its passcode, then try again.") : String(localized: "\(name) is locked after too many attempts. Lock and unlock your iPhone with its passcode, then try again.")
+    }
 
     /// What the unlock screen says after a failed unlock; nil when the person cancelled (the Unlock button stays).
     static func message(for error: any Error) -> String? {
@@ -244,9 +293,9 @@ final class AppLockModel {
             case .wait(let s): return waitMessage(s)
             case .biometricChanged: return biometricChangedMessage
             case .biometricKeyMissing: return biometricKeyMissingMessage
-            case .openAppFirst: return String(localized: "Open LocalGateKeys and unlock it with your app password first.")
-            case .corrupt: return DeviceText.isPad ? String(localized: "ipad.appLockModel.appPasswordFileDamaged", defaultValue: "The app password file on this iPad is damaged, so neither the app password nor the recovery phrase can open it. Use Start fresh, then restore a backup if you have one.") : String(localized: "The app password file on this iPhone is damaged, so neither the app password nor the recovery phrase can open it. Use Start fresh, then restore a backup if you have one.")
-            case .alreadyOn: return String(localized: "The app password is already on.")
+            case .openAppFirst: return String(localized: "Open LocalGateKeys and unlock it with your master password first.")
+            case .corrupt: return DeviceText.isPad ? String(localized: "ipad.appLockModel.masterPasswordFileDamaged", defaultValue: "The master password file on this iPad is damaged, so neither the master password nor the recovery phrase can open it. Use Start fresh, then restore a backup if you have one.") : String(localized: "appLockModel.masterPasswordFileDamaged", defaultValue: "The master password file on this iPhone is damaged, so neither the master password nor the recovery phrase can open it. Use Start fresh, then restore a backup if you have one.")
+            case .alreadyOn: return String(localized: "The master password is already set.")
             case .openAppForFactors: return PhoneFactors.openAppForFactors
             }
         }
@@ -259,7 +308,8 @@ final class AppLockModel {
             case .userCancel, .systemCancel, .appCancel: return nil
             case .passcodeNotSet: return String(localized: "Set a device passcode in Settings to use LocalGateKeys.")
             case .biometryLockout: return biometryLockoutMessage
-            default: return String(localized: "Could not unlock (authentication error \(e.code.rawValue)). Try again.")
+            // The code as text: as a number it was printed with a thousands separator ("-1.003").
+            default: return String(localized: "Could not unlock (authentication error \(String(e.code.rawValue))). Try again.")
             }
         }
         if let e = error as? KeychainVaultError {
@@ -289,6 +339,9 @@ final class AppLockModel {
         willEnterForeground()
         guard promptOnActive else { return }
         promptOnActive = false
+        #if DEBUG
+        if ScreenshotScreen.requested == .unlock { return }   // screenshots: the lock screen as it waits
+        #endif
         if state == .locked { await unlock() }
     }
 
@@ -304,8 +357,11 @@ final class AppLockModel {
         factors?.cancelYubiKey()
         pickedKeyFile = nil
         store = nil; keychain = nil; state = .locked
+        needsMasterPassword = false
         if clearClipboard { clipboard?.clearIfOwned() }
         unlocker.lock()
+        // 2FA lock: the codes lock with the vault, whatever their timer (TK and the 2FA password are wiped).
+        TwoFactorLock.shared.vaultLocked()
     }
 
     /// "Erase this iPhone's vault": locks first (whatever happens next), waits for work that could still
@@ -402,9 +458,11 @@ final class AppLockModel {
 
     /// Unlocked, and the lock checks of the last return to the foreground (auto-lock delay, idle limit) have run: the
     /// moment a link opened from outside (`TwoFactorLinkRoute`) may be handed to the vault screens.
-    var settledUnlocked: Bool { state == .unlocked && !promptOnActive }
+    var settledUnlocked: Bool { state == .unlocked && !promptOnActive && !needsMasterPassword }
 
     func didEnterBackground() {
+        // 2FA lock: a timer under one hour locks the codes as soon as the app leaves the screen.
+        TwoFactorLock.shared.didEnterBackground()
         promptOnActive = true
         guard state == .unlocked else { return }
         if settings.autoLockDelay == .immediately { lock(clearClipboard: false); return }

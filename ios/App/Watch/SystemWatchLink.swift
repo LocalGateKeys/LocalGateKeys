@@ -16,6 +16,7 @@ final class SystemWatchLink: NSObject, WCSessionDelegate, WatchSending, @uncheck
 
     /// The message waiting for activation to finish (main actor only).
     @MainActor private var pending: WatchMessage?
+    @MainActor private var refreshHandler: (@MainActor () -> Void)?
 
     override init() {
         super.init()
@@ -35,6 +36,9 @@ final class SystemWatchLink: NSObject, WCSessionDelegate, WatchSending, @uncheck
         guard WCSession.isSupported() else { return }
         let s = WCSession.default
         guard s.activationState == .activated else { pending = message; return }
+        // Activation may already have queued a replay task. An activated send supersedes that pending message even
+        // when there is no paired or installed watch, so the task cannot later replay stale secrets.
+        pending = nil
         guard s.isPaired, s.isWatchAppInstalled else { return }
         // Each message carries a rising send order, so the watch ignores one that arrives after a newer one
         // (an update still in transit when a forget goes ahead of it on the complication path).
@@ -52,6 +56,8 @@ final class SystemWatchLink: NSObject, WCSessionDelegate, WatchSending, @uncheck
         }
     }
 
+    @MainActor func setRefreshHandler(_ handler: (@MainActor () -> Void)?) { refreshHandler = handler }
+
     // MARK: WCSessionDelegate (delivered on a background queue)
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
@@ -67,4 +73,10 @@ final class SystemWatchLink: NSObject, WCSessionDelegate, WatchSending, @uncheck
 
     /// Switching to another watch: activate again for the new one.
     nonisolated func sessionDidDeactivate(_ session: WCSession) { WCSession.default.activate() }
+
+    /// The watch's recovery request contains no secrets. Republish only from the iPhone's currently unlocked model.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard userInfo["lgk.watch.refresh.request.v1"] as? Bool == true else { return }
+        Task { @MainActor in self.refreshHandler?() }
+    }
 }

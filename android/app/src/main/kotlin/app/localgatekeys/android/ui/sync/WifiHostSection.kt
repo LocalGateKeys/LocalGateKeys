@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,11 +77,13 @@ internal fun hostNoteText(note: HostPairing.Note, state: HostPairing.State, word
     HostPairing.Note.TOO_MANY_PEERS -> words.errorText("too-many-peers")
 }
 
-/** "Paired: <name · Device id> (key …). If you don't recognise it, choose Undo." */
+/**
+ * "Paired: <name · Device id>. If you don't recognise it, choose Undo." Audit M10: the key fingerprint is not part of
+ * this line any more; it stays under Details on the Accept card.
+ */
 internal fun hostPairedText(p: HostPairing.Paired, words: SyncWording, t: Txt): String {
     val name = words.deviceLabel(p.deviceId, mapOf(p.deviceId to p.name))
-    val undo = t.s(R.string.sync_host_undo_hint)
-    return if (p.fingerprint.isEmpty()) t.s(R.string.sync_host_paired_plain, name, undo) else t.s(R.string.sync_host_paired_key, name, p.fingerprint, undo)
+    return t.s(R.string.sync_host_paired_plain, name, t.s(R.string.sync_host_undo_hint))
 }
 
 /**
@@ -90,14 +91,21 @@ internal fun hostPairedText(p: HostPairing.Paired, words: SyncWording, t: Txt): 
  * Show QR code (the pairing sheet), Undo / Keep after a device was added, and the devices paired with this phone.
  */
 @Composable
-internal fun ColumnScope.WifiHostSection(host: WifiHost, membership: SyncCoordinator.Membership, busy: Boolean, onShowSheet: () -> Unit) {
+internal fun ColumnScope.WifiHostSection(
+    host: WifiHost,
+    membership: SyncCoordinator.Membership,
+    busy: Boolean,
+    onRemove: (String) -> Unit,
+    onRename: (String) -> Unit = {},
+    onShowSheet: () -> Unit,
+) {
     val txt = rememberTxt()
     val c = LgkTheme.colors
     val words = remember(txt) { SyncWording(txt) }
     val status by host.status.collectAsStateWithLifecycle()
     val pairing by host.pairing.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var removing by remember { mutableStateOf<String?>(null) }
+    var details by remember { mutableStateOf(false) }
 
     HorizontalDivider(thickness = 0.5.dp, color = c.separator)
     Row(
@@ -112,6 +120,12 @@ internal fun ColumnScope.WifiHostSection(host: WifiHost, membership: SyncCoordin
     if (status.enabled) {
         val endpoint = status.endpoint
         if (status.listening && endpoint != null) {
+            // Audit M10: the address and port only under Details.
+            TextButton({ details = !details }, Modifier.testTag("sync-host-details")) {
+                Text(txt.s(if (details) R.string.sync_plain_hide_details else R.string.sync_plain_details), color = c.accentText)
+            }
+        }
+        if (status.listening && endpoint != null && details) {
             val at = txt.s(R.string.sync_host_port, endpoint.host, endpoint.port)
             Text(
                 if (status.followed) txt.s(R.string.sync_host_followed, at) else txt.s(R.string.sync_host_listens, at),
@@ -152,28 +166,17 @@ internal fun ColumnScope.WifiHostSection(host: WifiHost, membership: SyncCoordin
         for (peer in peers) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("sync-host-peer-${peer.deviceId}"), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    words.deviceLabel(peer.deviceId, mapOf(peer.deviceId to peer.name)), color = c.text,
+                    words.deviceLabel(peer.deviceId, mapOf(peer.deviceId to (membership.nicknames[peer.deviceId] ?: peer.name))), color = c.text,
                     style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
-                TextButton({ removing = peer.deviceId }, enabled = !busy) {
+                TextButton({ onRename(peer.deviceId) }, enabled = !busy, modifier = Modifier.testTag("sync-host-peer-rename-${peer.deviceId}")) {
+                    Text(txt.s(R.string.common_rename), color = if (busy) c.secondaryText else c.accentText)
+                }
+                TextButton({ onRemove(peer.deviceId) }, enabled = !busy) {
                     Text(txt.s(R.string.sync_host_remove), color = if (busy) c.secondaryText else c.danger)
                 }
             }
         }
-    }
-    removing?.let { id ->
-        val name = words.deviceLabel(id, mapOf(id to membership.lanPeers.firstOrNull { it.deviceId == id }?.name))
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            text = { Text(txt.s(R.string.sync_host_remove_confirm, name)) },
-            confirmButton = {
-                TextButton({
-                    removing = null
-                    scope.launch { host.remove(id) }
-                }) { Text(txt.s(R.string.sync_remove_button), color = c.danger) }
-            },
-            dismissButton = { TextButton({ removing = null }) { Text(stringResource(R.string.common_cancel), color = c.accentText) } },
-        )
     }
 }
 
@@ -299,7 +302,12 @@ private fun ConfirmPart(host: WifiHost, state: HostPairing.State, words: SyncWor
         modifier = Modifier.testTag("host-pairing-request-code"),
     )
     if (r.fingerprint.isNotEmpty()) {
-        Text(txt.s(R.string.sync_host_fingerprint, r.fingerprint), color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
+        // Audit M10: the key fingerprint only under Details (the code above is what the user compares).
+        var details by remember(r) { mutableStateOf(false) }
+        TextButton({ details = !details }, Modifier.testTag("host-pairing-details")) {
+            Text(txt.s(if (details) R.string.sync_plain_hide_details else R.string.sync_plain_details), color = c.accentText)
+        }
+        if (details) Text(txt.s(R.string.sync_host_fingerprint, r.fingerprint), color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
     }
     state.secondsLeft?.let { Text(txt.s(R.string.sync_host_declines_in, it), color = c.secondaryText, style = MaterialTheme.typography.bodySmall) }
     Text(txt.s(R.string.sync_host_accept_hint), color = c.secondaryText, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)

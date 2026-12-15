@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">Det här är en ny återställningsfras. Alla fraser du skrivit ut eller antecknat tidigare fungerar inte längre: förstör dem och behåll den här.</string>
+    <string name="autofill_password_copied">Lösenordet kopierades. Klistra in det någonstans säkert tills du kan spara det.</string>
+    <string name="autofill_copy_password">Kopiera lösenord</string>
+    <string name="autofill_get_pro">Skaffa Pro</string>
+    <string name="autofill_app_website_placeholder">Till exempel minbank.se</string>
+    <string name="autofill_app_website_help">Webbplatsen som den här appen tillhör. LocalGateKeys använder den för att fylla i den här inloggningen här och i din webbläsare.</string>
+    <string name="setup_autofill_passkeys">Använd LocalGateKeys för inloggningsnycklar också</string>
+    <string name="sync_plain_protect">Synkningen stoppades för att skydda dina objekt.</string>
+    <string name="sync_plain_connection">Synkningen kunde inte slutföras med en av dina enheter.</string>
+    <string name="sync_plain_folder">Synkningen kunde inte använda din synkmapp.</string>
+    <string name="sync_plain_safe">Dina objekt på den här telefonen är säkra.</string>
+    <string name="sync_plain_details">Detaljer</string>
+    <string name="sync_plain_hide_details">Dölj detaljer</string>
+    <string name="sync_plain_copy_details">Kopiera detaljer för support</string>
+    <string name="sync_plain_copied">Detaljer kopierade</string>
+    <string name="sync_master_password_which">Ändra ditt huvudlösenord i LocalGateKeys på din PC, och den här telefonens eget huvudlösenord också om du har ställt in ett (Inställningar).</string>
+    <string name="editor_idn_suggestion">Webbläsare skriver den här adressen som %1$s.</string>
+    <string name="editor_idn_use">Använd den här adressen</string>
+    <string name="access_pick_date">Välj ett datum</string>
+    <string name="import_keep_export_note">Vissa objekt kräver fortfarande Pro. Förvara exportfilen någonstans som bara du når (den är inte krypterad), skaffa Pro och importera den igen, och ta sedan bort filen.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Din gratisplan är full (%1$d objekt). Skaffa Pro för att spara den här inloggningen, eller kopiera lösenordet nu så att du inte förlorar det.</item>
+        <item quantity="other">Din gratisplan är full (%1$d objekt). Skaffa Pro för att spara den här inloggningen, eller kopiera lösenordet nu så att du inte förlorar det.</item>
+    </plurals>
+    <!-- Duress hold length in plain words (as iOS DuressText.duration), not a bare number of hours. -->
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d timme</item>
+        <item quantity="other">%d timmar</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d dag</item>
+        <item quantity="other">%d dagar</item>
+    </plurals>
+    <string name="duress_duration_week">1 vecka</string>
+</resources>

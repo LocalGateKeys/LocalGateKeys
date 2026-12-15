@@ -100,7 +100,9 @@ def test_developer_settings_default_off_and_validated(tmp_path):
                 developer_saved_env={"SSH_AUTH_SOCK": None},
                 developer_saved_git={"commit.gpgsign": "false"}).save(path)
     loaded = AppSettings.load(path)
-    assert loaded.developer_ssh_agent is True and loaded.developer_ssh_keys == ["a", "b"]
+    # D11: the SSH agent switch and its keys live in the vault (app.developer_prefs), never in this file.
+    assert loaded.developer_ssh_agent is False and loaded.developer_ssh_keys == []
+    assert "developer_ssh_agent" not in _json.loads(path.read_text(encoding="utf-8"))
     assert loaded.developer_saved_env == {"SSH_AUTH_SOCK": None}
     assert loaded.developer_saved_git == {"commit.gpgsign": "false"}
     raw = _json.loads(path.read_text(encoding="utf-8"))
@@ -108,5 +110,9 @@ def test_developer_settings_default_off_and_validated(tmp_path):
                developer_saved_env=["not", "a", "dict"], developer_saved_git={"k": "v" * 20000})
     path.write_text(_json.dumps(raw), encoding="utf-8")
     loaded = AppSettings.load(path)
-    assert loaded.developer_ssh_agent is False and loaded.developer_ssh_keys == ["ok"]
+    assert loaded.developer_ssh_agent is False and loaded.developer_ssh_keys == []
     assert loaded.developer_saved_env == {} and loaded.developer_saved_git == {}
+    # An older version's values are read only for the one-time move into the vault, validated.
+    from localvault.settings import legacy_vault_switches
+
+    assert legacy_vault_switches(path) == {"developer_ssh_agent": False, "developer_ssh_keys": ["ok"]}

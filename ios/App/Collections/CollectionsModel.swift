@@ -61,8 +61,15 @@ final class CollectionsModel {
 
     // MARK: - Rules
 
-    /// Whether an item of `kind` gets the collection picker: typed items only, never logins or documents.
-    nonisolated static func offersPicker(kind: String) -> Bool { !CollectionCatalog.nonMemberKinds.contains(kind) }
+    /// An item waiting for Pro never enters a shared collection (contract 2026-12-01 L4): its contents would reach other
+    /// people. `waiting`: the ids waiting now (none on Pro).
+    nonisolated static func waitingEntersShared(_ itemID: String, to ids: Set<String>, in snapshot: StoreSnapshot,
+                                                waiting: Set<String>) -> Bool {
+        guard waiting.contains(itemID) else { return false }
+        let shared = ShareGroups.protectedCollectionIDs(in: snapshot)
+        let entering = ids.subtracting(CollectionCatalog.memberships(of: itemID, in: snapshot))
+        return entering.contains { shared.contains($0) || snapshot.records[CollectionStates.linkPrefix + $0] != nil }
+    }
 
     /// Live items per collection id, in one pass over the store.
     nonisolated static func counts(in snapshot: StoreSnapshot, excluding hidden: Set<String> = []) -> [String: Int] {
@@ -197,21 +204,69 @@ final class CollectionsModel {
         }
     }
 
-    /// Sets the collections of the item `itemID` (of `kind`); false (and `message`) when refused: a login or a
-    /// document, more than 20, or an item in a view-only collection (moved neither in nor out).
+    /// Sets the collections of the item `itemID` (of `kind`, any kind); false (and `message`) when refused: more than
+    /// 20, or an item in a view-only collection (moved neither in nor out).
     @discardableResult
     func setMemberships(itemID: String, kind: String, to ids: Set<String>) -> Bool {
         message = nil
         do {
             let snapshot = try store.load()
+            if Self.waitingEntersShared(itemID, to: ids, in: snapshot, waiting: LockedItemsBox.shared.current) {
+                message = WaitingItems.itemWaits; return false
+            }
             if let change = try CollectionCatalog.setMemberships(itemID: itemID, kind: kind, to: Array(ids), in: snapshot,
                                                                  readOnly: EditorModel.readOnlyCollectionIDs(in: snapshot)) {
-                try commit(change)
+                // 2FA lock: an item moved into a shared collection is unsealed (refused while the codes are locked).
+                try commit(try TwoFactorLock.shared.unsealedForSharing(change, base: snapshot, itemIDs: [itemID]))
             }
             reload()
             return true
         } catch {
             message = EditorModel.collectionText(for: error); return false
+        }
+    }
+
+    /// Sets the collections of many items in one store commit (the Mac's bulk Move to collection): each change follows
+    /// the single-item rules, a refused one is left as it is and counted, the others are committed together. The
+    /// number refused (the last refusal's text in `message`), or nil (and `message`) when the vault could not be read
+    /// or written. One commit, whatever the count: a store commit rewrites the whole vault, so a commit per item made
+    /// moving a few hundred items take minutes.
+    @discardableResult
+    func setMemberships(_ changes: [(itemID: String, kind: String, ids: Set<String>)]) -> Int? {
+        message = nil
+        do {
+            var snapshot = try store.load()
+            let readOnly = EditorModel.readOnlyCollectionIDs(in: snapshot)
+            var refused = 0, changed = false
+            var refusal: (any Error)?
+            var waitingRefused = false
+            let waiting = LockedItemsBox.shared.current
+            for c in changes {
+                if Self.waitingEntersShared(c.itemID, to: c.ids, in: snapshot, waiting: waiting) {
+                    refused += 1; waitingRefused = true
+                    continue
+                }
+                do {
+                    if let change = try CollectionCatalog.setMemberships(itemID: c.itemID, kind: c.kind, to: Array(c.ids),
+                                                                         in: snapshot, readOnly: readOnly) {
+                        // 2FA lock: unsealed when it enters a shared collection; refused while the codes are locked.
+                        snapshot.records = try TwoFactorLock.shared.unsealedForSharing(change, base: snapshot,
+                                                                                         itemIDs: [c.itemID]).records
+                        changed = true
+                    }
+                } catch {
+                    refused += 1; refusal = error
+                }
+            }
+            if changed {
+                try commit(StoreChange(baseRevision: snapshot.revision, records: snapshot.records, meta: snapshot.meta,
+                                       sync: snapshot.sync))
+            }
+            reload()
+            if let refusal { message = EditorModel.collectionText(for: refusal) } else if waitingRefused { message = WaitingItems.itemWaits }
+            return refused
+        } catch {
+            message = EditorModel.collectionText(for: error); return nil
         }
     }
 

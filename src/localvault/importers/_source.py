@@ -9,10 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import MAX_SOURCE_BYTES, ImporterError, ImportFormatError
 from ..i18n import t
-
-MAX_CSV_ROWS = 20_000
+from . import MAX_SOURCE_BYTES, ImporterError, ImportFormatError, check_record_count
 
 
 def read_bounded(handle: Any, limit: int, *, chunk_size: int = 1024 * 1024) -> bytes:
@@ -80,16 +78,17 @@ def sniff_delimiter(text: str) -> str:
     lines = text[:4096].splitlines()
     head = lines[0] if lines else ""
     counts = {d: head.count(d) for d in (",", ";", "\t")}
-    best = max(counts, key=counts.get)
+    best = max(counts, key=lambda d: counts[d])
     return best if counts[best] else ","
 
 
-def read_csv_table(text: str, *, max_rows: int = MAX_CSV_ROWS) -> tuple[list[str], list[dict[str, str]]]:
+def read_csv_table(text: str) -> tuple[list[str], list[dict[str, str]]]:
     """Parse a CSV body into (raw header, rows keyed by normalised header).
 
     Row dicts are keyed by :func:`normalize_header`; the original header
     names are returned separately for column-mapping UIs.  ``__row__`` holds
-    the 1-based line number of each row for diagnostics.
+    the 1-based line number of each row for diagnostics.  More than
+    ``MAX_RECORDS`` rows stop the reader with the record-cap error.
     """
     if "\x00" in text:
         raise ImportFormatError("CSV contains null characters")
@@ -106,17 +105,52 @@ def read_csv_table(text: str, *, max_rows: int = MAX_CSV_ROWS) -> tuple[list[str
             if not values or all(not str(cell).strip() for cell in values):
                 continue
             row = {"__row__": str(number)}
-            for key, value in zip(keys, values, strict=False):
+            lost: list[str] = []  # cells under a blank or repeated header, or past the header (scan 2026-11-19)
+            for index, (key, value) in enumerate(zip(keys, values, strict=False)):
                 if key and key not in row:
                     row[key] = value
-            if len(values) > len(keys):
-                row["__extra__"] = "\n".join(values[len(keys):])
+                elif str(value).strip():
+                    lost.append(f"{raw_header[index]}: {value}" if raw_header[index] else value)
+            lost.extend(value for value in values[len(keys):] if str(value).strip())
+            if lost:
+                row["__extra__"] = "\n".join(lost)
             rows.append(row)
-            if len(rows) > max_rows:
-                raise ImportFormatError(f"At most {max_rows:,} rows per CSV import")
+            check_record_count(len(rows))
     except csv.Error as exc:
         raise ImportFormatError("CSV is malformed") from exc
     return raw_header, rows
+
+
+#: Hidden custom field that keeps the cells a CSV row could not place in a column.
+EXTRA_COLUMNS_FIELD = "Extra columns"
+
+
+def keep_extra_columns(records: Any, rows: Any) -> None:
+    """Give each record the cells its CSV row could not place (``__extra__``) as a hidden custom field, so
+    a value in a column without a usable header, or past the header, is kept instead of dropped."""
+    extra = {int(row["__row__"]): row["__extra__"] for row in rows if row.get("__extra__")}
+    if not extra:
+        return
+    from . import add_custom_field
+
+    for record in records:
+        value = extra.get(record.source_row) if record.source_row is not None else None
+        if value:
+            add_custom_field(record, EXTRA_COLUMNS_FIELD, value, hidden=True)
+
+
+#: First characters the CSV export (``export._inert``, the Android and Apple exports) puts a ``'`` in front of.
+_FORMULA_GUARDED = frozenset(("=", "+", "-", "@", "\t", "\r"))
+
+
+def uninert(value: str) -> str:
+    """Undo exactly the CSV export's formula guard: one leading ``'`` comes off only when the next character is one
+    the export guards (``=``, ``+``, ``-``, ``@``, tab, CR).  Any other value, a lone ``'`` included, is kept as
+    it is.  Used only on free-text cells (title, URL, notes, folder, fields), never on user names, passwords or
+    one-time password cells."""
+    if len(value) >= 2 and value[0] == "'" and value[1] in _FORMULA_GUARDED:
+        return value[1:]
+    return value
 
 
 def pick(row: Mapping[str, str], *names: str) -> str:

@@ -1,5 +1,6 @@
 <script>
-  /** Pill button. variant: primary | glass | danger | link */
+  /** Pill button. variant: primary | glass | danger | destructive | link
+   *  destructive: a solid red button for a confirm that cannot be undone ("Delete forever"). */
   let {
     label,
     variant = 'glass',
@@ -51,6 +52,9 @@
   }
   .glass:hover:not(:disabled) { background: var(--glass-hover); }
   .danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+  /* One red for both themes: white text on it stays readable (contrast above 6:1). */
+  .destructive { background: #b42336; color: #ffffff; font-weight: 600; }
+  .destructive:hover:not(:disabled) { background: #9c1d2e; }
   .link { background: none; color: var(--link); padding: 0 4px; height: auto; }
   .icon { font-size: 15px; line-height: 1; }
 </style>

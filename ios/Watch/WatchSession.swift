@@ -6,9 +6,10 @@ import WidgetKit
 import LGKCore
 
 /// The watch end of WatchConnectivity: receives the iPhone's `WatchMessage`s and keeps the list the app
-/// draws. The watch never sends secrets back and never asks the phone for anything.
+/// draws. The watch never sends secrets back; its only reply is a secret-free request to reconcile pending storage.
 @MainActor @Observable
 final class WatchCodesList {
+    nonisolated static let refreshRequestKey = "lgk.watch.refresh.request.v1"
     private(set) var codes: [WatchCode] = []
     @ObservationIgnored let store: any WatchSecretStoring
     /// Holds the send order of the last applied message (not secret).
@@ -16,12 +17,18 @@ final class WatchCodesList {
     static let lastSequenceKey = "watch.lastMessageSequence"
     /// Asks WidgetKit for a new complication timeline (the complication reads the same Keychain item).
     @ObservationIgnored private let reloadComplications: @MainActor () -> Void
+    @ObservationIgnored private let requestFreshPublish: @MainActor () -> Void
+    /// One retry is outstanding until the phone successfully persists its response. A failed response must not
+    /// immediately enqueue another request while Keychain remains unavailable.
+    @ObservationIgnored private var refreshRequestOutstanding = false
 
     init(store: any WatchSecretStoring = KeychainWatchStore(), defaults: UserDefaults = .standard,
-         reloadComplications: @escaping @MainActor () -> Void = { WidgetCenter.shared.reloadAllTimelines() }) {
+         reloadComplications: @escaping @MainActor () -> Void = { WidgetCenter.shared.reloadAllTimelines() },
+         requestFreshPublish: @escaping @MainActor () -> Void = { WatchSessionReceiver.requestFreshPublish() }) {
         self.store = store
         self.defaults = defaults
         self.reloadComplications = reloadComplications
+        self.requestFreshPublish = requestFreshPublish
     }
 
     /// Reads the Keychain (only possible while the watch is unlocked). Called when the app becomes active, so
@@ -30,6 +37,19 @@ final class WatchCodesList {
     func reload() {
         codes = store.load()
         reloadComplications()
+        requestFreshPublishIfNeeded(retry: true)
+    }
+
+    func requestFreshPublishIfNeeded(retry: Bool = false, afterFailure: Bool = false) {
+        if store.requiresRefresh() || afterFailure || refreshRequestOutstanding {
+            codes = []
+            if retry || !refreshRequestOutstanding {
+                refreshRequestOutstanding = true
+                requestFreshPublish()
+            }
+        } else {
+            refreshRequestOutstanding = false
+        }
     }
 
     /// Hidden (app inactive or in the background): the decoded secrets leave memory.
@@ -40,15 +60,23 @@ final class WatchCodesList {
     func received(_ userInfo: [String: Any]) {
         let stored = (defaults.object(forKey: Self.lastSequenceKey) as? NSNumber)?.int64Value
         var last = stored
-        let next = WatchInbox.apply(userInfo, to: store, lastSequence: &last)
+        var persistenceFailed = false
+        let next = WatchInbox.apply(userInfo, to: store, lastSequence: &last,
+                                    onPersistenceFailure: { persistenceFailed = true })
         // Kept even when the message is ignored, so an implausible stored order is repaired (removed) at once.
         if last != stored {
             if let last { defaults.set(NSNumber(value: last), forKey: Self.lastSequenceKey) }
             else { defaults.removeObject(forKey: Self.lastSequenceKey) }
         }
         if let next {
-            codes = next
+            let needsRefresh = store.requiresRefresh() || persistenceFailed
+            codes = needsRefresh ? [] : next
             reloadComplications()
+            if needsRefresh {
+                requestFreshPublishIfNeeded(afterFailure: persistenceFailed)
+            } else {
+                refreshRequestOutstanding = false
+            }
         }
     }
 }
@@ -65,12 +93,21 @@ final class WatchSessionReceiver: NSObject, WCSessionDelegate, @unchecked Sendab
         }
     }
 
+    /// Ask the iPhone to republish its current allowed set. The request contains no codes or vault data.
+    nonisolated static func requestFreshPublish() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        WCSession.default.transferUserInfo([WatchCodesList.refreshRequestKey: true])
+    }
+
     /// Logs a failed activation (review 2026-11-15) so a watch that never receives codes can be diagnosed.
     /// The error text carries no secret.
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         if let error {
             Logger(subsystem: "app.localgatekeys.watch", category: "session")
                 .error("WatchConnectivity activation failed (state \(state.rawValue)): \(String(describing: error), privacy: .public)")
+        }
+        if state == .activated {
+            Task { @MainActor in self.list.requestFreshPublishIfNeeded(retry: true) }
         }
     }
 

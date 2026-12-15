@@ -24,9 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from .backup import (
-    VAULT_PROMPT_ERRORS,
     FULL_BACKUP_FORMAT,
     FULL_BACKUP_VERSION,
+    VAULT_PROMPT_ERRORS,
     BackupCancelled,
     BackupError,
     export_full_backup,
@@ -35,11 +35,11 @@ from .backup import (
     without_share_records,
 )
 from .config import atomic_write_json
+from .i18n import t
 from .secret_text import SecretText, secrets_match
 from .session_guard import StaleSession
 from .vault import FactorSecrets
 from .version import APP_VERSION
-from .i18n import t
 
 RECOVERY_KIT_FORMAT = "localgatekeys-recovery-kit"
 RECOVERY_KIT_VERSION = 1
@@ -338,7 +338,7 @@ def _preflight(
     source: Path,
     *,
     backup_password: str | SecretText,
-    vault_password: str | None = None,
+    vault_password: str | SecretText | None = None,
     attachment_quota_bytes: int = 1024 * 1024 * 1024,
     cancel: Any = None,
     progress: Callable[..., Any] | None = None,
@@ -387,10 +387,10 @@ def create_recovery_backup(
     attachment_store_dir: Path | None = None,
     profile_name: str | None = None,
     backup_password: str | SecretText,
-    backup_password_confirmation: str | None = None,
-    confirm_backup_password: str | None = None,
-    vault_password: str | None = None,
-    master_password: str | None = None,
+    backup_password_confirmation: str | SecretText | None = None,
+    confirm_backup_password: str | SecretText | None = None,
+    vault_password: str | SecretText | None = None,
+    master_password: str | SecretText | None = None,
     manifest_path: Path | str | None = None,
     overwrite: bool = False,
     cancel: Any = None,
@@ -529,7 +529,7 @@ def inspect_recovery_backup(
     source: Path | str,
     *,
     backup_password: str | SecretText,
-    vault_password: str | None = None,
+    vault_password: str | SecretText | None = None,
     manifest_path: Path | str | None = None,
     attachment_quota_bytes: int = 1024 * 1024 * 1024,
     cancel: Any = None,
@@ -678,6 +678,7 @@ def plan_restore_as_new_profile(
         "version": FULL_BACKUP_VERSION,
         "profile_name": info.get("profile_name"),
         "entries": int(info.get("entries", 0)),
+        **({"vault_items": info["vault_items"]} if type(info.get("vault_items")) is int else {}),
         "attachments": int(info.get("attachments", 0)),
         "attachment_bytes": int(info.get("attachment_bytes", 0)),
         "verified_vault": bool(info.get("verified_vault")),
@@ -723,7 +724,10 @@ def _sanitize_restored_profile(profile: Path, vault_password: str | SecretText, 
             session.set_hello_binding(None)
             session.set_face_binding(None)
             session.set_fido_binding(None)
-            for entry in session.all_entries():
+            # Logins waiting for Pro are sanitized too: they are usable again once Pro is seen.
+            from . import waiting_items
+
+            for entry in session.all_entries(**waiting_items.opt_in(session)):
                 policy = normalized_policy(entry.get("policy"))
                 policy["sign_in"] = "never"
                 session.set_entry_extras(entry["id"], policy=policy)

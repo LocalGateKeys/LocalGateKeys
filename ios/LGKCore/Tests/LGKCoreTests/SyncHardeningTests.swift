@@ -92,7 +92,9 @@ final class SyncHardeningTests: XCTestCase {
         let r = SyncRunner.run(store: StoreSnapshot(), views: views, device: "d4444444-0000-4000-8000-00000000000d",
                                now: Self.T0 + 1000)
         XCTAssertTrue(r.issues.contains(SyncIssue("implausible-vv", "\(first.deviceID):\(bad.itemID)")))
-        for s in r.ownStates ?? [] { XCTAssertTrue(s.vv.values.allSatisfy { $0 < 100 }, s.itemID) }
+        let own = try XCTUnwrap(r.ownStates, "the rest of the views merged into this device's states")
+        XCTAssertFalse(own.isEmpty)
+        for s in own { XCTAssertTrue(s.vv.values.allSatisfy { $0 < 100 }, s.itemID) }
     }
 
     // MARK: folder

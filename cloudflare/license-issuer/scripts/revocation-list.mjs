@@ -16,10 +16,15 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { decidesOver } from "../src/index.js";
+
 const LICENSE_ID = /^lgk_[0-9A-HJKMNP-TV-Z]{26}$/;
 
-function when(record) {
-  return String(record.occurred_at ?? record.recorded_at ?? "");
+// The Worker's own ordering (decidesOver): times compared as instants, never as
+// strings ("...30Z" sorts after "...30.900000Z"), unparsable oldest, and a
+// revocation wins a tie, so this list agrees with the licence page.
+function decision(record) {
+  return { revoke: record.revoke === true, at: String(record.occurred_at ?? record.recorded_at ?? "") };
 }
 
 // entries: [{ name, metadata }]; existing: iterable of ids. Returns { ids, review, reinstated }.
@@ -41,8 +46,8 @@ export function revocationIds(entries, existing = []) {
   const reinstated = [];
   for (const id of existing) if (LICENSE_ID.test(id)) ids.add(id);
   for (const [id, records] of byLicence) {
-    records.sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
-    const last = records[records.length - 1];
+    let last = null;
+    for (const record of records) if (last === null || decidesOver(decision(record), decision(last))) last = record;
     if (last.revoke) ids.add(id);
     else if (ids.has(id)) reinstated.push(id);
   }

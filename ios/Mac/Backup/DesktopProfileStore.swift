@@ -70,6 +70,18 @@ final class DesktopProfileStore {
         return Data([Self.formatVersion] + nonce + (try CryptoBox.sealGCM(key: key, nonce: nonce, plaintext: plain, aad: Self.aad)))
     }
 
+    /// Seals and writes `contents` in place (atomic and synced): the 2FA lock keeps its local record and rewrites the
+    /// kept Windows trash and history here.
+    func save(_ contents: Contents) throws {
+        let sealed = try seal(contents)
+        let tmp = directory.appendingPathComponent(Self.fileName + ".tmp")
+        try KeyRotation.writeSynced(sealed, to: tmp)
+        guard rename(tmp.path, fileURL.path) == 0 else {
+            try? FileManager.default.removeItem(at: tmp)
+            throw Failure.io("rename")
+        }
+    }
+
     nonisolated static let recordsAAD = Array("localgatekeys|mac-desktop-profile|records|v1".utf8)
 
     /// Store records (a staged restore, a safety copy), sealed under the same derived key.

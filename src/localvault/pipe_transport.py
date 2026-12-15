@@ -623,7 +623,8 @@ def _current_user_sid_string() -> str:
 
     token = win32security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
     sid = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
-    return win32security.ConvertSidToStringSid(sid)
+    sid_text: str = win32security.ConvertSidToStringSid(sid)
+    return sid_text
 
 
 def _package_root() -> str:
@@ -696,7 +697,7 @@ def _process_user_sid(pid: int) -> str:
         return ""
 
 
-def _security_attributes_for_current_user():
+def _security_attributes_for_current_user() -> tuple[Any, str]:
     import win32con
     import win32security
 
@@ -891,7 +892,7 @@ class NamedPipeAgentServer:
             self.thread.join(timeout=1.5)
         self._remove_owned_state()
 
-    def _create_pipe(self, *, first: bool = False):
+    def _create_pipe(self, *, first: bool = False) -> Any:
         import win32pipe
 
         sa, _sid = _security_attributes_for_current_user()

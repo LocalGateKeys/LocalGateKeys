@@ -1,0 +1,5 @@
+Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2
+Example,https://www.example.com/login,https://www.example.com/,alex,Pw-RoboForm-1,Shared with family,/Personal/Web,"user$,txt,alex,pass$,pwd,Pw-RoboForm-1"
+Bank,https://bank.example.test,https://bank.example.test,alex.bank,B4nk!pass,,/Finance,
+Door code,,,,,Front door 2580,/Home,
+,https://nameless.example.com,,someone,pw,,,

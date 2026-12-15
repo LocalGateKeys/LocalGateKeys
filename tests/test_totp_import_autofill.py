@@ -38,7 +38,8 @@ def _otp(secret=RFC_KEY, name="alice@example.test", issuer="Example", algorithm=
 
 
 def _uri(*otps: bytes, batch_size=1, batch_index=0, urlsafe=False) -> str:
-    payload = b"".join(_field(1, o) for o in otps) + _field(2, batch_size) + _field(3, batch_index)
+    payload = (b"".join(_field(1, o) for o in otps) + _field(2, 1)  # Google: 2 version, 3 batch_size, 4 batch_index
+               + _field(3, batch_size) + _field(4, batch_index))
     data = (base64.urlsafe_b64encode if urlsafe else base64.b64encode)(payload).decode()
     return "otpauth-migration://offline?data=" + quote(data, safe="")
 
@@ -49,6 +50,20 @@ def test_migration_single_account_matches_rfc_vector():
     assert acc["secret"] == RFC_B32 and acc["issuer"] == "Example" and acc["label"] == "alice@example.test"
     assert (acc["algorithm"], acc["digits"], acc["period"]) == ("SHA1", 6, 30)
     assert generate_totp(acc["secret"], timestamp=59)[0] == "287082"
+
+
+# A real Google Authenticator export link (MigrationPayload: version 1, batch_size 1, batch_index 0, batch_id).
+GOOGLE_EXPORT = ("otpauth-migration://offline?data=CjEKCkhlbGxvId6tvu8SGEV4YW1wbGU6YWxpY2VAZ29vZ2xlLmNvbRoHRXhhbXBsZSAB"
+                 "KAEwAhABGAEgACjr4JKk%2Bv%2F%2F%2F%2F8B")
+
+
+def test_migration_reads_a_real_google_authenticator_export():
+    result = parse_migration_uri(GOOGLE_EXPORT)
+    [acc] = result["accounts"]
+    assert acc["secret"] == "JBSWY3DPEHPK3PXP" and acc["issuer"] == "Example" and acc["label"] == "alice@google.com"
+    assert (acc["algorithm"], acc["digits"], acc["period"]) == ("SHA1", 6, 30)
+    assert (result["batch_index"], result["batch_size"]) == (0, 1)
+    assert result["skipped"] == []
 
 
 def test_migration_strips_issuer_prefix_and_handles_unescaped_plus_and_urlsafe():

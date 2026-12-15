@@ -59,13 +59,16 @@ struct PasswordHistoryView: View {
     var body: some View {
         List {
             Section {
-                ForEach(entries) { entry in
+                // An item waiting for Pro shows no earlier passwords (contract 2026-12-01 L4).
+                ForEach(LockedItemsBox.shared.isWaiting(item.id) ? [] : entries) { entry in
+                    // Never in clear text while the screen is recorded, mirrored or shared.
+                    let shown = revealed && !ScreenCaptureMonitor.shared.isCaptured
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(revealed ? entry.password : String(repeating: "•", count: 10))
+                            Text(shown ? entry.password : String(repeating: "•", count: 10))
                                 .font(.system(.body, design: .monospaced)).foregroundStyle(Palette.text)
                                 .textSelection(.disabled)
-                                .accessibilityLabel(revealed ? entry.password : String(localized: "Hidden password"))
+                                .accessibilityLabel(shown ? entry.password : String(localized: "Hidden password"))
                             Spacer()
                             // Feature pack §4: old passwords follow the login's access rules (view only on phones
                             // hides copying; re-authenticate and copy once ask the owner).
@@ -118,6 +121,8 @@ struct PasswordHistoryView: View {
         }
         .onAppear(perform: reload)
         .onDisappear { revealed = false }
+        // A recording that starts after Reveal hides the passwords again (as the detail screen does).
+        .onChange(of: ScreenCaptureMonitor.shared.isCaptured, initial: true) { _, captured in if captured { revealed = false } }
         .alert("Restore this password?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } })) {
             Button("Restore") {
                 if let entry = restoring { restore(entry) }

@@ -1,7 +1,10 @@
 package app.localgatekeys.wear
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.concurrent.futures.ResolvableFuture
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ResourceBuilders
@@ -15,12 +18,40 @@ import com.google.common.util.concurrent.ListenableFuture
 /**
  * Sub-plan 06: the pinned-codes tile. Bound only by the system's tile host (BIND_TILE_PROVIDER, see the manifest).
  *
- * It draws what [WatchCodesStore] holds: codes only while they are valid (the timeline switches to hidden digits at
- * the earliest expiry, so no expired code stays on screen), the last known titles with their age when the phone is
+ * It draws what [WatchCodesStore] holds: each code only while it is valid (the timeline hides each code's digits at its
+ * own expiry, so no expired code stays on screen), the last known titles with their age when the phone is
  * out of reach, and no titles at all after the phone's vault locked. A locked watch never gets digits. Being shown,
  * added or tapped asks the phone for fresh codes.
  */
 class CodesTileService : TileService() {
+    /** The screen going off (the watch about to lock): the tile is drawn again, so digits never wait for the lock. */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            try {
+                TileService.getUpdater(context).requestUpdate(CodesTileService::class.java)
+            } catch (e: Exception) {
+                // the capped timeline still hides the digits soon
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        } catch (e: Exception) {
+            // best effort: the visible entry is capped anyway
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(screenOff)
+        } catch (e: Exception) {
+            // not registered
+        }
+        super.onDestroy()
+    }
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         if (requestParams.currentState.lastClickableId == CodesTileLayout.CLICK_REFRESH) PhoneCodesClient.requestCodes(this)
@@ -44,31 +75,23 @@ class CodesTileService : TileService() {
         /** The system asks again this often; a message from the phone asks at once. */
         const val FRESHNESS_MILLIS = 30_000L
 
+        /** The longest digits show from one check of the watch's lock (the tile is then asked for again). */
+        const val VISIBLE_MILLIS = 15_000L
+
         private fun <T> immediate(value: T): ListenableFuture<T> = ResolvableFuture.create<T>().also { it.set(value) }
 
         fun tile(context: Context, nowMillis: Long): TileBuilders.Tile {
             val input = WatchCodesStore.of(context).input()
             val watchLocked = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked != false
             val texts = ResourceTexts(context)
-            val model = CodesTileLayout.model(input, watchLocked)
+            // Digits show until each code's own validity ends, re-checked against the watch's lock every
+            // [VISIBLE_MILLIS]: the timeline hides them then, and the tile is asked for again at that moment.
+            val spans = CodesTileLayout.timeline(input, watchLocked, nowMillis, VISIBLE_MILLIS)
             val timeline = TimelineBuilders.Timeline.Builder()
-            val known = input as? TileInput.Known
-            val shownFor = known?.codes?.filter { it.code?.isNotEmpty() == true }?.minOfOrNull { it.validForMillis }
-            if (known != null && shownFor != null && shownFor > 0 && model.rows.any { it.shown }) {
-                val end = nowMillis + shownFor
-                timeline.addTimelineEntry(entry(CodesTileLayout.layout(model, texts), nowMillis, end))
-                // From the earliest expiry: the same titles, digits hidden, until the phone sends new codes.
-                val hidden = CodesTileLayout.model(
-                    TileInput.Known(known.codes.map { PinnedCode(it.title, it.code?.takeIf(String::isEmpty)) }, known.ageSeconds),
-                    watchLocked,
-                )
-                timeline.addTimelineEntry(entry(CodesTileLayout.layout(hidden, texts), end, null))
-            } else {
-                timeline.addTimelineEntry(entry(CodesTileLayout.layout(model, texts), null, null))
-            }
+            for (span in spans) timeline.addTimelineEntry(entry(CodesTileLayout.layout(span.model, texts), span.startMillis, span.endMillis))
             return TileBuilders.Tile.Builder()
                 .setResourcesVersion(RESOURCES_VERSION)
-                .setFreshnessIntervalMillis(FRESHNESS_MILLIS)
+                .setFreshnessIntervalMillis(CodesTileLayout.freshnessMillis(spans, nowMillis, FRESHNESS_MILLIS))
                 .setTileTimeline(timeline.build())
                 .build()
         }

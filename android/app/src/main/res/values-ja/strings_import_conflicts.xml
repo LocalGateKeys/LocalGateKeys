@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="other">%1$d件のログインでパスワードが異なります</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">残すパスワードを選んでください</string>
+    <string name="import_conflicts_list_title">選択が必要</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="other">パスワード%1$d件</item>
+    </plurals>
+    <string name="import_conflict_heading">現在のパスワードはどれですか？</string>
+    <string name="import_conflict_changed">%1$s · %2$sに変更</string>
+    <string name="import_conflict_no_date">%1$s · エクスポートに日付なし</string>
+    <string name="import_conflict_and">%1$sと%2$s</string>
+    <string name="import_conflict_your_vault">あなたの保管庫</string>
+    <string name="import_conflict_note">ほかのパスワードはパスワード履歴に残ります。「両方残す」では、取り込んだパスワードをセキュアメモとして保存します。</string>
+    <string name="import_conflict_keep_this">これを残す</string>
+    <string name="import_conflict_use_newest">すべて最新を使う</string>
+    <string name="import_conflict_position">%1$d / %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="other">%1$d件のログイン: 選んだパスワードを保持</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="other">ほかのパスワード%1$d件を履歴に保存</item>
+    </plurals>
+</resources>

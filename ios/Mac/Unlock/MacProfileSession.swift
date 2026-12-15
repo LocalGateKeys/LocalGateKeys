@@ -18,8 +18,11 @@ final class MacProfileSession {
     /// The chooser sheet (lock and create screens).
     var choosing = false
     var message: String?
+    /// Profile switches are refused while removal is verifying and erasing the selected profile.
+    private(set) var isRemovingProfile = false
     @ObservationIgnored private let registry: ProfileRegistry?
     @ObservationIgnored private let makeLock: @MainActor () -> MacLockModel
+    @ObservationIgnored private let verifyLockedPassword: @MainActor (MacLockModel, String) async throws -> Void
     /// What removing a profile erases (its directory, Keychain items under its prefix, Touch ID item, local folders).
     @ObservationIgnored private let makeEraser: @MainActor (URL) -> MacVaultEraser
     /// Where per-vault settings live (removed with the profile).
@@ -28,8 +31,12 @@ final class MacProfileSession {
     init(registry: ProfileRegistry? = ProfileRegistry.shared(),
          makeLock: @escaping @MainActor () -> MacLockModel = { MacAppEnvironment.makeLockModel() },
          makeEraser: @escaping @MainActor (URL) -> MacVaultEraser = { MacVaultEraser.live(directory: $0) },
+         verifyLockedPassword: @escaping @MainActor (MacLockModel, String) async throws -> Void = { lock, password in
+             try await lock.checkPasswordWhileLocked(password)
+         },
          defaults: UserDefaults = AppSettings.shared.defaults) {
-        self.registry = registry; self.makeLock = makeLock; self.makeEraser = makeEraser; self.defaults = defaults
+        self.registry = registry; self.makeLock = makeLock; self.makeEraser = makeEraser
+        self.verifyLockedPassword = verifyLockedPassword; self.defaults = defaults
         let active = registry?.active() ?? ProfileRecord(id: ProfileScope.defaultID, name: String(localized: "Personal"),
                                                           color: ProfileRegistry.colors[0], createdAt: 0, lastUsedAt: 0)
         ProfileScope.select(active.id)
@@ -50,7 +57,7 @@ final class MacProfileSession {
 
     /// Opens `id` (locked, or on its create screen). Refused while the vault is open.
     func open(_ id: String) {
-        guard let registry, lock.state != .unlocked, !lock.isBusy else { return }
+        guard let registry, lock.state != .unlocked, !lock.isBusy, !isRemovingProfile else { return }
         guard id != active.id else { choosing = false; return }
         do { try registry.setActive(id) } catch { message = Self.saveError; return }
         lock.lock()
@@ -85,7 +92,7 @@ final class MacProfileSession {
     /// A new empty profile, opened at once on its create screen.
     @discardableResult
     func create(name: String) -> Bool {
-        guard let registry else { return false }
+        guard let registry, !isRemovingProfile else { return false }
         do {
             let record = try registry.create(name: name)
             reload()
@@ -110,20 +117,39 @@ final class MacProfileSession {
     /// Removes the open (locked) profile after its master password is checked, or at once when it has no vault yet.
     /// Its scheduled backups go to `LocalGateKeys Kept backups` first, as when sync removes a Mac.
     func removeActive(password: String) async -> Bool {
-        guard let registry, lock.state != .unlocked else { return false }
+        guard let registry, lock.state != .unlocked, !lock.isBusy, !isRemovingProfile else { return false }
         guard hasSeveral else { message = Self.lastProfileError; return false }
-        if lock.state == .locked {
-            do { try await lock.checkPasswordWhileLocked(password) } catch {
+        isRemovingProfile = true
+        defer { isRemovingProfile = false }
+
+        let targetLock = lock
+        let targetID = active.id
+        let targetDirectory = targetLock.vaultDirectory
+        let targetGeneration = targetLock.sessionGeneration
+        let targetState = targetLock.state
+        if targetState == .locked {
+            do { try await verifyLockedPassword(targetLock, password) } catch {
+                guard lock === targetLock, active.id == targetID, registry.active().id == targetID,
+                      lock.sessionGeneration == targetGeneration, lock.state == targetState,
+                      !lock.isBusy, !Task.isCancelled else { return false }
                 message = lock.message ?? String(localized: "Wrong master password.")
                 return false
             }
         }
-        let id = active.id
-        let eraser = makeEraser(lock.vaultDirectory)
+        // Password verification suspends. Bind the destructive action to the exact locked session that was checked.
+        guard lock === targetLock, active.id == targetID, registry.active().id == targetID,
+              lock.sessionGeneration == targetGeneration, lock.state == targetState, lock.state != .unlocked,
+              !lock.isBusy, !Task.isCancelled,
+              lock.vaultDirectory.standardizedFileURL == targetDirectory.standardizedFileURL else { return false }
+
+        let eraser = makeEraser(targetDirectory)
         _ = eraser.keepScheduledBackups()
-        _ = eraser.erase()
-        for key in ProfileScope.storedKeys(for: id) { defaults.removeObject(forKey: key) }
-        do { try registry.remove(id) } catch { message = Self.saveError; return false }
+        guard eraser.erase().isEmpty else {
+            message = String(localized: "The profile couldn't be fully removed. Try again.")
+            return false
+        }
+        for key in ProfileScope.storedKeys(for: targetID) { defaults.removeObject(forKey: key) }
+        do { try registry.remove(targetID) } catch { message = Self.saveError; return false }
         forgetForExtensions()
         reload()
         ProfileScope.select(active.id)

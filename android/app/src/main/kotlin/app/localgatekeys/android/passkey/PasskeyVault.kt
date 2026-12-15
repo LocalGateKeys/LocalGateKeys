@@ -2,6 +2,7 @@ package app.localgatekeys.android.passkey
 
 import app.localgatekeys.android.editor.EditorModel
 import app.localgatekeys.android.pro.ItemLimit
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.passkey.Passkey
 import app.localgatekeys.core.passkey.PasskeyKey
@@ -47,26 +48,42 @@ object PasskeyVault {
         return PasskeyRecord.from(s.records[id] ?: return null, id)
     }
 
-    /** Usable passkeys for [rpId] ordered by item id; a non-empty [allowed] keeps only those credential ids. */
-    fun candidates(s: StoreSnapshot, rpId: String, allowed: List<ByteArray>): List<PasskeyCandidate> =
+    /**
+     * Usable passkeys for [rpId] ordered by item id; a non-empty [allowed] keeps only those credential ids. Passkeys
+     * [waiting] for Pro are never offered (contract 2026-12-01 L4; default: the open vault's list).
+     */
+    fun candidates(
+        s: StoreSnapshot, rpId: String, allowed: List<ByteArray>, waiting: (String) -> Boolean = WaitingItems::isWaiting,
+    ): List<PasskeyCandidate> =
         s.itemRecords.keys.sortedWith { a, b -> Scalars.compare(a, b) }.mapNotNull { id ->
+            if (waiting(id)) return@mapNotNull null
             val r = live(s, id) ?: return@mapNotNull null
             if (r.key == null || !matches(r, rpId)) return@mapNotNull null
             if (allowed.isNotEmpty() && allowed.none { it.contentEquals(r.credentialId) }) return@mapNotNull null
             PasskeyCandidate(r.itemId, r.title, r.rpId, r.userName, r.credentialId)
         }
 
-    /** Signs `authenticatorData || clientDataHash`. Never writes the item (counter stays 0). */
-    fun assert(s: StoreSnapshot, itemId: String, rpId: String, clientDataHash: ByteArray, userVerified: Boolean): PasskeyAssertion {
+    /**
+     * Signs `authenticatorData || clientDataHash`. Never writes the item (counter stays 0). A passkey waiting for Pro is
+     * NOT_FOUND (never signs).
+     */
+    fun assert(
+        s: StoreSnapshot, itemId: String, rpId: String, clientDataHash: ByteArray, userVerified: Boolean,
+        waiting: (String) -> Boolean = WaitingItems::isWaiting,
+    ): PasskeyAssertion {
+        if (waiting(itemId)) throw WebAuthnException(WebAuthnException.Reason.NOT_FOUND)
         val r = live(s, itemId)?.takeIf { matches(it, rpId) } ?: throw WebAuthnException(WebAuthnException.Reason.NOT_FOUND)
         val key = r.key ?: throw WebAuthnException(WebAuthnException.Reason.NOT_FOUND)
         val ad = Passkey.authenticatorData(r.rpId, userVerified, null)
         return PasskeyAssertion(r.credentialId, ad, key.sign(ad, clientDataHash), r.userHandle)
     }
 
-    /** True when a passkey with one of [exclude]'s credential ids is already stored for [rpId]. */
+    /**
+     * True when a passkey with one of [exclude]'s credential ids is already stored for [rpId], waiting for Pro or not
+     * (no second copy of a waiting passkey is made; only its existence is told, as for any stored one).
+     */
     fun excluded(s: StoreSnapshot, rpId: String, exclude: List<ByteArray>): Boolean =
-        exclude.isNotEmpty() && candidates(s, rpId, exclude).isNotEmpty()
+        exclude.isNotEmpty() && candidates(s, rpId, exclude, waiting = { false }).isNotEmpty()
 
     /**
      * A new ES256 passkey item shaped as desktop `create_credential` writes it. Refused before any key is made when

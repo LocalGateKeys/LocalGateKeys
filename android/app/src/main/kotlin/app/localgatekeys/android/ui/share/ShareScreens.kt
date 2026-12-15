@@ -182,6 +182,12 @@ fun ShareItemScreen(item: VaultItem, seams: ShareSeams, onClose: () -> Unit) {
                 modifier = Modifier.testTag("share-code"),
             )
             Text(txt.s(ShareText.CODE_HINT), color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
+            if (out.totpLeftOut) {
+                Text(
+                    stringResource(R.string.share_totp_left_out), color = c.secondaryText, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("share-totp-left-out"),
+                )
+            }
             Button({
                 scope.launch {
                     val f = try {
@@ -191,14 +197,18 @@ fun ShareItemScreen(item: VaultItem, seams: ShareSeams, onClose: () -> Unit) {
                         return@launch
                     }
                     shared = f
-                    val uri: Uri = FileProvider.getUriForFile(context, DocumentSeams.authority(context), f)
-                    val send = Intent(Intent.ACTION_SEND).setType(ItemSharing.MIME).putExtra(Intent.EXTRA_STREAM, uri)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    seams.willOpenSystemScreen()
+                    var opened = false
                     try {
+                        val uri: Uri = FileProvider.getUriForFile(context, DocumentSeams.authority(context), f)
+                        DocumentSeams.issuedPackage(uri)
+                        val send = Intent(Intent.ACTION_SEND).setType(ItemSharing.MIME).putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        seams.willOpenSystemScreen()
+                        opened = true
                         sharer.launch(Intent.createChooser(send, null))
                     } catch (e: Exception) {
-                        seams.systemScreenClosed()
+                        // No URI for the file, or no share sheet: the copy goes at once (not at the next lock).
+                        if (opened) seams.systemScreenClosed()
                         withContext(Dispatchers.IO) { seams.temp.delete(f) }
                         shared = null
                     }
@@ -309,6 +319,7 @@ fun ReceiveShareScreen(seams: ShareSeams, files: ImportDocuments?, onUpgrade: ()
                             }
                             ItemSharing.SaveOutcome.NEEDS_PRO -> { message = ShareText.needsPro(txt); onUpgrade() }
                             ItemSharing.SaveOutcome.INVALID -> message = txt.s(ShareText.CANNOT_SAVE)
+                            ItemSharing.SaveOutcome.TOTP_LOCKED -> message = txt.s(R.string.editor_totp_needs_unlock)
                         }
                     }
                 }, Modifier.fillMaxWidth().testTag("receive-add"), enabled = !working) { Text(txt.s(ShareText.ADD)) }

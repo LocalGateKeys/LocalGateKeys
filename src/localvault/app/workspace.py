@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from .. import waiting_items
 from ..api.result import ApiError
 from ..collections import display_name
 from ..i18n import t
@@ -42,6 +43,8 @@ class RemindersService(_Unlocked):
         session = self._session()
         titles = {str(s.id): str(getattr(s, "title", "") or "") for s in session.item_service.all_metadata_summaries()}
         hidden = hidden_id_set(session)  # travel mode: a hidden item's reminder is left out (contract 2.3)
+        # Items waiting for Pro get no reminders shown either (L4).
+        hidden = frozenset(hidden) | waiting_items.waiting_set(session)
         rows = [{"id": str(r["id"]), "title": titles.get(str(r["item_id"])) or t("workspace.deletedItem"),
                  "due": str(r["due_date"]), "status": str(r["status"])}
                 for r in session.reminders.upcoming(3650) if str(r["item_id"]) not in hidden]

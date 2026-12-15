@@ -40,6 +40,12 @@ public struct LocalData: Codable, Sendable, Equatable {
     public var lastImport: ImportJournal?
     /// Passkey upgrade prompt dismissals (feature pack §6.3): registrable domain → Unix seconds.
     public var passkeyUpgradeDismissed: [String: Int64]
+    /// Recently generated passwords (contract 2026-12-01, `GeneratedHistory`), key `generated_history`: never synced,
+    /// not in exports or phone backups; malformed rows are dropped on read.
+    public var generatedHistory: [GeneratedHistory.Entry]
+    /// Items waiting for Pro (contract 2026-12-01 "free-import-locked-items", `LockedItemsList`), key
+    /// `locked_items`: never synced, not in phone backups; a malformed value reads as the empty list (fail open).
+    public var lockedItems: LockedItemsList
 
     /// Most items that can carry memberships at once (the trash bound).
     public static let maxMembershipItems = 20_000
@@ -48,13 +54,16 @@ public struct LocalData: Codable, Sendable, Equatable {
                 collections: [Collection] = [], preferences: LocalPreferences = LocalPreferences(),
                 memberships: [String: [String]] = [:], starterCollectionIDs: [String] = [],
                 eventsChain: EventsChain? = nil, itemHistory: [ItemHistory.Row] = [], travelMode: TravelMode? = nil,
-                lastImport: ImportJournal? = nil, passkeyUpgradeDismissed: [String: Int64] = [:]) {
+                lastImport: ImportJournal? = nil, passkeyUpgradeDismissed: [String: Int64] = [:],
+                generatedHistory: [GeneratedHistory.Entry] = [], lockedItems: LockedItemsList = LockedItemsList()) {
         self.trash = trash; self.events = events; self.reminders = reminders
         self.collections = collections; self.preferences = preferences; self.memberships = memberships
         self.starterCollectionIDs = starterCollectionIDs
         self.eventsChain = eventsChain
         self.itemHistory = itemHistory; self.travelMode = travelMode; self.lastImport = lastImport
         self.passkeyUpgradeDismissed = passkeyUpgradeDismissed
+        self.generatedHistory = generatedHistory
+        self.lockedItems = lockedItems
     }
 
     enum CodingKeys: String, CodingKey {
@@ -63,6 +72,8 @@ public struct LocalData: Codable, Sendable, Equatable {
         case eventsChain = "events_chain"
         case itemHistory = "item_history", travelMode = "travel_mode", lastImport = "last_import"
         case passkeyUpgradeDismissed = "passkey_upgrade_dismissed"
+        case generatedHistory = "generated_history"
+        case lockedItems = "locked_items"
     }
 
     /// Files written before memberships (or starter ids) existed have no such key.
@@ -87,6 +98,18 @@ public struct LocalData: Codable, Sendable, Equatable {
         }
         lastImport = try? c.decodeIfPresent(ImportJournal.self, forKey: .lastImport)
         passkeyUpgradeDismissed = (try? c.decodeIfPresent([String: Int64].self, forKey: .passkeyUpgradeDismissed)) ?? [:]
+        // Contract 2026-12-01: a malformed row is dropped, a value of the wrong type reads as an empty list.
+        if let rows = try? c.decodeIfPresent([GeneratedHistory.LossyEntry].self, forKey: .generatedHistory) {
+            generatedHistory = rows.compactMap { $0.entry }
+        } else {
+            generatedHistory = []
+        }
+        // Contract 2026-12-01 (items waiting for Pro): missing, or any other shape, reads as the empty list.
+        if let list = try? c.decodeIfPresent(LockedItemsList.self, forKey: .lockedItems) {
+            lockedItems = list
+        } else {
+            lockedItems = LockedItemsList()
+        }
     }
 
     /// The travel setting in force (off when never set).
@@ -306,6 +329,12 @@ public struct LocalData: Codable, Sendable, Equatable {
         guard passkeyUpgradeDismissed.count <= PasskeyUpgrade.maxEntries else {
             throw LocalDataError.invalid("passkey prompt dismissals exceed the limit")
         }
+        // Recently generated passwords: malformed rows are dropped, never an error (pruned by age and saved logins
+        // where the time and the store are known, `GeneratedHistory.prune`).
+        out.generatedHistory = Array(GeneratedHistory.sorted(generatedHistory.filter { $0.isValid })
+            .prefix(GeneratedHistory.maxEntries))
+        // Items waiting for Pro: bad ids are left out, never an error.
+        out.lockedItems = LockedItemsList(ids: lockedItems.ids)
         // Preferences
         guard (1...365).contains(preferences.trashRetentionDays) else { throw LocalDataError.invalid("trash retention is malformed") }
         guard (0...3650).contains(preferences.reminderDefaultLeadDays) else {
@@ -386,6 +415,22 @@ public struct LocalData: Codable, Sendable, Equatable {
         let before = itemHistory.count
         itemHistory.removeAll { !keep.contains($0.itemID) }
         return itemHistory.count != before
+    }
+
+    /// Drops waiting ids (contract 2026-12-01 I2) whose item is neither live in `snapshot` nor in Recently deleted.
+    /// Returns true when any id went. Run at unlock (never between an import's list write and its store commit).
+    @discardableResult
+    public mutating func pruneLockedItems(_ snapshot: StoreSnapshot) -> Bool {
+        guard !lockedItems.isEmpty else { return false }
+        var keep = Set<String>()
+        for row in trash {
+            if case .object(let r)? = try? row.record(), case .string(let id)? = r["id"] { keep.insert(id) }
+        }
+        for id in snapshot.records.keys where snapshot.meta[id]?.deleted != true { keep.insert(id) }
+        let pruned = lockedItems.keeping(keep)
+        guard pruned != lockedItems else { return false }
+        lockedItems = pruned
+        return true
     }
 
     /// Keeps the last 90 days of events, at most 5,000 (the newest). Events go from the front only, and the

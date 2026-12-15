@@ -292,7 +292,7 @@ test("content.js on Safari: an untrusted click in the frame saves nothing; Never
 test("content.js on Safari: an existing login asks to update, lists nothing, and a full vault shows its notice without Save", async () => {
   const exists = await promptedPage({ pendingStatus: "exists" });
   assert.ok(exists.panelFrame());
-  assert.ok(buttons(exists).some(b => b.textContent === "Save / update"), buttons(exists).map(b => b.textContent).join(" | "));
+  assert.ok(buttons(exists).some(b => b.textContent === "Update"), buttons(exists).map(b => b.textContent).join(" | "));
   assert.ok(exists.panelFrame().window.document.querySelector("input"), "the username is editable");
   assert.equal(exists.panelFrame().window.document.querySelectorAll("[role=radio]").length, 0, "no choose-login list on Safari");
   closePage(exists);
@@ -324,6 +324,23 @@ test("content.js on Safari: a frame that never reports in falls back to the in-p
   assert.equal(save.length, 1);
   assert.equal(save[0].username, undefined, "the captured username, unedited");
   assert.equal(save[0].gesture_nonce, "d".repeat(32));
+  closePage(p);
+});
+
+test("content.js on Safari: the in-page fallback does not tell the page that a login already exists", async () => {
+  const p = await promptedPage({ pendingStatus: "exists" }, page => {
+    const original = page.commandListeners.push.bind(page.commandListeners);
+    page.commandListeners.push = f => original((message, sender, reply) => (message.command === "ui" ? false : f(message, sender, reply)));
+  });
+  await p.sleep(3100);
+  await p.tick(6);
+  assert.equal(p.panelFrame(), null);
+  const shown = p.shadows.get(p.panelHost()).textContent;
+  assert.match(shown, /Save this login\?/);
+  assert.doesNotMatch(shown, /Update|already have this login/);
+  click(p, "Save login");
+  await p.tick(10);
+  assert.equal(p.sent("save_pending_browser").length, 1);
   closePage(p);
 });
 

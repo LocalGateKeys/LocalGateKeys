@@ -9,6 +9,7 @@ accept the keyring, decode the device file and merge it with no errors.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -29,8 +30,9 @@ EDITED_NOTE = "22222222-aaaa-4000-8000-000000000002"
 NEW_PASSKEY = "f1050000-0000-4000-8000-000000000102"
 DEVICES = ("A", "B", "C")
 
+# The vectors are committed: missing ones fail the run unless LGK_ALLOW_MISSING_IOS_VECTORS=1 opts out.
 pytestmark = pytest.mark.skipif(
-    not FROM_IOS.is_dir(),
+    not FROM_IOS.is_dir() and os.environ.get("LGK_ALLOW_MISSING_IOS_VECTORS") == "1",
     reason="tests/vectors/sync/from_ios is absent; run LGK_WRITE_FROM_IOS=1 swift test in ios/LGKCore",
 )
 
@@ -68,12 +70,16 @@ def test_desktop_accepts_the_ios_keyring_with_the_epoch1_key():
 def test_desktop_decodes_the_ios_device_file():
     view = _ios_view()
     assert view.header["device_id"] == IOS_DEVICE_ID
+    assert view.header["counter"] == 2
     ids = {s.item_id for s in view.states}
     assert {NEW_WEB_LOGIN, NEW_PASSKEY, EDITED_NOTE} <= ids
     created = next(s for s in view.states if s.item_id == NEW_WEB_LOGIN)
     assert not created.deleted and IOS_DEVICE_ID in created.vv
     edited = next(s for s in view.states if s.item_id == EDITED_NOTE)
     assert not edited.deleted and IOS_DEVICE_ID in edited.vv
+    for item_id in (NEW_WEB_LOGIN, NEW_PASSKEY, EDITED_NOTE):
+        state = next(s for s in view.states if s.item_id == item_id)
+        assert state.vv[IOS_DEVICE_ID] == 1, item_id
 
 
 def test_ios_file_merges_into_abc_without_errors_and_only_touches_phone_edits():
@@ -96,6 +102,7 @@ def test_ios_file_merges_into_abc_without_errors_and_only_touches_phone_edits():
     for item_id, state in before.items():
         if item_id != EDITED_NOTE:
             assert local[item_id] == state, item_id
+    assert local[EDITED_NOTE].item["record"]["title"] == "Edited on the phone"
     # a second pass is idempotent
     again = merge(local, _ios_view().states)
     assert not (again.upserts or again.deletes or again.copies or again.conflicts)

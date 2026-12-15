@@ -18,8 +18,8 @@ import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from localvault import vault as vault_module
 from localvault import composite_key, keyfile
+from localvault import vault as vault_module
 from localvault.vault import (
     DEFAULT_KDF,
     FactorInput,

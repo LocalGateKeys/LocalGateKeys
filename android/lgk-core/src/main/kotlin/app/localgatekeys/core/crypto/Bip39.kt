@@ -22,11 +22,17 @@ object Bip39 {
     const val WORD_COUNT = 24
     private const val MAX_INPUT = 2048
 
+    /**
+     * Absolute on purpose: R8 renames and repackages this class in release builds (to `zy` in the root package), so a
+     * path relative to the class no longer finds the file and every recovery phrase step failed with WORD_LIST_MISSING.
+     */
+    const val WORD_LIST_RESOURCE = "/app/localgatekeys/core/crypto/bip39_english.txt"
+
     val words: List<String> by lazy { load() }
     private val lookup: Map<String, Int> by lazy { words.withIndex().associate { (i, w) -> w to i } }
 
     private fun load(): List<String> {
-        val text = Bip39::class.java.getResourceAsStream("bip39_english.txt")?.use { it.readBytes().toString(Charsets.UTF_8) }
+        val text = Bip39::class.java.getResourceAsStream(WORD_LIST_RESOURCE)?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: throw RecoveryPhraseException(RecoveryPhraseException.Reason.WORD_LIST_MISSING, "The recovery word list is missing from this installation")
         val list = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val digest = MessageDigest.getInstance("SHA-256").digest((list.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8))

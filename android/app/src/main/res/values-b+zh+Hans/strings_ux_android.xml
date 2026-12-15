@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">这是新的恢复短语。您之前打印或抄写的任何短语都已失效：请销毁它们，并妥善保管这一份。</string>
+    <string name="autofill_password_copied">密码已复制。在能够保存之前，请先粘贴到安全的地方。</string>
+    <string name="autofill_copy_password">复制密码</string>
+    <string name="autofill_get_pro">获取 Pro</string>
+    <string name="autofill_app_website_placeholder">例如 mybank.com</string>
+    <string name="autofill_app_website_help">此应用所属的网站。LocalGateKeys 会用它在这里和您的浏览器中填写此登录信息。</string>
+    <string name="setup_autofill_passkeys">也将 LocalGateKeys 用于通行密钥</string>
+    <string name="sync_plain_protect">为保护您的项目，同步已停止。</string>
+    <string name="sync_plain_connection">同步未能与您的某台设备完成。</string>
+    <string name="sync_plain_folder">同步无法使用您的同步文件夹。</string>
+    <string name="sync_plain_safe">此手机上的项目是安全的。</string>
+    <string name="sync_plain_details">详情</string>
+    <string name="sync_plain_hide_details">隐藏详情</string>
+    <string name="sync_plain_copy_details">复制详情以便联系支持</string>
+    <string name="sync_plain_copied">详情已复制</string>
+    <string name="sync_master_password_which">请在电脑上的 LocalGateKeys 中更改您的主密码；如果您为此手机另外设置了主密码，也请一并更改（设置）。</string>
+    <string name="editor_idn_suggestion">浏览器会将此地址显示为 %1$s。</string>
+    <string name="editor_idn_use">使用此地址</string>
+    <string name="access_pick_date">选择日期</string>
+    <string name="import_keep_export_note">部分项目仍需要 Pro。请将导出文件保存在只有您能访问的地方（它未经加密），获取 Pro 后再次导入，然后删除该文件。</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="other">您的免费方案已满（%1$d 个项目）。请获取 Pro 以保存此登录信息，或现在先复制密码，以免丢失。</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="other">%d 小时</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="other">%d 天</item>
+    </plurals>
+    <string name="duress_duration_week">1 周</string>
+</resources>

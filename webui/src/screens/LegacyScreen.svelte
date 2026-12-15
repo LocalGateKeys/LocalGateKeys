@@ -24,7 +24,7 @@
 </script>
 
 <section class="legacy">
-  <div class="card glass" role="dialog" aria-label={vault.legacy.title}>
+  <div class="card glass" role="region" aria-label={vault.legacy.title}>
     <h1>{vault.legacy.title}</h1>
     <p class="pre">{vault.legacy.text}</p>
     <p class="muted">{vault.legacy.location}</p>

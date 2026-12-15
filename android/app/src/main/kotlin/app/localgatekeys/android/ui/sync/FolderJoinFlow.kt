@@ -61,6 +61,8 @@ class FolderPasswordForm(
     val creating: Boolean = false,
     /** A new password for this phone's Wi-Fi group (Add a cloud folder to this group); only with [creating]. */
     val adding: Boolean = false,
+    /** This phone was removed or missed a password change: join this group's folder again with the current password. */
+    val rejoining: Boolean = false,
 ) {
     private val _password = MutableStateFlow("")
     val password: StateFlow<String> = _password.asStateFlow()
@@ -168,6 +170,8 @@ class FolderJoinFlow(private val sync: SyncCoordinator, private val t: Txt) {
                     _form.value = FolderPasswordForm(result.uri, creating = true)
                 } else if (adding && m.joined && !m.hasFolder) {
                     _form.value = FolderPasswordForm(result.uri, creating = true, adding = true)
+                } else if (m.hasFolder && sync.needsRejoin) {
+                    _form.value = FolderPasswordForm(result.uri, rejoining = true) // removed: the current password
                 } else if (sync.membership.value.hasFolder) {
                     sync.joinFolder(result.uri, "") // choose the folder again: no password
                 } else {
@@ -196,12 +200,16 @@ class FolderJoinFlow(private val sync: SyncCoordinator, private val t: Txt) {
             if (m.lanPeers.any { it.revoked }) {
                 pendingFresh = f.uri to password
                 val peers = (m.lanPeers.filter { !it.revoked }.map { it.deviceId } + listOfNotNull(m.peer?.deviceId)).distinct()
-                _freshKeyText.value = words.newKeyFolderText(peers.map { words.deviceLabel(it, m.names + m.lanPeers.associate { p -> p.deviceId to p.name }) })
+                _freshKeyText.value = words.newKeyFolderText(peers.map { words.deviceLabel(it, m.names + m.lanPeers.associate { p -> p.deviceId to p.name } + m.nicknames) })
                 return false
             }
             return sync.createFolder(f.uri, password, add = true)
         }
-        return if (f.creating) sync.createFolder(f.uri, password) else sync.joinFolder(f.uri, password)
+        return when {
+            f.creating -> sync.createFolder(f.uri, password)
+            f.rejoining -> sync.rejoinFolder(f.uri, password)
+            else -> sync.joinFolder(f.uri, password)
+        }
     }
 
     /** Continue in the "New sync key" confirmation: the folder is added with a new key. */
@@ -224,6 +232,19 @@ class FolderJoinFlow(private val sync: SyncCoordinator, private val t: Txt) {
         _form.value?.take()
         _form.value = null
         sync.releaseUnusedFolders()
+    }
+
+    /**
+     * The screen went away (left, or the activity recreated) with the password sheet or the new-key question open: the
+     * form is gone with it (never saved), so the picked folder is not used and its permission is given up.
+     */
+    fun abandon() {
+        val open = _form.value != null || pendingFresh != null
+        _form.value?.take()
+        _form.value = null
+        pendingFresh = null
+        _freshKeyText.value = null
+        if (open) sync.releaseUnusedFoldersLater()
     }
 
     override fun toString(): String = "FolderJoinFlow(sheet=${_form.value != null})"

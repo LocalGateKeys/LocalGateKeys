@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">This is a new recovery phrase. Any phrase you printed or wrote down before no longer works: destroy it and keep this one.</string>
+    <string name="autofill_password_copied">Password copied. Paste it somewhere safe until you can save it.</string>
+    <string name="autofill_copy_password">Copy password</string>
+    <string name="autofill_get_pro">Get Pro</string>
+    <string name="autofill_app_website_placeholder">For example mybank.com</string>
+    <string name="autofill_app_website_help">The website this app belongs to. LocalGateKeys uses it to fill this login here and in your browser.</string>
+    <string name="setup_autofill_passkeys">Use LocalGateKeys for passkeys too</string>
+    <string name="sync_plain_protect">Sync stopped to protect your items.</string>
+    <string name="sync_plain_connection">Sync could not finish with one of your devices.</string>
+    <string name="sync_plain_folder">Sync could not use your sync folder.</string>
+    <string name="sync_plain_safe">Your items on this phone are safe.</string>
+    <string name="sync_plain_details">Details</string>
+    <string name="sync_plain_hide_details">Hide details</string>
+    <string name="sync_plain_copy_details">Copy details for support</string>
+    <string name="sync_plain_copied">Details copied</string>
+    <string name="sync_master_password_which">Change your master password in LocalGateKeys on your PC, and this phone\'s own master password too if you set one (Settings).</string>
+    <string name="editor_idn_suggestion">Browsers write this address as %1$s.</string>
+    <string name="editor_idn_use">Use this address</string>
+    <string name="access_pick_date">Choose a date</string>
+    <string name="import_keep_export_note">Some items still need Pro. Keep the export file somewhere only you can reach (it is not encrypted), get Pro and import it again, then delete the file.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Your free plan is full (%1$d item). Get Pro to save this login, or copy the password now so you don\'t lose it.</item>
+        <item quantity="other">Your free plan is full (%1$d items). Get Pro to save this login, or copy the password now so you don\'t lose it.</item>
+    </plurals>
+    <!-- Duress hold length in plain words (as iOS DuressText.duration), not a bare number of hours. -->
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="duress_duration_week">1 week</string>
+</resources>

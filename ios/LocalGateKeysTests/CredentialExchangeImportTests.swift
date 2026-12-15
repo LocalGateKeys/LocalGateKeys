@@ -82,7 +82,11 @@ final class CredentialExchangeImportTests: XCTestCase {
         model.received(token: first)
         let task = try XCTUnwrap(model.start(importer: importer))
         XCTAssertNil(model.start(importer: importer), "a second start while running does nothing")
-        while release == nil { await Task.yield() }
+        for _ in 0..<100_000 where release == nil { await Task.yield() }
+        guard release != nil else {
+            task.cancel()
+            return XCTFail("the model never called fetch")
+        }
         XCTAssertEqual(model.pendingToken, first, "the token is kept until the import finishes")
         let second = UUID()
         model.received(token: second)   // the id flipping mid-run must not cancel it

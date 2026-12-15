@@ -54,7 +54,7 @@ class PhoneRestoreTest {
         val plan = r.plan(backupOf(states))
         assertEquals(3, plan.new); assertEquals(0, plan.updated); assertEquals(0, plan.unchanged); assertEquals(0, plan.heldBack)
         assertEquals("the plan reads only", 0, store.commits)
-        assertEquals("RestorePlan(new=3, updated=0, unchanged=0, heldBack=0, skipped=0, deleted=0, files=0, filesMissing=0)", plan.toString())
+        assertEquals("RestorePlan(new=3, updated=0, unchanged=0, heldBack=0, skipped=0, deleted=0, files=0, filesMissing=0, own=null, waiting=0)", plan.toString())
         val report = r.restore(plan)
         assertNull(report.failure)
         assertEquals(3, report.new); assertEquals(0, report.updated); assertEquals(0, report.heldBack)
@@ -111,6 +111,39 @@ class PhoneRestoreTest {
         assertEquals(free + 2, all.new); assertEquals(0, all.heldBack)
     }
 
+    /** Contract 2026-12-01 L7: with a waiting list nothing is held back; the oldest new items arrive waiting for Pro. */
+    @Test fun free_plan_restores_everything_and_the_overflow_waits_for_pro() {
+        val local = app.localgatekeys.android.trash.InMemoryLocalData()
+        val list = app.localgatekeys.android.pro.LocalWaitingList(local)
+        val store = CountingStore(StoreSnapshot(sync = syncState()))
+        val free = ItemLimit.FREE_ITEMS
+        val states = (1..free + 2).map { live(noteRecord(noteId(it), "Note $it", 1_799_000_000L + it), mapOf(OTHER_PHONE to 1L)) }
+        val r = PhoneRestore(store, { false }, TestClock(now), installId = { INSTALL_ID }, waitingList = list)
+        val plan = r.plan(backupOf(states))
+        assertEquals(free + 2, plan.new); assertEquals(0, plan.heldBack); assertEquals(2, plan.waiting)
+        val report = r.restore(plan)
+        assertNull(report.failure)
+        assertEquals(free + 2, report.new); assertEquals(2, report.waiting); assertEquals(0, report.heldBack)
+        assertEquals(free + 2, store.snapshot.records.size)
+        // The two oldest wait; the newest take the free places.
+        assertEquals(setOf(noteId(1), noteId(2)), list.ids.toSet())
+        assertEquals(free, ItemLimit.usableCount(store.snapshot, list.ids))
+        // Restoring the same backup again changes nothing and adds nothing to the list (I1).
+        val again = r.restore(r.plan(backupOf(states)))
+        assertEquals(0, again.new); assertEquals(0, again.waiting)
+        assertEquals(setOf(noteId(1), noteId(2)), list.ids.toSet())
+    }
+
+    @Test fun a_restore_whose_waiting_list_cannot_be_saved_writes_nothing() {
+        val local = app.localgatekeys.android.trash.InMemoryLocalData().also { it.failSaves = true }
+        val store = CountingStore(StoreSnapshot(sync = syncState()))
+        val states = (1..ItemLimit.FREE_ITEMS + 1).map { live(noteRecord(noteId(it), "Note $it", 1_799_000_000L + it), mapOf(OTHER_PHONE to 1L)) }
+        val r = PhoneRestore(store, { false }, TestClock(now), installId = { INSTALL_ID }, waitingList = app.localgatekeys.android.pro.LocalWaitingList(local))
+        val report = r.restore(r.plan(backupOf(states)))
+        assertEquals("local-data", report.failure)
+        assertEquals(0, store.commits)
+    }
+
     @Test fun ties_on_the_stamp_keep_the_lower_id() {
         val store = CountingStore(StoreSnapshot(records = (100 until 100 + ItemLimit.FREE_ITEMS - 1).associate { noteId(it) to wrap(noteRecord(noteId(it), "Mine $it", 1)) }))
         val states = (1..3).map { live(noteRecord(noteId(it), "Same $it", 1_799_000_000), mapOf(OTHER_PHONE to 1L)) }
@@ -159,25 +192,80 @@ class PhoneRestoreTest {
         assertTrue(store.snapshot.meta.getValue(noteId(1)).deleted)
     }
 
-    @Test fun a_backup_made_by_this_phone_is_refused() {
-        val store = joined()
-        try {
-            restorer(store).plan(backupOf(listOf(live(noteRecord(noteId(1), "x", 1), mapOf(PHONE_DEVICE to 1L))), device = PHONE_DEVICE))
-            fail("same device")
-        } catch (e: PhoneRestoreException) {
-            assertEquals(PhoneRestoreException.SAME_DEVICE, e.reason)
-            assertEquals("This backup was made on this phone, so there is nothing to restore.", e.message)
-        }
-        // Not in a group: this phone's own backup id is refused too.
+    @Test fun this_phones_own_backup_into_an_empty_vault_restores_everything() {
         val alone = CountingStore()
         val own = BackupDevice.id(alone.snapshot) { INSTALL_ID }
-        try {
-            restorer(alone).plan(backupOf(emptyList(), device = own))
-            fail("same device")
-        } catch (e: PhoneRestoreException) {
-            assertEquals(PhoneRestoreException.SAME_DEVICE, e.reason)
-        }
-        assertEquals(0, store.commits + alone.commits)
+        val states = (1..3).map { live(noteRecord(noteId(it), "Note $it", 1_799_000_000L + it), mapOf(own to it.toLong())) }
+        val r = restorer(alone, isPro = true)
+        val plan = r.plan(backupOf(states, device = own))
+        assertEquals(3, plan.new); assertNull(plan.own)
+        val report = r.restore(plan)
+        assertNull(report.failure); assertEquals(3, report.new); assertNull(report.own)
+        assertEquals((1..3).map { noteId(it) }.toSet(), alone.snapshot.records.keys)
+    }
+
+    @Test fun this_phones_own_backup_into_a_vault_with_data_adds_only_what_is_missing() {
+        val same = noteRecord(noteId(1), "Same", 1_799_000_001)
+        val edited = noteRecord(noteId(2), "Edited here", 1_799_000_900)
+        val store = joined(same to mapOf(PHONE_DEVICE to 1L), edited to mapOf(PHONE_DEVICE to 3L))
+        // Note 3 was deleted here after the backup; note 5 is a deletion in the backup that must not come back.
+        val deletedHere = noteRecord(noteId(3), "Deleted since", 1_799_000_003)
+        store.snapshot = store.snapshot.copy(meta = store.snapshot.meta + (noteId(3) to SyncMeta.tomb(mapOf(PHONE_DEVICE to 2L), 1_799_500_000)))
+        val backup = backupOf(listOf(
+            live(same, mapOf(PHONE_DEVICE to 1L)),
+            live(noteRecord(noteId(2), "Old copy", 1_799_000_002), mapOf(PHONE_DEVICE to 1L)),
+            live(deletedHere, mapOf(PHONE_DEVICE to 1L)),
+            live(noteRecord(noteId(4), "Never here", 1_799_000_004), mapOf(PHONE_DEVICE to 1L)),
+            tomb(noteId(5), mapOf(PHONE_DEVICE to 1L), 1_799_000_005),
+        ), device = PHONE_DEVICE)
+        val r = restorer(store, isPro = true)
+        val plan = r.plan(backup)
+        assertEquals(2, plan.new); assertEquals(0, plan.updated); assertEquals(0, plan.deleted)
+        assertEquals(OwnBackupCounts(alreadyHere = 1, keptLocal = 1), plan.own)
+        val report = r.restore(plan)
+        assertNull(report.failure)
+        assertEquals(2, report.new); assertEquals(0, report.updated)
+        assertEquals(OwnBackupCounts(1, 1), report.own)
+        assertEquals("Edited here", title(store, noteId(2)))
+        assertEquals("Deleted since", title(store, noteId(3)))
+        assertEquals("Never here", title(store, noteId(4)))
+        assertTrue(noteId(5) !in store.snapshot.records)
+        assertEquals(setOf(noteId(1), noteId(2), noteId(3), noteId(4)), store.snapshot.records.keys)
+        // A second restore adds nothing.
+        val again = r.plan(backup)
+        assertEquals(0, again.new); assertEquals(OwnBackupCounts(alreadyHere = 3, keptLocal = 1), again.own)
+    }
+
+    @Test fun this_phones_own_backup_keeps_the_free_plan_cap() {
+        val store = joined(noteRecord(noteId(100), "Here", 1_799_000_000) to mapOf(PHONE_DEVICE to 1L))
+        val states = (1..ItemLimit.FREE_ITEMS + 1).map { live(noteRecord(noteId(it), "Note $it", 1_799_000_000L + it), mapOf(PHONE_DEVICE to 1L)) }
+        val plan = restorer(store, isPro = false).plan(backupOf(states, device = PHONE_DEVICE))
+        assertEquals(ItemLimit.FREE_ITEMS - 1, plan.new)
+        assertEquals(2, plan.heldBack)
+    }
+
+    /**
+     * This phone's own backup brings back an item deleted here (it sits in Recently deleted): the delete removed its
+     * record, so the merge creates it again and it is a new item like any other (desktop `_tally`: absent or deleted
+     * here). On a full free vault it therefore arrives waiting for Pro, never usable without a free place.
+     */
+    @Test fun an_own_backup_bringing_back_an_item_deleted_here_into_a_full_free_vault_makes_it_wait() {
+        val local = app.localgatekeys.android.trash.InMemoryLocalData()
+        val list = app.localgatekeys.android.pro.LocalWaitingList(local)
+        val full = (100 until 100 + ItemLimit.FREE_ITEMS).map { noteRecord(noteId(it), "Mine $it", 1_799_000_000L + it) to mapOf(PHONE_DEVICE to 1L) }
+        val store = joined(*full.toTypedArray())
+        val deletedHere = noteRecord(noteId(3), "Deleted since", 1_799_000_003)
+        store.snapshot = store.snapshot.copy(meta = store.snapshot.meta + (noteId(3) to SyncMeta.tomb(mapOf(PHONE_DEVICE to 2L), 1_799_500_000)))
+        assertEquals(ItemLimit.FREE_ITEMS, ItemLimit.usableCount(store.snapshot, list.ids))
+        val r = PhoneRestore(store, { false }, TestClock(now), installId = { INSTALL_ID }, waitingList = list)
+        val plan = r.plan(backupOf(listOf(live(deletedHere, mapOf(PHONE_DEVICE to 1L))), device = PHONE_DEVICE))
+        assertEquals(1, plan.new); assertEquals(1, plan.waiting); assertEquals(0, plan.heldBack)
+        val report = r.restore(plan)
+        assertNull(report.failure)
+        assertEquals(1, report.new); assertEquals(1, report.waiting)
+        assertEquals("Deleted since", title(store, noteId(3)))
+        assertEquals(listOf(noteId(3)), list.ids)
+        assertEquals(ItemLimit.FREE_ITEMS, ItemLimit.usableCount(store.snapshot, list.ids))
     }
 
     @Test fun two_factor_keys_are_restored_as_they_are_even_on_the_free_plan() {

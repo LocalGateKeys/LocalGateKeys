@@ -46,16 +46,27 @@ sealed interface CodesWidgetState {
 
         /**
          * Milliseconds from [nowMillis] until the widget must refresh: the first period boundary among [codes] (an
-         * expired code is never left on screen) or the lock [deadline] (Unix seconds), whichever is first; at least
-         * 100 ms. Null when nothing time-bound is shown.
+         * expired code is never left on screen), the app lock [deadline] (Unix seconds), or an unlocked 2FA scope's
+         * [totpExpiryDelayMillis], whichever is first. Period and app deadlines have a 100 ms margin; 2FA expiry is
+         * scheduled as soon as possible. Null when nothing time-bound is shown.
          */
-        fun nextRefreshDelay(codes: List<PinnedCode>, deadline: Long?, nowMillis: Long): Long? {
+        fun nextRefreshDelay(
+            codes: List<PinnedCode>,
+            deadline: Long?,
+            nowMillis: Long,
+            totpExpiryDelayMillis: Long? = null,
+        ): Long? {
             val now = nowMillis / 1000
             var next = Long.MAX_VALUE
             for (c in codes) if (!c.code.isNullOrEmpty() && c.secondsRemaining > 0) next = minOf(next, (now + c.secondsRemaining) * 1000)
             if (deadline != null && deadline != Long.MAX_VALUE) next = minOf(next, deadline * 1000)
-            if (next == Long.MAX_VALUE) return null
-            return maxOf(next - nowMillis + MARGIN_MILLIS, MARGIN_MILLIS)
+            val existingDelay = if (next == Long.MAX_VALUE) null else maxOf(next - nowMillis + MARGIN_MILLIS, MARGIN_MILLIS)
+            val totpDelay = totpExpiryDelayMillis?.coerceAtLeast(1L)
+            return when {
+                existingDelay == null -> totpDelay
+                totpDelay == null -> existingDelay
+                else -> minOf(existingDelay, totpDelay)
+            }
         }
 
         /** Refreshes land just after the boundary, so the new code is already the current one. */

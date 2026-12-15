@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.localgatekeys.android.security.BreachTransport
 import app.localgatekeys.android.security.SecurityCheckModel
 import app.localgatekeys.android.security.SiteFeatures
@@ -118,7 +119,7 @@ class SecurityCheckScreenTest {
         rule.onNodeWithTag("security-empty").assertIsDisplayed()
         assertEquals(0, model.state.value.count(app.localgatekeys.android.security.SecurityCategory.WEAK))
         rule.onNodeWithTag("security-back").performClick()
-        rule.onNodeWithTag("security-show-dismissed").assertIsDisplayed()
+        rule.onNodeWithTag("security-show-dismissed").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("security-row-noTwoFactor").performClick()
         rule.onNodeWithTag("security-item-menu").performClick()
         assertEquals(0, rule.onAllNodesWithTag("security-menu-change").fetchSemanticsNodes().size)
@@ -129,7 +130,7 @@ class SecurityCheckScreenTest {
         val transport = FakeTransport()
         val prefs = SecurityPrefs(MemoryStore())
         show(prefs, transport)
-        rule.onNodeWithTag("security-breach-blocked").assertIsDisplayed()
+        rule.onNodeWithTag("security-breach-blocked").performScrollTo().assertIsDisplayed()
         assertEquals(0, rule.onAllNodesWithTag("security-breach-start").fetchSemanticsNodes().size)
         assertEquals(0, transport.requests)
     }
@@ -138,11 +139,11 @@ class SecurityCheckScreenTest {
         val transport = FakeTransport()
         val prefs = SecurityPrefs(MemoryStore()).also { it.strictOfflineMode = false; it.breachCheckEnabled = true }
         show(prefs, transport)
-        rule.onNodeWithTag("security-breach-start").performClick()
+        rule.onNodeWithTag("security-breach-start").performScrollTo().performClick()
         // Cancelling the confirmation sends nothing.
         rule.onNodeWithTag("security-confirm-cancel").performClick()
         assertEquals(0, transport.requests)
-        rule.onNodeWithTag("security-breach-start").performClick()
+        rule.onNodeWithTag("security-breach-start").performScrollTo().performClick()
         rule.onNodeWithTag("security-confirm").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("security-breach-status").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(transport.requests >= 1)

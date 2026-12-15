@@ -69,6 +69,12 @@ struct ItemListView: View {
     var rowActions: ItemRowActions? = nil
     /// Shown instead of the rows when there are none.
     var emptyText: String = ""
+    /// Multi-selection (⌘-click, ⇧-click, ⌘A, Select mode); nil: single selection only.
+    var marked: Binding<Set<String>>? = nil
+    /// Select mode: checkboxes on the rows and a plain click toggles.
+    var selecting: Bool = false
+    /// The bulk actions for the right-click menu of a marked row while two or more are marked.
+    var bulk: BulkItemActions? = nil
     @Environment(\.macTheme) private var theme
 
     var body: some View {
@@ -82,15 +88,30 @@ struct ItemListView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if index > 0 { Rectangle().fill(theme.line).frame(height: 1) }
-                            let selected = item.id == selection
-                            ItemRow(item: item, selected: selected, tag: tag(item.id),
-                                    onCopyUsername: selected ? rowActions?.copyUsername(item) : nil,
-                                    onCopyPassword: selected ? rowActions?.copyPassword(item) : nil)
+                            let multi = markedIDs.count > 1
+                            let isMarked = markedIDs.contains(item.id)
+                            let selected = multi ? isMarked : item.id == selection
+                            // The checkbox sits outside the row's tap, double-click and context-menu gestures so it
+                            // stays its own hittable button.
+                            HStack(spacing: 0) {
+                                if selecting { checkbox(item, isMarked || (!multi && item.id == selection)) { toggle(item.id) } }
+                                ItemRow(item: item, selected: selected, tag: tag(item.id),
+                                        onCopyUsername: selected && !multi ? rowActions?.copyUsername(item) : nil,
+                                        onCopyPassword: selected && !multi ? rowActions?.copyPassword(item) : nil)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { click(item.id) }
+                                    .simultaneousGesture(TapGesture(count: 2).onEnded {
+                                        guard !selecting else { return }
+                                        marked?.wrappedValue = []; selection = item.id; onOpen(item.id)
+                                    })
+                                    .contextMenu {
+                                        if multi, isMarked, let bulk { BulkActionMenuItems(count: markedIDs.count, actions: bulk) }
+                                        else if let rowActions { contextMenu(item, rowActions) }
+                                    }
+                                    .accessibilityActions { if let rowActions { accessibilityActions(item, rowActions) } }
+                            }
+                                .background(selected && selecting ? theme.selection : .clear)
                                 .id(item.id)
-                                .onTapGesture { selection = item.id; focused.wrappedValue = true }
-                                .simultaneousGesture(TapGesture(count: 2).onEnded { selection = item.id; onOpen(item.id) })
-                                .contextMenu { if let rowActions { contextMenu(item, rowActions) } }
-                                .accessibilityActions { if let rowActions { accessibilityActions(item, rowActions) } }
                         }
                     }
                     .background(theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -106,6 +127,11 @@ struct ItemListView: View {
             .onKeyPress(.upArrow) { move(-1, proxy); return .handled }
             .onKeyPress(.return) { open(); return .handled }
             .onKeyPress(.space) { open(); return .handled }
+            .onKeyPress(characters: .init(charactersIn: "aA"), phases: .down) { press in
+                guard press.modifiers.contains(.command), marked != nil else { return .ignored }
+                selectAll()
+                return .handled
+            }
             .onChange(of: selection) { _, id in if let id { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(id) } } }
         }
     }
@@ -114,7 +140,7 @@ struct ItemListView: View {
     @ViewBuilder private func accessibilityActions(_ item: VaultItem, _ actions: ItemRowActions) -> some View {
         if let user = actions.copyUsername(item) { Button(String(localized: "Copy username"), action: user) }
         if let password = actions.copyPassword(item) { Button(String(localized: "Copy password"), action: password) }
-        if let code = actions.copyCode(item) { Button(String(localized: "Copy one-time code"), action: code) }
+        if let code = actions.copyCode(item) { Button(String(localized: "Copy 2FA code"), action: code) }
     }
 
     /// Right-click on a row: copy username, password, 2FA code; Edit; Move to trash (entries the item lacks are left out).
@@ -126,14 +152,67 @@ struct ItemListView: View {
         let trash = actions.moveToTrash(item)
         if let user { Button(String(localized: "Copy username"), action: user) }
         if let password { Button(String(localized: "Copy password"), action: password) }
-        if let code { Button(String(localized: "Copy one-time code"), action: code) }
+        if let code { Button(String(localized: "Copy 2FA code"), action: code) }
         if user != nil || password != nil || code != nil, edit != nil || trash != nil { Divider() }
         if let edit { Button(String(localized: "Edit"), action: edit) }
         if let trash { Button(String(localized: "Move to Recently deleted"), action: trash) }
     }
 
+    private var markedIDs: Set<String> { marked?.wrappedValue ?? [] }
+
+    /// A click on a row: plain selects it alone, ⌘ (or Select mode) toggles it, ⇧ extends from the selection.
+    private func click(_ id: String) {
+        focused.wrappedValue = true
+        guard let marked else { selection = id; return }
+        let mods = NSApp.currentEvent?.modifierFlags ?? []
+        let kind = ItemMultiSelection.click(mods, selecting: selecting)
+        if kind == .plain { marked.wrappedValue = []; selection = id; lastAnchor = id; return }
+        let next = ItemMultiSelection.apply(kind, id: id, marked: marked.wrappedValue, anchor: lastAnchor ?? selection,
+                                            order: items.map(\.id))
+        if next.count <= 1 {
+            marked.wrappedValue = []
+            selection = next.first
+        } else {
+            marked.wrappedValue = next
+        }
+        if kind == .toggle { lastAnchor = id }
+    }
+
+    /// The checkbox: toggles the row whatever modifier keys are held.
+    private func toggle(_ id: String) {
+        focused.wrappedValue = true
+        guard let marked else { selection = id; return }
+        let next = ItemMultiSelection.apply(.toggle, id: id, marked: marked.wrappedValue, anchor: lastAnchor ?? selection,
+                                            order: items.map(\.id))
+        if next.count <= 1 { marked.wrappedValue = []; selection = next.first } else { marked.wrappedValue = next }
+        lastAnchor = id
+    }
+
+    /// The row a later ⇧-click extends from (the last plain or ⌘-clicked row).
+    @State private var lastAnchor: String?
+
+    private func selectAll() {
+        guard let marked, items.count > 0 else { return }
+        if items.count == 1 { marked.wrappedValue = []; selection = items[0].id } else { marked.wrappedValue = Set(items.map(\.id)) }
+    }
+
+    /// Select mode's checkbox: a real button (28x28 hit area) that toggles the row's mark.
+    private func checkbox(_ item: VaultItem, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 16)).foregroundStyle(on ? theme.link : theme.textFaint)
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 6)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityLabel(on ? String(localized: "Selected") : String(localized: "Not selected"))
+            .accessibilityIdentifier("row.checkbox")
+    }
+
     private func move(_ step: Int, _ proxy: ScrollViewProxy) {
         guard !items.isEmpty else { return }
+        marked?.wrappedValue = []
         let current = items.firstIndex { $0.id == selection }
         let next = current.map { min(max($0 + step, 0), items.count - 1) } ?? 0
         selection = items[next].id

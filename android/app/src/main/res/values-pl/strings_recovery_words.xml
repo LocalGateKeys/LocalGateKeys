@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Słowa odzyskiwania</string>
+    <string name="recovery_words_ask">Wpisz hasło główne, aby zobaczyć 24 słowa odzyskiwania tego urządzenia.</string>
+    <string name="recovery_words_show">Zapisz te słowa lub wydrukuj je. Resetują hasło główne tylko na tym urządzeniu.</string>
+    <string name="recovery_words_none">Na tym urządzeniu nie zapisano jeszcze słów odzyskiwania. Utwórz nowe słowa, aby je zobaczyć i zapisać. Stare słowa przestaną działać.</string>
+    <string name="recovery_words_new">Utwórz nowe słowa odzyskiwania</string>
+    <string name="recovery_words_new_ask">Obecne słowa odzyskiwania przestaną działać. Wpisz hasło główne, aby utworzyć nowe.</string>
+    <string name="recovery_words_show_button">Pokaż</string>
+    <string name="recovery_words_make_button">Utwórz nowe słowa</string>
+</resources>

@@ -11,11 +11,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from . import config
+from . import config, file_lock
 
 _log = logging.getLogger(__name__)
 
@@ -54,27 +56,46 @@ def _write(rows: list[str]) -> None:
     if not rows:
         path.unlink(missing_ok=True)
         return
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(rows), encoding="utf-8")
-    os.replace(tmp, path)
+    # A temporary name of its own, so a starting process and the running app never share one.
+    fd, tmp = tempfile.mkstemp(prefix=PENDING_NAME + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(rows))
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def _locked() -> Iterator[None]:
+    """The list is read and rewritten by the starting process and the running app: both take the
+    file lock too.  If the lock cannot be had the change goes ahead as before (a lost note only means
+    the user double-clicks again)."""
+    with _lock, ExitStack() as held:
+        try:
+            held.enter_context(file_lock.exclusive_writer(_pending_path()))
+        except OSError:
+            _log.warning("Shared file list lock not available")
+        yield
 
 
 def note(path: Path) -> None:
     """Remember ``path`` for the running (or next) app."""
-    with _lock:
+    with _locked():
         rows = [r for r in _read() if r != str(path)]
         rows.append(str(path))
         _write(rows[-MAX_PENDING:])
 
 
 def has_pending() -> bool:
-    with _lock:
+    with _locked():
         return bool(_read())
 
 
 def take() -> list[Path]:
     """The noted files that still exist, oldest first; the list is cleared."""
-    with _lock:
+    with _locked():
         rows = _read()
         _write([])
     return [Path(r) for r in rows if Path(r).is_file()]

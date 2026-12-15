@@ -23,12 +23,8 @@ TRANSFER_PASSWORD = "transfer package password"
 
 
 @pytest.fixture
-def vault_dir() -> Path:
-    # Some Windows pytest temp roots reject the ACL changes used by the vault
-    # writer.  Keep this bounded harness inside the repository instead.
-    path = Path(".m7-test-data") / uuid.uuid4().hex
-    path.mkdir(parents=True, exist_ok=False)
-    return path
+def vault_dir(tmp_path: Path) -> Path:
+    return tmp_path
 
 
 def _new_vault(path: Path, name: str = "vault.json"):

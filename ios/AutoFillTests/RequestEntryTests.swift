@@ -35,9 +35,9 @@ final class RequestEntryTests: XCTestCase {
 
     func str(_ v: JSONValue?) -> String { if case .string(let s)? = v { return s }; return "<not text>" }
 
-    func driver(_ snapshot: StoreSnapshot) -> (CredentialRequestDriver, RecordingSink, FakeAuth) {
+    func driver(_ snapshot: StoreSnapshot, settings: AppSettings? = nil) -> (CredentialRequestDriver, RecordingSink, FakeAuth) {
         let auth = FakeAuth(vault: InMemoryKeychainVault())
-        let settings = AppSettings(defaults: UserDefaults(suiteName: "re-\(UUID().uuidString)")!)
+        let settings = settings ?? AppSettings(defaults: UserDefaults(suiteName: "re-\(UUID().uuidString)")!)
         let flow = CredentialFlow(auth: auth, opener: FakeOpener(RecordingStore(snapshot)), matcher: matcher,
                                   clipboard: FakeClipboard(), clock: FixedClock(59), settings: settings)
         let d = CredentialRequestDriver(flow: flow), sink = RecordingSink()
@@ -74,7 +74,8 @@ final class RequestEntryTests: XCTestCase {
         let pw = ASPasswordCredentialRequest(credentialIdentity: ASPasswordCredentialIdentity(
             serviceIdentifier: ASCredentialServiceIdentifier(identifier: "example.com", type: .domain),
             user: "norm.user", recordIdentifier: "88888888-aaaa-4000-8000-000000000008"))
-        XCTAssertEqual(CredentialRequestRoute.of(pw), .password(recordID: "88888888-aaaa-4000-8000-000000000008"))
+        XCTAssertEqual(CredentialRequestRoute.of(pw), .password(recordID: "88888888-aaaa-4000-8000-000000000008",
+                                                                service: RequestService(identifier: "example.com", isDomain: true)))
 
         let none = ASPasswordCredentialRequest(credentialIdentity: ASPasswordCredentialIdentity(
             serviceIdentifier: ASCredentialServiceIdentifier(identifier: "example.com", type: .domain),
@@ -113,7 +114,8 @@ final class RequestEntryTests: XCTestCase {
             for entry in identities {
                 let system = try XCTUnwrap(entry.systemIdentity as? ASPasswordCredentialIdentity, e.name)
                 XCTAssertEqual(system.recordIdentifier, e.id, e.name)
-                let (d, sink, auth) = driver(snap)
+                // The fill reads the same "Include exact-site logins" setting the identities were published under.
+                let (d, sink, auth) = driver(snap, settings: settings)
                 d.begin(CredentialRequestRoute.of(ASPasswordCredentialRequest(credentialIdentity: system)))
                 await d.task?.value
                 XCTAssertEqual(auth.calls, 1, e.name)
@@ -140,7 +142,7 @@ final class RequestEntryTests: XCTestCase {
     func test_list_pick_fills_username_and_password_for_desktop_records() async throws {
         for e in try DesktopEntries.load() {
             guard case .object(let scope)? = e.record["scope"], case .string(let origin)? = scope["origin"] else {
-                return XCTFail(e.name)
+                XCTFail(e.name); continue
             }
             // With `scope.urls` rows the rows decide (desktop rules); the first row's URL is a matching page.
             var page = origin + "/login"

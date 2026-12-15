@@ -68,11 +68,34 @@ final class AppearanceGateTests: XCTestCase {
 
     // MARK: driver: gating
 
+    /// Awaits `task`, failing (and cancelling it) instead of hanging when it does not finish within `seconds`,
+    /// for example when a 60 s retry delay is used where it must not be.
+    func finish(_ task: Task<Void, Never>?, within seconds: Double = 5,
+                file: StaticString = #filePath, line: UInt = #line) async {
+        guard let task else { return }
+        let done = await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await task.value; return true }
+            group.addTask { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); return false }
+            let first = await group.next() ?? false
+            if !first { task.cancel() }
+            group.cancelAll()
+            return first
+        }
+        if !done { XCTFail("the driver task did not finish within \(seconds) s", file: file, line: line) }
+    }
+
+    /// Yields until `condition` holds, failing when it never does (instead of going on silently).
+    func yieldUntil(_ what: String, file: StaticString = #filePath, line: UInt = #line,
+                    _ condition: () -> Bool) async {
+        for _ in 0..<10_000 where !condition() { await Task.yield() }
+        if !condition() { XCTFail("never reached: \(what)", file: file, line: line) }
+    }
+
     func make(_ auth: any AutoFillAuthenticating) -> (CredentialRequestDriver, RecordingSink) {
         let flow = CredentialFlow(auth: auth, opener: FakeOpener(RecordingStore(Fixture.snapshot())),
                                   matcher: .bundled(Bundle(for: AppearanceGateTests.self)),
                                   clipboard: FakeClipboard(), clock: FixedClock(59),
-                                  settings: AppSettings(defaults: UserDefaults(suiteName: "ag-\(UUID().uuidString)")!))
+                                  settings: Fixture.exactSitesOn())
         let d = CredentialRequestDriver(flow: flow), sink = RecordingSink()
         d.sink = sink
         return (d, sink)
@@ -81,15 +104,15 @@ final class AppearanceGateTests: XCTestCase {
     func test_gated_identity_prompts_only_after_appear() async {
         let auth = GatedAuth()
         let (d, sink) = make(auth)
-        d.whenAppeared("identity") { d.begin(.password(recordID: "w1")) }
+        d.whenAppeared("identity") { d.begin(.password(recordID: "w1", service: Fixture.w1Site)) }
         for _ in 0..<50 { await Task.yield() }
         XCTAssertNil(d.task)
         XCTAssertEqual(auth.calls, 0, "no Face ID before the view appeared")
         d.viewDidAppear()
-        for _ in 0..<1000 where auth.calls == 0 { await Task.yield() }
+        await yieldUntil("Face ID after appear") { auth.calls > 0 }
         XCTAssertEqual(auth.calls, 1)
         auth.release()
-        await d.task?.value
+        await finish(d.task)
         XCTAssertEqual(sink.completed.map(\.0), ["alice"])
     }
 
@@ -107,7 +130,7 @@ final class AppearanceGateTests: XCTestCase {
     func test_cancel_before_appear_prompts_nothing_and_completes_nothing() async {
         let auth = ScriptedAuth([])
         let (d, sink) = make(auth)
-        d.whenAppeared("identity") { d.begin(.password(recordID: "w1")) }
+        d.whenAppeared("identity") { d.begin(.password(recordID: "w1", service: Fixture.w1Site)) }
         d.cancel(.userCanceled)
         d.viewDidAppear()
         await d.task?.value
@@ -124,7 +147,7 @@ final class AppearanceGateTests: XCTestCase {
         let (d, sink) = make(auth)
         d.retryDelay = .milliseconds(1)
         d.viewDidAppear()
-        d.beginIdentity(recordID: "w1")
+        d.beginIdentity(recordID: "w1", service: Fixture.w1Site)
         await d.task?.value
         XCTAssertEqual(auth.calls, 2)
         XCTAssertEqual(sink.cancels, [])
@@ -136,12 +159,12 @@ final class AppearanceGateTests: XCTestCase {
         let auth = ScriptedAuth([notInteractive])
         let (d, sink) = make(auth)
         d.retryDelay = .seconds(60)   // must not be used: the view has not appeared yet
-        d.beginIdentity(recordID: "w1")
-        for _ in 0..<1000 where auth.calls == 0 { await Task.yield() }
+        d.beginIdentity(recordID: "w1", service: Fixture.w1Site)
+        await yieldUntil("the first Face ID prompt") { auth.calls > 0 }
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(auth.calls, 1, "waits for the view")
         d.viewDidAppear()
-        await d.task?.value
+        await finish(d.task)
         XCTAssertEqual(auth.calls, 2)
         XCTAssertEqual(sink.completed.map(\.0), ["alice"])
     }
@@ -151,7 +174,7 @@ final class AppearanceGateTests: XCTestCase {
         let (d, sink) = make(auth)
         d.retryDelay = .milliseconds(1)
         d.viewDidAppear()
-        d.beginIdentity(recordID: "w1")
+        d.beginIdentity(recordID: "w1", service: Fixture.w1Site)
         await d.task?.value
         XCTAssertEqual(auth.calls, 2)
         XCTAssertTrue(sink.completed.isEmpty)
@@ -161,11 +184,11 @@ final class AppearanceGateTests: XCTestCase {
     func test_cancel_while_waiting_for_appear_prompts_nothing() async {
         let auth = ScriptedAuth([notInteractive])
         let (d, sink) = make(auth)
-        d.beginIdentity(recordID: "w1")
-        for _ in 0..<1000 where auth.calls == 0 { await Task.yield() }
+        d.beginIdentity(recordID: "w1", service: Fixture.w1Site)
+        await yieldUntil("the first Face ID prompt") { auth.calls > 0 }
         d.cancel(.userCanceled)
         d.viewDidAppear()
-        await d.task?.value
+        await finish(d.task)
         XCTAssertEqual(auth.calls, 1, "no second prompt after cancel")
         XCTAssertTrue(sink.completed.isEmpty)
         XCTAssertNil(d.flow.snapshot)
@@ -177,10 +200,10 @@ final class AppearanceGateTests: XCTestCase {
         let (d, sink) = make(auth)
         d.retryDelay = .seconds(60)
         d.viewDidAppear()
-        d.beginIdentity(recordID: "w1")
-        for _ in 0..<1000 where auth.calls == 0 { await Task.yield() }
+        d.beginIdentity(recordID: "w1", service: Fixture.w1Site)
+        await yieldUntil("the first Face ID prompt") { auth.calls > 0 }
         d.cancel(.userCanceled)
-        await d.task?.value
+        await finish(d.task)
         XCTAssertEqual(auth.calls, 1)
         XCTAssertTrue(sink.completed.isEmpty)
         XCTAssertEqual(sink.cancels, [.userCanceled])

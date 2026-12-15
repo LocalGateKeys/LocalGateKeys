@@ -1,5 +1,6 @@
 package app.localgatekeys.android.history
 
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.android.collections.CollectionsModel
 import app.localgatekeys.android.editor.SaveResult
 import app.localgatekeys.android.trash.LocalDataHosting
@@ -64,7 +65,8 @@ class FeatureSeams(
             val w = (snap.records[id] as? JsonValue.Obj)?.fields
             val ns = (w?.get("ns") as? JsonValue.Str)?.v?.let { Namespace.fromWire(it) }
             val current = (w?.get("record") as? JsonValue.Obj)?.fields
-            if (ns == null || current == null || snap.meta[id]?.deleted == true || CollectionsModel.itemIsReadOnly(id, snap)) {
+            // An item waiting for Pro is never changed from its history (contract 2026-12-01).
+            if (ns == null || current == null || snap.meta[id]?.deleted == true || CollectionsModel.itemIsReadOnly(id, snap) || WaitingItems.isWaiting(id)) {
                 SaveResult.FAILED
             } else {
                 val restored = ItemHistory.restoreField(current, row.record, path, clock.now)

@@ -33,10 +33,6 @@ object CollectionCatalog {
     const val MAX_COLLECTIONS = 500
     val STARTER_NAMES: List<String> = listOf("Personal", "Work", "Travel", "Emergency")
 
-    /** Item kinds that are never added to a collection (Windows logins have no `collection_ids`; documents never enter a share). */
-    val NON_MEMBER_KINDS: Set<String> = setOf("web", "desktop", "document")
-    internal val LOGIN_KINDS: Set<String> = setOf("web", "desktop")
-
     enum class Failure(val code: String) {
         /** 500 collections already. */
         LIMIT("collection-limit"),
@@ -53,9 +49,6 @@ object CollectionCatalog {
 
         /** No such collection or item. */
         NOT_FOUND("not-found"),
-
-        /** A login or a document cannot be added to a collection. */
-        NOT_MEMBER("not-member"),
 
         /** More than 20 collections on one item. */
         TOO_MANY("too-many"),
@@ -121,6 +114,17 @@ object CollectionCatalog {
      * `read` and role `member`): edits there are refused here too (desktop `linked_read_only_collection_ids`).
      */
     fun linkedReadOnlyIds(snapshot: StoreSnapshot): Set<String> = linkedReadOnlyIds(snapshot.records)
+
+    /** Collections another of this person's devices shares, in any mode (every `csl:` link's collection). */
+    fun linkedIds(snapshot: StoreSnapshot): Set<String> {
+        val out = HashSet<String>()
+        for ((id, wrapper) in snapshot.records) {
+            if (!id.startsWith(CollectionStates.LINK_PREFIX)) continue
+            val r = checked(id, wrapper) ?: continue
+            str(r["collection_id"])?.let { out.add(it) }
+        }
+        return out
+    }
 
     internal fun linkedReadOnlyIds(records: Map<String, JsonValue>): Set<String> {
         val out = HashSet<String>()
@@ -241,8 +245,8 @@ object CollectionCatalog {
     /**
      * Sets which collections the item [itemId] (of [kind]) belongs to (`CollectionService.set_membership`). Null when
      * nothing changes. Ids this vault does not know are kept only when the item already had them (from another device);
-     * any other must name a known collection. Logins and documents are never added (removing an old membership is
-     * allowed). [readOnly]: collections this device may not change ([ShareAccess]): an item in one is neither moved in
+     * any other must name a known collection. Every item kind may be a member ([kind] is kept for callers; no kind is
+     * refused). [readOnly]: collections this device may not change ([ShareAccess]): an item in one is neither moved in
      * nor out ([ReadOnlyCollectionException]). The read-only links from this person's other devices
      * ([linkedReadOnlyIds]) always count too.
      */
@@ -261,7 +265,6 @@ object CollectionCatalog {
         if (next == current) return null
         val known = collections(snapshot.records).map { it.id }.toSet()
         for (id in next) if (id !in known && id !in current) fail(Failure.UNKNOWN_COLLECTION)
-        if (kind in NON_MEMBER_KINDS && !next.all { it in current }) fail(Failure.NOT_MEMBER)
         if (next.size > CollectionStates.MAX_MEMBERSHIPS) fail(Failure.TOO_MANY)
         ShareAccess.checkWritable(
             readOnly + linkedReadOnlyIds(snapshot.records),
@@ -286,9 +289,15 @@ object CollectionCatalog {
         return JsonValue.Obj(LinkedHashMap(r).also { it["collection_ids"] = JsonValue.Arr(ids.map { s -> JsonValue.Str(s) }) })
     }
 
-    /** [records] without the membership of [itemId]. */
+    /**
+     * [records] without the membership of [itemId], and without its custom icon (an icon belongs to a live item: one
+     * restored from Recently deleted has the automatic icon again).
+     */
     fun withoutMembership(itemId: String, records: Map<String, JsonValue>): Map<String, JsonValue> =
-        LinkedHashMap(records).also { it.remove(CollectionStates.MEMBERSHIP_PREFIX + itemId) }
+        LinkedHashMap(records).also {
+            it.remove(CollectionStates.MEMBERSHIP_PREFIX + itemId)
+            it.remove(IconStates.PREFIX + itemId)
+        }
 
     /**
      * A Recently deleted record going back live: the record without `collection_ids` (the store form) and the records
@@ -296,9 +305,8 @@ object CollectionCatalog {
      */
     fun restored(record: Map<String, JsonValue>, itemId: String, records: Map<String, JsonValue>): Pair<Map<String, JsonValue>, Map<String, JsonValue>> {
         val r = LinkedHashMap(record)
-        // A login never has collections, even if an old row says so.
-        var ids = strings(r["collection_ids"])
-        if (str(r["kind"]) in LOGIN_KINDS) ids = emptyList()
+        // Every kind keeps its collections through Recently deleted (logins and documents included).
+        val ids = strings(r["collection_ids"])
         r.remove("collection_ids")
         val out = LinkedHashMap(records)
         val known = collections(records).map { it.id }.toSet()
@@ -319,6 +327,8 @@ object CollectionCatalog {
      * item is live in [restored]. A backup carries no collection states. A safety copy (a whole store) does: then its
      * own catalog and memberships come back as they were, and only [current]'s share links are added (they stand for
      * share records this device holds now). A reserved id holding anything but a collection state is dropped.
+     * Custom icons (`ic:`) are carried like memberships: from [restored], then (unless it is a whole store) [current],
+     * each only while its item is live in the result.
      */
     fun carriedOver(current: Map<String, JsonValue>, restored: Map<String, JsonValue>): Map<String, JsonValue> {
         val out = LinkedHashMap(restored.filter { !CollectionStates.isReserved(it.key, it.value) })
@@ -333,6 +343,15 @@ object CollectionCatalog {
                     val w = out[item]
                     if (w == null || CollectionStates.isReserved(item, w)) continue
                 }
+                out[id] = wrapper
+            }
+        }
+        for (source in if (wholeStore) listOf(restored) else listOf(restored, current)) {
+            for ((id, wrapper) in source) {
+                if (!IconStates.isStateId(id) || out.containsKey(id) || IconStates.checked(id, wrapper) == null) continue
+                val item = id.substring(IconStates.PREFIX.length)
+                val w = out[item]
+                if (w == null || CollectionStates.isReserved(item, w)) continue
                 out[id] = wrapper
             }
         }
@@ -365,7 +384,7 @@ object CollectionCatalog {
         /** Memberships moved into the store and into Recently deleted records. */
         val memberships: Int,
         val trashMemberships: Int,
-        /** Memberships that could not be kept: of a login, of an item that is neither live nor deleted, or past 20. */
+        /** Memberships that could not be kept: of an item that is neither live nor deleted, or past 20. */
         val dropped: Int,
     )
 
@@ -416,7 +435,8 @@ object CollectionCatalog {
             val wrapper = live[item]
             val at = trashed[item]
             if (wrapper != null && snapshot.meta[item]?.deleted != true) {
-                if ((wrapper as? JsonValue.Obj)?.fields?.get("ns") != JsonValue.Str(Namespace.ITEM.wire)) {
+                val ns = (wrapper as? JsonValue.Obj)?.fields?.get("ns")
+                if (ns != JsonValue.Str(Namespace.ITEM.wire) && ns != JsonValue.Str(Namespace.ENTRY.wire)) {
                     dropped++
                     continue
                 }
@@ -428,12 +448,11 @@ object CollectionCatalog {
                 setOrRemove(records, CollectionStates.MEMBERSHIP_PREFIX + item, membershipWrapper(item, merged))
                 moved++
             } else if (at != null) {
-                // Only typed items keep collections (a login's row never gets them); counted once per item.
+                // Every kind keeps its collections (logins too); counted once per item.
                 var kept = false
                 for (i in at) {
                     val r = (rows[i] as? JsonValue.Obj)?.fields ?: continue
-                    val kind = str(r["kind"]) ?: continue
-                    if (kind in LOGIN_KINDS) continue
+                    if (str(r["kind"]) == null) continue
                     val merged = CollectionStates.union(ids, strings(r["collection_ids"])) ?: continue
                     rows[i] = JsonValue.Obj(LinkedHashMap(r).also { it["collection_ids"] = JsonValue.Arr(merged.map { s -> JsonValue.Str(s) }) })
                     kept = true

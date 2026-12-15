@@ -1,26 +1,30 @@
 """Browser CSV importers (Chrome/Edge/Brave, Firefox, Safari) and the generic mapped CSV loader."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
-from ..i18n import t
 
+from ..i18n import t
 from . import (
+    TOTP_NOTE_FIELD,
     ImportedRecord,
     ImportFormatError,
     ImportResult,
+    add_custom_field,
     enforce_record_limit,
     totp_uri_from_secret,
 )
 from ._source import (
     decode_text,
+    keep_extra_columns,
     normalize_header,
     parse_timestamp,
     pick,
     read_csv_table,
     read_source_bytes,
     truthy,
+    uninert,
 )
 
 CHROME_COLUMNS = ("name", "url", "username", "password", "note")
@@ -106,9 +110,12 @@ def load_generic_csv(source: Path | str | bytes, *, column_mapping: Mapping[str,
         title = values.get("title", "") or host_title(url)
         notes = values.get("notes", "")
         if not (url or username or password):
-            if notes:
-                result.records.append(ImportedRecord(kind="note", title=title or f"Row {number}", notes=notes,
-                                                     folder=values.get("folder", ""), source_row=number))
+            totp = totp_uri_from_secret(values.get("totp", ""), label=title)
+            if notes or totp:
+                note = ImportedRecord(kind="note", title=title or f"Row {number}", notes=notes,
+                                      folder=values.get("folder", ""), source_row=number)
+                add_custom_field(note, TOTP_NOTE_FIELD, totp, hidden=True)
+                result.records.append(note)
             else:
                 result.diagnostics.append(t("chrome.rowEmptyRowSkipped", number=number))
             continue
@@ -118,6 +125,7 @@ def load_generic_csv(source: Path | str | bytes, *, column_mapping: Mapping[str,
             folder=values.get("folder", "").replace("\\", "/"), favorite=truthy(values.get("favorite", "")),
             source_row=number,
         ))
+    keep_extra_columns(result.records, rows)
     result.records = enforce_record_limit(result.records)
     return result
 
@@ -128,24 +136,37 @@ def load_browser_csv(source: Path | str | bytes) -> ImportResult:
     header, rows = read_csv_table(decode_text(data))
     layout = classify_browser_header(header) or "chrome-csv"
     result = ImportResult(layout, fields=tuple(header))
+    # Safari layout: the layout the phones' CSV export writes; its Title, URL and Notes cells may carry the export's
+    # formula guard.  User names, passwords and one-time password cells are never changed.
+    guarded: Callable[[str], str] = uninert if layout == "safari-csv" else str
     for row in rows:
         number = int(row["__row__"])
-        url = pick(row, "url").strip()
+        url = guarded(pick(row, "url")).strip()
         if not url and layout == "firefox-csv":
             url = pick(row, "formActionOrigin").strip()
         username = pick(row, "username")
         password = pick(row, "password")
         if not (url or username or password):
-            result.diagnostics.append(t("chrome.rowEmptyRowSkipped", number=number))
+            # A row with only a note or a one-time password secret is kept as a secure note (scan 2026-11-19).
+            title = guarded(pick(row, "name", "title"))
+            notes = guarded(pick(row, "note", "notes"))
+            totp = totp_uri_from_secret(pick(row, "otpauth", "totp"), label=title)
+            if not (notes or totp):
+                result.diagnostics.append(t("chrome.rowEmptyRowSkipped", number=number))
+                continue
+            note = ImportedRecord(kind="note", title=title or f"Row {number}", notes=notes, source_row=number)
+            add_custom_field(note, TOTP_NOTE_FIELD, totp, hidden=True)
+            result.records.append(note)
             continue
-        title = pick(row, "name", "title") or host_title(url)
+        title = guarded(pick(row, "name", "title")) or host_title(url)
         record = ImportedRecord(kind="login", title=title, username=username, password=password,
-                                urls=[url] if url else [], notes=pick(row, "note", "notes"),
+                                urls=[url] if url else [], notes=guarded(pick(row, "note", "notes")),
                                 totp_uri=totp_uri_from_secret(pick(row, "otpauth", "totp"), label=title), source_row=number)
         if layout == "firefox-csv":
             record.created = parse_timestamp(pick(row, "timeCreated"))
             record.modified = parse_timestamp(pick(row, "timePasswordChanged")) or parse_timestamp(pick(row, "timeLastUsed"))
         result.records.append(record)
+    keep_extra_columns(result.records, rows)
     result.records = enforce_record_limit(result.records)
     return result
 

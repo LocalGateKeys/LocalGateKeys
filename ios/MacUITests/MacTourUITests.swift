@@ -90,8 +90,8 @@ final class MacTourUITests: XCTestCase {
         app.terminate()
         app = launch(["-AppleInterfaceStyle", "Dark"])
         shot(app, "home-dark")
-        let collapse = app.buttons["Collapse one-time codes"]
-        if collapse.waitForExistence(timeout: 3) { collapse.click(); sleep(1); shot(app, "home-dark-codes-folded"); app.buttons["Expand one-time codes"].firstMatch.click() }
+        let collapse = app.buttons["Collapse 2FA codes"]
+        if collapse.waitForExistence(timeout: 3) { collapse.click(); sleep(1); shot(app, "home-dark-codes-folded"); app.buttons["Expand 2FA codes"].firstMatch.click() }
     }
 
     @MainActor

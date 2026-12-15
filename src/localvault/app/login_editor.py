@@ -16,19 +16,21 @@ from typing import Any
 
 from ..access_policy import enforced_policy, normalized_policy
 from ..api.result import ApiError
+from ..i18n import t
 from ..password_tools import GeneratorOptions, generate_from_options, normalize_generator_options
 from ..shell.login_form import (
     LoginDraft,
     UrlRow,
+    display_label,
     draft_for_new_web,
     draft_from_detail,
-    display_label,
     password_meta,
     save_kwargs,
     snapshot,
     validate,
 )
 from ..totp import TotpError
+from ..totp_lock import TotpLocked
 from ..vault import (
     DuplicateLoginError,
     ItemLimitReached,
@@ -37,7 +39,6 @@ from ..vault import (
     VaultError,
 )
 from .licence_view import pro_required
-from ..i18n import t
 
 CHIPS = ("Passphrase", "Random", "PIN")
 # The generator never makes passwords shorter than 8 characters, so a PIN is 8 digits.
@@ -87,6 +88,7 @@ class _Open:
     original: tuple
     strength_key: bytes | None = None
     strength: dict[str, Any] | None = None
+    generated: str | None = None  # the last value login_regenerate put in the draft (G3; never sent to the page)
 
 
 class LoginEditorService:
@@ -106,10 +108,12 @@ class LoginEditorService:
     def _wipe(entry: _Open) -> None:
         entry.draft.password = None
         entry.draft.totp_text = ""
+        entry.draft.totp_kept = None
         entry.draft.notes = ""
         entry.draft.recovery_codes = []
         entry.draft.custom_fields = []
         entry.strength = None
+        entry.generated = None
 
     def _drop_all(self) -> None:
         with self._lock:
@@ -139,9 +143,10 @@ class LoginEditorService:
         session = self._session()
         if ref.get("source") != "credential" or ref.get("kind") not in ("web", "desktop"):
             raise ApiError("unsupported", t("loginEditor.thisEditorEditsLogins"))
-        from .secrets import refuse_travel_hidden
+        from .secrets import refuse_travel_hidden, refuse_waiting
 
         refuse_travel_hidden(session, ref.get("id"))
+        refuse_waiting(session, ref.get("id"))  # an item waiting for Pro is not edited (L4)
         lease = self._controller.guard.lease()
         # Read the token with the data it guards, before any prompt: a change made
         # while the prompt is open must make the later save fail with "changed".
@@ -175,6 +180,13 @@ class LoginEditorService:
                 # the free plan says so now instead of at save.
                 raise pro_required(self._port, ProFeatureRequired("totp"))
             self._apply(entry.draft, changes)
+            password = changes.get("password")
+            if isinstance(password, str) and password:
+                # "Use this" from the generator sheet: a value the app generated in this unlock counts like
+                # login_regenerate (G3); anything typed does not.
+                from .tools import generated_this_unlock
+
+                entry.generated = password if password in generated_this_unlock(self._controller) else None
         return self.view(draft_id)
 
     @staticmethod
@@ -200,8 +212,10 @@ class LoginEditorService:
                 draft.notes = str(value)
             elif key == "totp_text" and str(value).strip():
                 draft.totp_text = str(value).strip()
+                draft.totp_kept = None  # replaced: the new key is sealed again at save while the lock is on
             elif key == "totp_remove" and value:
                 draft.totp_text = ""
+                draft.totp_kept = None  # removing a sealed key needs no 2FA password
             elif key == "policy" and isinstance(value, dict):
                 draft.policy = normalized_policy({**draft.policy, **value})
 
@@ -216,6 +230,7 @@ class LoginEditorService:
             pass
         with self._lock:
             entry.draft.password = generate_from_options(options)
+            entry.generated = entry.draft.password
         return self.view(draft_id)
 
     def copy_password(self, draft_id: str) -> dict[str, Any]:
@@ -280,7 +295,9 @@ class LoginEditorService:
             "favorite": draft.favorite,
             "tags": list(draft.tags),
             "notes": draft.notes,
-            "totp_configured": bool(draft.totp_text),
+            "totp_configured": bool(draft.totp_text) or draft.totp_kept is not None,
+            # 2FA lock: the saved key is sealed and kept as is ("2FA set up (locked)").
+            "totp_sealed": not draft.totp_text and draft.totp_kept is not None,
             # Free plan: an existing code stays (and can be removed); adding or changing one needs Pro.
             "totp_allowed": self._totp_allowed(),
             "policy": dict(draft.policy),
@@ -295,12 +312,30 @@ class LoginEditorService:
         return allowed is None or "totp" in allowed
 
     # ----------------------------------------------------------------- save
+    def _record_taken(self, session: Any, draft: LoginDraft, value: str) -> None:
+        """Keep a generated password used in the editor (G3): origin from the first website row, else the title."""
+        from . import generated_store
+
+        if not self._controller.is_unlocked() or self._controller.session is not session:
+            return
+        origin = next((row.url for row in draft.urls if row.url), None) if draft.kind == "web" else None
+        try:
+            generated_store.record(session, value, origin=origin, label=display_label(draft))
+        except Exception as exc:  # noqa: BLE001 - keeping the list never changes the save's result
+            from ..error_log import log_exception
+
+            log_exception("generated-history", exc)
+
     def save(self, draft_id: str) -> dict[str, Any]:
         session = self._session()
         entry = self._get(draft_id)
         draft = entry.draft
         if validate(draft):
             raise ApiError("invalid", t("loginEditor.checkTheHighlightedFields"))
+        if draft.entry_id is not None:
+            from .secrets import refuse_waiting
+
+            refuse_waiting(session, draft.entry_id)
         lease = self._controller.guard.lease()
         if draft.entry_id is not None and not normalized_policy(draft.policy).get("require_master_password"):
             # Turning "always ask for the master password" off needs the master password now (no Windows Hello),
@@ -320,6 +355,9 @@ class LoginEditorService:
         except (ValueError, TotpError) as exc:
             raise ApiError("invalid", str(exc)) from None
         self._controller.require_lease(lease)
+        # G3: a password from login_regenerate that is still the draft's password is "taken" at save. Kept in the
+        # list whatever the save does: once the login holds it, the list's pruning (G2) leaves it out.
+        taken = draft.password if entry.generated is not None and draft.password == entry.generated else None
         try:
             if draft.entry_id is None:
                 urls = kwargs.pop("urls") or []
@@ -336,10 +374,15 @@ class LoginEditorService:
             raise ApiError("item_limit", str(exc)) from None
         except ProFeatureRequired as exc:
             raise pro_required(self._port, exc) from None
+        except TotpLocked as exc:
+            # A new 2FA key while the 2FA lock is on needs the 2FA password first (spec 2026-12-02 s. 2).
+            raise ApiError("totp_locked", str(exc)) from None
         except VaultError as exc:
             raise ApiError("vault_error", str(exc)) from None
         finally:
             kwargs.clear()
+            if taken is not None:
+                self._record_taken(session, draft, taken)
         self._controller.touch()
         self.close(draft_id)
         return {"ref": {"source": "credential", "id": entry_id, "kind": draft.kind}}

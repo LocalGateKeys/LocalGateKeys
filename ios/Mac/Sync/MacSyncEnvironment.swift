@@ -110,7 +110,9 @@ enum MacSyncEnvironment {
         deps.deviceName = deviceName(hostName: hostName)
         deps.editDebounceNanos = MacSyncScheduler.editDelayNanos   // Windows: 10 s after the last edit
         deps.watchFile = second ? nil : SyncDependencies.watchFileURL(in: lock.vaultDirectory)   // next to this Mac's vault
-        if second { deps.inert = true; deps.attachmentBlobs = nil }
+        // The join back-off is kept next to this profile's vault (memory only for the second vault, which never joins).
+        deps.joinBackoff = second ? MemoryJoinBackoff() : FileJoinBackoff.inVault(lock.vaultDirectory)
+        if second { deps.inert = true; deps.attachmentBlobs = nil; deps.capabilityPins = nil }
         let coordinator = SyncCoordinator(store: SyncSourceStore(base: store, local: lock), deps: deps,
                                           background: PlatformBackgroundTasks.make())
         // A verified removal notice: the removal guard erases (setting on), after this run has finished.

@@ -64,8 +64,18 @@ class AppLockModel(
     private val factors: () -> List<FactorSpec> = { emptyList() },
     /** Task 9: a recovery-phrase reset dropped the factors (the app turns "Always ask" off). */
     private val onFactorsDropped: () -> Unit = {},
+    /**
+     * The master password is required (the app: always). A vault opened the old way (screen lock) while no master
+     * password is set goes to [State.SETUP] instead of [State.UNLOCKED] until [masterPasswordSet]. Off (tests): today's
+     * behaviour.
+     */
+    private val masterPasswordRequired: () -> Boolean = { false },
 ) {
-    enum class State { LOCKED, UNLOCKING, UNLOCKED }
+    /**
+     * [SETUP]: the vault was opened the old way and is held only for the one-time "Create your master password" screen
+     * ([setupVault]); [vault] stays null, so nothing else (lists, autofill, passkeys, widget, tile) can read it.
+     */
+    enum class State { LOCKED, UNLOCKING, UNLOCKED, SETUP }
 
     /** The unlock screen asks for a YubiKey in [slot]; [again] after it left the reader mid-answer. */
     data class YubiKeyPrompt(val slot: Int, val again: Boolean)
@@ -77,6 +87,13 @@ class AppLockModel(
     /** The open vault while unlocked; null otherwise. */
     val vault: StateFlow<UnlockedVault?> = _vault.asStateFlow()
     val store: ItemStore? get() = _vault.value?.store
+
+    private val _setupVault = MutableStateFlow<UnlockedVault?>(null)
+    /** The vault held in [State.SETUP] (its key sets the master password); null otherwise. */
+    val setupVault: StateFlow<UnlockedVault?> = _setupVault.asStateFlow()
+
+    /** Unlocked, or held for the master password setup: the auto-lock and idle rules apply to both. */
+    private val isOpen: Boolean get() = _state.value == State.UNLOCKED || _state.value == State.SETUP
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
@@ -133,6 +150,11 @@ class AppLockModel(
     /** [elapsedMillis] when the app opened a system screen of its own (the folder picker), while that allowance lasts. */
     private var systemScreenSince: Long? = null
     private var systemScreenTimer: LockTimer? = null
+    /** [elapsedMillis] when the setup screen opened the print screen for its emergency kit ([willPrintSetupKit]). */
+    private var setupPrintSince: Long? = null
+    private var setupPrintTimer: LockTimer? = null
+    /** The setup print trip really left the app (the print screen stopped it); only then may its cap lock. */
+    private var setupPrintAway = false
 
     suspend fun unlock() {
         if (_state.value != State.LOCKED || isErasing) return
@@ -226,7 +248,28 @@ class AppLockModel(
      * Task 9: an autofill or passkey sheet must not unlock by itself when the app password needs a key file or YubiKey
      * (the picker and the NFC reader belong to the app): it says "Open LocalGateKeys to unlock" instead.
      */
-    fun sheetDefersToApp(): Boolean = _state.value != State.UNLOCKED && passwordOn() && factors().isNotEmpty()
+    fun sheetDefersToApp(): Boolean =
+        _state.value != State.UNLOCKED && (passwordOn() && factors().isNotEmpty() || setupPending())
+
+    /**
+     * No master password yet while one is required: the vault is not served anywhere until the app's one-time setup
+     * screen has set it (sheets say "Open LocalGateKeys" instead).
+     */
+    fun setupPending(): Boolean = masterPasswordRequired() && !passwordOn()
+
+    /**
+     * The setup screen set and verified the master password (the password file is on disk): the held vault opens.
+     * Nothing happens unless the model is in [State.SETUP] and the password file exists (fail closed).
+     */
+    fun masterPasswordSet() {
+        if (_state.value != State.SETUP || !passwordOn()) return
+        val held = _setupVault.value ?: return
+        endSetupPrint()
+        _setupVault.value = null
+        _vault.value = held
+        _state.value = State.UNLOCKED
+        noteActivity()
+    }
 
     private fun refreshFactors() {
         _factorSpecs.value = factors()
@@ -272,9 +315,15 @@ class AppLockModel(
             unlocker.discard(opened)
             return
         }
-        _vault.value = opened
-        _state.value = State.UNLOCKED
         _needsPassword.value = false
+        if (credential == UnlockCredential.System && !opened.decoy && setupPending()) {
+            // Opened the old way with no master password yet: held for the one-time setup screen only.
+            _setupVault.value = opened
+            _state.value = State.SETUP
+        } else {
+            _vault.value = opened
+            _state.value = State.UNLOCKED
+        }
         onSuccess()
         noteActivity()
     }
@@ -297,9 +346,10 @@ class AppLockModel(
         factorSource?.cancelYubiKey()
         idleTimer?.cancel(); idleTimer = null; backgroundedAt = null
         endSystemScreen()
+        endSetupPrint()
         if (_state.value == State.LOCKED) return
         generation += 1
-        _vault.value = null; _state.value = State.LOCKED
+        _vault.value = null; _setupVault.value = null; _state.value = State.LOCKED
         if (clearClipboard) clipboard?.clearIfOwned()
         unlocker.lock()
     }
@@ -427,15 +477,15 @@ class AppLockModel(
      * background limit already passed locks now rather than at the next return.
      */
     fun wallClockChanged() {
-        if (_state.value != State.UNLOCKED) return
+        if (!isOpen) return
         val since = backgroundedAt
         if (since != null && expiredSince(since, settings.autoLockDelay.seconds)) lock(clearClipboard = false)
-        else if (idleExpired) lock()
+        else if (idleExpired && !setupPrintActive) lock()
     }
 
     /** Any touch or edit. Restarts the idle timer (none when the setting is Never). */
     fun noteActivity() {
-        if (_state.value != State.UNLOCKED) return
+        if (!isOpen) return
         lastActivity = elapsedMillis()
         idleTimer?.cancel(); idleTimer = null
         val timeout = settings.idleLock.limit ?: return
@@ -449,7 +499,53 @@ class AppLockModel(
         }
 
     private fun idleTimerFired() {
-        if (_state.value == State.UNLOCKED && idleExpired) lock()
+        if (isOpen && idleExpired && !setupPrintActive) lock()
+    }
+
+    /** A setup print trip ([willPrintSetupKit]) is under way while the vault is held for setup only. */
+    private val setupPrintActive: Boolean get() = setupPrintSince != null && _state.value == State.SETUP
+
+    /**
+     * Gap fix 2026-11-18: the one-time master password setup's "Print emergency kit" opens the system print screen,
+     * which stops this app. Locking during that trip would drop the setup, and the next start would show a NEW phrase,
+     * so the kit being printed would not match the vault. So that one trip, and only in [State.SETUP] (where nothing
+     * but the setup screen can read the vault, which was opened with the phone's own screen lock), does not count for
+     * any auto-lock delay or the idle limit. It is still capped at [SETUP_PRINT_LIMIT_SECONDS] of elapsed time, the
+     * screen turning off still locks at once, and the allowance ends at the return (one trip only) or on any lock.
+     * Outside SETUP this does nothing: the normal rules apply.
+     */
+    fun willPrintSetupKit() {
+        if (_state.value != State.SETUP) return
+        endSystemScreen()
+        endSetupPrint()
+        setupPrintSince = elapsedMillis()
+        setupPrintTimer = scheduler.schedule(SETUP_PRINT_LIMIT_SECONDS) {
+            // Only while the print screen really has the app stopped; a dialog that never left the app ends at the
+            // next trip instead (see didEnterBackground).
+            if (setupPrintAway && setupPrintExpired()) lockFromTrip()
+        }
+        screenOff.start { if (setupPrintSince != null && isOpen) lockFromTrip() }
+    }
+
+    /**
+     * The setup screen left its phrase page. A print screen that never stopped the app (so no trip happened) ends its
+     * allowance here, so it cannot cover a later, unrelated trip.
+     */
+    fun setupPrintPageLeft() {
+        if (setupPrintSince != null && !setupPrintAway) endSetupPrint()
+    }
+
+    private fun setupPrintExpired(): Boolean {
+        val since = setupPrintSince ?: return false
+        val gone = elapsedMillis() - since
+        return gone < 0 || gone >= SETUP_PRINT_LIMIT_SECONDS * 1000
+    }
+
+    private fun endSetupPrint() {
+        setupPrintTimer?.cancel(); setupPrintTimer = null
+        if (setupPrintSince != null) screenOff.stop()
+        setupPrintSince = null
+        setupPrintAway = false
     }
 
     /**
@@ -460,12 +556,13 @@ class AppLockModel(
      * (then the vault locks and prompts on return). The screen turning off during the trip locks at once.
      */
     fun willOpenSystemScreen() {
-        if (_state.value != State.UNLOCKED) return
+        if (!isOpen) return
         endSystemScreen()
+        endSetupPrint()
         systemScreenSince = elapsedMillis()
         // A Handler timer stops in deep sleep: it only locks earlier while awake; the elapsed check on return decides.
         systemScreenTimer = scheduler.schedule(SYSTEM_SCREEN_LIMIT_SECONDS) { if (systemScreenExpired()) lockFromTrip() }
-        screenOff.start { if (systemScreenSince != null && _state.value == State.UNLOCKED) lockFromTrip() }
+        screenOff.start { if (systemScreenSince != null && isOpen) lockFromTrip() }
     }
 
     /**
@@ -474,7 +571,7 @@ class AppLockModel(
      * false (locked, prompting on return): the caller drops the result.
      */
     fun systemScreenClosed(): Boolean {
-        if (_state.value != State.UNLOCKED) {
+        if (!isOpen) {
             endSystemScreen()
             return false
         }
@@ -518,12 +615,21 @@ class AppLockModel(
         }
         // A system screen the app opened itself (folder picker) is exempt from the "Immediately" rule only (Ruling 21);
         // other delays count the trip as usual.
-        if (systemScreenSince != null && _state.value == State.UNLOCKED && settings.autoLockDelay == AutoLockDelay.IMMEDIATELY) return
+        if (systemScreenSince != null && isOpen && settings.autoLockDelay == AutoLockDelay.IMMEDIATELY) return
+        // The setup's emergency-kit print (willPrintSetupKit): no auto-lock delay counts this one trip, within its cap.
+        if (setupPrintActive) {
+            if (!setupPrintAway && !setupPrintExpired()) {
+                setupPrintAway = true
+                return
+            }
+            // A later trip (the print screen never stopped the app) or past the cap: the normal rules apply.
+            endSetupPrint()
+        }
         // Below API 30 the screen-lock screen is its own activity and stops the app during the prompt; that trip
         // must not prompt again on return, or a cancel would loop. (A real trip during the prompt cancels it, and
         // the Unlock button stays.) From API 30 the prompt is a system dialog: the iPhone rule applies as is.
         if (!(credentialScreenStopsApp && _state.value == State.UNLOCKING)) promptOnActive = true
-        if (_state.value != State.UNLOCKED) return
+        if (!isOpen) return
         if (settings.autoLockDelay == AutoLockDelay.IMMEDIATELY) {
             lock(clearClipboard = false)
             return
@@ -533,7 +639,19 @@ class AppLockModel(
 
     /** Timers do not run while the app is stopped (or the process sleeps): checks both limits here. */
     fun willEnterForeground() {
-        if (_state.value != State.UNLOCKED) return
+        if (!isOpen) return
+        if (setupPrintSince != null && setupPrintAway) {
+            val expired = !setupPrintActive || setupPrintExpired()
+            endSetupPrint() // one trip only
+            if (expired) {
+                lockFromTrip()
+                return
+            }
+            // Back from printing: the idle limit starts again from now.
+            backgroundedAt = null
+            noteActivity()
+            return
+        }
         if (systemScreenSince != null) {
             val expired = systemScreenExpired()
             endSystemScreen() // one trip only
@@ -558,6 +676,9 @@ class AppLockModel(
     companion object {
         /** Ruling 21: how long a system screen the app opened (the folder picker) may stay on top before the vault locks. */
         const val SYSTEM_SCREEN_LIMIT_SECONDS = 120L
+
+        /** How long the setup's emergency-kit print may keep the app in the background before the setup locks. */
+        const val SETUP_PRINT_LIMIT_SECONDS = 600L
 
         /** A YubiKey that leaves the reader mid-answer is asked this many times in one try. */
         const val YUBIKEY_TRIES = 3
@@ -629,6 +750,7 @@ class AppLockModel(
                 YubiKeyException.Code.NO_TRANSPORT -> t.s(R.string.factors_yubikey_no_transport)
             }
             is BiometricChangedException -> t.s(BIOMETRIC_CHANGED_MESSAGE)
+            is MasterPasswordCheckException -> t.s(R.string.master_password_check_failed)
             is AppPasswordWaitException -> waitMessage(e.seconds, t)
             is AppPasswordException -> when (e.kind) {
                 AppPasswordException.Kind.WRONG_PASSWORD -> t.s(WRONG_PASSWORD_MESSAGE)
@@ -650,7 +772,8 @@ class AppLockModel(
                 BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED -> null
                 BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> t.s(PASSCODE_NOT_SET)
                 BiometricPrompt.ERROR_LOCKOUT, BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> t.s(BIOMETRY_LOCKOUT_MESSAGE)
-                else -> t.s(R.string.unlock_auth_error, e.code)
+                // Audit M3: no raw error number on screen.
+                else -> t.s(GENERIC)
             }
             is VaultKeyException -> when (e.kind) {
                 VaultKeyException.Kind.NO_SCREEN_LOCK -> t.s(PASSCODE_NOT_SET)

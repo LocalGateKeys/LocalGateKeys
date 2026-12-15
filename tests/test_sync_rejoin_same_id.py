@@ -289,13 +289,30 @@ def test_erasing_the_vault_leaves_no_kept_identity_anywhere(tmp_path: Path, root
 # --- backups ---------------------------------------------------------------------------------------------
 
 
+def _vault_with_siblings(session) -> dict:
+    vault = json.loads(Path(session.path).read_text(encoding="utf-8"))
+
+    def add_siblings(payload: dict) -> None:
+        witness = {"version": 1, "items": {"item-1": [{"loser_item": {"secret": "local witness"}}]}}
+        payload["sync_siblings"] = witness
+        payload["share_sync_siblings"] = {"group-1": witness}
+
+    return session.resealed(vault, add_siblings)
+
+
 def test_a_backup_made_after_leave_does_not_carry_the_kept_identity(tmp_path: Path, root: Path) -> None:
-    assert DEVICE_ONLY_PAYLOAD_KEYS == (KEPT_IDENTITY_KEY,)
+    assert set(DEVICE_ONLY_PAYLOAD_KEYS) == {KEPT_IDENTITY_KEY, "sync_siblings"}
     a, b = _group(tmp_path, root, 2)
     b_id = b.device_id
     _leave(b)
     secrets = load_kept_identity(b.session).device_identity
-    vault_file = Path(b.session.path)
+    vault_file = tmp_path / "source-vault.json"
+    vault_file.write_text(json.dumps(_vault_with_siblings(b.session)), encoding="utf-8")
+    source = unlock_vault(vault_file, ftt.MASTER)
+    try:
+        assert {KEPT_IDENTITY_KEY, "sync_siblings", "share_sync_siblings"} <= source._payload.keys()
+    finally:
+        source.lock()
     for name, vault_filter in (("filtered", without_share_records(b.session)), ("unfiltered", None)):
         backup = tmp_path / f"{name}.lgk"
         export_encrypted_backup(backup, vault_file=vault_file, settings_file=None, profile_name="B",
@@ -309,6 +326,7 @@ def test_a_backup_made_after_leave_does_not_carry_the_kept_identity(tmp_path: Pa
         try:
             # An older backup (no filter) still carries it inside; the restore strips it.
             assert KEPT_IDENTITY_KEY not in session._payload and load_kept_identity(session) is None
+            assert "sync_siblings" not in session._payload and "share_sync_siblings" not in session._payload
             text = json.dumps(session._payload)
             # The id itself may appear in item version vectors (public); the kept private keys never do.
             assert secrets["signing_private"] not in text and secrets["exchange_private"] not in text
@@ -321,7 +339,7 @@ def test_a_backup_made_after_leave_does_not_carry_the_kept_identity(tmp_path: Pa
 def test_the_filtered_backup_file_itself_holds_no_kept_identity(tmp_path: Path, root: Path) -> None:
     a, b = _group(tmp_path, root, 2)
     _leave(b)
-    vault_json = json.loads(Path(b.session.path).read_text(encoding="utf-8"))
+    vault_json = _vault_with_siblings(b.session)
     filtered = without_share_records(b.session)(vault_json)
     probe = tmp_path / "probe" / "vault.json"
     probe.parent.mkdir()
@@ -329,6 +347,7 @@ def test_the_filtered_backup_file_itself_holds_no_kept_identity(tmp_path: Path, 
     session = unlock_vault(probe, ftt.MASTER)
     try:
         assert KEPT_IDENTITY_KEY not in session._payload
+        assert "sync_siblings" not in session._payload and "share_sync_siblings" not in session._payload
     finally:
         session.lock()
 
@@ -416,21 +435,21 @@ def test_a_known_id_is_refused_with_other_keys_when_revoked_and_when_only_a_fold
     sender = lt.SyncTransport()
     refused = pairing.enrollment_refusal()
     # The same id with other keys, the host's own id, and a folder member the host cannot compare.
-    assert sender.enroll(a.endpoint, pairing.build_enrollment_request(
+    assert lt._enroll(a, sender, pairing.build_enrollment_request(
         offer, pairing.DeviceIdentity.generate(b.device_id), now=NOW)) == refused
-    assert sender.enroll(a.endpoint, lt._custom_request(
+    assert lt._enroll(a, sender, lt._custom_request(
         offer, lt._body(offer, pairing.DeviceIdentity.generate(a.device_id)))) == refused
-    assert sender.enroll(a.endpoint, pairing.build_enrollment_request(
+    assert lt._enroll(a, sender, pairing.build_enrollment_request(
         offer, pairing.DeviceIdentity.generate("folder-member-1"), now=NOW)) == refused
     ident_b = b.state.identity()
     # A revoked entry (same keys) and a peer revoked on the running listener (same keys).
     entry = dict(lan.peer_entry(a.state, b.device_id), revoked=True)
     save_sync_state(a.session, dataclasses.replace(a.state, lan_peers=(entry,)))
-    assert sender.enroll(a.endpoint, pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
+    assert lt._enroll(a, sender, pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
     entry["revoked"] = False
     save_sync_state(a.session, dataclasses.replace(a.state, lan_peers=(entry,)))
     a.transport.state.revoke_peer(b.device_id)
-    assert sender.enroll(a.endpoint, pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
+    assert lt._enroll(a, sender, pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
     assert a.responder.pairing.attempts == 5 and a.responder.pairing.exhausted
     assert [p["device_id"] for p in a.state.lan_peers] == [b.device_id]
 
@@ -468,7 +487,7 @@ def test_a_released_host_refusal_drops_the_kept_identity_with_the_rule_5_message
     with pytest.raises(lan.LanSyncError) as err:
         lan.enroll_from_qr(text, b.session, b.lease, install_id=b.install, now=NOW)
     assert err.value.reason == "pair-again"
-    assert str(err.value).endswith(lan.PAIR_AGAIN_MESSAGE) or lan.PAIR_AGAIN_MESSAGE in str(err.value)
+    assert str(err.value).endswith(lan.PAIR_AGAIN_MESSAGE)
     assert error_text(err.value) == t("sync.theOtherDeviceCouldNotPair")
     assert t("sync.theOtherDeviceCouldNotPair") == lan.PAIR_AGAIN_MESSAGE
     assert load_kept_identity(b.session) is None and load_sync_state(b.session) is None
@@ -534,12 +553,12 @@ def test_a_removed_wifi_peer_stays_revoked_and_its_kept_id_is_refused_after_a_re
     refused = pairing.enrollment_refusal()
     # While running: the removed id with its own pinned keys is refused like any reserved id.
     offer, _text = lt._offer_for(a)
-    assert lt.SyncTransport().enroll(a.endpoint, pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
+    assert lt._enroll(a, lt.SyncTransport(), pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
     # After a restart (everything read back from the vault): its hello and its kept id are still refused.
     a.relisten()
     assert lt.kinds(b.sync_with(a)) == ["not-accepted"]
     offer, _text = lt._offer_for(a)
-    assert lt.SyncTransport().enroll(a.endpoint, pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
+    assert lt._enroll(a, lt.SyncTransport(), pairing.build_enrollment_request(offer, ident_b, now=NOW)) == refused
     _wifi_leave(b)
     assert load_kept_identity(b.session).device_id == b_id
     b.endpoint, b.port_hold = lt._free_endpoint()

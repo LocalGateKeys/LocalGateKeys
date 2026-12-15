@@ -219,6 +219,9 @@ public enum OnePassword1PUX: Importer {
 
     /// `datetime.fromtimestamp(int(raw), tz=UTC).strftime("%Y-%m-%d")`, nil where Python raises.
     private static func date(_ seconds: Int64) -> String? {
+        // 0001-01-01 ... 9999-12-31 23:59:59 UTC, the years Python accepts; checked first so the arithmetic below
+        // cannot overflow (Int64.min cannot be negated).
+        guard (-62_135_596_800...253_402_300_799).contains(seconds) else { return nil }
         let days = seconds >= 0 ? seconds / 86400 : -((-seconds + 86399) / 86400)
         // civil from days (Howard Hinnant)
         let z = days + 719_468

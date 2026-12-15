@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..unlock_policy import require_master_unlock
 from ..i18n import t
+from ..unlock_policy import require_master_unlock
 
 EMERGENCY = "lockmodes.emergencyLockMasterPasswordRequired"
 HANDOVER = "lockmodes.handoverSignOutOfWebsites"

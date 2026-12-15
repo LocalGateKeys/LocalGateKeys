@@ -64,6 +64,11 @@ class WifiHost(
     /** The port this phone last listened on (saved across unlocks and restarts); null: none yet. */
     private val readPort: () -> Int? = { null },
     private val writePort: (Int) -> Unit = {},
+    /**
+     * Starts the listener on one port (0: any free port) and returns the port it got; throws [IOException] when that
+     * port is taken. Tests record and refuse ports through it; the app starts the server itself.
+     */
+    private val listenOn: (LanHostServer, InetAddress, Int) -> Int = { srv, inet, port -> srv.start(inet, port) },
 ) {
     enum class Problem { NO_WIFI, COULD_NOT_LISTEN, STOPPED, NOT_LISTENING }
 
@@ -250,24 +255,6 @@ class WifiHost(
         return ok
     }
 
-    /** "Remove…" on a paired device: revoked (it stays listed, so its id cannot come back). */
-    suspend fun remove(deviceId: String): Boolean {
-        val ok = withContext(deps.io) {
-            try {
-                val snap = coordinator.store.load()
-                val state = snap.sync ?: return@withContext false
-                val (revoked, found) = app.localgatekeys.core.lan.LanPeers.revoking(deviceId, state)
-                if (!found) return@withContext false
-                coordinator.store.commit(StoreChange(snap.revision, snap.records, snap.meta, revoked))
-                true
-            } catch (e: Exception) {
-                false
-            }
-        }
-        if (ok) coordinator.hostServed()
-        return ok
-    }
-
     private fun pairedDevice() {
         if (!coordinator.gate.isOpen) return
         coordinator.hostServed()
@@ -418,14 +405,17 @@ class WifiHost(
             // Personal collections (sub-plan 07): this host answers `features` and merges collection states with the
             // peers that listed them, with the share records of the snapshot each merge uses.
             collections = true, collectionShares = { ShareGroups.collectionShares(it) },
+            ownName = { deps.ownName() },
+            // Custom item icons (contract 2026-11-30): `icons` in `features`, icon states only with listed peers.
+            icons = true,
         )
         val srv = LanHostServer(svc, monotonic, onServed = { scope.launch { if (coordinator.gate.isOpen) coordinator.hostServed() } })
         val inet = platform.bindAddress(address)
         val bound = try {
-            srv.start(inet, port)
+            listenOn(srv, inet, port)
         } catch (e: IOException) {
             if (port == 0) throw e
-            srv.start(inet, 0)
+            listenOn(srv, inet, 0)
         }
         return Bound(svc, srv, LanEndpoint(address, bound))
     }

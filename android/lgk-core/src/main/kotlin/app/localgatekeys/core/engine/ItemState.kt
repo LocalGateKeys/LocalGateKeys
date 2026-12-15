@@ -17,6 +17,15 @@ class ItemState(
     val deletedAt: Long?,
     val item: JsonValue?,
 ) {
+    // Process-local evidence. It is never included in equality or wire/store encodings.
+    internal var clashEvidence: ClashEvidence? = null
+        private set
+    internal var generatedCopyFor: String? = null
+        private set
+
+    internal fun withClashEvidence(evidence: ClashEvidence): ItemState = apply { clashEvidence = evidence }
+    internal fun asGeneratedCopyFor(id: String): ItemState = apply { generatedCopyFor = id }
+
     val vv: Map<String, Long>
 
     init {

@@ -3,7 +3,7 @@
       brought over by name with a "mark as checked" list, and Undo of the whole import. */
   import { formatNumber, t } from '../lib/i18n.svelte.js';
   import { call } from '../lib/api.js';
-  import { toast } from '../lib/toast.js';
+  import { openRoute, toast } from '../lib/toast.js';
   import Button from './Button.svelte';
 
   let { report, ondone } = $props();
@@ -30,6 +30,11 @@
 
 <section class="report" aria-label={t('switchReport.title')}>
   <p class="summary">{report.toast}</p>
+  {#if report.conflicts}<p class="muted">{report.conflicts}</p>{/if}
+  {#if report.waiting_line}
+    <p class="waiting" role="note"><span>{report.waiting_line}</span>
+      <Button variant="link" label={t('app.buyPro')} onclick={() => openRoute('licence')} /></p>
+  {/if}
   <div class="group" role="list" aria-label={t('switchReport.kinds')}>
     {#each report.kinds as row (row.kind)}
       <div class="row" role="listitem"><span>{row.label}</span><b>{n(row.count)}</b></div>
@@ -76,4 +81,5 @@
   .muted { color: var(--text-muted); font-size: 12.5px; margin: 0; }
   .error { color: var(--danger); margin: 0; }
   footer { display: flex; justify-content: flex-end; gap: 8px; }
+  .waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 </style>

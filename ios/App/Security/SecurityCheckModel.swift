@@ -38,7 +38,7 @@ enum SecurityCategory: String, CaseIterable, Identifiable, Sendable {
         case .reused: String(localized: "These passwords are used for more than one login. If one site leaks, the others are exposed.")
         case .weak: String(localized: "These passwords are short or easy to guess.")
         case .old: String(localized: "These passwords have not changed for over a year. Age alone is not a reason to change them.")
-        case .noTwoFactor: String(localized: "This site offers two-factor codes, but this login has none.")
+        case .noTwoFactor: String(localized: "This site offers 2FA codes, but this login has none.")
         case .http: String(localized: "These logins use an unencrypted address. Check it and switch to https:// if the site supports it.")
         case .passkey: String(localized: "These sites support passkeys, a safer way to sign in. Save one for each.")
         }
@@ -61,6 +61,8 @@ final class SecurityCheckModel {
     nonisolated static let cancelledText = String(localized: "Breach check cancelled.")
 
     private(set) var items: [VaultItem] = []
+    /// Items waiting for Pro left out of every check (contract 2026-12-01 L4): only their count is shown.
+    private(set) var notChecked = 0
     private(set) var health: VaultHealth?
     /// Logins a breach check found (this session only).
     private(set) var breached: Set<String> = []
@@ -78,11 +80,18 @@ final class SecurityCheckModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Items travel mode hides on this device (feature pack §2): left out of every check. Tests replace it.
     @ObservationIgnored var hidden: @MainActor (StoreSnapshot) -> Set<String> = { TravelModeBox.shared.current.hiddenIDs(in: $0) }
+    /// Items waiting for Pro (contract 2026-12-01 L4): never checked, never sent to the breach check. Tests replace it.
+    @ObservationIgnored var waiting: @MainActor (StoreSnapshot) -> Set<String> = { WaitingItems.waiting(in: $0) }
+
+    /// False in a second (duress) session: the stored dismissals are the real vault's, so they are neither shown nor
+    /// overwritten there; dismissing works for that session only (memory).
+    @ObservationIgnored private let persistsDismissals: Bool
 
     init(store: any ItemStore, settings: AppSettings = .shared, clock: @escaping () -> Date = Date.init,
-         features: @escaping () -> SiteFeatures = { SiteFeatures.bundled() }) {
+         features: @escaping () -> SiteFeatures = { SiteFeatures.bundled() }, persistsDismissals: Bool = true) {
         self.store = store; self.settings = settings; self.clock = clock; self.featuresSource = features
-        dismissed = Set(settings.defaults.stringArray(forKey: Self.dismissedKey) ?? [])
+        self.persistsDismissals = persistsDismissals
+        dismissed = persistsDismissals ? Set(settings.defaults.stringArray(forKey: Self.dismissedKey) ?? []) : []
     }
 
     /// The logins the checks look at; a login made from a 2FA QR code (needs-password) holds a placeholder and is
@@ -90,7 +99,7 @@ final class SecurityCheckModel {
     nonisolated static func healthLogins(_ items: [VaultItem]) -> [HealthLogin] {
         items.filter { $0.isLogin && !$0.tags.contains(TwoFactorScanModel.needsPasswordTag) }.map { item in
             HealthLogin(id: item.id, title: item.title, password: item.record["password"]?.stringValue ?? "",
-                        hasTOTP: item.record["totp"]?.objectValue?["secret"]?.stringValue?.isEmpty == false,
+                        hasTOTP: item.hasTOTP,
                         updatedAt: item.updatedAt > 0 ? Date(timeIntervalSince1970: TimeInterval(item.updatedAt)) : nil,
                         urls: URLMatcher.entryURLs(item.record).map(\.url))
         }
@@ -120,7 +129,10 @@ final class SecurityCheckModel {
     /// Reads the vault again and recomputes.
     func refresh() {
         guard let snap = try? store.load() else { return }
-        let hide = hidden(snap)
+        let travelHidden = hidden(snap)
+        let waits = waiting(snap).subtracting(travelHidden)
+        notChecked = waits.count
+        let hide = travelHidden.union(waits)
         items = VaultItem.items(from: snap).filter { !hide.contains($0.id) }
         recompute()
     }
@@ -163,6 +175,7 @@ final class SecurityCheckModel {
         // Only for items still in the vault, so the list never grows without bound.
         let live = Set(items.map(\.id))
         dismissed = dismissed.filter { key in live.isEmpty || live.contains(String(key.split(separator: ":").last ?? "")) }
+        guard persistsDismissals else { return }
         settings.defaults.set(Array(dismissed).sorted(), forKey: Self.dismissedKey)
     }
 

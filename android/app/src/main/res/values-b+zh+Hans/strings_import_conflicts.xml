@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="other">%1$d 个登录的密码不同</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">选择要保留的密码</string>
+    <string name="import_conflicts_list_title">需要你选择</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="other">%1$d 个密码</item>
+    </plurals>
+    <string name="import_conflict_heading">哪个是当前密码？</string>
+    <string name="import_conflict_changed">%1$s · 更改于 %2$s</string>
+    <string name="import_conflict_no_date">%1$s · 导出中无日期</string>
+    <string name="import_conflict_and">%1$s和%2$s</string>
+    <string name="import_conflict_your_vault">你的保险库</string>
+    <string name="import_conflict_note">其他密码会保留在密码历史记录中。选择“两者都保留”时，导入的密码会另存为安全备忘录。</string>
+    <string name="import_conflict_keep_this">保留这个</string>
+    <string name="import_conflict_use_newest">全部使用最新密码</string>
+    <string name="import_conflict_position">第 %1$d 个，共 %2$d 个</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="other">%1$d 个登录：保留了你选择的密码</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="other">%1$d 个其他密码已保存到历史记录</item>
+    </plurals>
+</resources>

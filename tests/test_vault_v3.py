@@ -865,7 +865,11 @@ def test_unencodable_master_password_text_fails_with_a_fixed_message(tmp_path: P
 
 
 def test_secret_text_through_rotation_recovery_and_backup(tmp_path: Path) -> None:
-    from localvault.backup import export_encrypted_backup, restore_verified_backup, verify_encrypted_backup
+    from localvault.backup import (
+        export_encrypted_backup,
+        restore_verified_backup,
+        verify_encrypted_backup,
+    )
     from localvault.secret_text import SecretText
 
     path = tmp_path / "vault.json"

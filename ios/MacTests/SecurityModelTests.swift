@@ -93,7 +93,7 @@ final class SecurityModelTests: XCTestCase {
         XCTAssertEqual(issues[2].title, "Reused passwords")
         XCTAssertEqual(issues[2].description, "alpha, Bravo, Charlie and 1 more share a password with another login")
         XCTAssertEqual(issues[3].title, "Two-factor not set up")
-        XCTAssertEqual(issues[3].description, "Add a one-time code to these logins where the site offers it")
+        XCTAssertEqual(issues[3].description, "Add a 2FA code to these logins where the site offers it")
         XCTAssertEqual(issues[3].actionLabel, "Set up 2FA")
         XCTAssertEqual(issues[4].title, "Not changed in over a year")
         XCTAssertEqual(issues[4].description, "Low risk; change when convenient")
@@ -212,7 +212,8 @@ final class SecurityModelTests: XCTestCase {
         m.confirm()
         XCTAssertTrue(m.running)
         // Let the first request go out; the scan then waits 30 s before the next one.
-        for _ in 0..<200 where transport.calls == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<1000 where transport.calls == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(transport.calls, 1, "the first request went out before the cancel")
         let started = Date()
         lock.lock()
         XCTAssertFalse(m.running)
@@ -249,7 +250,8 @@ final class SecurityModelTests: XCTestCase {
         settings.strictOfflineMode = false; settings.breachCheckEnabled = true
         m.requestCheckAll([login("a", "A", "pw1"), login("b", "B", "pw2")])
         m.confirm()
-        for _ in 0..<200 where transport.calls == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<1000 where transport.calls == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(transport.calls, 1, "the first request went out before the cancel")
         let started = Date()
         change(settings)
         await m.waitForScan()

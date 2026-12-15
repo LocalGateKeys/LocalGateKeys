@@ -64,6 +64,12 @@ final class MacSystemEventsTests: XCTestCase {
         }
         try? await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(m.state, .unlocked)
+        // Positive control on the same observer: with the setting back on, the next event locks, so the events
+        // above reached a live observer and were ignored rather than never delivered.
+        settings.lockOnScreenLock = true
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: NSWorkspace.shared)
+        await waitForLock(m)
+        XCTAssertEqual(m.state, .locked, "the observer was live while the setting was off")
     }
 
     /// ⌘C, ⇧⌘C and ⌘T as a Greek layout delivers them: the characters are Greek letters, the key codes are the

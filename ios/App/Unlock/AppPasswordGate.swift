@@ -23,7 +23,10 @@ enum AppPasswordGate {
         if lock.biometricShortcut, !lock.secondSession {
             switch await faceID(reason, store: store, keychain: keychain) {
             case .confirmed: return lock.state == .unlocked
-            case .cancelled: return false
+            case .cancelled:
+                // iOS 27's Face ID sheet offers only "Try Face ID Again" and Cancel after a failed match, never the
+                // fallback title: the master password is offered here instead (pending check 2026-11-20).
+                guard await offerMasterPassword(reason) else { return false }
             case .usePassword: break
             }
         }
@@ -48,7 +51,7 @@ enum AppPasswordGate {
     private static func faceID(_ reason: String, store: AppPasswordStore, keychain: any KeychainVault) async -> FaceIDAnswer {
         let ctx = LAContext()
         ctx.touchIDAuthenticationAllowableReuseDuration = 0
-        ctx.localizedFallbackTitle = String(localized: "Use App Password")
+        ctx.localizedFallbackTitle = useMasterPasswordTitle
         do {
             try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
         } catch let e as LAError where e.code == .userCancel || e.code == .systemCancel || e.code == .appCancel {
@@ -63,6 +66,20 @@ enum AppPasswordGate {
         return !open.isEmpty && Envelope.same(open, key) ? .confirmed : .usePassword
     }
 
+    static let useMasterPasswordTitle = String(localized: "Use Master Password")
+
+    /// After the Face ID sheet was cancelled: "Use Master Password" or Cancel, over whatever is on screen.
+    private static func offerMasterPassword(_ reason: String) async -> Bool {
+        guard let presenter = await presenter() else { return false }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let alert = PasswordAlert(title: String(localized: "Confirm it's you"), message: reason, preferredStyle: .alert)
+            alert.onFinish = { continuation.resume(returning: $0 != nil) }
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak alert] _ in alert?.finish(nil) })
+            alert.addAction(UIAlertAction(title: useMasterPasswordTitle, style: .default) { [weak alert] _ in alert?.finish("") })
+            presenter.present(alert, animated: true)
+        }
+    }
+
     /// The app password, typed into an alert over whatever is on screen; nil when cancelled or nothing can show it.
     private static func askPassword(_ reason: String, problem: String?) async -> String? {
         guard let presenter = await presenter() else { return nil }
@@ -73,7 +90,7 @@ enum AppPasswordGate {
             alert.addTextField { field in
                 field.isSecureTextEntry = true
                 field.textContentType = .password
-                field.placeholder = String(localized: "App password")
+                field.placeholder = String(localized: "Master password")
             }
             alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak alert] _ in
                 alert?.finish(nil)

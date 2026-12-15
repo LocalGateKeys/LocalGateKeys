@@ -1,0 +1,56 @@
+{
+  "shared_folders": [
+    {
+      "path": "Team Shared",
+      "manage_users": false
+    }
+  ],
+  "records": [
+    {
+      "uid": "r1",
+      "title": "Example",
+      "$type": "login",
+      "login": "alex@example.com",
+      "password": "K33per-pass",
+      "login_url": "https://www.example.com",
+      "notes": "Main account",
+      "custom_fields": {
+        "$oneTimeCode::1": "otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+        "$text:Security question:1": "First pet",
+        "$pinCode::1": "4321",
+        "Plan": "Family"
+      },
+      "folders": [
+        {
+          "folder": "Personal"
+        }
+      ]
+    },
+    {
+      "uid": "r2",
+      "title": "Router",
+      "login": "admin",
+      "password": "router-pass",
+      "login_url": "",
+      "custom_fields": {
+        "TFC:Keeper": "JBSWY3DPEHPK3PXP",
+        "Ports": [
+          "22",
+          "443"
+        ]
+      },
+      "folders": [
+        {
+          "shared_folder": "Team Shared",
+          "folder": "Network"
+        }
+      ]
+    },
+    {
+      "uid": "r3",
+      "title": "Locker",
+      "$type": "encryptedNotes",
+      "notes": "Combination 12-34-56"
+    }
+  ]
+}

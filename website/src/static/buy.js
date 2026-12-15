@@ -118,9 +118,20 @@
     }
   });
 
+  // A sale: the page carries a Paddle discount and the sale's last day (UTC). After that day the
+  // checkout opens at the regular price again and the sale line is hidden, even before the site is rebuilt.
+  function saleDiscount() {
+    var id = root.dataset.discountId;
+    var end = Date.parse((root.dataset.saleEnds || "") + "T23:59:59Z");
+    return id && isFinite(end) && Date.now() <= end ? id : null;
+  }
+
+  var saleNote = document.getElementById("sale-note");
+  if (saleNote && !saleDiscount()) saleNote.hidden = true;
+
   function openCheckout() {
     if (token === completedClaim) rotateClaim();
-    window.Paddle.Checkout.open({
+    var options = {
       items: [{ priceId: root.dataset.priceId, quantity: 1 }],
       customData: { lgk_claim: token },
       settings: {
@@ -129,7 +140,10 @@
         allowLogout: true,
         successUrl: licenceUrl
       }
-    });
+    };
+    var discount = saleDiscount();
+    if (discount) options.discountId = discount;
+    window.Paddle.Checkout.open(options);
     setStatus("Checkout open.");
   }
 

@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Diese Schlüsseldatei auf diesem Telefon merken</string>
     <string name="factors_prompt_yubikey">Halten Sie Ihren YubiKey an die Rückseite des Telefons, oder stecken Sie ihn an und berühren Sie ihn (Steckplatz %1$d).</string>
     <string name="factors_sheet_title">LocalGateKeys öffnen, um zu entsperren</string>
-    <string name="factors_sheet_text">Das App-Passwort braucht seine Schlüsseldatei oder seinen YubiKey, und danach kann nur die App fragen.</string>
+    <string name="factors_sheet_text">Das Master-Passwort braucht seine Schlüsseldatei oder seinen YubiKey, und danach kann nur die App fragen.</string>
     <string name="factors_sheet_open">LocalGateKeys öffnen</string>
-    <string name="factors_needs_app_password">Schalten Sie das App-Passwort ein, um eine Schlüsseldatei oder einen YubiKey hinzuzufügen</string>
-    <string name="factors_footer">Dann ist zusätzlich zum App-Passwort eine Schlüsseldatei oder ein YubiKey nötig. Die Wiederherstellungsphrase entsperrt weiterhin ohne sie.</string>
+    <string name="factors_needs_app_password">Schalten Sie das Master-Passwort ein, um eine Schlüsseldatei oder einen YubiKey hinzuzufügen</string>
+    <string name="factors_footer">Dann ist zusätzlich zum Master-Passwort eine Schlüsseldatei oder ein YubiKey nötig. Die Wiederherstellungsphrase entsperrt weiterhin ohne sie.</string>
     <string name="factors_always_ask_note">Schaltet das Entsperren mit Fingerabdruck oder Gesicht aus, solange eine Schlüsseldatei oder ein YubiKey eingerichtet ist.</string>
     <string name="factors_remember">Ort der Schlüsseldatei auf diesem Telefon merken</string>
-    <string name="factors_password_text">Geben Sie das App-Passwort ein. Eine bereits eingerichtete Schlüsseldatei oder ein YubiKey wird ebenfalls abgefragt.</string>
-    <string name="factors_add_confirm">Ab jetzt sind zum Entsperren das App-Passwort und dieser Faktor nötig. Die Wiederherstellungsphrase entsperrt weiterhin ohne ihn.</string>
+    <string name="factors_password_text">Geben Sie das Master-Passwort ein. Eine bereits eingerichtete Schlüsseldatei oder ein YubiKey wird ebenfalls abgefragt.</string>
+    <string name="factors_add_confirm">Ab jetzt sind zum Entsperren das Master-Passwort und dieser Faktor nötig. Die Wiederherstellungsphrase entsperrt weiterhin ohne ihn.</string>
 </resources>

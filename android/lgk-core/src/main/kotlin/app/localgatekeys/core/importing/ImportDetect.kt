@@ -91,6 +91,8 @@ object ImportDetect {
             if (doc.has("data")) return ImportFormat.BITWARDEN_ENCRYPTED
         }
         if (CxfImport.isAccount(doc)) return ImportFormat.CXF
+        if (doc["records"]?.isList == true) return ImportFormat.KEEPER
+        if (EnpassJson.isDocument(doc)) return ImportFormat.ENPASS
         if (doc["items"]?.isList == true) return ImportFormat.BITWARDEN
         if (doc["accounts"]?.isList == true) return ImportFormat.ONE_PASSWORD_1PUX
         return null
@@ -117,6 +119,8 @@ object ImportDetect {
         fun has(vararg s: String) = keys.containsAll(s.toList())
         return when {
             has("type", "name", "url", "username", "password", "note", "totp", "vault") -> ImportFormat.PROTON_PASS
+            keys.containsAll(NordPassCsv.KEYS) -> ImportFormat.NORD_PASS
+            has("name", "url", "login", "pwd") -> ImportFormat.ROBO_FORM
             has("login uri", "login username", "login password") -> ImportFormat.BITWARDEN
             has("url", "username", "password", "extra", "grouping") -> ImportFormat.LAST_PASS
             has("title", "password") && keys.any { it in setOf("username2", "otpsecret") } ||
@@ -129,6 +133,7 @@ object ImportDetect {
             has("account", "login name", "password") || has("group", "title", "username", "password", "url") -> ImportFormat.KEEPASS_CSV
             has("name", "url", "username", "password") -> ImportFormat.CHROME
             has("title", "url", "username", "password", "note") -> ImportFormat.DASHLANE
+            KeeperImport.looksLikeCsv(text) -> ImportFormat.KEEPER
             else -> ImportFormat.GENERIC
         }
     }

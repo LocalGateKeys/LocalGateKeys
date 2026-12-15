@@ -14,6 +14,7 @@ from localvault.secret_text import SecretText
 from localvault.settings import AppSettings
 from localvault.sync.lan_interfaces import Interface, NetworkSnapshot
 from localvault.sync.runner import SyncIssue
+from localvault.sync.service_gate import SyncStatusView
 from localvault.sync.transport import LANEndpoint
 
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
@@ -118,7 +119,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr("localvault.app.controller.clear_master_unlock_requirement", lambda pid: None)
     monkeypatch.setattr(AppSettings, "save", lambda self, path=None: None)
     calls = []
-    for name in ("create_group_job", "join_folder_job", "rotate_job", "leave_job", "remove_lan_peer_job",
+    for name in ("create_group_job", "join_folder_job", "rotate_job", "leave_job", "drop_job",
                  "enroll_job", "snapshot_job"):
         monkeypatch.setattr(f"localvault.app.sync.{name}",
                             lambda *args, _n=name: calls.append((_n, args)) or (lambda s, l, g: None))
@@ -214,7 +215,7 @@ def test_leave_and_reset_confirm(env):
     env.port.answers = [False]
     with pytest.raises(ApiError):
         env.service.leave()
-    assert env.port.asked == ["Leave sync"]
+    assert env.port.asked == ["Stop syncing this PC"]
     env.port.asked.clear()
     env.port.answers = [True, False]
     with pytest.raises(ApiError):
@@ -273,6 +274,41 @@ def test_items_brought_by_sync_refresh_the_item_list(env):
     env.bus.events.clear()
     env.service._status_changed(env.fake, SimpleNamespace(items_changed=0))
     assert [name for name, _ in env.bus.events] == ["sync.status"]
+
+
+def test_the_screen_reads_the_group_again_after_a_run_ended(env):
+    # Live check 2026-11-26 (O1): after a run took a new key, the open Sync screen kept the old member list.
+    env.service.refresh()
+    env.calls.clear()
+    env.service.current_view()
+    assert [n for n, _ in env.calls] == []  # nothing changed: the stored snapshot is shown
+    env.service._status_changed(env.fake, SyncStatusView(configured=True, running=True))
+    env.service.current_view()
+    assert [n for n, _ in env.calls] == []  # still running
+    env.service._status_changed(env.fake, SyncStatusView(configured=True))
+    env.service.current_view()
+    assert [n for n, _ in env.calls] == ["snapshot_job"]
+    env.service.current_view()
+    assert [n for n, _ in env.calls] == ["snapshot_job"]  # once per finished run
+
+
+def test_a_published_status_without_a_new_run_does_not_read_the_group_again(env):
+    # Every UI job (the snapshot read too) publishes a status: re-reading on each one kept the service busy
+    # in a loop, so "Show QR code" never opened.  Only a finished run or a served sync (new times) counts.
+    from localvault.sync.service_gate import TransportStatus
+
+    ran = SyncStatusView(configured=True, transports=(TransportStatus("lan", True, 100, 100),))
+    env.service._status_changed(env.fake, ran)
+    env.service.current_view()
+    env.calls.clear()
+    for _ in range(3):
+        env.service._status_changed(env.fake, ran)  # what the snapshot job publishes afterwards
+        env.service.current_view()
+    assert [n for n, _ in env.calls] == []
+    served = SyncStatusView(configured=True, transports=(TransportStatus("lan", True, 100, 130),))
+    env.service._status_changed(env.fake, served)
+    env.service.current_view()
+    assert [n for n, _ in env.calls] == ["snapshot_job"]
 
 
 # ----------------------------------------------------------- review fixes
@@ -344,7 +380,7 @@ def test_folder_device_removal_checks_the_password_before_asking(env, monkeypatc
     env.service._snapshot = SimpleNamespace(folder_path="C:/cloud", names=lambda: {})
     monkeypatch.setattr(env.service, "_members", lambda card: [SimpleNamespace(device_id="d2", name="Laptop")])
     with pytest.raises(ApiError) as weak:
-        env.service.remove_device("folder", "d2", "short", "short")
+        env.service.remove_device("folder", "d2", True, "short", "short")
     assert weak.value.code == "invalid" and env.port.asked == []
 
 
@@ -670,8 +706,8 @@ def test_rotation_confirmation_lists_who_gets_the_key_and_passes_that_keep_list(
     name, args = next(c for c in env.calls if c[0] == "rotate_job")
     assert args[1] == () and args[4] == ("d2",)  # the unconfirmed Tablet does not get the key
     env.calls.clear()
-    env.service.remove_device("folder", "d2", STRONG, STRONG)
-    assert "Remove Laptop from sync?" in env.port.messages[-1] and "goes only to: this PC" in env.port.messages[-1]
+    env.service.remove_device("folder", "d2", True, STRONG, STRONG)
+    assert "Remove Laptop from sync?" not in env.port.messages[-1] and "goes only to: this PC" in env.port.messages[-1]
     name, args = next(c for c in env.calls if c[0] == "rotate_job")
     assert args[1] == ("d2",) and args[4] == ()
 

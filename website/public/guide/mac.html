@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/mac">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/mac">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/mac">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/mac">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/mac">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/mac">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac and iPhone.">
+  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac, iPhone and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys for Mac: user guide">
   <meta name="twitter:description" content="How to set up LocalGateKeys on the Mac: the vault, AutoFill, passkeys, two-factor codes, import, backups and sync.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../brand/icon-256.png">
-  <link rel="stylesheet" href="../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Language</span></summary>
-        <ul class="lang-menu-list"><li><a href="../guide/mac" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/mac" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/mac" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/mac" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/mac" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/mac" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/mac" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/mac" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/mac" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/mac" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/mac" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../guide/mac" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/mac" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/mac" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/mac" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/mac" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/mac" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/mac" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/mac" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/mac" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/mac" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/mac" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/mac" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/mac" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="Platforms">
-    <ul><li><a class="help-tab" href="../guide/windows">Windows</a></li><li><a class="help-tab" href="../guide/mac" aria-current="page">Mac</a></li><li><a class="help-tab" href="../guide/iphone">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android">Android</a></li><li><a class="help-tab" href="../guide/extension">Browser extension</a></li></ul>
+    <ul><li><a class="help-tab" href="../guide/windows" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../guide/mac" aria-current="page" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../guide/iphone" data-tab="iphone">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android" data-tab="android">Android</a></li><li><a class="help-tab" href="../guide/extension" data-tab="extension">Browser extension</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -143,7 +146,7 @@
           <ul>
             <li><strong>Touch ID</strong>: Settings › Security › Unlocking › <strong>Touch ID</strong>. If you change fingerprints, use the master password once.</li>
             <li><strong>Change master password</strong>: Settings › Unlocking. Your items stay as they are.</li>
-            <li><strong>Recovery phrase</strong>: set it up in the <strong>Recovery centre</strong> and confirm three words. If you forget the master password, choose <strong>Forgot your master password?</strong> › <strong>Recover with your recovery phrase</strong> on the lock screen.</li>
+            <li><strong>Recovery phrase</strong>: set it up in the <strong>Recovery centre</strong> and confirm three words. If you forget the master password, choose <strong>Forgot your master password?</strong> › <strong>Recover with your recovery phrase</strong> on the lock screen. Type the 24 words in order. Spaces, line breaks, commas and numbers between the words are fine.</li>
             <li><strong>Lock</strong>: <kbd>⌘</kbd><kbd>L</kbd>. Settings › Locking sets idle lock, lock with the screen, on sleep, and a maximum session time. You can also choose what counts as activity for idle lock.</li>
           </ul>
         </article>
@@ -158,11 +161,22 @@
             <li>Attached files open with Quick Look after Touch ID or the master password.</li>
             <li><strong>Generator</strong>: random password (choose character sets, avoid look-alikes) or passphrase (capitalise, add a number, separator).</li>
           </ul>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
+          <p>The copy button on a login row in the vault list asks whether to copy the <strong>username</strong> or the <strong>password</strong>.</p>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="mac-2fa">
           <h3><a href="#mac-2fa">Two-factor codes</a> <span class="badge-pro">Pro</span></h3>
           <p>Choose <strong>Scan QR code…</strong>, then <strong>Choose image…</strong>, paste a screenshot with <kbd>⌘</kbd><kbd>V</kbd> (copy one with <kbd>⌃</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>4</kbd>), or drag an image in. Codes fill in Safari through AutoFill.</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="mac-security">
@@ -178,9 +192,10 @@
             <li><strong>Open Safari settings</strong> and turn on the LocalGateKeys extension under Safari › Settings › Extensions.</li>
           </ol>
           <p>To fill a sign-in in Safari, click the username or password box. Safari lists your LocalGateKeys logins below it: choose one and confirm with Touch ID or your master password. Passkeys and 2FA codes are offered the same way, and AutoFill works in other Mac apps too.</p>
-          <p>The Safari extension offers to save a new sign-in after you log in. Review what it caught the next time you unlock LocalGateKeys. Other browsers aren't supported on the Mac yet.</p>
+          <p>The Safari extension offers to save a new sign-in after you log in. Review what it caught the next time you unlock LocalGateKeys.</p>
           <p>No logins listed? Open <strong>Devices &amp; connections</strong> and check that AutoFill is on. On the same System Settings page you can turn off Passwords, so only LocalGateKeys offers logins.</p>
           <p>If LocalGateKeys quits when you open <strong>Devices &amp; connections</strong>, update it from the Mac App Store.</p>
+          <p>Brave, Vivaldi and Opera use the extension from the Chrome Web Store, so the app works with six browsers: Chrome, Edge, Firefox, Brave, Vivaldi and Opera.</p>
         </article>
 
         <article class="topic" id="mac-import">
@@ -191,6 +206,7 @@
             <li>iPhone and Android <code>.lgkm</code> backups: choose <strong>Add all new</strong>, <strong>Keep both for duplicates</strong> or <strong>Skip all</strong>. Nothing is wiped.</li>
             <li>Export an encrypted backup, or a CSV (unencrypted, asks first).</li>
           </ul>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="mac-backups">
@@ -211,6 +227,7 @@
             <li><strong>Cloud folder</strong>: join or create a group in a folder such as Dropbox or iCloud Drive, with the sync password. OneDrive and Google Drive are unavailable for now, until an issue with Apple is resolved.</li>
             <li><strong>Leave sync…</strong> / <strong>Reset sync on this Mac…</strong>.</li>
           </ul>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
         </article>
 
         <article class="topic" id="mac-share">
@@ -259,8 +276,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>A password manager for Windows, Mac and iPhone that keeps your vault on your own devices.</p>
-        <p class="quiet">This website uses Cloudflare Web Analytics, which is cookieless, to count page visits. It uses no advertising trackers and sets no cookies.</p>
+        <p>A password manager for Windows, Mac, iPhone and Android that keeps your vault on your own devices.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
@@ -298,7 +314,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. Contact: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows is a trademark of the Microsoft group of companies. Chrome is a trademark of Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID and Safari are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
-      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/mac" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/mac" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/mac" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/mac" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/mac" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/mac" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/mac" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/mac" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/mac" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/mac" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/mac" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/mac" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/mac" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/mac" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/mac" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/mac" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/mac" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/mac" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/mac" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/mac" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/mac" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/mac" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/mac" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/mac" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

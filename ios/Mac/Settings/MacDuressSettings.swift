@@ -110,27 +110,29 @@ struct MacDuressSetupSheet: View {
     @State private var hours = PhoneDuress.defaultHours
     @State private var busy = false
     @State private var error: String?
+    @State private var confirming = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(MacDuressText.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.text)
-            Text(MacDuressText.note).font(.system(size: 11)).foregroundStyle(theme.textMuted)
+            Text(MacDuressText.note).font(.system(size: 12)).foregroundStyle(theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
             SecureField(MacDuressText.current, text: $current)
             SecureField(DuressText.password, text: $password)
             SecureField(DuressText.confirm, text: $confirm)
             Picker(MacDuressText.hoursLabel, selection: $hours) {
-                ForEach(PhoneDuress.hourChoices, id: \.self) { Text("\($0)").tag($0) }
+                ForEach(PhoneDuress.hourChoices, id: \.self) { Text(DuressText.duration(hours: $0)).tag($0) }
             }
             if let error {
-                Text(error).font(.system(size: 11)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(.system(size: 12)).foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
                 Button(String(localized: "Cancel")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .buttonStyle(PillButtonStyle(primary: false))
-                Button(DuressText.setUp) { Task { await setUp() } }
+                // Asks first: once used, the real vault stays closed for the chosen time.
+                Button(DuressText.setUp) { confirming = true }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(PillButtonStyle(primary: true))
                     .disabled(current.isEmpty || password.isEmpty || confirm.isEmpty)
@@ -139,6 +141,12 @@ struct MacDuressSetupSheet: View {
         .disabled(busy)
         .padding(20)
         .frame(width: 420)
+        .alert(DuressText.confirmTitle, isPresented: $confirming) {
+            Button(DuressText.setUp) { Task { await setUp() } }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(DuressText.confirmText(hours: hours))
+        }
     }
 
     private func setUp() async {

@@ -49,6 +49,14 @@ class Port:
         self.asked.append(title)
         return self.answers.pop(0) if self.answers else True
 
+    def ask_password(self, title, message):  # removing a profile asks for its master password
+        from localvault.secret_text import SecretText
+
+        return SecretText.from_str(MASTER)
+
+    def notify(self, kind, title, message):
+        pass
+
 
 class Dialogs:
     def __init__(self, path=None):
@@ -113,7 +121,7 @@ def test_licence_install_reapplies_the_limit(env, monkeypatch):
     monkeypatch.setattr(licensing, "install_license", lambda text: SimpleNamespace(name="Ann"))
     monkeypatch.setattr(licensing, "status", lambda *a, **k: licensing.LicenseStatus("pro", None, ""))
     monkeypatch.setattr(licensing, "item_limit", lambda st=None: None)
-    assert service.install("LGK1-ok")["message"] == "Licence installed for Ann."
+    assert service.install("LGK1-ok")["message"] == "License installed for Ann."
     assert env.controller.session.item_limit is None
 
 
@@ -130,7 +138,7 @@ def test_licence_file_and_remove(env, monkeypatch):
     env.port.answers = [False]
     with pytest.raises(ApiError):
         service.remove()
-    assert removed == [] and env.port.asked == ["Remove licence"]
+    assert removed == [] and env.port.asked == ["Remove license"]
     service.remove()
     assert removed == [1]
 
@@ -246,9 +254,9 @@ def test_connections_headline_and_repair(env, monkeypatch):
     service = ConnectionsService(env.port, Dialogs(env.tmp / "report.json"), collect=lambda **kw: report,
                                  repair=lambda: repaired.append(1))
     view = service.view()
-    assert view["headline"] == "Bridge is ready" and view["status"] == "Waiting for extension"
+    assert view["headline"] == "Ready for the browser extension" and view["status"] == "Waiting for extension"
     assert {"browser": "Edge", "state": "Needs repair", "ok": False} in view["browsers"]
-    assert [b["browser"] for b in view["browsers"]] == ["Chrome", "Edge", "Firefox"]
+    assert [b["browser"] for b in view["browsers"]] == ["Chrome", "Edge", "Firefox", "Brave", "Vivaldi", "Opera"]
     assert view["browsers"][2]["ok"] is True
     assert service.repair()["title"] == "Browser connection repaired" and repaired
     service.export()

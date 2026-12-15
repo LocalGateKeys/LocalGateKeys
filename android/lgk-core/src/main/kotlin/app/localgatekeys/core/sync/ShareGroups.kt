@@ -753,13 +753,20 @@ object ShareGroups {
     /**
      * The pinned owner removed this device from [groupId] (desktop `apply_share_removal`; works without Pro): [notice]
      * must verify as the owner's notice for this device ([RemovalException] otherwise, `owner` on the owner's own device,
-     * whatever it says). Every live item in the shared collection leaves the store, documents last; a document still
-     * linked from an item outside the collection stays. Nothing else is touched (personal items, other collections, the
+     * whatever it says). Every live typed item in the shared collection leaves the store. Logins and documents are never
+     * shared (they only ever came from this device), so they stay and only lose the collection id. Nothing else is touched (personal items, other collections, the
      * personal group), and the group is forgotten, in one commit. The app's store moves what leaves to Recently deleted
      * ([trash]: `trash-full` is checked first, `item-error` when Recently deleted is unknown or the commit fails; nothing
-     * changes then and the next run tries again). Returns how many items left.
+     * changes then and the next run tries again). Returns how many items left ([ShareRemoval.moved]).
+     *
+     * Rule A (owner decisions 2026-11-19, desktop `apply_share_removal`): when this vault has another device in its
+     * personal sync group ([otherOwnDevices]), nothing is trashed: that device may still hold the share, and this device's
+     * deletes would reach it and, through an edit share, the owner and every member. The group is only forgotten, exactly
+     * like [leave] (items, logins, documents and their collection ids stay; no trash check), and the result is
+     * [ShareRemoval.kept]. If another own device still shares, its link arrives again and this device becomes its second
+     * device; if none does, the items stay in an ordinary collection the user can delete.
      */
-    fun applyShareRemoval(store: ItemStore, groupId: String, notice: ByteArray, folderKeyring: ByteArray, trash: ShareTrash): Int {
+    fun applyShareRemoval(store: ItemStore, groupId: String, notice: ByteArray, folderKeyring: ByteArray, trash: ShareTrash): ShareRemoval {
         val snapshot = store.load()
         val (all, rec) = record(snapshot, groupId)
         val watch = if (rec.role == ShareRecord.Role.MEMBER) {
@@ -769,16 +776,29 @@ object ShareGroups {
         }
         if (watch == null) throw RemovalException("owner")
         Removal.verifyNotice(notice, watch, folderKeyring)
+        if (otherOwnDevices(snapshot.sync)) {
+            all.remove(groupId)
+            val recs = LinkedHashMap(snapshot.records)
+            recs.remove(CollectionStates.LINK_PREFIX + rec.collectionId) // as `leave` (B1)
+            try {
+                commit(store, snapshot, all, recs)
+            } catch (e: Exception) {
+                throw ShareGroupException("item-error", e.message ?: e.javaClass.simpleName)
+            }
+            return ShareRemoval(0, true)
+        }
         val cid = rec.collectionId
-        val rows = ArrayList<Pair<String, Boolean>>()
+        val rows = ArrayList<String>()
+        // This device's own logins and documents in the collection: kept, without the collection id.
+        val own = ArrayList<String>()
         for ((id, w) in snapshot.itemRecords) {
-            if (SyncMeta.nsName(w) != Namespace.ITEM.wire) continue
             if (cid !in CollectionCatalog.memberships(id, snapshot.records)) continue
             val r = ((w as? JsonValue.Obj)?.fields?.get("record") as? JsonValue.Obj)?.fields
-            rows.add(id to (r?.get("kind") == JsonValue.Str("document")))
+            val shareable = SyncMeta.nsName(w) == Namespace.ITEM.wire && r?.get("kind") != JsonValue.Str("document")
+            if (shareable) rows.add(id) else own.add(id)
         }
-        // Linking items first, then documents (desktop order); by id within each, so the result never depends on map order.
-        rows.sortWith { a, b -> if (a.second != b.second) (if (a.second) 1 else -1) else byScalars(a.first, b.first) }
+        // By id, so the result never depends on map order.
+        rows.sortWith { a, b -> byScalars(a, b) }
         if (rows.isNotEmpty()) {
             val count = trash.count ?: throw ShareGroupException("item-error", "Recently deleted is not available")
             if (count + rows.size > ShareTrash.MAX_TRASH) {
@@ -787,11 +807,15 @@ object ShareGroups {
         }
         val records = LinkedHashMap(snapshot.records)
         var moved = 0
-        for ((id, document) in rows) {
-            if (document && linkedDocument(id, records)) continue
+        for (id in rows) {
             records.remove(id)
             records.remove(CollectionStates.MEMBERSHIP_PREFIX + id)
+            records.remove(IconStates.PREFIX + id)
             moved++
+        }
+        for (id in own) {
+            val kept = CollectionCatalog.memberships(id, snapshot.records).filter { it != cid }
+            CollectionCatalog.setOrRemove(records, CollectionStates.MEMBERSHIP_PREFIX + id, CollectionCatalog.membershipWrapper(id, kept))
         }
         all.remove(groupId)
         records.remove(CollectionStates.LINK_PREFIX + rec.collectionId) // as `leave` (B1)
@@ -801,17 +825,19 @@ object ShareGroups {
             // Not the trash limit (checked above): the store refused the change, reported as it is.
             throw ShareGroupException("item-error", e.message ?: e.javaClass.simpleName)
         }
-        return moved
+        return ShareRemoval(moved, false)
     }
 
-    /** Whether a live item in [records] still links [documentId] (`payload.document_ids`). */
-    private fun linkedDocument(documentId: String, records: Map<String, JsonValue>): Boolean {
-        for ((id, w) in records) {
-            if (CollectionStates.isReserved(id, w)) continue
-            val r = ((w as? JsonValue.Obj)?.fields?.get("record") as? JsonValue.Obj)?.fields ?: continue
-            val docs = ((r["payload"] as? JsonValue.Obj)?.fields?.get("document_ids") as? JsonValue.Arr)?.items ?: continue
-            if (docs.any { (it as? JsonValue.Str)?.v == documentId }) return true
-        }
-        return false
+    /**
+     * Whether this vault has another device in its personal sync group [state] (Rule A, desktop `_other_own_devices`): a
+     * keyring member other than this device (pending ones count), or a Wi-Fi peer that is not revoked.
+     */
+    internal fun otherOwnDevices(state: SyncGroupState?): Boolean {
+        if (state == null) return false
+        if (state.members.any { it != state.deviceId }) return true
+        return state.lanPeers.any { it.deviceId != state.deviceId && !it.revoked }
     }
 }
+
+/** What a share removal did ([ShareGroups.applyShareRemoval]): [moved] items left; [kept] true when nothing was trashed (Rule A). */
+data class ShareRemoval(val moved: Int, val kept: Boolean)

@@ -20,10 +20,17 @@ copy for each release.
 - [ ] Data-safety form: **Purchase history** (app functionality), not shared; nothing else collected. This matches
   the privacy policy (`docs/legal/privacy-policy.md`, section 7.3): the app sends the Google Play purchase token to
   the licence server so a purchase unlocks the PC too. It holds only while Play Billing's datatransport/CCT telemetry
-  and the unused play-services location, base and tasks modules are excluded from the build. Check
+  and the unused play-services location module are excluded from the build. Since the Wear OS tile (2026-12),
+  `play-services-wearable` brings Play services base and tasks back: the codes go to the paired watch over the
+  Wearable Data Layer (Bluetooth or Wi-Fi, nearby nodes only, MessageClient, no DataItems), which Google's Data-safety
+  guidance treats as on-device transfer, not collection; the privacy policy says so in section 7.5. Re-check Google's
+  current guidance on SDK data collected by Play services itself before you answer, and update the form if Play
+  Console asks for more. Check
   `:app:dependencies --configuration releaseRuntimeClasspath` before you answer. The app's only network use is TCP to
-  the paired PC on the local network, Play Billing through the Play Store app, and
-  `https://licenses.localgatekeys.app/play/claim` (the licence server, purchase token only). The Wi-Fi host also
+  the paired PC on the local network, the Wear Data Layer to a nearby paired watch, Play Billing through the Play Store app, and
+  `https://licenses.localgatekeys.app/play/claim` (the licence server, purchase token only), plus two the person turns
+  on: breach checks (a 5-character hash prefix to Have I Been Pwned) and website icons (`/apple-touch-icon.png` or
+  `/favicon.ico` from each saved site's own address; nothing from the vault is sent). The Wi-Fi host also
   announces `_lgksync._tcp` over mDNS on the Wi-Fi network (API 33+: NsdManager; API 29-32: JmDNS 3.6.4, Apache-2.0,
   whose only dependency is the SLF4J API already shipped with YubiKit). For that, API 29-32 declares the normal
   permission `CHANGE_WIFI_MULTICAST_STATE` (`maxSdkVersion` 32, a Wi-Fi multicast lock held only while announcing);
@@ -119,7 +126,11 @@ Never commit a keystore, its passwords or a `keystore.properties` (`.gitignore` 
   file with a Chrome passwords CSV, a Bitwarden password-protected .json (a wrong password asks again) and a
   1Password .1pux. The review shows Add / Skip / Replace, the free plan stops at 7 items with "Needs Pro", Import
   saves once, the items show in the vault and reach the PC at the next sync; importing the same file again adds
-  nothing. A LastPass or KeePass file says to import it on the PC. Android's Credential Manager import is not offered.
+  nothing. A LastPass CSV, a Proton Pass .zip, a Dashlane .zip, a NordPass CSV, a Keeper
+  JSON and CSV, an Enpass .json and a RoboForm CSV open in the review too. A KeePass .kdbx (KDBX 4
+  with Argon2, then KDBX 3.1) asks for its password; a wrong password says so and asks again; a database with a key
+  file opens after "Choose key file" (password left empty if it has none). Android's Credential Manager import is
+  not offered.
 - [ ] App password (task 7): Settings › App password › Use an app password; a weak password is refused, the 24
   words show with the warning, three asked words must match, fingerprint on. Lock: the unlock screen offers the
   fingerprint prompt whose button says "Use app password" (no PIN/pattern option); the password opens the same vault.
@@ -188,7 +199,7 @@ Never commit a keystore, its passwords or a `keystore.properties` (`.gitignore` 
   item stays absent (`attachment-missing` in the log) and arrives at the next sync.
 - [ ] Task 12 backups (format 2, 2026-10-29, unit-tested only): with two documents (a photo, a PDF) and a note,
   Export backup: the file grows by about the documents' size and the screen says "Backup saved." with no "left out"
-  line (over 160 MiB of files it adds "N document files were left out of this backup ..."). Restore it on a fresh
+  line (over 128 MiB of files it adds "N document files were left out of this backup ..."). Restore it on a fresh
   (erased, Pro) phone: the preview lists "2 document files from the backup", Restore says "2 document files
   restored" and both documents open in Preview. A format-1 backup with documents restored on a fresh phone: the
   preview says "N documents will be not restored: their files are not in this backup" and the rest is restored.

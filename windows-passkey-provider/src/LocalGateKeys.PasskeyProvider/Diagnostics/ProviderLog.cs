@@ -6,13 +6,14 @@ namespace LocalGateKeys.PasskeyProvider.Diagnostics;
 /// <summary>
 /// One line per COM operation, for diagnosing a device run. Reason codes only (SECURITY.md, "Passkey provider
 /// log"): the operation name, the first 8 hex digits of Windows' transaction id, an outcome word, HRESULTs, the
-/// check that failed and the pipe stage, and the elapsed time. Never request bytes, RP IDs, user names or handles,
+/// check that failed and the pipe stage, the caller's account class (<c>caller_*</c>), and the elapsed time. Never
+/// a caller's name or SID, request bytes, RP IDs, user names or handles,
 /// credential IDs, keys, signatures, tokens, paths or window titles: every text field is a fixed word, and
 /// <see cref="Word"/> replaces anything else with <c>invalid</c>.
 /// </summary>
 public sealed record OperationRecord(
     string Operation, Guid TransactionId, string Outcome, int HResult, string? Check = null, string? Stage = null,
-    string? Detail = null, int? ApiHResult = null, long ElapsedMs = 0);
+    string? Detail = null, int? ApiHResult = null, long ElapsedMs = 0, string? Caller = null);
 
 public interface IProviderLog
 {
@@ -79,6 +80,8 @@ public sealed class ProviderLog : IProviderLog
             line.Append(" detail=").Append(Word(record.Detail));
         if (record.ApiHResult is { } api)
             line.Append(" api_hr=").Append(Hex(api));
+        if (record.Caller is not null)
+            line.Append(" caller=").Append(Word(record.Caller));
         line.Append(" ms=").Append(record.ElapsedMs.ToString(CultureInfo.InvariantCulture));
         return line.ToString();
     }

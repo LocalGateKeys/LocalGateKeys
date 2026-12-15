@@ -60,8 +60,8 @@ def test_identify_stops_at_recycled_parent_pid_and_unknown_process():
     assert unknown.image == "" and unknown.parent_chain == ()
 
 
-def _client(image=SSH, key=(8, 300)):
-    return ClientIdentity(10, image, (), None, key)
+def _client(image=SSH, key=(8, 300), signer="Microsoft Windows"):
+    return ClientIdentity(10, image, (), signer, key)
 
 
 def _req(client=None, item="item-1", kind="ssh_sign"):
@@ -213,7 +213,7 @@ def test_host_approve_local_client_uses_popup_confirm_remember():
     host = WebAgentHost.__new__(WebAgentHost)  # only the UI port matters here
     host.ui = Port()
     default_approvals().revoke_all()
-    ident = identify(10, lookup=_lookup(TERMINAL_TREE), signer=lambda i: None)
+    ident = identify(10, lookup=_lookup(TERMINAL_TREE), signer=lambda i: "Microsoft Windows")
     req = ApprovalRequest("cli_read", ident, "i1", "My login", "")
     assert host.approve_local_client(req) is True
     assert "ssh.exe" in seen["message"] and "WindowsTerminal.exe" in seen["message"] and "My login" in seen["message"]
@@ -235,10 +235,48 @@ def test_host_approval_for_several_items_uses_the_plural_prompt():
     host = WebAgentHost.__new__(WebAgentHost)
     host.ui = Port()
     default_approvals().revoke_all()
-    ident = identify(10, lookup=_lookup(TERMINAL_TREE), signer=lambda i: None)
+    ident = identify(10, lookup=_lookup(TERMINAL_TREE), signer=lambda i: "Microsoft Windows")
     reqs = [ApprovalRequest("cli_read", ident, "i1", "First", ""), ApprovalRequest("cli_read", ident, "i2", "Second", "")]
     assert host.approve_local_clients(reqs) is True
     assert "2 items" in seen[0] and "First, Second" in seen[0]
+    default_approvals().revoke_all()
+
+
+def test_scope_and_unrememberable_requests():
+    approvals, ask = Approvals(), Asker()
+    host_a = ApprovalRequest("ssh_sign", _client(), "item-1", "Server key", "", scope="a.example")
+    host_b = ApprovalRequest("ssh_sign", _client(), "item-1", "Server key", "", scope="b.example")
+    unbound = ApprovalRequest("ssh_sign", _client(), "item-1", "Server key", "", rememberable=False)
+    assert approvals.check_or_ask(host_a, ask, 1000.0) and approvals.check_or_ask(host_a, ask, 1001.0)
+    assert ask.calls == 1
+    assert approvals.check_or_ask(host_b, ask, 1002.0)
+    assert ask.calls == 2  # another scope asks again
+    assert approvals.check_or_ask(unbound, ask, 1003.0) and approvals.check_or_ask(unbound, ask, 1004.0)
+    assert ask.calls == 4  # never remembered, never served from memory
+    assert len(approvals._remembered) == 2
+
+
+def test_host_unrememberable_request_offers_no_remember_box():
+    from localvault.local_clients import default_approvals
+    from localvault.web.host import WebAgentHost
+
+    seen = []
+
+    class Port:
+        def confirm(self, title, message):
+            seen.append(message)
+            return True
+
+        def confirm_remember(self, title, message, label):
+            raise AssertionError("no remember box for a request that is never remembered")
+
+    host = WebAgentHost.__new__(WebAgentHost)
+    host.ui = Port()
+    default_approvals().revoke_all()
+    req = ApprovalRequest("ssh_sign", _client(), "k1", "Server key", " WARN", rememberable=False)
+    assert host.approve_local_client(req) is True and host.approve_local_client(req) is True
+    assert len(seen) == 2 and "Server key" in seen[0] and "WARN" in seen[0]
+    assert not default_approvals()._remembered
     default_approvals().revoke_all()
 
 
@@ -257,3 +295,57 @@ def test_remembered_expiry_counts_from_after_the_prompt(monkeypatch):
     # 1000 + 700 + 600 = 2300: still remembered at 2000 although 1000 + 600 would have expired.
     assert approvals.check_or_ask(_req(), ask, 2000.0)
     assert ask.calls == 0
+
+
+def test_unsigned_client_is_asked_every_time():
+    approvals, ask = Approvals(), Asker()
+    unsigned = _req(_client(signer=None))
+    assert unsigned.rememberable is False
+    assert approvals.check_or_ask(unsigned, ask, 1000.0) and approvals.check_or_ask(unsigned, ask, 1001.0)
+    assert ask.calls == 2 and not approvals._remembered
+    # A signed client keeps the ten-minute memory.
+    signed = Asker()
+    assert approvals.check_or_ask(_req(), signed, 1002.0) and approvals.check_or_ask(_req(), signed, 1003.0)
+    assert signed.calls == 1
+
+
+def test_old_remembered_approval_is_ignored_for_an_unsigned_client():
+    approvals, ask = Approvals(), Asker()
+    # An approval stored earlier under the key an unsigned client would use (as before this rule existed).
+    unsigned = _req(_client(signer=None))
+    approvals._remembered[Approvals._key(unsigned)] = 99999.0
+    assert approvals.check_or_ask(unsigned, ask, 1000.0)
+    assert ask.calls == 1
+    # The same program at the same path that loses its signature does not reuse the signed approval either.
+    approvals.check_or_ask(_req(), ask, 1001.0)
+    assert ask.calls == 2
+    assert approvals.check_or_ask(unsigned, ask, 1002.0)
+    assert ask.calls == 3
+    # Nor does one signed by someone else.
+    assert approvals.check_or_ask(_req(_client(signer="Other Org")), ask, 1003.0)
+    assert ask.calls == 4
+
+
+def test_host_unsigned_client_offers_no_remember_box():
+    from localvault.local_clients import default_approvals
+    from localvault.web.host import WebAgentHost
+
+    seen = []
+
+    class Port:
+        def confirm(self, title, message):
+            seen.append(message)
+            return True
+
+        def confirm_remember(self, title, message, label):
+            raise AssertionError("no remember box for an unsigned client")
+
+    host = WebAgentHost.__new__(WebAgentHost)
+    host.ui = Port()
+    default_approvals().revoke_all()
+    ident = identify(10, lookup=_lookup(TERMINAL_TREE), signer=lambda i: None)
+    req = ApprovalRequest("cli_read", ident, "i1", "My login", "")
+    assert host.approve_local_client(req) is True and host.approve_local_client(req) is True
+    assert len(seen) == 2 and "My login" in seen[0]
+    assert not default_approvals()._remembered
+    default_approvals().revoke_all()

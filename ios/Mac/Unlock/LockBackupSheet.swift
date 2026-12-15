@@ -38,7 +38,7 @@ final class LockBackupModel {
     func verify() async {
         guard let file, ready else { return }
         busy = true; message = nil; success = nil
-        defer { busy = false }
+        defer { busy = false; clearPasswords() }
         do {
             _ = try await MacFullBackup.verifyFile(url: file, password: backupPassword, vaultPassword: masterPassword)
             success = Self.verifiedText
@@ -50,7 +50,7 @@ final class LockBackupModel {
     func restore() async -> Bool {
         guard let file, ready, canRestoreHere else { return false }
         busy = true; message = nil; success = nil
-        defer { busy = false }
+        defer { busy = false; clearPasswords() }
         let (backup, master) = (backupPassword, masterPassword)
         do { _ = try await MacFullBackup.verifyFile(url: file, password: backup, vaultPassword: master) } catch {
             message = MacFullBackup.describe(error); return false
@@ -81,6 +81,9 @@ final class LockBackupModel {
         success = Self.restoredText
         return true
     }
+
+    /// A finished verify or restore, failed or not, does not keep the two passwords in the sheet.
+    private func clearPasswords() { backupPassword = ""; masterPassword = "" }
 
     /// The vault made for a failed restore goes: the new profile is removed, or this profile back to no vault.
     private func undo(madeProfile: Bool, master: String) async {

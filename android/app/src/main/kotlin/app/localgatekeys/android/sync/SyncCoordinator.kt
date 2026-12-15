@@ -8,6 +8,8 @@ import app.localgatekeys.android.trash.LocalDataHosting
 import app.localgatekeys.core.lan.LanFeatures
 import app.localgatekeys.core.lan.LanPeer
 import app.localgatekeys.core.lan.LanPeerNotAnswering
+import app.localgatekeys.core.lan.LanExchanges
+import app.localgatekeys.core.lan.LanPeers
 import app.localgatekeys.core.sync.ShareGroups
 import app.localgatekeys.core.sync.CollectionShares
 import app.localgatekeys.core.lan.BlobFetch
@@ -26,6 +28,8 @@ import app.localgatekeys.core.lan.LanAddress
 import app.localgatekeys.core.lan.LanEndpoint
 import app.localgatekeys.core.lan.LanExchange
 import app.localgatekeys.core.lan.LanPublish
+import app.localgatekeys.core.lan.LanRemoval
+import app.localgatekeys.core.lan.LanRemovalSession
 import app.localgatekeys.core.lan.LanSyncException
 import app.localgatekeys.core.lan.PairingException
 import app.localgatekeys.core.lan.PairingOffer
@@ -72,28 +76,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-
-/** What one sync run found (Swift `SyncRunResult`). */
-data class SyncRunResult(
-    val issues: List<SyncIssue> = emptyList(),
-    val conflicts: Int = 0,
-    val ran: Boolean = false,
-    /** The run ended with the store still open: republish the autofill identities (through the ordered chain). */
-    val publish: Boolean = false,
-    /**
-     * The share groups' runs after the personal group (sub-plan 07); null when none ran (no share, or no Recently
-     * deleted to put a share's deletes in yet: then each group says so).
-     */
-    val shares: ShareRuns.Runs? = null,
-)
-
-/**
- * What share runs need from the app for one coordinator run (sub-plan 07): Pro (read once, when the run starts) and
- * Recently deleted, which takes every live item a share commit removes.
- */
-class ShareHost(val isPro: Boolean, val local: LocalDataHosting) {
-    override fun toString(): String = "ShareHost(pro=$isPro)"
-}
 
 /**
  * The Sync screen's state machine (port of `ios/App/Sync/SyncCoordinator.swift`): `IDLE` -> `SYNCING` -> `IDLE`, or
@@ -143,7 +125,12 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
         val unconfirmed: List<String> = emptyList(),
         /** Devices paired with this phone as a Wi-Fi host (revoked ones too; names come from peers: sanitize). */
         val lanPeers: List<LanPeer> = emptyList(),
+        /** This phone's local nicknames for the other devices (id -> nickname); already applied in [names]. */
+        val nicknames: Map<String, String> = emptyMap(),
     ) {
+        /** Every known name of the others: Wi-Fi peers' enrolled names, then keyring names, then nicknames (they win). */
+        fun allNames(): Map<String, String?> = lanPeers.associate { it.deviceId to it.name } + names + nicknames
+
         /** The peer's public keys are not shown either. */
         override fun toString(): String =
             "Membership(joined=$joined, hasFolder=$hasFolder, hasFolderUri=$hasFolderUri, peer=${peer?.deviceId}, deviceId=$deviceId, " +
@@ -207,12 +194,19 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
     private val _conflictCopies = MutableStateFlow(0)
     val conflictCopies: StateFlow<Int> = _conflictCopies.asStateFlow()
 
+    /** Items whose edits on two devices were combined since unlock (field merge; the desktop shows the same count). */
+    private val _mergedChanges = MutableStateFlow(0)
+    val mergedChanges: StateFlow<Int> = _mergedChanges.asStateFlow()
+
     /** Bumped after every run, so lists reload. */
     private val _completedRuns = MutableStateFlow(0)
     val completedRuns: StateFlow<Int> = _completedRuns.asStateFlow()
 
     /** Text for the last refused action (join, leave, reset), desktop `error_text` wording. */
     private val _actionError = MutableStateFlow<String?>(null)
+
+    /** Successful runs that still keep [actionError] (the one an action starts right after it failed). */
+    private var actionErrorGrace = 0
     val actionError: StateFlow<String?> = _actionError.asStateFlow()
 
     /** Text for the last completed action. */
@@ -238,7 +232,8 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
 
     /**
      * Collections this device was removed from since unlock (collection id -> the `share-removed` issue): the share group
-     * is gone, so the status stays with the collection, whose items went to Recently deleted.
+     * is gone, so the status stays with the collection, whose items went to Recently deleted (`share-removed-kept`: they
+     * stayed, because this vault has another device in its sync group; Rule A).
      */
     private val _removedShares = MutableStateFlow<Map<String, SyncIssue>>(emptyMap())
     val removedShares: StateFlow<Map<String, SyncIssue>> = _removedShares.asStateFlow()
@@ -390,6 +385,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             // Ruling 16: a pinned peer whose group is not this store's (a join stopped by a lock between pin and commit)
             // is not trusted, and is removed while the slots are writable (state re-read under the pin lock).
             if (snap != null && gate.isOpen) dropStalePeer(store, deps)
+            val nicknames = runCatching { deps.slots.nicknames() }.getOrDefault(emptyMap())
             Membership(
                 joined = state != null,
                 hasFolder = state?.hasFolder ?: false,
@@ -399,9 +395,18 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 deviceId = state?.deviceId,
                 members = state?.members?.filter { it != state.deviceId }?.sorted() ?: emptyList(),
                 peerSyncedAt = state?.let { PeerSeenAt.merged(it.groupId, it.peerSyncedAt) } ?: emptyMap(),
-                names = state?.let { FolderSync.storedMemberNames(it) } ?: emptyMap(),
+                names = state?.let { st ->
+                    val stored = FolderSync.storedMemberNames(st)
+                    // The paired host's own name, learnt by the `name` message on the last sync, wins over the keyring's
+                    // (it is the current one, after a rename too).
+                    val host = trustedPeerOrNull(deps, st)?.deviceId
+                    val hostName = host?.let { id -> runCatching { deps.slots.pairedPeerName(id) }.getOrNull() }
+                    val sent = if (host != null && hostName != null) stored + (host to hostName) else stored
+                    DeviceNames.withNicknames(sent, nicknames)
+                } ?: emptyMap(),
                 unconfirmed = state?.unackedMembers?.filter { it != state.deviceId } ?: emptyList(),
                 lanPeers = state?.lanPeers ?: emptyList(),
+                nicknames = nicknames,
             )
         }
         if (gate.isOpen && serial > appliedSerial) {
@@ -477,14 +482,21 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
         refreshMembership()
         if (!gate.isOpen) return
         if (result.ran) {
-            // A host that refused this phone synced nothing: "Last synced" keeps its time and
+            // A host that refused this phone synced nothing: "Last synced" keeps its time. Either way the run ended, so
             // "The first sync is running" goes away.
             if (result.issues.none { it.kind == NOT_ACCEPTED }) {
                 _lastSyncedAt.value = deps.clock.now
+                // A later run that worked: the last action's failure ("That device is not in this sync group.", the
+                // rotation race) no longer describes this phone, so it leaves the status line. The run an action
+                // itself starts right after failing keeps it, so the person still sees why the action stopped.
+                if (actionErrorGrace > 0) actionErrorGrace-- else _actionError.value = null
+                // The first sync after joining is done: "The first sync is running" no longer describes it.
+                if (_actionInfo.value == t.s(R.string.sync_joined_info)) _actionInfo.value = null
             } else if (_actionInfo.value == t.s(R.string.sync_joined_info)) {
                 _actionInfo.value = null
             }
             _conflictCopies.value += result.conflicts
+            _mergedChanges.value += result.merged
             val m = _membership.value
             _issues.value = words.views(result.issues, ownID = m.deviceId, folder = m.hasFolder)
         } else {
@@ -494,7 +506,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             if (!result.ran) _conflictCopies.value += shares.conflicts // a joined run counted them in `conflicts`
             _shareIssues.value = shares.issues
             // The group of a removal is gone: its status stays with the collection.
-            val removed = shares.issues.values.flatten().filter { it.kind == "share-removed" }
+            val removed = shares.issues.values.flatten().filter { it.kind == "share-removed" || it.kind == "share-removed-kept" }
             if (removed.isNotEmpty()) _removedShares.value = _removedShares.value + removed.associateBy { it.detail }
         }
         _completedRuns.value += 1
@@ -634,12 +646,41 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
         }
     }
 
+    /** This phone missed a password change or was removed: "Choose the folder again…" must ask the sync password. */
+    val needsRejoin: Boolean get() = _issues.value.any { it.kind == "rejoin-required" }
+
+    /**
+     * Join the folder again after this phone was removed or missed a password change ([needsRejoin]): the old group is
+     * left (items, sync history and this device's id stay, as [leave]) and the picked folder is joined with the current
+     * sync password, as one action. A wrong password leaves the phone out of the group, where Join a folder… works.
+     */
+    suspend fun rejoinFolder(uri: String, password: String): Boolean = onConfined {
+        val now = deps.clock.now
+        if (now < backoffUntil) {
+            _actionError.value = words.passwordBackoffText
+            releaseUnusedFoldersNow()
+            false
+        } else {
+            runAction {
+                // The picked folder is usually the very folder left here: its permission stays for the join.
+                withContext(deps.io) { clear(store, deps, false, keepUri = uri) }
+                refreshMembership()
+                joinFolderAndReport(uri, password, now)
+            }
+        }
+    }
+
     /**
      * Gives up the permission of every folder but the one this vault syncs through (the folder slot), e.g. after the
      * password sheet was cancelled. Does nothing while locked or while a join is using a picked folder.
      */
     suspend fun releaseUnusedFolders(): Unit = onConfined {
         if (actionJob == null) releaseUnusedFoldersNow()
+    }
+
+    /** [releaseUnusedFolders] from a place that cannot wait (a screen going away), on the coordinator's own scope. */
+    fun releaseUnusedFoldersLater() {
+        scope.launch { releaseUnusedFolders() }
     }
 
     private suspend fun releaseUnusedFoldersNow() {
@@ -763,17 +804,55 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
         }
     }
 
-    // MARK: removing devices (cloud folder; desktop `remove_device` / `remove_orphans`)
+    // MARK: removing devices (desktop `remove_device` / `remove_orphans`; spec 2026-11-26 remove without a new password)
 
     /**
+     * Removes [deviceIds] from sync. Plain ([lost] false, "I still have it", and unused members): no new password; a
+     * signed drop record goes to the cloud folder ([FolderSync.dropMembers]) and the Wi-Fi peers are revoked
+     * ([LanPeers.dropLanPeers]); the other devices update on their own and the removed device keeps what it has. Lost in
+     * a Wi-Fi-only group is the same (there is no sync password). Lost in a cloud-folder group:
+     *
      * Removes [deviceIds] from the cloud-folder group in ONE rotation with a NEW sync password ([newPassword], which the
      * screen had entered twice): epoch + 1, the new key goes only to this phone and the confirmed members kept, and
      * each removed device gets a signed removal notice (it erases itself if it comes online with its setting on).
-     * Unconfirmed members lose access too, without a notice. The screen checks Pro first. Refusals (`weak-password`,
-     * `password-reused`, `keyring-changed`, `stale-trust`, ...) leave everything as it was and show in [actionError].
+     * Unconfirmed members lose access too, without a notice. The screen checks Pro first. The rotation runs sync once
+     * first, so the removed devices' last edits are merged before their files go. Refusals found before that run
+     * (`weak-password`, `cannot-remove-self`) leave everything as it was; `stale-trust` means that run adopted another
+     * device's rotation (the device list the user confirmed is stale): nothing is rotated, but what the run merged stays.
+     * Later refusals (`password-reused`, `keyring-changed`, ...) rotate nothing either. All show in [actionError].
      */
-    suspend fun removeDevices(deviceIds: List<String>, newPassword: String, keep: List<String>? = null): Boolean = onConfined {
-        runAction { removeDevicesWork(deviceIds, newPassword, keep) }
+    suspend fun removeDevices(deviceIds: List<String>, lost: Boolean, newPassword: String = "", keep: List<String>? = null): Boolean = onConfined {
+        runAction { removeDevicesWork(deviceIds, lost, newPassword, keep) }
+    }
+
+    /**
+     * Sets the local nickname of another device [deviceId] (blank: use the name it sends). Kept only in this phone's
+     * sealed slots. False when [name] is not a valid device name or the slots cannot be written.
+     */
+    suspend fun setNickname(deviceId: String, name: String): Boolean = onConfined {
+        if (!gate.isOpen) return@onConfined false
+        val ok = withContext(deps.io) { runCatching { deps.slots.setNickname(deviceId, name) }.getOrDefault(false) }
+        if (ok) refreshMembership()
+        ok
+    }
+
+    /** This phone's name as other devices get it (the "Device name" setting, else the model name). */
+    fun ownDeviceName(): String = deps.ownName()
+
+    /** The name used when none is stored (the model name). */
+    fun defaultDeviceName(): String = DeviceNames.effective(null, deps.deviceName)
+
+    /** The stored "Device name", or null when unset. */
+    fun storedDeviceName(): String? = deps.storedOwnName()
+
+    /**
+     * Stores this phone's "Device name" ([raw] trimmed; blank: unset). The next folder run puts a stored name in the
+     * keyring; Wi-Fi sends it from the next session. False when [raw] is not a valid name.
+     */
+    fun setOwnDeviceName(raw: String): Boolean {
+        if (!DeviceNames.acceptable(raw)) return false
+        deps.saveStoredName(DeviceNames.clean(raw))
+        return true
     }
 
     /** Drops the last action's message (the Remove sheet opens without a stale error). */
@@ -781,16 +860,30 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
         _actionError.value = null
     }
 
-    private suspend fun removeDevicesWork(deviceIds: List<String>, newPassword: String, keep: List<String>?): Boolean {
-        val names = _membership.value.names
+    private suspend fun removeDevicesWork(deviceIds: List<String>, lost: Boolean, newPassword: String, keep: List<String>?): Boolean {
         try {
-            val result = withContext(deps.io) { rotateWork(store, deps, deviceIds, newPassword, keep) }
+            val before = withContext(deps.io) { store.load().sync }
+            val folder = before?.hasFolder == true
+            // Wi-Fi peers of this phone as host are named in `lanPeers`, members in the keyring.
+            val names = (before?.lanPeers?.associate { it.deviceId to it.name } ?: emptyMap()) + _membership.value.names +
+                _membership.value.nicknames
+            val rotate = lost && folder
+            // Plain removal takes no password (desktop `remove_device` refuses one as `invalid`).
+            if (!rotate && newPassword.isNotEmpty()) throw SyncActionException("invalid")
+            val result = withContext(deps.io) {
+                if (rotate) rotateWork(store, deps, deviceIds, newPassword, keep) else dropWork(store, deps, deviceIds)
+            }
             _phase.value = Phase.IDLE
             apply(result)
             publish(result)
+            // A removed device's nickname goes with it (design 2026-11-27 B).
+            withContext(deps.io) { runCatching { deps.slots.dropNicknames(deviceIds) } }
+            if (_membership.value.nicknames.keys.any { it in deviceIds }) refreshMembership()
+            // The Wi-Fi host (if on) stops accepting the removed devices; the member lists refresh.
+            hostServed()
             val shown = deviceIds.map { words.deviceLabel(it, names) }
             _actionInfo.value = if (shown.size == 1) {
-                t.s(R.string.sync_device_removed_from_sync, shown[0])
+                t.s(if (rotate) R.string.sync_device_removed_from_sync else R.string.sync_removed_everywhere, shown[0])
             } else {
                 t.s(R.string.sync_removed_list, shown.joinToString(", "))
             }
@@ -1028,6 +1121,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
     private suspend fun fail(error: Exception) {
         _phase.value = Phase.IDLE
         _actionError.value = text(error)
+        actionErrorGrace = if (syncAfterAction) 1 else 0
         refreshMembership()
         runPendingSync()
     }
@@ -1193,6 +1287,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
         private suspend fun personalRun(store: ItemStore, deps: SyncDependencies, state: SyncGroupState, memory: WitnessMemory?): SyncRunResult {
             val issues = ArrayList<SyncIssue>()
             var conflicts = 0
+            var merged = 0
             val installId = try {
                 deps.slots.installId()
             } catch (e: Exception) {
@@ -1200,10 +1295,10 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 return SyncRunResult(issues, ran = true)
             }
             if (state.hasFolder) {
-                if (!stillOpen(store)) return SyncRunResult(issues, conflicts, ran = true)
+                if (!stillOpen(store)) return SyncRunResult(issues, conflicts, ran = true, merged = merged)
                 // Blocking (SAF, cloud providers): already on the I/O dispatcher.
                 val report = folderRun(store, deps, installId, state, memory)
-                issues.addAll(report.issues); conflicts += report.conflicts
+                issues.addAll(report.issues); conflicts += report.conflicts; merged += report.merged
                 // Rule 2: a verified removal notice for this id: its identity is never kept for a rejoin.
                 if (report.issues.any { it.kind == SyncWording.REMOVAL_NOTICE_KIND }) dropKeptIdentity(deps, state.deviceId)
             }
@@ -1214,15 +1309,16 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 issues.add(SyncIssue("identity-mismatch", detail(e)))
                 null
             }
-            if (peer != null) {
-                if (!stillOpen(store)) return SyncRunResult(issues, conflicts, ran = true)
+            // Removal v2: another device removed this one in the folder; the Wi-Fi sync would only say so again.
+            if (peer != null && issues.none { it.kind == SyncWording.REMOVED_BY_DEVICE_KIND }) {
+                if (!stillOpen(store)) return SyncRunResult(issues, conflicts, ran = true, merged = merged)
                 val report = lanRun(store, deps, installId, peer, memory)
-                issues.addAll(report.issues); conflicts += report.conflicts
+                issues.addAll(report.issues); conflicts += report.conflicts; merged += report.merged
             }
             // Peer generations the LAN save throttle held back are saved at the end of every run (desktop service
             // `flush_witness`), so a lock loses no checked value.
             if (memory != null && stillOpen(store)) flushWitness(store, memory, peer?.deviceId, deps.clock.now)
-            return SyncRunResult(issues, conflicts, ran = true)
+            return SyncRunResult(issues, conflicts, ran = true, merged = merged)
         }
 
         /** Desktop `lan_sync.flush_witness`: commit every in-memory peer generation above the stored one. */
@@ -1261,8 +1357,13 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             } catch (e: Exception) {
                 return RunReport(issues = listOf(SyncIssue("local-data", detail(e))))
             }
+            // Opening it fails only when the folder or its permission is gone: "folder-missing" (choose it again).
+            val folder = try {
+                deps.folders.open(raw.toString(Charsets.UTF_8))
+            } catch (e: Exception) {
+                return RunReport(issues = listOf(SyncIssue("folder-missing", detail(e))))
+            }
             return try {
-                val folder = deps.folders.open(raw.toString(Charsets.UTF_8))
                 val start = state ?: try {
                     store.load().sync
                 } catch (e: Exception) {
@@ -1270,13 +1371,22 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 }
                 val uri = raw.toString(Charsets.UTF_8)
                 CommitOrigin.with("sync") {
-                    FolderSync(
+                    val fs = FolderSync(
                         folder, installId, deps.licenseKeys, pairedKeys(deps, start), attachments = deps.attachments,
-                        removalWatch = deps.removalWatch?.store(uri), collections = true, collectionShares = shares,
-                    ).runOnce(store, deps.random, deps.clock, memory)
+                        removalWatch = deps.removalWatch?.store(uri), capabilityPins = deps.capabilityPins, collections = true, collectionShares = shares, icons = true,
+                        pairedPeer = trustedPeerOrNull(deps, start), // a trusted signer here as over Wi-Fi (review M1)
+                    )
+                    // A name the user chose in Settings reaches the keyring before the run (Swift `renameSelf`); the
+                    // default name never rewrites an existing entry.
+                    deps.storedOwnName()?.let { fs.renameSelf(store, it, deps.random) }
+                    fs.runOnce(store, deps.random, deps.clock, memory)
                 }
             } catch (e: Exception) {
-                RunReport(issues = listOf(SyncIssue("folder-missing", detail(e))))
+                // During the run: a file or permission that went away is still "folder-missing"; any other failure
+                // (a read or write error, a damaged file) is reported as one, not as a folder to choose again.
+                val gone = e is SecurityException || e is java.io.FileNotFoundException ||
+                    (e is FolderAccessException && e.kind == FolderAccessException.Kind.NOT_FOUND)
+                RunReport(issues = listOf(SyncIssue(if (gone) "folder-missing" else "folder-unreadable", detail(e))))
             }
         }
 
@@ -1291,6 +1401,29 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             peer: PinnedPeer,
             memory: WitnessMemory? = null,
         ): RunReport {
+            // One exchange at a time per pair of devices ([LanExchanges]): skipped while this device serves the peer.
+            val own = try {
+                store.load().sync?.deviceId
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: return lanRunOnce(store, deps, installId, peer, memory)
+            if (!LanExchanges.shared.begin(own, peer.deviceId)) return RunReport()
+            try {
+                return lanRunOnce(store, deps, installId, peer, memory)
+            } finally {
+                LanExchanges.shared.end(own, peer.deviceId)
+            }
+        }
+
+        private suspend fun lanRunOnce(
+            store: ItemStore,
+            deps: SyncDependencies,
+            installId: String,
+            peer: PinnedPeer,
+            memory: WitnessMemory?,
+        ): RunReport {
             fun fail(kind: String, detail: String = "") = RunReport(issues = listOf(SyncIssue(kind, detail)))
             val now = deps.clock.now
             val loaded = try {
@@ -1303,6 +1436,8 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             val state = loaded.sync ?: return fail("not-joined")
             if (state.installId != installId) return fail("rejoin-required", "install-mismatch")
             if (peer.groupId != state.groupId || peer.deviceId == state.deviceId) return fail("peer-mismatch", peer.deviceId)
+            // Removal v2 (desktop `_sync_with`): nothing is sent when a kept record removed this device or the peer.
+            LanRemoval.precheck(state, peer.deviceId)?.let { return RunReport(issues = listOf(it)) }
             // Only the paired peer, only at a private LAN address.
             val endpoint = peer.endpoint ?: return fail("no-endpoint", peer.deviceId)
             if (!LanAddress.isLan(endpoint.host)) return fail("unreachable", "${endpoint.host} is not a private LAN address")
@@ -1315,13 +1450,15 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             // from the state read before the exchange); this vault's share records apply on every run (read-only share
             // items are never changed by another of this person's devices).
             val collections = peer.deviceId in state.collectionPeers
+            // Custom item icons (contract 2026-11-30, I4): icon states only with a peer that listed `icons`.
+            val icons = peer.deviceId in state.iconPeers
             val shares = ShareGroups.collectionShares(loaded)
             // Desktop `_local_view` (mobile sync review H-1): the vector bumps and tombstones this view publishes are saved
             // before anything is sent. The peer may keep the states even when this run fails afterwards, so a vector it
             // holds must never be handed out again for other content (a later delete would come back, or an edit would
             // turn into a conflict copy). A commit that loses to a local save ends the run with `busy`.
             val snapshot = try {
-                saveLocalView(store, loaded, state.deviceId, now, collections, shares)
+                saveLocalView(store, loaded, state.deviceId, now, collections, shares, icons)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1329,7 +1466,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             } ?: return fail("busy", "items changed while syncing")
             try {
                 groupKey = GroupKey(state.groupId, state.epoch, state.key)
-                local = lanLocalView(snapshot, state, peer.deviceId, documents, now, collections, shares)
+                local = lanLocalView(snapshot, state, peer.deviceId, documents, now, collections, shares, icons)
             } catch (e: Exception) {
                 return fail("local-data", detail(e))
             }
@@ -1344,25 +1481,35 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 )
             }
             var moved: LanEndpoint? = null
+            // Removal v2: the `features` and `removals` exchanges run before the view; what that merge reported
+            // ([LanRemovalSession.preIssues]) is shown with whatever ends this run.
+            val removal = LanRemovalSession(store, peer)
+            fun failPre(kind: String, detail: String = "") = RunReport(issues = removal.preIssues + SyncIssue(kind, detail))
             val exchange: LanExchange = try {
                 runInterruptible {
                     // A peer not known to read collection states is asked once per exchange, after the views and before
                     // the witness (desktop `_exchange_features`).
-                    deps.lan.exchangeWitnessing(peer, state.identity, groupKey, local, state.ownCounter, publish, askFeatures = !collections) {
+                    deps.lan.exchangeWitnessing(
+                        peer, state.identity, groupKey, local, state.ownCounter, publish, askFeatures = !collections,
+                        removal = removal,
+                    ) {
                         moved = it
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LanSyncException) {
+                // The peer's own exchange with this phone is in flight ([LanExchanges]): the next run goes ahead.
+                if (e.reason == "peer-refused" && e.detail == LanExchanges.BUSY_REASON) return RunReport(issues = removal.preIssues)
                 if (inline && e.reason == "peer-refused" && e.detail == "bad-view") refusedFormat2(store, snapshot, peer.deviceId, memory, now)
-                return fail(if (e.reason == "bad-message") "bad-reply" else e.reason, e.detail)
+                // `key-mismatch`: a view of this epoch under another key (the peer kept a key this phone replaced).
+                return failPre(if (e.reason == "bad-message") "bad-reply" else e.reason, e.detail)
             } catch (e: LanPeerNotAnswering) {
                 // Closed right after the hello: the host no longer accepts this phone (removed there, or it left or
                 // reset sync); it says nothing on purpose, so this is the only sign (live check 2026-11-18).
-                return fail(if (e.closedByPeer) NOT_ACCEPTED else "unreachable", detail(e))
+                return failPre(if (e.closedByPeer) NOT_ACCEPTED else "unreachable", detail(e))
             } catch (e: Exception) {
-                return fail("unreachable", detail(e))
+                return failPre("unreachable", detail(e))
             }
             // The host answered at a new address with its pinned keys: dial it there next time (only while the same
             // peer is still paired; a Leave or a new pairing during the run wins).
@@ -1378,9 +1525,26 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 } catch (_: Exception) {
                 }
             }
+            // Removal v2: the exchange ended before the view (the `removals` merge removed this phone or the peer) or at the
+            // key handover (this phone took the peer's newer key, or gave it its own); nothing to merge. The next run
+            // syncs with the new key. The report already starts with the pre-view issues.
+            exchange.ended?.let { ended ->
+                PeerSeenAt.note(state.groupId, peer.deviceId, now)
+                return ended
+            }
+            // The exchange may have committed (seen epoch, `rekeyPeers`, removal records): merge onto the latest snapshot
+            // when the items did not change meanwhile, so the merge commit below is not refused as stale.
+            val latest = try {
+                store.load().takeIf { it.records == snapshot.records && it.meta == snapshot.meta && it.sync != null }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: snapshot
+            val base0 = latest.sync ?: state
             val peerStates = exchange.states
             // The phone always initiates, so it fetches the files the peer's documents name (or probes once).
-            var attachmentPeers = state.attachmentPeers
+            var attachmentPeers = base0.attachmentPeers
             val fileIssues = ArrayList<SyncIssue>()
             if (vault != null) {
                 val reached = moved?.let { peer.copy(endpoint = it) } ?: peer
@@ -1403,7 +1567,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 }
             }
             // Emergency access (sub-plan 08): ask a peer not yet known to read the plan once (desktop `_probe_heir`).
-            var heirPeers = state.heirPeers
+            var heirPeers = base0.heirPeers
             if (peer.deviceId !in heirPeers) {
                 val reached = moved?.let { peer.copy(endpoint = it) } ?: peer
                 val answer = try {
@@ -1414,37 +1578,42 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                     null
                 }
                 // Pruned on each add (review M3): devices that left the group are dropped, so the cap never keeps a new one out.
-                if (answer == true) heirPeers = (heirPeers.filter { it in state.members } + peer.deviceId).sorted()
+                if (answer == true) heirPeers = (heirPeers.filter { it in base0.members } + peer.deviceId).sorted()
             }
             val present: ((AttachmentRef) -> Boolean)? = vault?.let { v -> { ref: AttachmentRef -> v.has(ref) } }
             var report = SyncRunner.run(
-                snapshot, listOf(PeerView(peer.deviceId, peerStates)), state.deviceId, now, deps.licenseKeys, documents = present,
-                collections = collections, shares = shares,
+                latest, listOf(PeerView(peer.deviceId, peerStates)), state.deviceId, now, deps.licenseKeys, documents = present,
+                collections = collections, shares = shares, icons = icons,
             )
-            report = report.copy(issues = fileIssues + report.issues)
+            // The host merged this phone's view before answering: what it combined is counted here, as on the host.
+            val hostMerged = HostMerges.infer(state.deviceId, loaded.meta, local, peerStates)
+            report = report.copy(
+                issues = removal.preIssues + fileIssues + report.issues,
+                conflicts = report.conflicts + hostMerged.conflicts, merged = report.merged + hostMerged.merged,
+            )
             if (inline) memory?.clearRefusals(peer.deviceId) // a format-2 exchange went through
             val witnessIssues = ArrayList<SyncIssue>()
             exchange.issue?.let { witnessIssues.add(it) }
             var witnessState: SyncGroupState? = null
             val obs = exchange.observation
             if (obs != null && ownGeneration != null) {
-                val (found, changed) = Witness.applyLan(state, ownGeneration, listOf(obs), memory, lanIds, now)
+                val (found, changed) = Witness.applyLan(base0, ownGeneration, listOf(obs), memory, lanIds, now)
                 witnessIssues.addAll(found)
                 witnessState = changed
             }
             report = report.copy(issues = report.issues + witnessIssues)
-            val records = report.records ?: snapshot.records
-            val meta = report.meta ?: snapshot.meta
-            val peersChanged = attachmentPeers != state.attachmentPeers || heirPeers != state.heirPeers
-            if (records != snapshot.records || meta != snapshot.meta || witnessState != null || peersChanged) {
+            val records = report.records ?: latest.records
+            val meta = report.meta ?: latest.meta
+            val peersChanged = attachmentPeers != base0.attachmentPeers || heirPeers != base0.heirPeers
+            if (records != latest.records || meta != latest.meta || witnessState != null || peersChanged || report.siblings != StoreChange.Siblings.Keep) {
                 // Workstream 6: the peer's changes were accepted now (local only; no extra commit when nothing changed).
-                val merged = records != snapshot.records || meta != snapshot.meta
-                val base = (witnessState ?: snapshot.sync)?.let {
+                val merged = records != latest.records || meta != latest.meta
+                val base = (witnessState ?: latest.sync)?.let {
                     if (peersChanged) it.copy(attachmentPeers = attachmentPeers, heirPeers = heirPeers) else it
                 }
                 val synced = if (merged) base?.syncedWith(listOf(peer.deviceId), now) else base
                 try {
-                    CommitOrigin.with("sync") { store.commit(StoreChange(snapshot.revision, records, meta, synced)) }
+                    CommitOrigin.with("sync") { store.commit(StoreChange(latest.revision, records, meta, synced, bases = report.bases, siblings = report.siblings)) }
                     if (witnessState != null) memory?.markSaved(witnessState.peerGenerations.keys, now)
                 } catch (e: Exception) {
                     report = report.copy(issues = report.issues + SyncIssue("busy", detail(e)))
@@ -1454,6 +1623,32 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             // (asked again next time).
             val reads = exchange.collections
             if (!collections && reads != null && stillOpen(store)) LanFeatures.setPeer(peer.deviceId, reads, store)
+            // Icon peers likewise, whenever a `features` answer came (re-asked once per process, LanRemoval.featuresDue).
+            val readsIcons = exchange.icons
+            if (readsIcons != null && readsIcons != icons && stillOpen(store)) LanFeatures.setIconPeer(peer.deviceId, readsIcons, store)
+            // Device names (LAN_SYNC_V3.md section 5): every exchange, so a host paired before names were sent, or renamed
+            // since, shows its current name. A listed peer keeps it in `lanPeers`; the paired host in its slot.
+            if (stillOpen(store)) {
+                val reached = moved?.let { peer.copy(endpoint = it) } ?: peer
+                val theirs = try {
+                    runInterruptible { deps.lan.exchangeName(deps.ownName(), reached, state.identity, groupKey) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (theirs != null) {
+                    if (LanPeers.entry(state, peer.deviceId) != null) {
+                        LanPeers.setName(peer.deviceId, theirs, store)
+                    } else {
+                        try {
+                            deps.slots.setPairedPeerName(peer.deviceId, theirs)
+                        } catch (e: Exception) {
+                            // best effort: asked again on the next exchange
+                        }
+                    }
+                }
+            }
             PeerSeenAt.note(state.groupId, peer.deviceId, now)
             return report.copy(wrote = true)
         }
@@ -1507,9 +1702,9 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             try {
                 // A phone never listens: it announces no endpoint and always initiates. The name is the generic one it also
                 // gives itself in the keyring; the inviting device shows it on its Accept prompt.
-                request = Enrollment.buildRequest(offer, identity, deps.deviceName, null, deps.random, deps.clock)
+                request = Enrollment.buildRequest(offer, identity, deps.ownName(), null, deps.random, deps.clock)
                 // A version-2 offer: the code needs the inviter's reveal, which comes only after the request.
-                code = if (sealed) null else Enrollment.verificationCode(offer, identity, null, deps.deviceName)
+                code = if (sealed) null else Enrollment.verificationCode(offer, identity, null, deps.ownName())
             } catch (e: PairingException) {
                 throw SyncActionException(if (e.kind == PairingException.Kind.EXPIRED) "offer-used-or-expired" else "bad-offer")
             } catch (e: Exception) {
@@ -1526,7 +1721,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 try {
                     if (!sealed || reveal != null) throw PairingException(PairingException.Kind.MALFORMED, "Unexpected enrollment reveal")
                     val opened = Enrollment.openReveal(offer, frame)
-                    val shown = Enrollment.verificationCode(offer, identity, null, deps.deviceName, opened)
+                    val shown = Enrollment.verificationCode(offer, identity, null, deps.ownName(), opened)
                     reveal = opened
                     onCode(shown)
                 } catch (e: Exception) {
@@ -1546,7 +1741,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 throw EnrollConnectException(if (cancelled) LanFailure.CANCELLED else kind, offer.endpoint, offSubnet)
             }
             val groupKey = try {
-                Enrollment.openReply(offer, identity, reply, deps.deviceName, null, reveal)
+                Enrollment.openReply(offer, identity, reply, deps.ownName(), null, reveal)
             } catch (e: PairingException) {
                 if (kept != null && e.kind == PairingException.Kind.REFUSED && e.detail == "refused") {
                     // Rule 5: the plain refusal to a pairing under the kept id (a host on a released build refuses every
@@ -1618,8 +1813,9 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             val snapshot: StoreSnapshot = store.load()
             val state = snapshot.sync
             val fs = FolderSync(
-                folder, installId, deps.licenseKeys, pairedKeys(deps, state), removalWatch = deps.removalWatch?.store(uri),
-                collections = true, collectionShares = ShareRuns.collectionShares(store),
+                folder, installId, deps.licenseKeys, pairedKeys(deps, state), removalWatch = deps.removalWatch?.store(uri), capabilityPins = deps.capabilityPins,
+                collections = true, collectionShares = ShareRuns.collectionShares(store), icons = true,
+                pairedPeer = trustedPeerOrNull(deps, state),
             )
             val uriBytes = uri.toByteArray(Charsets.UTF_8)
             val report = if (state != null && state.hasFolder && state.installId == installId) {
@@ -1648,7 +1844,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             } else if (state != null && !state.hasFolder && state.installId == installId) {
                 // Already in the group over Wi-Fi: an empty folder gets the copy that fits ("Create one" is not offered here).
                 try {
-                    fs.attach(store, password, deps.deviceName, deps.random, deps.clock)
+                    fs.attach(store, password, deps.ownName(), deps.random, deps.clock)
                 } catch (e: FolderSyncException) {
                     throw if (e.reason == "no-group") SyncActionException("no-group-paired") else e
                 }
@@ -1656,7 +1852,7 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 // Rules 3 and 6: a kept identity of this folder's group rejoins under its id when it may; either way it
                 // is used up once this group is joined (a fresh identity is the live one then).
                 val kept = if (state == null) keptIdentityOrNull(deps) else null
-                fs.join(store, password, deps.deviceName, deps.random, deps.clock, kept).also {
+                fs.join(store, password, deps.ownName(), deps.random, deps.clock, kept).also {
                     if (kept != null && joinedGroupOrNull(store) == kept.groupId) dropKeptIdentity(deps, kept.deviceId)
                 }
             }
@@ -1694,13 +1890,13 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             }
             val installId = deps.slots.installId()
             val fs = FolderSync(
-                folder, installId, deps.licenseKeys, emptyMap(), removalWatch = deps.removalWatch?.store(uri),
-                collections = true, collectionShares = ShareRuns.collectionShares(store),
+                folder, installId, deps.licenseKeys, emptyMap(), removalWatch = deps.removalWatch?.store(uri), capabilityPins = deps.capabilityPins,
+                collections = true, collectionShares = ShareRuns.collectionShares(store), icons = true,
             )
             val report = if (add) {
-                fs.addFolderToGroup(store, password, deps.deviceName, freshKey, deps.random, deps.clock, deps.strongSyncPassword)
+                fs.addFolderToGroup(store, password, deps.ownName(), freshKey, deps.random, deps.clock, deps.strongSyncPassword)
             } else {
-                fs.create(store, password, deps.deviceName, deps.random, deps.clock, deps.strongSyncPassword)
+                fs.create(store, password, deps.ownName(), deps.random, deps.clock, deps.strongSyncPassword)
             }
             deps.slots.write(Slot.FOLDER_URI, uri.toByteArray(Charsets.UTF_8))
             return SyncRunResult(report.issues, report.conflicts, ran = true, publish = stillOpen(store))
@@ -1720,7 +1916,8 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
             if (!state.hasFolder) throw SyncActionException("folder-missing")
             val fs = FolderSync(
                 folder, installId, deps.licenseKeys, pairedKeys(deps, state), attachments = deps.attachments,
-                removalWatch = deps.removalWatch?.store(uri), collections = true, collectionShares = ShareRuns.collectionShares(store),
+                removalWatch = deps.removalWatch?.store(uri), capabilityPins = deps.capabilityPins, collections = true, collectionShares = ShareRuns.collectionShares(store), icons = true,
+                pairedPeer = trustedPeerOrNull(deps, state),
             )
             val report = try {
                 fs.rotate(store, newPassword, deviceIds, keep, deps.random, deps.clock, deps.strongSyncPassword)
@@ -1728,6 +1925,46 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
                 forgetDroppedPeer(store, deps)
             }
             return SyncRunResult(report.issues, report.conflicts, ran = true, publish = stillOpen(store))
+        }
+
+        /**
+         * Plain removal (desktop `drop_folder_members` + `drop_lan_peers`): a cloud-folder group gets signed drop records
+         * and the keyring without [deviceIds] at the same epoch (no new password, no notice); every Wi-Fi peer among them
+         * (listed, or now named by a record) is revoked. Errors are [FolderSyncException] / [LanSyncException].
+         */
+        suspend fun dropWork(store: ItemStore, deps: SyncDependencies, deviceIds: List<String>): SyncRunResult {
+            val installId = deps.slots.installId()
+            val state = store.load().sync ?: throw SyncActionException("not-joined")
+            if (state.deviceId in deviceIds) throw SyncActionException("cannot-remove-self")
+            var issues: List<SyncIssue> = emptyList()
+            var conflicts = 0
+            if (state.hasFolder) {
+                val raw = deps.slots.read(Slot.FOLDER_URI) ?: throw SyncActionException("folder-missing")
+                val uri = raw.toString(Charsets.UTF_8)
+                val folder: FolderAccess = try {
+                    deps.folders.open(uri)
+                } catch (e: Exception) {
+                    throw SyncActionException("folder-missing")
+                }
+                val fs = FolderSync(
+                    folder, installId, deps.licenseKeys, pairedKeys(deps, state), attachments = deps.attachments,
+                    removalWatch = deps.removalWatch?.store(uri), capabilityPins = deps.capabilityPins, collections = true, collectionShares = ShareRuns.collectionShares(store), icons = true,
+                    pairedPeer = trustedPeerOrNull(deps, state),
+                )
+                val report = try {
+                    fs.dropMembers(store, deviceIds, deps.random, deps.clock)
+                } finally {
+                    forgetDroppedPeer(store, deps)
+                }
+                issues = report.issues; conflicts = report.conflicts
+            }
+            // Wi-Fi peers: those listed, or named by a record now (the folder drop wrote them); nothing to do otherwise.
+            val now = store.load().sync ?: throw SyncActionException("not-joined")
+            val gone = app.localgatekeys.core.sync.RemovalRecords.removedDeviceIds(now)
+            val wifi = deviceIds.filter { id -> id in gone || now.lanPeers.any { it.deviceId == id } }
+            if (!state.hasFolder && wifi.size != deviceIds.size) throw LanSyncException("not-member")
+            if (wifi.isNotEmpty()) LanPeers.dropLanPeers(store, wifi, installId, deps.clock)
+            return SyncRunResult(issues, conflicts, ran = true, publish = stillOpen(store))
         }
 
         /** The paired Wi-Fi peer is forgotten once it is no longer a member (removed, or dropped unconfirmed). */
@@ -1747,17 +1984,26 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
          * Leave (history false) or reset (true); items always stay. True when there was something to clear. Leave keeps
          * this device's identity first ([keepIdentity], rule 1); Reset drops any kept one (rule 2).
          */
-        fun clear(store: ItemStore, deps: SyncDependencies, history: Boolean): Boolean {
+        fun clear(store: ItemStore, deps: SyncDependencies, history: Boolean, keepUri: String? = null): Boolean {
             val snap = store.load()
             if (history) deps.slots.delete(Slot.KEPT_IDENTITY) else snap.sync?.let { keepIdentity(it, deps) }
             val had = snap.sync != null || (history && snap.meta.isNotEmpty())
-            if (had) store.commit(StoreChange(snap.revision, snap.records, if (history) emptyMap() else snap.meta, null))
+            // Reset also drops the sync base store (field merge): its vectors belong to the forgotten history.
+            if (had) {
+                store.commit(
+                    StoreChange(
+                        snap.revision, snap.records, if (history) emptyMap() else snap.meta, null,
+                        bases = if (history) StoreChange.Bases.Replace(null) else StoreChange.Bases.Keep,
+                        siblings = if (history) StoreChange.Siblings.Replace(null) else StoreChange.Siblings.Keep,
+                    ),
+                )
+            }
             // Left sync: a removal notice written later must never erase this vault.
             deps.removalWatch?.delete()
             deps.slots.delete(Slot.PAIRED_PEER)
             deps.slots.delete(Slot.FOLDER_URI)
             // The folder is no longer used: the app gives up its permission to it (the shared collections' stay).
-            keepFolders(deps, store, null)
+            keepFolders(deps, store, keepUri)
             // Peer counters are per pinned peer and that pairing is gone, so they are dropped. The hello counter is this
             // device's own monotonic counter: it is kept, because resetting it would let a re-paired peer (or a recorded
             // old session) see a counter it already accepted (replay window).
@@ -1862,57 +2108,3 @@ class SyncCoordinator(store: ItemStore, val deps: SyncDependencies, scope: Corou
         else -> words.stepFailedText
     }
 }
-
-/**
- * Saves the meta [SyncMeta.localView] builds for [snapshot] (each local edit's vector bump and each delete's tombstone;
- * records and group state unchanged) under the snapshot's revision, before the view is sent anywhere (desktop
- * `_local_view`; mobile sync review H-1). Returns the snapshot to send and merge from: [snapshot] itself when the view
- * changes no meta, else the reloaded store. Null when a local save got in between (the commit lost the base-revision
- * race, or the store changed again before the reload): the run stops with `busy` and nothing is sent. A view that
- * cannot be built throws (`local-data`).
- */
-internal fun saveLocalView(
-    store: ItemStore,
-    snapshot: StoreSnapshot,
-    device: String,
-    now: Long,
-    collections: Boolean = false,
-    shares: CollectionShares = CollectionShares.NONE,
-): StoreSnapshot? {
-    val view = SyncMeta.localView(snapshot.records, snapshot.meta, device, now, collections, shares)
-    if (view.meta == snapshot.meta) return snapshot
-    try {
-        store.commit(StoreChange(snapshot.revision, snapshot.records, view.meta, snapshot.sync))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        return null
-    }
-    val saved = store.load()
-    // Another save landed between the commit and the reload: its own bumps are not saved yet, so this run stops.
-    if (saved.records != snapshot.records || saved.meta != view.meta || saved.sync != snapshot.sync) return null
-    return saved
-}
-
-/**
- * What one Wi-Fi run offers [peerId]: this store's local view, documents only when [documents], and the emergency
- * access plan only to a peer that answered `heir-hello` (desktop `heir_peers`); collection states only with
- * [collections] (sub-plan 07), [shares] naming the links this device speaks for.
- */
-internal fun lanLocalView(
-    snapshot: StoreSnapshot,
-    state: SyncGroupState,
-    peerId: String,
-    documents: Boolean,
-    now: Long,
-    collections: Boolean = false,
-    shares: CollectionShares = CollectionShares.NONE,
-): List<ItemState> =
-    Heir.publishable(
-        Documents.publishable(
-            SyncMeta.localView(snapshot.records, snapshot.meta, state.deviceId, now, collections, shares).states.values
-                .sortedWith { a, b -> Scalars.compare(a.itemId, b.itemId) },
-            documents,
-        ),
-        peerId in state.heirPeers,
-    )

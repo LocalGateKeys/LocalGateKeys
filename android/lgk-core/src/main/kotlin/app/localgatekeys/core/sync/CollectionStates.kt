@@ -40,9 +40,14 @@ object CollectionStates {
     /** Whether [id] names a collection state (no entry or item may use these prefixes). */
     fun isStateId(id: String): Boolean = id.startsWith(CATALOG_PREFIX) || id.startsWith(MEMBERSHIP_PREFIX) || id.startsWith(LINK_PREFIX)
 
-    /** A collection state as stored: a reserved id (`col:`/`cm:`/`csl:`), or a wrapper of namespace `collection`. */
+    /**
+     * A stored state that is not an item: a collection state (a reserved id `col:`/`cm:`/`csl:`, or a wrapper of
+     * namespace `collection`) or a custom icon state ([IconStates.isReserved]). Lists, counts, AutoFill, the watch,
+     * exports, backups and the plain record path of the local view all leave these out.
+     */
     fun isReserved(id: String, wrapper: JsonValue?): Boolean =
-        isStateId(id) || (wrapper as? JsonValue.Obj)?.fields?.get("ns") == JsonValue.Str(NAMESPACE)
+        isStateId(id) || (wrapper as? JsonValue.Obj)?.fields?.get("ns") == JsonValue.Str(NAMESPACE) ||
+            IconStates.isReserved(id, wrapper)
 
     private fun s(v: String) = JsonValue.Str(v)
 

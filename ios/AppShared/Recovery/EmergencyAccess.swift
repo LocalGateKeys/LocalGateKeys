@@ -2,7 +2,8 @@ import Foundation
 import LGKCore
 
 /// This device's own emergency access data, never synced (Android keeps it in the vault's sealed slots): the shard
-/// packages given to this person, their requester keys and the heir folder's bookmark. One file, `heir-local.bin`,
+/// packages given to this person, their requester keys, the heir folder's bookmark and, as one of the owner's devices,
+/// its first sight of each request (`heir_seen`). One file, `heir-local.bin`,
 /// next to the vault's generations, sealed with AES-GCM under a key derived from the vault's local key, so the duress
 /// password's vault (its own folder and key) has its own and never sees the real one's.
 public final class HeirLocalState: @unchecked Sendable {
@@ -114,9 +115,25 @@ public final class EmergencyAccess: @unchecked Sendable {
         return plan
     }
 
-    /// The open requests (a refused one whose deny went missing gets it written again).
+    /// This device's first sight of each request of the owner's plan (`Heir.seenRecord`), in the sealed local state.
+    static let seenKey = "heir_seen"
+
+    /// The open requests (a refused one whose deny went missing gets it written again). This device's first sight of
+    /// each request is kept in its sealed local state and its seen file written again if missing, so the waiting period
+    /// counts from it.
     public func pending() throws -> HeirPending {
-        try HeirFlow.pending(plan: try requirePlan(), folder: try folder(), now: now(), random: random)
+        let plan = try requirePlan()
+        let result = try HeirFlow.pending(plan: plan, folder: try folder(), now: now(), random: random,
+                                          seen: Heir.parseSeen(local.read()[Self.seenKey], planID: plan.planID))
+        // Kept only while the plan is still this one (not replaced by sync meanwhile). A failed save is ignored: the
+        // seen files in the folder keep the times and the next look saves them.
+        if result.seenChanged, (try? self.plan())?.planID == plan.planID {
+            try? local.update { state in
+                let stored = Heir.parseSeen(state[Self.seenKey], planID: plan.planID)
+                state[Self.seenKey] = Heir.seenRecord(planID: plan.planID, seen: Heir.mergeSeen(stored: stored, incoming: result.seen))
+            }
+        }
+        return result
     }
 
     /// Refuses a request, in the desktop's order (`add_denied` first): the refusal is kept in the plan (it syncs to the

@@ -13,7 +13,13 @@ from localvault.web.ui_port import WebUiPort
 
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
 PUBLIC = {
-    "app_info", "vault_state", "profiles_list", "profiles_select", "vault_unlock", "vault_create",
+    "app_info", "vault_state", "profiles_list", "profiles_select", "vault_unlock", "vault_create", "master_password_strength", "backup_attention",
+    "totp_lock_status", "totp_lock_enable", "totp_lock_disable", "totp_lock_change", "totp_lock_unlock",
+    "totp_lock_lock", "totp_lock_set_unlock_seconds", "totp_lock_forget", "totp_lock_recover",
+    "totp_lock_copy_recovery",
+    "totp_lock_new_recovery_code", "totp_share_lock_status", "totp_share_lock_enable", "totp_share_lock_disable",
+    "totp_share_lock_change", "totp_share_lock_recover", "totp_share_lock_new_recovery_code",
+    "totp_share_lock_unlock", "totp_share_lock_lock",
     "vault_lock", "vault_dismiss_erased", "modal_answer", "window_minimize", "window_toggle_maximize", "window_close",
     "system_open_url", "i18n_bundle",
     "security_center", "network_activity", "security_set", "health_report", "health_scan", "health_cancel", "master_info",
@@ -29,11 +35,13 @@ PUBLIC = {
     "security_key_status", "security_key_enable", "security_key_disable", "vault_unlock_security_key",
     "sync_view", "sync_refresh", "sync_now", "sync_acknowledge_members", "sync_acknowledge_rollback",
     "sync_dismiss_peer_rollback", "sync_choose_folder", "sync_password_check", "sync_create", "sync_join",
-    "sync_setup_text", "sync_folder_setup", "sync_rotation_text", "sync_change_password", "sync_remove_info",
+    "sync_setup_text", "sync_folder_setup", "sync_rotation_text", "sync_change_password", "sync_rename_device",
+    "sync_set_device_name", "sync_remove_info",
     "sync_remove_device", "sync_lost_device", "sync_orphans", "sync_remove_orphans", "sync_leave", "sync_reset", "sync_qr_show",
     "sync_qr_poll", "sync_qr_copy", "sync_qr_close", "sync_join_qr", "sync_find_again_qr", "sync_wifi_suggest", "sync_wifi_enable",
     "sync_wifi_disable", "sync_firewall_status", "sync_firewall_allow",
-    "import_open", "import_plan", "import_review", "import_decide", "import_decide_all", "import_apply", "import_cancel",
+    "import_open", "import_plan", "import_review", "import_decide", "import_decide_all", "import_conflicts", "import_decide_group",
+    "import_use_newest", "import_conflict_reveal", "import_apply", "import_cancel",
     "import_close", "import_undo", "export_formats", "export_coverage", "export_items", "export_run", "transfer_info", "transfer_choose", "transfer_inspect",
     "transfer_preview", "transfer_commit", "transfer_cancel", "legacy_import", "legacy_fresh",
     "share_start", "share_revoke", "restore_test_status", "restore_test_pick", "restore_test_run", "change_password_open", "health_report_print", "estate_create", "share_save_file", "share_qr", "share_cancel", "share_receive_file", "share_receive_text",
@@ -41,7 +49,9 @@ PUBLIC = {
     "share_preview", "share_save", "share_reject",
     "phone_backup_choose", "phone_backup_preview", "phone_backup_commit", "phone_backup_cancel",
     "reminders_list", "reminders_complete", "reminders_snooze", "activity_list", "activity_verify", "activity_export", "developer_agents_set", "shortcuts_list", "collections_list",
-    "collections_create", "collections_rename", "collections_archive", "catalog_status", "catalog_update",
+    "collections_create", "collections_rename", "collections_archive", "item_collections_get", "item_collections_set", "items_collections_move",
+    "item_icon_get", "item_icon_set",
+    "catalog_status", "catalog_update",
     "collection_share_members", "collection_share_choose_folder", "collection_share_create", "collection_share_join",
     "collection_share_rejoin", "collection_share_approve", "collection_share_remove_member", "collection_share_leave",
     "collection_share_forget_link", "collection_share_upgrade", "onboarding_state", "onboarding_perform", "onboarding_skip", "onboarding_test_connection",
@@ -69,10 +79,12 @@ PUBLIC = {
     "travel_get", "travel_save", "travel_off", "hygiene_scan", "hygiene_merge_preview", "hygiene_merge",
     "hygiene_merge_all", "hygiene_delete", "hygiene_undo", "privacy_proof_get", "privacy_proof_export",
     "autotype_settings_get", "autotype_settings_set", "autotype_run",
-    "nav_get", "items_list", "items_sort_set", "import_card_dismiss", "notes_formatting_get", "notes_formatting_set", "quick_search", "overview_get", "codes_list", "codes_collapsed_set", "status_get",
-    "item_detail", "item_reveal", "item_copy", "item_totp", "item_favorite", "item_trash", "item_open_website",
+    "nav_get", "items_list", "items_sort_set", "import_card_dismiss", "notes_formatting_get", "notes_formatting_set", "quick_search", "overview_get", "overview_collapsed_set", "codes_list", "codes_collapsed_set", "status_get",
+    "item_detail", "item_reveal", "item_copy", "item_totp", "item_favorite", "item_trash", "items_favorite", "items_trash", "item_use_free_place", "item_open_website",
     "login_new", "login_open", "login_update", "login_regenerate", "login_save", "login_close", "login_copy_password",
     "generator_get", "generator_generate", "generator_username", "generator_copy",
+    "generator_history", "generator_history_reveal", "generator_history_copy", "generator_history_delete",
+    "generator_history_clear",
     "palette_query", "palette_run", "palette_copy", "palette_fill", "palette_hide",
     "typed_schema", "typed_detail", "typed_open", "typed_save", "typed_reveal", "typed_wifi_qr", "typed_copy",
     "doc_create", "doc_replace", "doc_info", "doc_preview", "doc_open", "doc_save_copy",
@@ -816,7 +828,13 @@ def test_share_status_merged_is_a_notice_superseded_offers_join_again_removed_sa
     member._sync.status = SyncStatusView(shares=(TransportStatus(gid, True, 1, 1,
                                                                  (SyncIssue("share-removed", other),)),))
     shown = member.collection_share_members(other)
-    assert shown["shared"] is False and "trash" in shown["status"]["text"]
+    assert shown["shared"] is False and "Recently deleted" in shown["status"]["text"]
+    # Removed while another own device may still be in the share: the items stayed (Rule A).
+    member._sync.status = SyncStatusView(shares=(TransportStatus(gid, True, 1, 1,
+                                                                 (SyncIssue("share-removed-kept", other),)),))
+    shown = member.collection_share_members(other)
+    assert shown["shared"] is False and shown["status"]["severity"] == "warning"
+    assert shown["status"]["kind"] == "share-removed-kept" and "stay on this PC" in shown["status"]["text"]
 
 
 def test_view_shows_the_owner_loss_help_and_the_fixed_mode(two):
@@ -905,7 +923,7 @@ def heir_api(api, tmp_path, monkeypatch):
 def test_heir_bridge_owner_and_heir_round_trip(heir_api):
     api, phrase, shared, saved = heir_api
     assert api.heir_plan_list()["plan"] is None
-    made = api.heir_plan_create(2, ["Anna", "Ben", "Χρήστος"], 7, str(shared), "Ilias", phrase)
+    made = api.heir_plan_create(2, ["Anna", "Ben", "Χρήστος"], 7, str(shared), "Owner", phrase)
     assert made["ok"] is True and made["plan"]["n"] == 3 and made["plan"]["holders"][2] == "Χρήστος"
     view = api.heir_plan_list()
     assert view["plan"]["k"] == 2 and view["requests"] == [] and "act together" in view["collusion"]
@@ -927,7 +945,7 @@ def test_heir_bridge_owner_and_heir_round_trip(heir_api):
     assert api.heir_request_create()["ok"] is True
     received = api.heir_receive_view()
     assert received["status"]["state"] == "waiting" and received["status"]["days_left"] == 7
-    assert len(received["shards"]) == 2 and received["plan"]["owner"] == "Ilias"
+    assert len(received["shards"]) == 2 and received["plan"]["owner"] == "Owner"
     (request,) = api.heir_plan_list()["requests"]
     assert request["days_left"] == 7 and not request["granted"]
     early = api.heir_restore("Inherited", "new heir password 1", "new heir password 1")
@@ -1053,10 +1071,24 @@ def test_no_page_view_shows_the_duress_folder(api):
                  "overview_get", "status_get", "connections_view", "developer_status", "licence_view", "sync_view",
                  "heir_plan_list", "nav_get", "factors_status", "hello_status", "face_status",
                  "security_key_status", "backup_factors", "onboarding_state", "vault_state"):
-        method = getattr(api, name, None)
-        if method is not None:
-            shown.append(json.dumps(method(), default=str))
+        shown.append(json.dumps(getattr(api, name)(), default=str))
     text = "\n".join(shown)
     assert duress.DECOY_DIR not in text
     kit = api.recovery_kit_facts()
     assert kit["ok"] is True and kit["vault_path"].endswith("vault.json")
+
+
+def test_sync_remove_device_refuses_a_non_bool_lost_and_lost_device_routes_to_lost(api, monkeypatch):
+    from localvault.secret_text import SecretText
+
+    calls = []
+    # The passwords arrive as SecretText (wiped when the call returns): read them during the call.
+    monkeypatch.setattr(api._sync, "remove_device", lambda *args: calls.append(tuple(
+        a.buffer.decode() if isinstance(a, SecretText) else a for a in args)) or {"message": "done"})
+    for bad in ("pw", 1, None, "true"):
+        result = api.sync_remove_device("folder", "d2", bad, "pw", "pw")
+        assert result["ok"] is False and result["error"]["code"] == "invalid"
+    assert calls == []
+    assert api.sync_lost_device("folder", "d2", "pw", "pw")["ok"] is True
+    assert api.sync_remove_device("wifi", "p1", False)["ok"] is True
+    assert calls == [("folder", "d2", True, "pw", "pw"), ("wifi", "p1", False, "", "")]

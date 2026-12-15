@@ -54,7 +54,7 @@ def test_folder_collections_sync_between_new_members(tmp_path, root) -> None:
     a, b = folder_tests._group(tmp_path, root, n=2)
     for d in (a, b):  # both write their capability files
         d.sync()
-    assert len(_cap_files(root, a)) == 2 and len(_cap_files(root, b)) == 2
+    assert len(_cap_files(root, a)) == 4 and len(_cap_files(root, b)) == 4  # both kinds, each signed
     cid, nid = _tagged_note(a)
     for _ in range(2):
         for d in (a, b):
@@ -76,6 +76,9 @@ def test_folder_older_member_gets_v1_views_until_it_updates(tmp_path, root, monk
     monkeypatch.setattr(ft, "write_collections_capability",
                         lambda sync_dir, gk, device_id, *args, **kw:
                         False if device_id == older else real(sync_dir, gk, device_id, *args, **kw))
+    real_any = ft.write_capability  # an older app writes no second-kind file either
+    monkeypatch.setattr(ft, "write_capability", lambda sync_dir, gk, device_id, *args, **kw: False
+                        if device_id == older and kw.get("v2") else real_any(sync_dir, gk, device_id, *args, **kw))
     for path in _cap_files(root, b):  # written while _group set up the folder
         path.unlink()
     cid, nid = _tagged_note(a)
@@ -90,6 +93,7 @@ def test_folder_older_member_gets_v1_views_until_it_updates(tmp_path, root, monk
             d.sync()
     assert _membership(a, nid) == [cid], "the newer member keeps its collections"
     monkeypatch.setattr(ft, "write_collections_capability", real)  # B updated
+    monkeypatch.setattr(ft, "write_capability", real_any)
     for _ in range(2):
         for d in (b, a):
             d.sync()
@@ -102,7 +106,7 @@ def test_folder_document_capability_does_not_count_for_collections(tmp_path, roo
     for d in (a, b):
         d.sync()
     blobs = root / ft.SYNC_DIR_NAME / asy.BLOBS_DIR_NAME
-    for suffix in (".lgkcol", ".lgkcol.lgksig"):
+    for suffix in (".lgkcol", ".lgkcol.lgksig", ".lgkcol2", ".lgkcol2.lgksig"):
         (blobs / f"{b.device_id}{suffix}").unlink()
     # Someone with folder access copies B's document capability under the collections name.
     (blobs / f"{b.device_id}.lgkcol").write_bytes((blobs / f"{b.device_id}.lgkcap").read_bytes())

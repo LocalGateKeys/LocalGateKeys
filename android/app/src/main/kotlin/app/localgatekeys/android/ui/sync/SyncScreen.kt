@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import android.content.ClipData
+import android.content.ClipboardManager
+import app.localgatekeys.android.sync.SyncPlainWords
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -108,15 +113,17 @@ object SyncScreenText {
     /** The owner check's prompt title before a rollback is acknowledged (the iPhone's localizedReason). */
     @StringRes val ROLLBACK_REASON = R.string.sync_rollback_reason
 
-    fun pairedWith(deviceId: String, t: Txt): String = t.s(R.string.sync_paired_with, SyncWording(t).shortID(deviceId))
+    /** "Paired with <name · Device xxxx>": the nickname, else the name the PC sent, else the short id. */
+    fun pairedWith(deviceId: String, names: Map<String, String?>, t: Txt): String =
+        t.s(R.string.sync_paired_with, SyncWording(t).deviceLabel(deviceId, names))
 }
 
 private enum class Sheet { SCANNER, PASTE, FIND_AGAIN }
 
-private enum class Confirm { LEAVE1, LEAVE2, RESET1, RESET2, ROLLBACK }
+private enum class Confirm { LEAVE, RESET1, RESET2, ROLLBACK }
 
 /** An open removal sheet: "I lost a device" ([lost]) or "Remove a device" with [initial] preselected. */
-private data class RemoveRequest(val lost: Boolean, val initial: String?)
+private data class RemoveRequest(val deviceId: String)
 
 /**
  * The Sync tab (from `ios/App/Sync/SyncScreen.swift`): status (spinner, status line, conflict copies, Cancel while a QR
@@ -137,6 +144,7 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
     val issues by sync.issues.collectAsStateWithLifecycle()
     val lastSyncedAt by sync.lastSyncedAt.collectAsStateWithLifecycle()
     val conflicts by sync.conflictCopies.collectAsStateWithLifecycle()
+    val mergedChanges by sync.mergedChanges.collectAsStateWithLifecycle()
     val actionError by sync.actionError.collectAsStateWithLifecycle()
     val actionInfo by sync.actionInfo.collectAsStateWithLifecycle()
     val connecting by sync.connecting.collectAsStateWithLifecycle()
@@ -145,6 +153,7 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
     var refreshing by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
+    var advancedOpen by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var removeRequest by remember { mutableStateOf<RemoveRequest?>(null) }
     var needsPro by remember { mutableStateOf<Int?>(null) }
@@ -152,12 +161,17 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
     var confirmDevices by remember { mutableStateOf(false) }
     var confirmedText by remember { mutableStateOf<String?>(null) }
     var hostSheet by remember { mutableStateOf(false) }
+    /** The device whose local nickname is being edited (design 2026-11-27 B). */
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var ownNameOpen by remember { mutableStateOf(false) }
+    var ownName by remember { mutableStateOf(sync.ownDeviceName()) }
     val host = sync.host
     val pro = LocalProModel.current
     val proState = pro?.state?.collectAsStateWithLifecycle()
     val isPro = proState?.value?.isPro == true
     val words = remember(txt) { SyncWording(txt) }
     val folderFlow = remember(sync) { FolderJoinFlow(sync, txt) }
+    DisposableEffect(folderFlow) { onDispose { folderFlow.abandon() } }
     val folderForm by folderFlow.form.collectAsStateWithLifecycle()
     val folderError by folderFlow.error.collectAsStateWithLifecycle()
     val freshKeyText by folderFlow.freshKeyText.collectAsStateWithLifecycle()
@@ -220,6 +234,9 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
                                 modifier = Modifier.testTag("sync-status"),
                             )
                         }
+                        SyncStatus(txt).mergedText(mergedChanges)?.let {
+                            Text(it, color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
+                        }
                         SyncStatus(txt).conflictText(conflicts)?.let {
                             Text(it, color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
                         }
@@ -255,7 +272,11 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
                         val peer = membership.peer
                         when {
                             peer != null -> {
-                                Text(SyncScreenText.pairedWith(peer.deviceId, txt), color = c.text, style = MaterialTheme.typography.bodyLarge)
+                                Text(SyncScreenText.pairedWith(peer.deviceId, membership.allNames(), txt), color = c.text,
+                                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("sync-paired-with"))
+                                TextButton({ renaming = peer.deviceId }, enabled = !busy, modifier = Modifier.testTag("sync-peer-rename")) {
+                                    Text(txt.s(R.string.common_rename), color = if (busy) c.secondaryText else c.accentText)
+                                }
                                 peer.endpoint?.let { Footnote(txt.s(R.string.sync_host_port, it.host, it.port)) }
                                 Footnote(txt.s(SyncScreenText.WIFI_PAIRED_HINT))
                                 if (issues.any { it.kind == "unreachable" }) {
@@ -276,7 +297,17 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
                             // A Wi-Fi group this phone hosts is shown by the host part below.
                             membership.hasFolder || host == null -> Footnote(txt.s(SyncScreenText.WIFI_FOLDER_ONLY))
                         }
-                        host?.let { WifiHostSection(it, membership, busy) { hostSheet = true } }
+                        host?.let {
+                            WifiHostSection(it, membership, busy, onRemove = { id ->
+                                // A paired Wi-Fi device: the same Remove sheet. Free in a Wi-Fi-only group (as before);
+                                // with a cloud folder it can drop a folder member or change the password, so Pro, as above.
+                                if (!membership.hasFolder || isPro) {
+                                    localError = null; sync.clearActionError(); removeRequest = RemoveRequest(id)
+                                } else {
+                                    needsPro = R.string.sync_remove_needs_pro
+                                }
+                            }, onRename = { renaming = it }) { hostSheet = true }
+                        }
                     }
                 }
                 item(key = "folder") {
@@ -320,6 +351,12 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
                         }
                     }
                 }
+                item(key = "device-name") {
+                    Section(txt.s(R.string.sync_this_device), Modifier.testTag("sync-device-name-section")) {
+                        DeviceNameRow(ownName, "sync-device-name", divider = false) { ownNameOpen = true }
+                        Footnote(txt.s(R.string.device_name_footer))
+                    }
+                }
                 if (membership.hasFolder) {
                     item(key = "members") {
                         Section(txt.s(R.string.sync_members_title), Modifier.testTag("sync-members")) {
@@ -337,10 +374,14 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
                                             Text(txt.s(R.string.sync_unconfirmed_detail), color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
+                                    TextButton({ renaming = id }, enabled = !busy, modifier = Modifier.testTag("sync-member-rename-$id")) {
+                                        Text(txt.s(R.string.common_rename), color = if (busy) c.secondaryText else c.accentText)
+                                    }
                                     TextButton(
-                                        { if (isPro) { localError = null; sync.clearActionError(); removeRequest = RemoveRequest(false, id) } else needsPro = R.string.sync_remove_needs_pro },
+                                        { if (isPro) { localError = null; sync.clearActionError(); removeRequest = RemoveRequest(id) } else needsPro = R.string.sync_remove_needs_pro },
                                         enabled = !busy,
-                                    ) { Text(txt.s(R.string.sync_remove_button), color = if (busy) c.secondaryText else c.danger) }
+                                        modifier = Modifier.testTag("sync-member-remove-$id"),
+                                    ) { Text(txt.s(R.string.sync_page_remove_button), color = if (busy) c.secondaryText else c.danger) }
                                 }
                             }
                             if (membership.unconfirmed.isNotEmpty()) {
@@ -348,14 +389,6 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
                                 ActionButton(txt.s(R.string.sync_these_are_my_devices), enabled = !busy) { confirmDevices = true }
                             }
                             confirmedText?.let { Text(it, color = c.success, style = MaterialTheme.typography.bodyMedium) }
-                            if (membership.members.isNotEmpty()) {
-                                ActionButton(txt.s(R.string.sync_remove_a_device), enabled = !busy) {
-                                    if (isPro) { localError = null; sync.clearActionError(); removeRequest = RemoveRequest(false, null) } else needsPro = R.string.sync_remove_needs_pro
-                                }
-                                ActionButton(txt.s(R.string.sync_lost_a_device), enabled = !busy) {
-                                    if (isPro) { localError = null; sync.clearActionError(); removeRequest = RemoveRequest(true, null) } else needsPro = R.string.sync_remove_needs_pro
-                                }
-                            }
                         }
                     }
                 }
@@ -380,8 +413,12 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
                 if (membership.joined) {
                     item(key = "leave") {
                         Card(Modifier.testTag("sync-leave")) {
-                            ActionButton(txt.s(R.string.sync_leave_button), enabled = !busy, destructive = true, divider = false) { confirm = Confirm.LEAVE1 }
-                            ActionButton(txt.s(SyncScreenText.RESET_BUTTON), enabled = !busy, destructive = true) { confirm = Confirm.RESET1 }
+                            // As on the iPhone: one clear "Stop syncing this phone" (Leave, one confirmation); Reset sits under Advanced.
+                            ActionButton(txt.s(R.string.sync_leave_button), enabled = !busy, destructive = true, divider = false) { confirm = Confirm.LEAVE }
+                            ActionButton(txt.s(R.string.sync_advanced) + if (advancedOpen) " ▾" else " ▸") { advancedOpen = !advancedOpen }
+                            if (advancedOpen) {
+                                ActionButton(txt.s(SyncScreenText.RESET_BUTTON), enabled = !busy, destructive = true) { confirm = Confirm.RESET1 }
+                            }
                         }
                     }
                 }
@@ -407,12 +444,40 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
             }
             null -> Unit
         }
+        renaming?.let { id ->
+            val shown = words.deviceLabel(id, membership.allNames())
+            DeviceNameDialog(
+                title = txt.s(R.string.device_nickname_title, shown),
+                initial = membership.nicknames[id] ?: "",
+                hint = txt.s(R.string.device_nickname_hint),
+                clearLabel = txt.s(R.string.device_nickname_clear),
+                tag = "sync-nickname",
+                onDismiss = { renaming = null },
+            ) { name ->
+                renaming = null
+                scope.launch { if (!sync.setNickname(id, name)) localError = txt.s(R.string.device_name_invalid) }
+            }
+        }
+        if (ownNameOpen) {
+            DeviceNameDialog(
+                title = txt.s(R.string.device_name_title),
+                initial = sync.storedDeviceName() ?: "",
+                hint = txt.s(R.string.device_name_hint, sync.defaultDeviceName()),
+                clearLabel = txt.s(R.string.device_name_use_default),
+                tag = "sync-device-name-dialog",
+                onDismiss = { ownNameOpen = false },
+            ) { name ->
+                ownNameOpen = false
+                sync.setOwnDeviceName(name)
+                ownName = sync.ownDeviceName()
+            }
+        }
         removeRequest?.let { request ->
             Overlay {
                 RemoveDeviceSheet(
-                    membership, request.lost, request.initial, busy, actionError,
+                    membership, request.deviceId, busy, actionError,
                     onCancel = { removeRequest = null },
-                    onRemove = { ids, keep, password -> sync.removeDevices(ids, password, keep) },
+                    onRemove = { lost, keep, password -> sync.removeDevices(listOf(request.deviceId), lost, password, keep) },
                     onClose = { removeRequest = null },
                 )
             }
@@ -477,7 +542,8 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(txt.s(SyncWording.ROLLBACK_CONFIRM_TITLE)) },
-            text = { Text(txt.s(SyncWording.ROLLBACK_CONFIRM_TEXT)) },
+            // Audit H5: the shared text, then which master password it means.
+            text = { Text(txt.s(SyncWording.ROLLBACK_CONFIRM_TEXT) + "\n\n" + txt.s(R.string.sync_master_password_which)) },
             confirmButton = {
                 TextButton({
                     confirm = null
@@ -488,15 +554,14 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
         )
     }
     confirm?.takeIf { it != Confirm.ROLLBACK }?.let { step ->
-        val leave = step == Confirm.LEAVE1 || step == Confirm.LEAVE2
+        val leave = step == Confirm.LEAVE
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(if (leave) txt.s(R.string.sync_leave_title) else txt.s(SyncScreenText.RESET_TITLE)) },
             text = {
                 Text(
                     when (step) {
-                        Confirm.LEAVE1 -> if (membership.hasFolder) txt.s(SyncWording.LEAVE_TEXT) else txt.s(SyncWording.LEAVE_WIFI_TEXT)
-                        Confirm.LEAVE2 -> txt.s(SyncWording.LEAVE_TEXT_2)
+                        Confirm.LEAVE -> if (membership.hasFolder) txt.s(SyncWording.LEAVE_TEXT) else txt.s(SyncWording.LEAVE_WIFI_TEXT)
                         Confirm.RESET1 -> txt.s(SyncWording.RESET_TEXT_1)
                         Confirm.RESET2 -> txt.s(SyncWording.RESET_TEXT_2)
                         Confirm.ROLLBACK -> txt.s(SyncWording.ROLLBACK_CONFIRM_TEXT)
@@ -506,17 +571,16 @@ fun SyncScreen(sync: SyncCoordinator, folderPicker: FolderPicking? = null, confi
             confirmButton = {
                 TextButton({
                     when (step) {
-                        Confirm.LEAVE1 -> confirm = Confirm.LEAVE2
                         Confirm.RESET1 -> confirm = Confirm.RESET2
-                        Confirm.LEAVE2 -> { confirm = null; scope.launch { sync.leave() } }
+                        Confirm.LEAVE -> { confirm = null; scope.launch { sync.leave() } }
                         Confirm.RESET2 -> { confirm = null; scope.launch { sync.reset() } }
                         Confirm.ROLLBACK -> confirm = null // its own dialog above
                     }
                 }) {
                     Text(
                         when (step) {
-                            Confirm.LEAVE1, Confirm.RESET1 -> txt.s(R.string.common_continue)
-                            Confirm.LEAVE2 -> txt.s(R.string.sync_leave_title)
+                            Confirm.RESET1 -> txt.s(R.string.common_continue)
+                            Confirm.LEAVE -> txt.s(R.string.sync_stop_syncing_action)
                             Confirm.RESET2 -> txt.s(R.string.sync_reset_confirm)
                             Confirm.ROLLBACK -> txt.s(SyncScreenText.ROLLBACK_KEEP)
                         },
@@ -645,6 +709,10 @@ internal fun ActionButton(
 private fun IssueRow(issue: SyncWording.IssueView) {
     val txt = rememberTxt()
     val c = LgkTheme.colors
+    val context = LocalContext.current
+    val group = SyncPlainWords.group(issue.kind)
+    var details by remember(issue.id) { mutableStateOf(false) }
+    var copied by remember(issue.id) { mutableStateOf(false) }
     val (icon, tint) = when (issue.severity) {
         SyncWording.Severity.ERROR -> Icons.Outlined.Cancel to c.danger
         SyncWording.Severity.WARNING -> Icons.Outlined.Warning to c.warning
@@ -659,6 +727,41 @@ private fun IssueRow(issue: SyncWording.IssueView) {
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
-        Text(issue.text, color = c.text, style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            if (group != null) {
+                // Audit H6: plain words first, the exact (shared) message under Details.
+                Text(
+                    stringResource(SyncPlainWords.headline(group)), color = c.text, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("sync-issue-plain"),
+                )
+                Text(stringResource(R.string.sync_plain_safe), color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
+                if (details) Text(issue.text, color = c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+            } else {
+                Text(issue.text, color = c.text, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (issue.kind == "vault-rollback") {
+                // Audit H5: which master password (the PC's and this phone's own).
+                Text(
+                    stringResource(R.string.sync_master_password_which), color = c.text, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 6.dp).testTag("sync-which-master-password"),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (group != null) {
+                    TextButton({ details = !details }, Modifier.testTag("sync-issue-details")) {
+                        Text(stringResource(if (details) R.string.sync_plain_hide_details else R.string.sync_plain_details), color = c.accentText)
+                    }
+                }
+                TextButton({
+                    runCatching {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("", SyncPlainWords.supportText(issue.kind, issue.text)))
+                        copied = true
+                    }
+                }, Modifier.testTag("sync-issue-copy")) {
+                    Text(stringResource(if (copied) R.string.sync_plain_copied else R.string.sync_plain_copy_details), color = c.accentText)
+                }
+            }
+        }
     }
 }

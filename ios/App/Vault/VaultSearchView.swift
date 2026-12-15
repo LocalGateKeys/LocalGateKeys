@@ -16,7 +16,8 @@ struct VaultSearchView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            // Lazy, as the Vault list: a search matching thousands of items drew every row at once.
+            LazyVStack(alignment: .leading, spacing: 8) {
                 if let commands = PhoneCommand.matches(model.query) {
                     commandList(commands)
                 } else if model.query.isEmpty {
@@ -45,7 +46,8 @@ struct VaultSearchView: View {
                         Text("No items.").foregroundStyle(Palette.secondaryText).frame(maxWidth: .infinity).padding(.top, 24)
                     }
                 } else if model.visibleItems.isEmpty {
-                    Text("No matches.").foregroundStyle(Palette.secondaryText)
+                    // UX audit 2026-11-18 #24: plain words; ">" stays behind the Actions button.
+                    Text(String(localized: "search.nothingFound", defaultValue: "Nothing found for \u{201C}\(model.query)\u{201D}.")).foregroundStyle(Palette.secondaryText)
                         .frame(maxWidth: .infinity).padding(.top, 24)
                 } else {
                     VaultGroupView(items: model.visibleItems)
@@ -58,7 +60,7 @@ struct VaultSearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .searchable(text: $model.query, isPresented: $fieldPresented,
-                    placement: .navigationBarDrawer(displayMode: .always), prompt: "Search, or > for actions")
+                    placement: .navigationBarDrawer(displayMode: .always), prompt: Text(String(localized: "search.prompt", defaultValue: "Search logins, cards and notes")))
         .onSubmit(of: .search) {
             // Return on a `>` query runs the first action; it is never kept as a recent search.
             if let commands = PhoneCommand.matches(model.query) {

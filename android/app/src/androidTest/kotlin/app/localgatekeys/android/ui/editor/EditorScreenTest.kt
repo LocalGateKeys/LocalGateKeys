@@ -305,4 +305,55 @@ class EditorScreenTest {
         assertEquals("Maple-Orbit-7731", shown("editor-value-password"))
         assertEquals(0, store.commits)
     }
+    private fun systemBack(view: View) = rule.runOnUiThread {
+        view.findViewTreeOnBackPressedDispatcherOwner()!!.onBackPressedDispatcher.onBackPressed()
+    }
+
+    /** Pending check: system Back with a change asks "Discard your changes?"; Keep editing stays, Discard closes. */
+    @Test fun system_back_with_a_change_asks_to_discard_and_keep_editing_stays() {
+        val store = Store(StoreSnapshot(mapOf("w1" to Wrapper.make(Namespace.ENTRY, web))))
+        var view: View? = null
+        show(store) { view = it }
+        rule.onNodeWithTag("vault-row").performClick()
+        rule.onNodeWithText("Edit").performClick()
+        rule.onNodeWithTag("editor-value-label").performTextClearance()
+        rule.onNodeWithTag("editor-value-label").performTextInput("Changed")
+        rule.waitForIdle()
+        systemBack(view!!)
+        rule.onNodeWithText("Discard your changes?").assertIsDisplayed()
+        rule.onNodeWithTag("keep-editing").performClick()
+        rule.onNodeWithTag("editor").assertIsDisplayed()
+        rule.onNodeWithTag("editor-value-label").assertTextEquals("Changed")
+        // Cancel asks the same; Discard closes without writing.
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Discard your changes?").assertIsDisplayed()
+        rule.onNodeWithTag("confirm-discard").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("editor").fetchSemanticsNodes().isEmpty() }
+        assertEquals(0, store.commits)
+    }
+
+    @Test fun system_back_with_no_change_closes_at_once() {
+        val store = Store(StoreSnapshot(mapOf("w1" to Wrapper.make(Namespace.ENTRY, web))))
+        var view: View? = null
+        show(store) { view = it }
+        rule.onNodeWithTag("vault-row").performClick()
+        rule.onNodeWithText("Edit").performClick()
+        rule.waitForIdle()
+        systemBack(view!!)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("editor").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("Discard your changes?").assertDoesNotExist()
+    }
+
+    /** Pending finding: "Title can't be empty" was below the fold; it now shows without scrolling. */
+    @Test fun an_empty_title_error_is_on_screen_without_scrolling() {
+        val store = Store(StoreSnapshot(mapOf("w1" to Wrapper.make(Namespace.ENTRY, web))))
+        show(store)
+        rule.onNodeWithTag("vault-row").performClick()
+        rule.onNodeWithText("Edit").performClick()
+        rule.onNodeWithTag("editor-value-label").performTextClearance()
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("editor-error").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("editor-error").assertIsDisplayed().assertTextEquals("Title can't be empty")
+        assertEquals(0, store.commits)
+    }
 }

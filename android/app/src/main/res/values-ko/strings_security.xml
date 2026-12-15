@@ -10,7 +10,7 @@
     <string name="security_expl_reused">이 비밀번호는 둘 이상의 로그인에 사용됩니다. 한 사이트에서 유출되면 나머지도 노출됩니다.</string>
     <string name="security_expl_weak">이 비밀번호는 짧거나 추측하기 쉽습니다.</string>
     <string name="security_expl_old">이 비밀번호는 1년 넘게 변경되지 않았습니다. 오래되었다는 것만으로 변경할 이유가 되지는 않습니다.</string>
-    <string name="security_expl_no_2fa">이 사이트는 2단계 인증 코드를 제공하지만 이 로그인에는 없습니다.</string>
+    <string name="security_expl_no_2fa">이 사이트는 2FA 코드를 제공하지만 이 로그인에는 없습니다.</string>
     <string name="security_blocked_offline">엄격한 오프라인 모드가 켜져 있어 유출 검사가 차단됩니다. 설정 › 유출 검사에서 끄세요.</string>
     <string name="security_blocked_disabled">유출 검사가 꺼져 있습니다. 설정 › 유출 검사에서 켜세요.</string>
     <string name="security_status_cancelled">유출 확인이 취소되었습니다.</string>

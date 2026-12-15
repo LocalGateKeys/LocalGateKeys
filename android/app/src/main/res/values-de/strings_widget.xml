@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">Angeheftete Codes</string>
-    <string name="widget_codes_description">Ihre angehefteten Zwei-Faktor-Codes.</string>
+    <string name="widget_codes_description">Ihre angehefteten 2FA-Codes.</string>
     <string name="widget_codes_locked">Entsperren, um Codes zu sehen</string>
     <string name="widget_codes_empty">Heften Sie einen Code in LocalGateKeys an</string>
     <string name="detail_pin_code">Im Widget anzeigen</string>

@@ -451,8 +451,8 @@ final class SharedCollectionVectorTests: XCTestCase {
         folder.files[paths.sig] = col.sig
         XCTAssertFalse(FolderBlobs(access: folder).capable(gk, deviceID: deviceA.deviceID, signer: signer))
 
-        XCTAssertEqual(try LanFeatures.encode([LanFeatures.collections]), Array(s(doc["features_message"]).utf8))
-        XCTAssertEqual(a(doc["features"]).map { s($0) }, [LanFeatures.collections])
+        XCTAssertEqual(try LanFeatures.encode(LanFeatures.ours), Array(s(doc["features_message"]).utf8))
+        XCTAssertEqual(a(doc["features"]).map { s($0) }, LanFeatures.ours)
         XCTAssertEqual(i(doc["max_features"]), Int64(LanFeatures.maxFeatures))
         let messages = a(doc["messages"]).map { o($0) }
         XCTAssertEqual(messages.count, 9)

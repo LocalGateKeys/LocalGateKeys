@@ -11,6 +11,8 @@ import app.localgatekeys.core.sync.CollectionCatalog
 import app.localgatekeys.core.sync.ShareTrash
 import app.localgatekeys.core.sync.TravelMode
 import app.localgatekeys.core.importing.ImportUndo
+import app.localgatekeys.core.password.GeneratedHistoryRules
+import app.localgatekeys.core.pro.LockedItems
 
 /** A [LocalData] that breaks a limit, or a file whose contents are not local data. Never carries content. */
 class LocalDataException(val detail: String) : Exception(detail)
@@ -34,6 +36,19 @@ data class LocalData(
     val reminders: List<Reminder> = emptyList(),
     /** The store collections this phone made as starters (`CollectionCatalog.starters`): the flag never syncs. */
     val starterCollectionIds: List<String> = emptyList(),
+    /**
+     * Recently generated passwords (contract 2026-12-01 G4, `generated_history`): never synced, never exported, in no
+     * backup. Stored as read; prune with [GeneratedHistoryRules.prune] before showing.
+     */
+    val generatedHistory: List<GeneratedHistoryRules.Entry> = emptyList(),
+    /**
+     * Items waiting for Pro (contract 2026-12-01 L1, `locked_items`: `{"schema": 1, "ids": [...]}`): never synced, in no
+     * backup (a restoring device re-ranks its arrivals). A malformed value reads as the empty list (fail open) and is
+     * replaced on the next write. Only an import or a phone-backup restore adds ids (invariant I1, [LockedItems]).
+     * Protection level: inside this encrypted file, so not editable without the vault key; anyone who decrypts their
+     * own vault, or runs an older build, gets every item usable. A commercial gate, not a secrecy one.
+     */
+    val lockedItems: List<String> = emptyList(),
 ) {
     /**
      * One Recently deleted row: the full record as stored, kept as its canonical JSON text (UTF-8) so a restore gives
@@ -84,6 +99,10 @@ data class LocalData(
             if (r.leadDays !in 0..Reminder.MAX_LEAD_DAYS) throw LocalDataException("reminder lead_days is malformed")
             if (r.snoozeUntil.isNotEmpty() && ReminderDays.dayNumber(r.snoozeUntil) == null) throw LocalDataException("reminder snooze_until is malformed")
             if (r.lastNotified.length > 32) throw LocalDataException("reminder last_notified is malformed")
+        }
+        if (generatedHistory.size > MAX_GENERATED_STORED) throw LocalDataException("generated history exceeds the limit")
+        if (lockedItems.size > LockedItems.MAX_IDS || lockedItems.toSet().size != lockedItems.size || !lockedItems.all(LockedItems::validId)) {
+            throw LocalDataException("locked items are malformed")
         }
         if (starterCollectionIds.size > CollectionCatalog.MAX_COLLECTIONS) throw LocalDataException("starter collections exceed the limit")
         if (starterCollectionIds.toSet().size != starterCollectionIds.size || starterCollectionIds.any { !ShareKeyring.isCanonicalUuid(it) }) {
@@ -189,6 +208,16 @@ data class LocalData(
         return copy(extra = extra + (PASSKEY_DISMISSED to JsonValue.Obj(LinkedHashMap(all.associate { it.key to JsonValue.Int(it.value) }))))
     }
 
+    /** This data with the waiting list set to [ids] (deduplicated, order kept). */
+    fun withLockedItems(ids: List<String>): LocalData = copy(lockedItems = ids.distinct())
+
+    /** The waiting list without ids that are neither live ([live]) nor in Recently deleted (contract L1 pruning). */
+    fun withLockedPruned(live: Collection<String>): LocalData {
+        if (lockedItems.isEmpty()) return this
+        val kept = LockedItems.prune(lockedItems, live.toHashSet().apply { addAll(trashIds()) })
+        return if (kept == lockedItems) this else copy(lockedItems = kept)
+    }
+
     /** Drops Recently deleted rows older than the retention period, when auto-purge is on. */
     fun purgeExpiredTrash(now: Long): LocalData {
         if (!preferences.trashAutoPurge) return this
@@ -200,13 +229,16 @@ data class LocalData(
     }
 
     override fun toString(): String =
-        "LocalData(trash=${trash.size}, reminders=${reminders.size}, starters=${starterCollectionIds.size}, preferences=$preferences, " +
+        "LocalData(trash=${trash.size}, reminders=${reminders.size}, starters=${starterCollectionIds.size}, generated=${generatedHistory.size}, " +
+            "locked=${lockedItems.size}, preferences=$preferences, " +
             "extra=${extra.keys.sorted()})"
 
     companion object {
         /** One limit with the share runner's trash check (sub-plan 07): a removal it allows always fits here. */
         const val MAX_TRASH = ShareTrash.MAX_TRASH
         const val MAX_REMINDERS = 20_000
+        /** Stored generated entries are pruned to 20 on every write; a read may hold a few more until then. */
+        const val MAX_GENERATED_STORED = 1_000
         val EMPTY = LocalData()
 
         const val TRAVEL_MODE = "travel_mode"
@@ -219,6 +251,8 @@ data class LocalData(
         private const val PREFERENCES = "preferences"
         private const val REMINDERS = "reminders"
         private const val STARTERS = "starter_collection_ids"
+        const val GENERATED_HISTORY = "generated_history"
+        const val LOCKED_ITEMS = "locked_items"
         private const val LEGACY_COLLECTIONS = "collections"
         private const val LEGACY_MEMBERSHIPS = "memberships"
         private const val LEGACY_NAME = 100
@@ -260,6 +294,9 @@ data class LocalData(
                 },
             )
             // Written only when there are some, so data without starters keeps its old shape.
+            if (d.generatedHistory.isNotEmpty()) o[GENERATED_HISTORY] = GeneratedHistoryRules.json(d.generatedHistory) else o.remove(GENERATED_HISTORY)
+            // Written only when some item waits; an empty list removes the key (also replacing a malformed one).
+            if (d.lockedItems.isNotEmpty()) o[LOCKED_ITEMS] = LockedItems.json(d.lockedItems) else o.remove(LOCKED_ITEMS)
             if (d.starterCollectionIds.isNotEmpty()) o[STARTERS] = JsonValue.Arr(d.starterCollectionIds.map { JsonValue.Str(it) })
             o[PREFERENCES] = JsonValue.Obj(
                 mapOf(
@@ -310,7 +347,14 @@ data class LocalData(
                 is JsonValue.Arr -> v.items.map { (it as? JsonValue.Str)?.v ?: throw LocalDataException(STARTERS) }
                 else -> throw LocalDataException(STARTERS)
             }
-            return LocalData(trash, prefs, o - TRASH - PREFERENCES - REMINDERS - STARTERS, reminders, starters).validated()
+            // Lenient (G1): malformed entries are dropped, a value of the wrong type reads as an empty list.
+            val generated = GeneratedHistoryRules.parse(o[GENERATED_HISTORY]).take(MAX_GENERATED_STORED)
+            // Lenient (contract L1): any other shape reads as no waiting items (fail open) and is replaced on the next write.
+            val locked = LockedItems.parse(o[LOCKED_ITEMS])
+            return LocalData(
+                trash, prefs, o - TRASH - PREFERENCES - REMINDERS - STARTERS - GENERATED_HISTORY - LOCKED_ITEMS, reminders, starters, generated,
+                locked,
+            ).validated()
         }
     }
 }

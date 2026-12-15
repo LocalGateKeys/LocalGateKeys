@@ -149,10 +149,31 @@ public enum LanPeers {
                                               sync: next))) != nil
     }
 
+    /// `state` with the listed, unrevoked peer `deviceID` named `name` (`Enrollment.checkName` rules; desktop
+    /// `set_peer_name`); nil when it is not listed, revoked, the name is malformed, or already the stored one.
+    /// Only for a name the authenticated `deviceID` sent about itself (`LanMessage.name`).
+    public static func naming(_ deviceID: String, _ name: String, in state: SyncGroupState) -> SyncGroupState? {
+        guard let name = try? Enrollment.checkName(name),
+              let i = state.lanPeers.firstIndex(where: { $0.deviceID == deviceID }),
+              !state.lanPeers[i].revoked, state.lanPeers[i].name != name else { return nil }
+        var s = state
+        s.lanPeers[i].name = name
+        return s
+    }
+
+    /// Saves `naming` in one commit; false when nothing was saved.
+    @discardableResult
+    public static func setName(_ deviceID: String, _ name: String, store: any ItemStore) -> Bool {
+        guard let snap = try? store.load(), let state = snap.sync, let next = naming(deviceID, name, in: state) else { return false }
+        return (try? store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta,
+                                              sync: next))) != nil
+    }
+
     /// Device ids a new device may not take (`_reserved_ids`): listed peers (revoked ones too), keyring
-    /// members and this device.
+    /// members, ids named by a kept removal record (removal v2) and this device.
     public static func reservedIDs(_ state: SyncGroupState) -> Set<String> {
         Set(state.lanPeers.map(\.deviceID)).union(state.members).union([state.deviceID])
+            .union(RemovalRecords.removedDeviceIDs(state))
     }
 
     /// `enroll_verify`: one enrollment request for the armed `session`. An offer that is not of `state`'s

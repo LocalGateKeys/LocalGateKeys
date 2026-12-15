@@ -77,15 +77,67 @@ class SyncGroupState(
      * revoked ones stay listed. The app's store persists it when not empty.
      */
     val lanPeers: List<LanPeer> = emptyList(),
+    /**
+     * Removal records v2 this device accepted (desktop `removals`, [RemovalRecords]): canonical standard base64 of
+     * each record's bytes, in accepted order (at most [RemovalRecords.MAX_RECORDS]). A device named by
+     * one is never synced with again. The app's store persists it when not empty.
+     */
+    val removals: List<String> = emptyList(),
+    /**
+     * Sorted Wi-Fi peer ids that answered a `features` message listing `removal-v2` (desktop `rekey_peers`): only they
+     * receive `removals` and `key-update` messages.
+     */
+    val rekeyPeers: List<String> = emptyList(),
+    /**
+     * Removal v2 `seen_epoch` of peers without a [lanPeers] entry (the phone's QR-paired host, kept by the app outside
+     * `lanPeers`): device id -> the epoch of the last view received from it, at most 16. The app's store persists it
+     * when not empty.
+     */
+    val pairedSeenEpochs: Map<String, Long> = emptyMap(),
+    /**
+     * The first record-signing key seen per keyring member (desktop `record_signers`, device id -> standard base64 of the
+     * raw Ed25519 key, at most [RemovalRecords.MAX_RECORD_SIGNERS]): a member signs removal records this device accepts
+     * only while its keyring key equals its pin ([RemovalRecords.trustedSigners]). The app's store persists it when not
+     * empty.
+     */
+    val recordSigners: Map<String, String> = emptyMap(),
+    /**
+     * The verified rotation note ([RotationNote]) of the epoch this device holds (desktop `rotation_note`): the key is
+     * handed on over Wi-Fi only with it. May be stale (another epoch); checked when used. The app's store persists it.
+     */
+    rotationNote: ByteArray? = null,
+    /**
+     * Unix seconds since the folder keyring has been one epoch behind the held one (cloud lag, desktop
+     * `cloud_lag_since`), 0 when not. The app's store persists it when not 0.
+     */
+    val cloudLagSince: Long = 0,
+    /**
+     * True only when [rotationNote] came together with this epoch's key (desktop `note_bound`, re-review R3-C1): this
+     * device's own rotation, a folder added with a fresh key, the folder run that adopted this epoch's key file, or an
+     * accepted Wi-Fi `key-update`, the last two only when the note has authority ([RemovalRecords.noteAuthority],
+     * re-review R4-I1). Only a bound note refuses records ([RemovalRecords.boundNote]). The app's store persists it
+     * when true.
+     */
+    val noteBound: Boolean = false,
+    /**
+     * Sorted Wi-Fi peer ids that answered a `features` message listing `icons` (desktop `icon_peers`, contract
+     * 2026-11-30): custom item icon states go into views (and are merged) only with them. The app's store persists it
+     * (key `icon_peers`) when not empty.
+     */
+    val iconPeers: List<String> = emptyList(),
 ) {
     private val keyBytes: ByteArray = key.copyOf()
     private val keyringBytes: ByteArray? = keyring?.copyOf()
+    private val noteBytes: ByteArray? = rotationNote?.copyOf()
 
     /** A copy of the 32-byte group key. */
     val key: ByteArray get() = keyBytes.copyOf()
 
     /** A copy of the last accepted keyring's bytes, or null. */
     val keyring: ByteArray? get() = keyringBytes?.copyOf()
+
+    /** A copy of the held rotation note's bytes, or null. */
+    val rotationNote: ByteArray? get() = noteBytes?.copyOf()
 
     val deviceId: String get() = identity.deviceId
 
@@ -116,10 +168,19 @@ class SyncGroupState(
         collectionPeers: List<String> = this.collectionPeers,
         heirPeers: List<String> = this.heirPeers,
         lanPeers: List<LanPeer> = this.lanPeers,
+        removals: List<String> = this.removals,
+        rekeyPeers: List<String> = this.rekeyPeers,
+        pairedSeenEpochs: Map<String, Long> = this.pairedSeenEpochs,
+        recordSigners: Map<String, String> = this.recordSigners,
+        rotationNote: ByteArray? = this.noteBytes,
+        cloudLagSince: Long = this.cloudLagSince,
+        noteBound: Boolean = this.noteBound,
+        iconPeers: List<String> = this.iconPeers,
     ): SyncGroupState = SyncGroupState(
         groupId, epoch, key, identity, installId, hasFolder, lastSeen, peerDigests, membersEpoch, members, keyring, ownCounter,
         viewSigners, peerGenerations, rollbackSuspected, witnessPeers, witnessCounters, generationOffset, peerSyncedAt,
-        attachmentPeers, unackedMembers, collectionPeers, heirPeers, lanPeers,
+        attachmentPeers, unackedMembers, collectionPeers, heirPeers, lanPeers, removals, rekeyPeers, pairedSeenEpochs,
+        recordSigners, rotationNote, cloudLagSince, noteBound, iconPeers,
     )
 
     /** [peerSyncedAt] with [peers] accepted at [now] (at most [limit] peers kept, the most recent ones). */
@@ -140,7 +201,10 @@ class SyncGroupState(
             witnessCounters == other.witnessCounters && generationOffset == other.generationOffset &&
             peerSyncedAt == other.peerSyncedAt && attachmentPeers == other.attachmentPeers &&
             unackedMembers == other.unackedMembers && collectionPeers == other.collectionPeers && heirPeers == other.heirPeers &&
-            lanPeers == other.lanPeers
+            lanPeers == other.lanPeers && removals == other.removals && rekeyPeers == other.rekeyPeers &&
+            pairedSeenEpochs == other.pairedSeenEpochs && recordSigners == other.recordSigners &&
+            noteBytes.contentEquals(other.noteBytes) && cloudLagSince == other.cloudLagSince &&
+            noteBound == other.noteBound && iconPeers == other.iconPeers
 
     override fun hashCode(): Int {
         var h = groupId.hashCode()
@@ -175,6 +239,16 @@ data class StoreSnapshot(
      * commit sets it, every other commit keeps it, so a later run never merges an old local copy into the store again.
      */
     val collectionsMigrated: Boolean = false,
+    /**
+     * The personal group's sync base store (field merge, contract 2026-12-01, [SyncBases]), exactly as stored: null when
+     * there is none. Device-local: never a record, so never in a view, a backup or an export. Kept raw: [SyncBases.load]
+     * reads it fail-soft (a damaged store only means no base).
+     */
+    val bases: JsonValue? = null,
+    /** Device-local, encrypted live/live sibling witnesses; never a record or part of a sync view/export. */
+    val siblings: JsonValue? = null,
+    /** Separate device-local sibling stores keyed by share group ID. */
+    val shareSiblings: Map<String, JsonValue> = emptyMap(),
 ) {
     /** Counts only: records hold plaintext secrets, shares hold keys. */
     override fun toString(): String =
@@ -192,7 +266,28 @@ data class StoreChange(
     val shares: Shares = Shares.Keep,
     /** Sets [StoreSnapshot.collectionsMigrated]; null keeps it as stored (every write but the migration's). */
     val collectionsMigrated: Boolean? = null,
+    /**
+     * What this commit does with the sync base store before the store's own capture ([SyncBases.capture], run at every
+     * commit): [Bases.Keep] for every write but a sync run's, which passes its [RunReport.bases].
+     */
+    val bases: Bases = Bases.Keep,
+    /** The sibling-witness sidecar to keep or atomically replace after a sync run. */
+    val siblings: Siblings = Siblings.Keep,
+    /** Full replacement of scoped sidecars, or null to retain and prune them. */
+    val shareSiblings: Map<String, JsonValue>? = null,
 ) {
+    /** The base store a commit starts from: the stored one, or a replacement (a sync run's R3; null: none). */
+    sealed interface Bases {
+        object Keep : Bases {
+            override fun toString(): String = "Keep"
+        }
+
+        data class Replace(val value: JsonValue?) : Bases {
+            /** Never shows the store (it holds plaintext records). */
+            override fun toString(): String = "Replace(${if (value == null) "none" else "set"})"
+        }
+    }
+
     /** The stored share groups after a commit: kept as they are, or replaced ([Replace.value] null: none left). */
     sealed interface Shares {
         object Keep : Shares {
@@ -201,6 +296,16 @@ data class StoreChange(
 
         data class Replace(val value: JsonValue?) : Shares {
             /** Never shows the groups (they hold keys). */
+            override fun toString(): String = "Replace(${if (value == null) "none" else "set"})"
+        }
+    }
+
+    sealed interface Siblings {
+        object Keep : Siblings {
+            override fun toString(): String = "Keep"
+        }
+
+        data class Replace(val value: JsonValue?) : Siblings {
             override fun toString(): String = "Replace(${if (value == null) "none" else "set"})"
         }
     }

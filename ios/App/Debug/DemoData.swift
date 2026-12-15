@@ -27,9 +27,10 @@ enum DemoData {
         return (.entry, .object(r))
     }
 
-    private static func item(_ n: Int, _ kind: String, _ title: String, _ payload: [String: JSONValue]) -> (Namespace, JSONValue) {
+    private static func item(_ n: Int, _ kind: String, _ title: String, tags: [String] = [],
+                             _ payload: [String: JSONValue]) -> (Namespace, JSONValue) {
         (.item, .object(["id": .string(id(n)), "kind": .string(kind), "title": .string(title), "favorite": .bool(false),
-                         "tags": .array([]), "payload": .object(payload)]))
+                         "tags": .array(tags.map { .string($0) }), "payload": .object(payload)]))
     }
 
     static let records: [(Namespace, JSONValue)] = [
@@ -58,6 +59,8 @@ enum DemoData {
         item(18, "license", "Photo editor", ["vendor": .string("Pixel Co"), "license_value": .string("DEMO-1234-5678")]),
         item(19, "api_key", "Weather API", ["service": .string("Weather"), "key": .string("demo-key-0000")]),
         item(20, "bookmark", "Docs", ["url": .string("https://example.com/docs")]),
+        item(21, "app_login", "Chat app", ["app": .string("Chatter"), "username": .string("alex.example"),
+                                           "password": .string("demo-app-pass-0000")]),
     ]
 
     /// The Safari UI test's local page (`scripts/safari_test_page/`), saved only when the test asks for it
@@ -66,8 +69,28 @@ enum DemoData {
     /// its own record id, since seeding never changes a record that is already there.
     static var localTestSite: (Namespace, JSONValue) {
         let port = Int(ProcessInfo.processInfo.environment["LGK_DEMO_LOCAL_PORT"] ?? "").flatMap { (1...65535).contains($0) ? $0 : nil } ?? 8765
-        return web(port == 8765 ? 22 : 100_000 + port, "loginlab.localhost:\(port)", "tester@example.com", password: "demo-Local-orbit-21")
+        let site = web(port == 8765 ? 22 : 100_000 + port, "loginlab.localhost:\(port)", "tester@example.com", password: "demo-Local-orbit-21")
+        // `LGK_DEMO_LOCAL_TAG=1`: tagged "travel-test", so travel mode can hide it (Safari travel-mode UI test).
+        guard ProcessInfo.processInfo.environment["LGK_DEMO_LOCAL_TAG"] == "1", case .object(var r) = site.1 else { return site }
+        r["tags"] = .array([.string("travel-test")])
+        return (site.0, .object(r))
     }
+    /// A made-up passkey record (no real key), seeded only when a UI test asks (`LGK_DEMO_PASSKEY=1`): the passkey
+    /// delete alert and the Passkey check with travel mode need one, and the simulator cannot make a real one.
+    static var demoPasskey: (Namespace, JSONValue) {
+        item(23, "passkey", "example.org", tags: ["demo-passkey"], ["relying_party_id": .string("example.org"), "user_handle": .string("ZGVtby11c2Vy"),
+                                            "credential_id": .string("ZGVtby1jcmVkZW50aWFs"), "private_key": .string("demo-not-a-key"),
+                                            "algorithm": .string("ES256"), "user_name": .string("alex@example.com")])
+    }
+
+    /// A login with the most custom fields (50) and a 2FA key, seeded only when a UI test asks (`LGK_DEMO_FIFTY=1`):
+    /// the free-plan restore check (PENDING section 11, Ruling B) backs it up and restores it.
+    static var fiftyFields: (Namespace, JSONValue) {
+        guard case .object(var r) = web(24, "fifty.example", "alex@example.com", totp: "KRSXG5CTMVRXEZLU").1 else { return web(24, "fifty.example", "alex") }
+        r["custom_fields"] = .array((1...50).map { .object(["name": .string("Field \($0)"), "value": .string("value \($0)")]) })
+        return (.entry, .object(r))
+    }
+
     /// `LGK_DEMO_SLIM=1` (the Safari toolbar UI test): a vault under the free limit, since the Safari extension never
     /// sees `LGK_DEBUG_PRO` and answers "full" (a prompt without Save) for a new login in a full free vault. Only the
     /// first demo login (the favourite `-LGKScreen item` opens) and, when asked, the local test site are seeded, and
@@ -75,7 +98,21 @@ enum DemoData {
     private static var slim: Bool { ProcessInfo.processInfo.environment["LGK_DEMO_SLIM"] == "1" }
     private static var seeded: [(Namespace, JSONValue)] {
         let base = slim ? [records[0]] : records
-        return ProcessInfo.processInfo.environment["LGK_DEMO_LOCAL_SITE"] == "1" ? base + [localTestSite] : base
+        let withSite = ProcessInfo.processInfo.environment["LGK_DEMO_LOCAL_SITE"] == "1" ? base + [localTestSite] : base
+        let withPasskey = ProcessInfo.processInfo.environment["LGK_DEMO_PASSKEY"] == "1" ? withSite + [demoPasskey] : withSite
+        let withFifty = ProcessInfo.processInfo.environment["LGK_DEMO_FIFTY"] == "1" ? withPasskey + [fiftyFields] : withPasskey
+        return withFifty + bulk
+    }
+
+    /// `LGK_DEMO_BULK=<n>` (performance checks of a large vault, at most 2,000): n more web logins on made-up sites,
+    /// every fourth with a 2FA key and every third on a site with a bundled logo.
+    static var bulk: [(Namespace, JSONValue)] {
+        let n = min(max(Int(ProcessInfo.processInfo.environment["LGK_DEMO_BULK"] ?? "") ?? 0, 0), 2_000)
+        let logos = ["google.com", "amazon.com", "github.com", "netflix.com", "dropbox.com", "proton.me"]
+        return (0..<n).map { i in
+            let origin = i % 3 == 0 ? "\(i).\(logos[i / 3 % logos.count])" : "site\(i).example.org"
+            return web(1_000 + i, origin, "user\(i)@example.com", totp: i % 4 == 0 ? "JBSWY3DPEHPK3PXP" : nil)
+        }
     }
 
     /// Adds every demo record that is not already there, in one commit (in slim mode it also drops the others).

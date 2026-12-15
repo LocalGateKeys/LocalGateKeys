@@ -4,10 +4,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from test_app_login_extras import env  # noqa: F401 - pytest fixture
 
 from localvault.session_guard import StaleSession
 from localvault.settings import AppSettings
-from test_app_login_extras import env  # noqa: F401 - pytest fixture
 
 
 def test_settings_unlocking_section_calls_change_master() -> None:

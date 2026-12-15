@@ -13,14 +13,14 @@ from test_face_unlock import unlock_face
 from test_hello_unlock import SimulatedProvider
 from test_hello_unlock import enroll as hello_enroll
 
-from localvault import vault as vault_module
-from localvault.i18n import t
 from localvault import face_unlock as face
 from localvault import hello_unlock as hello
+from localvault import vault as vault_module
 from localvault.app import recovery_center
 from localvault.app.controller import RECOVERY_RESET_TITLE, WebController
 from localvault.attachments import AttachmentStore
 from localvault.config import read_json
+from localvault.i18n import t
 from localvault.profiles import ProfileManager
 from localvault.settings import AppSettings
 from localvault.vault import (

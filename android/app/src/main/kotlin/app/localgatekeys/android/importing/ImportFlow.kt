@@ -13,6 +13,11 @@ import app.localgatekeys.android.history.CommitOrigin
 import app.localgatekeys.android.trash.PhoneTrash
 import app.localgatekeys.android.trash.LocalDataHosting
 import app.localgatekeys.android.R
+import app.localgatekeys.android.pro.LocalWaitingList
+import app.localgatekeys.android.pro.WaitingList
+import app.localgatekeys.android.pro.WaitingItems
+import app.localgatekeys.android.collections.CollectionsModel
+import app.localgatekeys.core.pro.LockedItems
 import app.localgatekeys.android.i18n.Txt
 import androidx.annotation.StringRes
 import app.localgatekeys.core.importing.GenericCsv
@@ -22,6 +27,7 @@ import app.localgatekeys.core.importing.ImportException
 import app.localgatekeys.core.importing.ImportFormat
 import app.localgatekeys.core.importing.ImportOptions
 import app.localgatekeys.core.importing.ImportSource
+import app.localgatekeys.core.importing.Kdbx
 import app.localgatekeys.core.primitives.RandomSource
 import app.localgatekeys.core.primitives.UnixClock
 import app.localgatekeys.core.sync.ItemStore
@@ -52,23 +58,46 @@ object ImportText {
     @StringRes val CONTINUE = R.string.import_continue
     @StringRes val SAVE_FAILED = R.string.import_save_failed
 
-    fun unsupported(f: ImportFormat, t: Txt): String = t.s(R.string.import_unsupported, f.label)
+    @StringRes val CHOOSE_KEY_FILE = R.string.import_keyfile_choose
+    @StringRes val REMOVE_KEY_FILE = R.string.import_keyfile_remove
 
-    fun detected(f: ImportFormat, t: Txt): String = t.s(R.string.import_detected, f.label)
+    fun detected(f: ImportFormat, t: Txt): String = detected(f.label, t)
 
-    fun passwordPrompt(f: ImportFormat, t: Txt): String = t.s(R.string.import_password_prompt, f.label)
+    fun detected(label: String, t: Txt): String = t.s(R.string.import_detected, label)
+
+    /** The format's name for this file: Bitwarden's CSV export is recognised as [ImportFormat.BITWARDEN] as well. */
+    fun label(f: ImportFormat, bytes: ByteArray): String {
+        if (f != ImportFormat.BITWARDEN) return f.label
+        val first = bytes.firstOrNull { it.toInt().toChar() !in " \t\r\n\uFEFF" && (it.toInt() and 0xFF) !in 0xEF..0xFF }
+        return if (first == '{'.code.toByte()) f.label else "Bitwarden CSV"
+    }
+
+    fun passwordPrompt(f: ImportFormat, t: Txt): String =
+        t.s(if (f.acceptsKeyFile) R.string.import_kdbx_password_prompt else R.string.import_password_prompt, f.label)
+
+    /** The password field's label: a KeePass database's master password, else the export's password. */
+    @StringRes fun passwordLabel(f: ImportFormat?): Int = if (f?.acceptsKeyFile == true) R.string.import_database_password else R.string.import_export_password
+
+    fun keyFileChosen(name: String, t: Txt): String = t.s(R.string.import_keyfile_chosen, name)
 
     /** The core's reason code shown in the person's language (the core's English is for logs only). */
-    fun failure(e: ImportException, t: Txt): String = t.s(
-        when (e.kind) {
-            ImportException.Kind.TOO_LARGE -> R.string.import_failure_too_large
-            ImportException.Kind.TOO_MANY_ROWS -> R.string.import_failure_too_many_rows
-            ImportException.Kind.UNKNOWN_FORMAT -> R.string.detect_the_file_could_not_be
-            ImportException.Kind.NEEDS_PASSWORD -> R.string.import_failure_needs_password
-            ImportException.Kind.WRONG_PASSWORD -> R.string.bitwarden_wrong_password_or_corrupted_export
-            ImportException.Kind.MALFORMED, ImportException.Kind.UNSUPPORTED -> R.string.import_failure_malformed
-        },
-    )
+    fun failure(e: ImportException, t: Txt, format: ImportFormat? = null): String = when (e.kind) {
+        // The record cap, grouped in the person's language (never a number hard-coded in the strings).
+        ImportException.Kind.TOO_MANY_ROWS ->
+            t.s(R.string.import_failure_too_many_rows, java.text.NumberFormat.getIntegerInstance().format(ImportSource.MAX_RECORDS))
+        else -> t.s(
+            when {
+                e.kind == ImportException.Kind.TOO_LARGE -> R.string.import_failure_too_large
+                e.kind == ImportException.Kind.UNKNOWN_FORMAT -> R.string.detect_the_file_could_not_be
+                e.kind == ImportException.Kind.NEEDS_PASSWORD -> R.string.import_failure_needs_password
+                e.kind == ImportException.Kind.WRONG_PASSWORD && format == ImportFormat.KEEPASS_KDBX -> R.string.import_failure_kdbx_wrong
+                e.kind == ImportException.Kind.WRONG_PASSWORD -> R.string.bitwarden_wrong_password_or_corrupted_export
+                e.detail == Kdbx.TWOFISH_MESSAGE -> R.string.import_failure_kdbx_twofish
+                e.detail == ImportException.PROTON_PASS_ENCRYPTED -> R.string.import_failure_proton_pgp
+                else -> R.string.import_failure_malformed // MALFORMED, UNSUPPORTED
+            },
+        )
+    }
 }
 
 /**
@@ -96,12 +125,18 @@ class ImportFlow(
     data class State(
         val step: Step = Step.CHOOSE,
         val format: ImportFormat? = null,
+        /** What the file was recognised as, for "Found: …" (a Bitwarden CSV is read by the Bitwarden reader too). */
+        val formatLabel: String? = null,
         val working: Boolean = false,
         val error: String? = null,
         /** The CSV header and the chosen columns ([Step.MAPPING]). */
         val header: List<String> = emptyList(),
         val mapping: GenericCsvMapping = GenericCsvMapping(),
         val rows: List<ImportRow> = emptyList(),
+        /** Logins with the same site and username but different passwords: "Which password is current?". */
+        val conflicts: List<ImportConflict> = emptyList(),
+        /** The source app's name for the conflict options ("Bitwarden"). */
+        val sourceName: String = "",
         val issues: List<String> = emptyList(),
         val summary: String = "",
         val canImport: Boolean = false,
@@ -112,9 +147,14 @@ class ImportFlow(
         val canUndo: Boolean = false,
         /** What the undo did ("Import undone. ..."). */
         val undone: String? = null,
+        /** The display name of the KeePass key file chosen for [Step.PASSWORD] (its bytes stay in the flow). */
+        val keyFileName: String? = null,
     ) {
         override fun toString(): String = "ImportFlow.State(step=$step, format=$format, rows=${rows.size}, working=$working)"
     }
+
+    /** Where rows past the free places wait for Pro (contract 2026-12-01); null without local data: held back. */
+    private val waitingList: WaitingList? = local?.let { LocalWaitingList(it) }
 
     /** The last import's journal is still usable (one level, 7 days, this phone only). */
     private fun undoAvailable(): Boolean = local?.localData?.lastImport?.usable(clock.now) == true
@@ -125,6 +165,7 @@ class ImportFlow(
     val password: StateFlow<String> = _password.asStateFlow()
 
     private var file: ByteArray? = null
+    private var keyFile: ByteArray? = null
     private var review: ImportReview? = null
 
     fun updatePassword(text: String) {
@@ -132,7 +173,39 @@ class ImportFlow(
         _state.update { it.copy(error = null) }
     }
 
+    /** A KeePass key file the picker returned ([bytes] null when unreadable): used with the password, never stored. */
+    fun choseKeyFile(bytes: ByteArray?, name: String) {
+        if (_state.value.step != Step.PASSWORD || _state.value.format?.acceptsKeyFile != true) return
+        if (bytes == null) return fail(t.s(ImportText.READ_FAILED), keepStep = true)
+        dropKeyFile()
+        keyFile = bytes
+        _state.update { it.copy(keyFileName = name.ifEmpty { "-" }, error = null) }
+    }
+
+    fun removeKeyFile() {
+        dropKeyFile()
+        _state.update { it.copy(keyFileName = null, error = null) }
+    }
+
+    private fun dropKeyFile() {
+        keyFile?.fill(0)
+        keyFile = null
+    }
+
     /** A file the picker returned ([bytes] read with the 64 MB cap + 1, null when unreadable) and its display name. */
+    /**
+     * Detection reads the whole CSV, so a file one row over the record cap is "not recognised" there (the shared
+     * vectors keep that). Say the cap instead: "At most 20,000 records per import" (pending check, CSV import B).
+     */
+    private fun notRecognisedReason(bytes: ByteArray): String = try {
+        GenericCsv.header(bytes)
+        t.s(ImportText.NOT_RECOGNISED)
+    } catch (e: ImportException) {
+        if (e.kind == ImportException.Kind.TOO_MANY_ROWS) ImportText.failure(e, t) else t.s(ImportText.NOT_RECOGNISED)
+    } catch (e: Exception) {
+        t.s(ImportText.NOT_RECOGNISED)
+    }
+
     suspend fun chose(bytes: ByteArray?, name: String) {
         reset()
         if (bytes == null) return fail(t.s(ImportText.READ_FAILED))
@@ -142,17 +215,17 @@ class ImportFlow(
         if (bytes.size > ImportSource.MAX_SOURCE_BYTES && !ImportRead.isBinary(bytes)) {
             return fail(t.s(R.string.import_failure_too_large))
         }
-        val format = withContext(io) { ImportDetect.detect(bytes, name) } ?: return fail(t.s(ImportText.NOT_RECOGNISED))
-        if (!format.supported) return fail(ImportText.unsupported(format, t))
+        val format = withContext(io) { ImportDetect.detect(bytes, name) } ?: return fail(withContext(io) { notRecognisedReason(bytes) })
+        if (!format.supported) return fail(t.s(ImportText.NOT_RECOGNISED))
         file = bytes
-        _state.update { it.copy(format = format) }
+        _state.update { it.copy(format = format, formatLabel = ImportText.label(format, bytes)) }
         when {
             format.needsPassword -> _state.update { it.copy(step = Step.PASSWORD) }
             format == ImportFormat.GENERIC -> {
                 val header = try {
                     withContext(io) { GenericCsv.header(bytes) }
                 } catch (e: ImportException) {
-                    return fail(ImportText.failure(e, t))
+                    return fail(ImportText.failure(e, t, format))
                 }
                 _state.update { it.copy(step = Step.MAPPING, header = header, mapping = GenericCsv.suggestMapping(header)) }
             }
@@ -160,13 +233,18 @@ class ImportFlow(
         }
     }
 
-    /** Opens the encrypted file with the typed password (cleared at once; a wrong one asks again). */
+    /**
+     * Opens the encrypted file with the typed password (cleared at once; a wrong one asks again) and, for a KeePass
+     * database, the chosen key file (kept for another try until the import ends; a key file alone also opens it).
+     */
     suspend fun open() {
         if (_state.value.working || file == null) return
         val pw = _password.value
-        if (pw.isEmpty()) return fail(t.s(ImportText.ENTER_PASSWORD), keepStep = true)
+        val key = keyFile
+        if (pw.isEmpty() && key == null) return fail(t.s(ImportText.ENTER_PASSWORD), keepStep = true)
         _password.value = ""
-        parse(ImportOptions(password = pw))
+        parse(ImportOptions(password = pw, keyFile = key))
+        if (_state.value.step != Step.PASSWORD) removeKeyFile()
     }
 
     fun choose(mapping: GenericCsvMapping) = _state.update { it.copy(mapping = mapping, error = null) }
@@ -184,15 +262,20 @@ class ImportFlow(
         try {
             val r = withContext(io) {
                 val result = ImportSource.candidates(bytes, format, options)
-                ImportReview(result, store().load(), isPro(), clock, random, t)
+                ImportReview(result, store().load(), isPro(), clock, random, t, format, waitingList) { totp, previous ->
+                    app.localgatekeys.android.vault.TotpLockVault.current?.sealForSave(totp, previous) ?: totp
+                }
             }
+            // Reset or another file chosen while reading: these rows belong to a file that is gone.
+            if (file !== bytes) return
             review = r
             publish(r, Step.REVIEW)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ImportException) {
+            if (file !== bytes) return
             // A wrong password asks again; any other problem stays on the step it came from.
-            _state.update { it.copy(error = if (e.kind == ImportException.Kind.NEEDS_PASSWORD) ImportText.passwordPrompt(format, t) else ImportText.failure(e, t)) }
+            _state.update { it.copy(error = if (e.kind == ImportException.Kind.NEEDS_PASSWORD) ImportText.passwordPrompt(format, t) else ImportText.failure(e, t, format)) }
         } catch (e: Exception) {
             _state.update { it.copy(error = t.s(ImportText.NOT_RECOGNISED)) }
         } finally {
@@ -201,7 +284,30 @@ class ImportFlow(
     }
 
     private fun publish(r: ImportReview, step: Step) = _state.update {
-        it.copy(step = step, rows = r.rows, issues = r.issues, summary = r.summary, canImport = r.willImport > 0)
+        it.copy(
+            step = step, rows = r.rows, conflicts = r.conflicts, sourceName = r.sourceName, issues = r.issues, summary = r.summary,
+            canImport = r.willImport > 0,
+        )
+    }
+
+    /** "Keep this one" for conflict [id]: option [option] stays, the others go to its password history. */
+    fun pick(id: Int, option: Int) {
+        val r = review ?: return
+        r.pick(id, option)
+        publish(r, Step.REVIEW)
+    }
+
+    /** Keep both or Skip for conflict [id]. */
+    fun setConflict(id: Int, decision: ConflictDecision) {
+        val r = review ?: return
+        r.setConflict(id, decision)
+        publish(r, Step.REVIEW)
+    }
+
+    fun useNewestForAll() {
+        val r = review ?: return
+        r.useNewestForAll()
+        publish(r, Step.REVIEW)
     }
 
     fun set(decision: ImportDecision, rowId: Int) {
@@ -222,7 +328,6 @@ class ImportFlow(
         if (_state.value.working) return false
         _state.update { it.copy(working = true, error = null) }
         try {
-            val rows = r.rows
             val notes = r.issues
             var report: SwitchReport? = null
             val outcome = withContext(io) {
@@ -231,12 +336,14 @@ class ImportFlow(
                 // created (and trashed by Undo), nor a later edit taken for what the import wrote.
                 val written = CapturingStore(store())
                 val o = CommitOrigin.with("import") { r.commit(written) }
+                // The rows as committed (a row that no longer fitted a free place at the commit waits).
+                val rows = r.rows
                 // The switch report counts only what this commit wrote (nothing written: nothing arrived).
                 report = runCatching {
                     val base = written.base
                     val after = written.after
                     if (base != null && after != null) SwitchReport.build(rows, recordsOf(base), recordsOf(after)) else SwitchReport.build(rows, emptyMap(), emptyMap())
-                }.getOrNull()
+                }.getOrNull()?.copy(keptOne = o.keptOne, savedInHistory = o.savedInHistory)
                 // The undo journal (best effort: an import never fails because of it).
                 local?.let { l ->
                     runCatching {
@@ -248,7 +355,8 @@ class ImportFlow(
                 }
                 o
             }
-            file = null; review = null
+            dropFile(); review = null
+            dropKeyFile()
             _state.value = State(
                 step = Step.DONE, format = _state.value.format, outcome = outcome, report = report, issues = notes,
                 canUndo = local?.localData?.lastImport?.usable(clock.now) == true,
@@ -281,18 +389,26 @@ class ImportFlow(
             val (trashed, kept) = withContext(io) {
                 val snap = store().load()
                 val plan = ImportUndo.plan(j, recordsOf(snap), clock.now)
-                if (plan.restore.isNotEmpty()) {
+                // The same rules as every other write: an item now in a view-only shared collection, or waiting for
+                // Pro, is not rewritten here; it is kept as it is and counted with the kept ones.
+                val (restore, refused) = plan.restore.entries.partition { (id, _) ->
+                    !CollectionsModel.itemIsReadOnly(id, snap) && !WaitingItems.isWaiting(id)
+                }
+                if (restore.isNotEmpty()) {
                     val records = LinkedHashMap(snap.records)
-                    for ((id, rec) in plan.restore) {
+                    for ((id, rec) in restore) {
                         val ns = ((snap.records[id] as? JsonValue.Obj)?.fields?.get("ns") as? JsonValue.Str)?.v?.let { Namespace.fromWire(it) } ?: continue
                         records[id] = Wrapper.make(ns, JsonValue.Obj(rec))
                     }
                     CommitOrigin.with("restore") { store().commit(StoreChange(snap.revision, records, snap.meta, snap.sync)) }
                 }
-                var n = 0
-                for (id in plan.trash) if (PhoneTrash.deleteItem(id, store(), clock, trash) == SaveResult.SAVED) n++
-                synchronized(l) { l.localData?.let { d -> l.commitLocalData(d.withLastImport(null)) } }
-                n to plan.kept.size
+                val gone = ArrayList<String>()
+                for (id in plan.trash) if (PhoneTrash.deleteItem(id, store(), clock, trash) == SaveResult.SAVED) gone.add(id)
+                val n = gone.size
+                // The undone arrivals leave the waiting list (contract 2026-12-01 I2); an item that could not be removed
+                // stays as it is, waiting or not.
+                synchronized(l) { l.localData?.let { d -> l.commitLocalData(d.withLastImport(null).withLockedItems(LockedItems.removeIds(d.lockedItems, gone))) } }
+                n to plan.kept.size + refused.size
             }
             val text = t.plural(R.plurals.import_undone, trashed, trashed) + if (kept > 0) " " + t.plural(R.plurals.import_undo_kept_changed, kept, kept) else ""
             _state.update { it.copy(canUndo = false, undone = text) }
@@ -313,16 +429,23 @@ class ImportFlow(
         _state.update { if (it.step == Step.CHOOSE || it.step == Step.DONE) it.copy(canUndo = available && it.undone == null) else it }
     }
 
-    /** Drops the file, the password and the rows. */
+    /** Drops the file, the password, the key file and the rows. */
     fun reset() {
-        file = null; review = null
+        dropFile(); review = null
+        dropKeyFile()
         _password.value = ""
         _state.value = State(canUndo = undoAvailable())
     }
 
     private fun fail(message: String, keepStep: Boolean = false) {
-        if (!keepStep) { file = null; review = null }
+        if (!keepStep) { dropFile(); review = null; dropKeyFile() }
         _state.update { if (keepStep) it.copy(error = message) else State(error = message, canUndo = undoAvailable()) }
+    }
+
+    /** Zeroes the chosen file's bytes (a plaintext export holds every password) before letting go of them. */
+    private fun dropFile() {
+        file?.fill(0)
+        file = null
     }
 
     override fun toString(): String = "ImportFlow(state=${_state.value})"

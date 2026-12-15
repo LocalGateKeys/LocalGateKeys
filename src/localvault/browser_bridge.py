@@ -162,10 +162,11 @@ def _secure_data_directory(path: Path) -> None:
             timeout=30,
             creationflags=flags,
         )
-    except Exception:
+    except Exception as exc:
         # Registration remains useful even if ACL tightening is unavailable.
         # Existing LocalGateKeys data-directory protections still apply.
-        pass
+        from .error_log import log_exception
+        log_exception("native messaging ACL", exc)
 
 
 def _register_manifest(manifest_path: Path, firefox_manifest_path: Path | None = None) -> None:

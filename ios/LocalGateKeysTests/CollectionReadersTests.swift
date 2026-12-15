@@ -84,7 +84,7 @@ final class CollectionReadersTests: XCTestCase {
         XCTAssertEqual(ImportReviewModel.match(origin: "https://bank.example", username: "sam", in: Self.planted()), Self.loginID)
     }
 
-    func testAVaultHoldingOnlyCollectionsStillTakesItsOwnBackup() {
+    func testAVaultHoldingOnlyCollectionsStillTakesItsOwnBackup() throws {
         let device = "d4444444-0000-4000-8000-00000000000d"
         let backup = BackupPayload(createdAt: 1, platform: "ios", appVersion: "1.0.0", deviceID: device, proHint: false, states: [])
         var onlyCollections = StoreSnapshot()
@@ -92,10 +92,14 @@ final class CollectionReadersTests: XCTestCase {
             onlyCollections.records[id] = w
         }
         XCTAssertEqual(onlyCollections.records.count, 1)
-        // Empty apart from the collections (e.g. the starters): restored as if from another device.
-        XCTAssertNotEqual(ImportExportModel.restorable(backup, into: onlyCollections, device: device).deviceID, device)
-        // With an item it is this device's own data: nothing to restore (`sameDevice`).
-        XCTAssertEqual(ImportExportModel.restorable(backup, into: Self.planted(), device: device).deviceID, device)
+        // Empty apart from the collections (e.g. the starters): restored as if from another device, all of it.
+        let empty = try ImportExportModel.restorable(backup, into: onlyCollections, device: device, now: 1_800_000_000)
+        XCTAssertNotEqual(empty.payload.deviceID, device)
+        XCTAssertNil(empty.own)
+        // With an item it is this device's own data: still under the derived id, but add-only (UX 2026-11).
+        let withData = try ImportExportModel.restorable(backup, into: Self.planted(), device: device, now: 1_800_000_000)
+        XCTAssertNotEqual(withData.payload.deviceID, device)
+        XCTAssertEqual(withData.own, ImportExportModel.OwnBackup())
     }
 
     func testDeletesFromARestoreNeverPutCollectionStatesInRecentlyDeleted() throws {

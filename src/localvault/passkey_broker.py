@@ -18,7 +18,11 @@ context, one interactive prompt at a time).  This module adds the policy:
 * every create and every get that has a candidate shows a desktop dialog
   naming the site and profile, and nothing is signed without that click;
 * unless the site asks for ``userVerification: "discouraged"`` the user is
-  also verified (Windows Hello or the master password);
+  also verified (Windows Hello or the master password); a sign-in with a
+  strict passkey (its own ``policy.require_master_password``, or a strict
+  website login for the same site, see ``_passkey_strict``) always asks for
+  the master password, never Windows Hello or the unlocked session; the
+  Windows passkey provider path applies the same rule;
 * after any prompt that ends without a credential (Cancel, "Use browser",
   an existing passkey, failed verification) the same
   origin gets ``fallback`` with no prompt for ``PASSKEY_COOLDOWN`` seconds,
@@ -71,11 +75,12 @@ from __future__ import annotations
 import json
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from .access_policy import normalized_policy
 from .app.ui_port import UiPortHost, ui_port_of
 from .identity_fill import validate_identity_context
-from .origin import canonicalize_origin
+from .origin import canonicalize_browser_origin
 from .passkeys import (
     PasskeyError,
     b64u_encode,
@@ -116,7 +121,7 @@ def passkey_top_origin(request: dict[str, Any]) -> str | None:
     top = request.get("top_origin")
     if top is None:
         return None
-    if not isinstance(top, str) or canonicalize_origin(top) != top:
+    if not isinstance(top, str) or canonicalize_browser_origin(top) != top:
         raise ValueError("top_origin must be a canonical origin")
     return top
 
@@ -144,10 +149,23 @@ def validate_passkey_context(request: dict[str, Any], context: str, origin: str)
 
 
 class PasskeyBrokerMixin(UiPortHost):
+    if TYPE_CHECKING:  # provided by the host class (Api)
+        active_profile: Any
+        settings: Any
+        session: Any
+        guard: Any
+        _session_available: Any
+        reauthenticate: Any
+        require_lease: Any
+        refresh_entries: Any
+        _touch_secret: Any
+        run_on_ui: Any
+        _system_provider_active: Any
+
     def passkey_prompt(self, mode: str, *, origin: str, rp_id: str, accounts: list[dict[str, Any]],
                        excluded: bool, top_origin: str | None = None) -> tuple[str, str | None]:
         """Ask the user. Returns ("approve", item_id|None), ("browser", None) or ("cancel", None)."""
-        extra = {"top_origin": top_origin} if top_origin is not None else {}
+        extra: dict[str, Any] = {"top_origin": top_origin} if top_origin is not None else {}
         return ui_port_of(self).ask_passkey(mode, origin=origin, rp_id=rp_id,
                                             profile_name=self.active_profile.name, accounts=accounts,
                                             excluded=excluded, **extra)
@@ -199,8 +217,75 @@ class PasskeyBrokerMixin(UiPortHost):
                 pass
         return True
 
-    def _passkey_verify(self, rp_id: str, user_verification: str, lease: Any) -> bool | None:
-        """True/False = the UV flag; None = the user failed or cancelled verification."""
+    def _passkey_strict(self, record: dict[str, Any]) -> bool:
+        """True when a sign-in with this passkey must ask for the master password.
+
+        Strict when the passkey's own ``policy.require_master_password`` is anything but ``false``, or when any
+        website login for the same site is strict by that rule (see ``_strict_login_for_rp``). A lookup that fails
+        counts as strict.
+        """
+        if normalized_policy(record.get("policy"))["require_master_password"]:
+            return True
+        try:
+            return self._strict_login_for_rp(record.get("relying_party_id"))
+        except Exception:  # noqa: BLE001 - an unreadable vault or login is strict
+            return True
+
+    def _strict_login_for_rp(self, rp_id: Any) -> bool:
+        """Whether a strict website login belongs to relying party ``rp_id``.
+
+        Every login counts (also one waiting for Pro or hidden by travel mode). A login belongs to the site when one
+        of its URL rows matches by either rule the app already uses:
+
+        * fill: the row matches ``https://<rp_id>`` with its own match mode (``origin.matches``);
+        * passkey to login: the row's host is ``rp_id`` or a subdomain of it within one registrable domain
+          (``agent_gate._rp_covers``, WebAuthn's scope).
+
+        Raises when the relying party or the vault cannot be read (the caller treats that as strict).
+        """
+        from .agent_gate import _rp_covers, registrable_domain, site_host
+        from .origin import OriginError, entry_urls, matches
+
+        rp = rp_id.strip().lower().rstrip(".") if isinstance(rp_id, str) else ""
+        if not rp:
+            raise ValueError("passkey has no relying party")
+        page = f"https://{rp}"
+        session = self.session
+
+        def belongs(row: dict[str, str]) -> bool:
+            try:
+                if matches([row], page):
+                    return True
+            except OriginError:
+                pass  # a row that no longer parses matches nothing for fill either
+            host = site_host(row.get("url"))
+            domain = registrable_domain(host) if host else None
+            return bool(host and domain and _rp_covers(rp, host, domain))
+
+        for summary in session.summaries():
+            if summary.kind != "web" or not any(belongs(row) for row in entry_urls({"scope": summary.scope})):
+                continue
+            entry = session.get_entry(summary.id, allow_locked=True)
+            if entry is None:
+                continue
+            try:
+                if normalized_policy(entry.get("policy"))["require_master_password"]:
+                    return True
+            finally:
+                entry.clear()
+        return False
+
+    def _passkey_verify(self, rp_id: str, user_verification: str, lease: Any, *,
+                        strict: bool = False) -> bool | None:
+        """True/False = the UV flag; None = the user failed or cancelled verification.
+
+        A strict passkey asks for the master password (never Windows Hello, never a grace) whatever
+        userVerification the site asked for; that check is the user verification, so no second prompt follows.
+        """
+        if strict:
+            if not self.reauthenticate(f"Confirm passkey for {rp_id}", lease, allow_hello=False, fresh=True):
+                return None
+            return user_verification != "discouraged"
         if user_verification == "discouraged":
             return False
         # fresh: the UV flag never rests on the routine grace another action (reveal, copy) left behind.
@@ -350,7 +435,7 @@ class PasskeyBrokerMixin(UiPortHost):
             pending = self._passkey_pending()
             for key in [context] if context is not None else list(pending):
                 entries = pending.get(key, [])
-                keep = []
+                keep: list[dict[str, Any]] = []
                 for entry in entries:
                     due = (entry["outcome"] is not None or force
                            or (context is None and now is not None and entry["deadline"] <= now))
@@ -537,7 +622,7 @@ class PasskeyBrokerMixin(UiPortHost):
                 accounts = [{"id": record["id"], "title": record["title"],
                              "user_name": record.get("user_name", "")} for record in candidates]
                 state["prompted"] = True
-                extra = {"top_origin": top_origin} if top_origin is not None else {}
+                extra: dict[str, Any] = {"top_origin": top_origin} if top_origin is not None else {}
                 choice, item_id = self.passkey_prompt("get", origin=origin, rp_id=opts.rp_id, accounts=accounts,
                                                       excluded=False, **extra)
                 self.require_lease(lease)
@@ -546,7 +631,8 @@ class PasskeyBrokerMixin(UiPortHost):
                 chosen = next((record for record in candidates if record["id"] == item_id), None)
                 if choice != "approve" or chosen is None:
                     return _error("user_cancelled")
-                verified = self._passkey_verify(opts.rp_id, opts.user_verification, lease)
+                verified = self._passkey_verify(opts.rp_id, opts.user_verification, lease,
+                                                strict=self._passkey_strict(chosen))
                 if verified is None or self._passkey_late(state):
                     return _error("user_cancelled")
                 assertion = get_assertion(origin, opts, chosen, user_verified=verified, top_origin=top_origin)

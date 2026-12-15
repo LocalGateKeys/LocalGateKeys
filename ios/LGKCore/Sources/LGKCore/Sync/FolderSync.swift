@@ -57,10 +57,11 @@ public struct FolderSync {
         return counter - last > maxCounterJump ? "implausible-counter" : nil
     }
 
-    /// Fields cleared on moving to a new epoch: peer counters, digests and signing keys (own key kept).
+    /// Fields cleared on moving to a new epoch: peer counters, digests and signing keys (own key kept), and
+    /// `lanRemoved` (a new key: a Wi-Fi peer removed earlier no longer holds it).
     static func epochReset(_ state: SyncGroupState) -> SyncGroupState {
         var out = state
-        out.lastSeen = [:]; out.peerDigests = [:]
+        out.lastSeen = [:]; out.peerDigests = [:]; out.lanRemoved = false
         out.viewSigners = state.viewSigners.filter { $0.key == state.deviceID }
         out.witnessCounters = [:]   // generations themselves survive (they are not tied to the group key)
         return out
@@ -82,6 +83,9 @@ public struct FolderSync {
     /// Device id -> base64 signing key of every LAN-paired peer (desktop `_paired_keys`): the only key that
     /// peer's view signature may carry when the keyring lists none for it, ahead of the signer pinned on first use.
     public let pairedKeys: [String: String]
+    /// The phone's QR-paired host (pinned in the Keychain, not in `lanPeers`): a trusted removal-record signer on the
+    /// folder run too (`RemovalRecords.trustedSigners`'s `paired`), as an unrevoked Wi-Fi peer is on the desktop.
+    public let pairedHost: PinnedPeer?
     /// The unlock session's in-memory peer generations (shared with LAN sync, which saves them throttled):
     /// the check starts from them and a run's commit catches the stored values up.
     public let witnessMemory: WitnessMemory
@@ -102,11 +106,20 @@ public struct FolderSync {
     /// Shared collections (sub-plan 07; desktop `FolderSync(share=)`): this folder holds that share group, not the
     /// personal one, and `runOnce` runs it (`runShare`). nil: the personal group (the default; nothing changes for it).
     public let share: Share?
+    /// Custom item icons (contract 2026-11-30 I4): this device writes its signed `.lgkicon` capability file, and icon
+    /// states are merged and published only when every other member of the accepted keyring wrote a valid one
+    /// (`FeatureCapability.Feature.icons`, counter 2). false: no file, no icon states (what an older app does).
+    public let icons: Bool
+    /// This device's capability pins (`CapabilityPins`; the apps: a file in Application Support). nil: no pin is kept, so
+    /// first-kind capability files always count (the behaviour before second-kind files).
+    public let capabilityPins: (any CapabilityPinStore)?
 
     public init(access: any FolderAccess, installID: String, licenseKeys: [String: [UInt8]] = [:],
-                pairedKeys: [String: String] = [:], witnessMemory: WitnessMemory = WitnessMemory(),
+                pairedKeys: [String: String] = [:], pairedHost: PinnedPeer? = nil,
+                witnessMemory: WitnessMemory = WitnessMemory(),
                 attachmentBlobs: (any AttachmentBlobStore)? = nil, removalWatch: (any RemovalWatchStore)? = nil,
-                collections: Bool = false, collectionShares: CollectionShares = .none, share: Share? = nil) throws {
+                collections: Bool = false, collectionShares: CollectionShares = .none, share: Share? = nil,
+                icons: Bool = false, capabilityPins: (any CapabilityPinStore)? = nil) throws {
         guard !installID.isEmpty, installID.unicodeScalars.count <= Self.maxInstallID, !installID.contains("\u{0}") else {
             throw FolderSyncError("bad-install-id", "install id must be a non-empty bounded string")
         }
@@ -114,12 +127,15 @@ public struct FolderSync {
             throw FolderSyncError("bad-share", "share group id is malformed")
         }
         self.access = access; self.installID = installID; self.licenseKeys = licenseKeys; self.pairedKeys = pairedKeys
+        self.pairedHost = pairedHost
         self.witnessMemory = witnessMemory
         self.attachmentBlobs = attachmentBlobs
         self.removalWatch = removalWatch
         self.collections = collections
         self.collectionShares = collectionShares
         self.share = share
+        self.icons = icons
+        self.capabilityPins = capabilityPins
     }
 
     // MARK: keyring
@@ -144,8 +160,17 @@ public struct FolderSync {
         return "keyring-corrupt"
     }
 
-    /// (issues, key, ring, ring bytes); key nil means the run must stop.
-    func trustedKeyring(_ state: SyncGroupState) -> ([SyncIssue], GroupKey?, JSONValue?, [UInt8]?) {
+    /// How long a folder key file one epoch behind the held one counts as cloud lag (desktop
+    /// `CLOUD_LAG_GRACE_SECONDS`, fix wave R5); after that the held key file is restored (`keyring-restored`).
+    public static let cloudLagGraceSeconds: Int64 = 24 * 3600
+    /// The single issue `trustedKeyring` returns for cloud lag (desktop `_CLOUD_LAG`): the run writes and merges
+    /// nothing.
+    static let cloudLagIssue = SyncIssue("cloud-lag")
+
+    /// (issues, key, ring, ring bytes); key nil means the run must stop. Cloud lag (`cloudLag`) within
+    /// `cloudLagGraceSeconds` of `state.cloudLagSince` (0: from `now`) stops with the single issue `cloudLagIssue` and
+    /// writes nothing (desktop `_trusted_keyring`); without `now` there is no cloud-lag wait.
+    func trustedKeyring(_ state: SyncGroupState, now: Int64? = nil) -> ([SyncIssue], GroupKey?, JSONValue?, [UInt8]?) {
         let raw: [UInt8]
         do { raw = try readKeyringBytes() } catch FolderAccessError.notFound {
             return ([SyncIssue("keyring-missing", FolderLayout.keyringName)], nil, nil, nil)
@@ -177,9 +202,16 @@ public struct FolderSync {
             if reason == "tampered" && Self.competingRotation(ring, trusted: trusted, state: state) {
                 return ([Self.rotationConflict], nil, nil, nil)
             }
-            if Self.restoreKinds.contains(kind) && !(epoch.map { $0 > trusted.epoch } ?? false),
-               let (gk, restored) = restoreKeyring(state, trusted: trusted) {
-                return ([SyncIssue("keyring-restored", detail)], gk, restored, state.keyring)
+            if Self.restoreKinds.contains(kind) && !(epoch.map { $0 > trusted.epoch } ?? false) {
+                // The key came over Wi-Fi before the cloud client downloaded the rotator's key file: wait for the
+                // folder, never publish the held file (it may have come from a device that made it up).
+                if let now, cloudLag(ring, state, trusted: trusted),
+                   state.cloudLagSince == 0 || now - state.cloudLagSince < Self.cloudLagGraceSeconds {
+                    return ([Self.cloudLagIssue], nil, nil, nil)
+                }
+                if let (gk, restored) = restoreKeyring(state, trusted: trusted) {
+                    return ([SyncIssue("keyring-restored", detail)], gk, restored, state.keyring)
+                }
             }
             return ([SyncIssue(kind, detail)], nil, nil, nil)
         }
@@ -367,6 +399,7 @@ public struct FolderSync {
     func encodeWitness(_ gk: GroupKey, _ state: SyncGroupState, counter: Int64, generation: Int64,
                        witness: [String: Int64], clock: some UnixClock,
                        random: some RandomSource) throws -> (raw: [UInt8], sig: [UInt8]) {
+        try FeatureCapability.requireUnreserved(counter)
         let raw = try ViewFile.encode(key: gk, deviceID: state.deviceID, counter: counter, states: [], now: clock,
                                       random: random, vaultGeneration: generation, witness: witness)
         return (raw, try ViewSignature.sign(raw, header: try ViewFile.decodeHeader(raw), identity: state.identity))
@@ -503,14 +536,71 @@ public struct FolderSync {
             fail.issues = [SyncIssue("folder-missing", FolderLayout.syncDir)]
             return fail
         }
-        var (issues, gkOpt, ringOpt, ringBytesOpt) = trustedKeyring(state)
+        var (issues, gkOpt, ringOpt, ringBytesOpt) = trustedKeyring(state, now: now)
+        if issues == [Self.cloudLagIssue] {
+            // The folder's key file is one epoch behind the held one: write nothing, merge nothing, until the cloud
+            // client catches up (or the grace period ends: keyring-restored). Fix wave R5.
+            if state.cloudLagSince == 0 {
+                state.cloudLagSince = max(1, now)
+                do {
+                    try store.commit(StoreChange(baseRevision: snapshot.revision, records: snapshot.records,
+                                                 meta: snapshot.meta, sync: state))
+                } catch {
+                    fail.issues = [SyncIssue("busy", "\(error)")]
+                }
+            }
+            return fail
+        }
         guard let gk = gkOpt, let ring = ringOpt, let ringBytes = ringBytesOpt else {
             fail.issues = (issues.isEmpty ? [SyncIssue("keyring-corrupt")] : issues) + removalIssues(state)
             return fail
         }
         let original = state
-        let current = Self.memberIDs(ring)
-        let unacked = Self.unackedMembers(state, current: current)
+        // The first record-signing key seen per member, from the keyring this device accepted before (fix wave R2).
+        state = RemovalRecords.pinSigners(state)
+        // The rotation note of the trusted key file's epoch. It has a say over records only when it comes in the run
+        // that moves this device to that epoch (re-review R3-C1: anyone holding the current key can write a note of
+        // the current epoch) and a trusted signer that no record removes signed it (R4-I1: anyone holding the previous
+        // key can mint the key change itself): records signed by a device it lists are refused from then on, and the
+        // known ones naming a device the new key file keeps in are voided now. A note listing this device is ignored.
+        // Any other verified note (found later at the epoch already held, or without authority) only gates the Wi-Fi
+        // handover.
+        var noteRaw = syncRotationNote(state, gk)
+        var note: RotationNote?
+        if let raw = noteRaw {
+            note = try? RotationNote.verify(raw, gk)
+            if note.map({ $0.removed.contains(state.deviceID) }) ?? true { noteRaw = nil; note = nil }
+        }
+        let adopting = gk.epoch != state.epoch
+        let bind = adopting && note != nil
+        // Removal records (`removed/*.lgkrec`, desktop run_once): a removed device is no member any more, even while
+        // the key file that still lists it has not been downloaded; one naming this device stops the run (never an erase).
+        let folderRecords = applyRemovalRecords(state, note: bind ? note : nil, members: bind ? Self.memberIDs(ring) : nil)
+        // After the records: a trusted record naming the note's signer ends the binding (re-review R5-M1).
+        let keptBinding = !adopting && folderRecords.state.noteBound && noteRaw != nil
+            && noteRaw == folderRecords.state.rotationNote
+        let noteBound = folderRecords.bound || keptBinding
+        state = folderRecords.state
+        issues += folderRecords.issues
+        if let remover = folderRecords.remover {
+            if folderRecords.changed {  // the records just accepted are kept (desktop: saved before the stop)
+                do {
+                    try store.commit(StoreChange(baseRevision: snapshot.revision, records: snapshot.records,
+                                                 meta: snapshot.meta, sync: state))
+                } catch {
+                    issues.append(SyncIssue("busy", "\(error)"))
+                }
+            }
+            fail.issues = issues + [SyncIssue(RemovalRecords.issueKind, remover)]
+            return fail
+        }
+        let current = Self.memberIDs(ring).subtracting(RemovalRecords.removedDeviceIDs(state))
+        let ringKeys = Keyring.memberSigningKeys(ring).filter { $0.key != state.deviceID }
+        // A member whose key differs from its pin signs no record until the user confirms it again (fix wave R2).
+        let rekeyed = RemovalRecords.changedSigners(state, ringKeys).intersection(current)
+        let unacked = Set(Self.unackedMembers(state, current: current)).union(rekeyed).sorted()
+        let unackedBefore = Set(state.unackedMembers)
+        state = RemovalRecords.pinSigners(state, ringKeys)
         // What the app checks for a removal notice, also while locked (desktop run_once).
         if let store = removalWatch,
            let trusted = RemovalWatch.derive(groupID: state.groupID, deviceID: state.deviceID, epoch: gk.epoch,
@@ -519,9 +609,12 @@ public struct FolderSync {
             RemovalWatch.refresh(store, trusted)
         }
         if gk.epoch != state.epoch {
+            // Members a rotation removed are dropped from the LAN peer list as well (desktop run_once).
+            let removed = Set(state.members).subtracting(current)
             state = Self.epochReset(state)
             state.epoch = gk.epoch; state.key = gk.key; state.membersEpoch = gk.epoch
             state.members = current.sorted(); state.keyring = ringBytes
+            state.lanPeers = state.lanPeers.filter { !removed.contains($0.deviceID) }
         }
         let known: Set<String> = state.membersEpoch == gk.epoch ? Set(state.members) : []
         for dropped in known.subtracting(current).sorted() { issues.append(SyncIssue("member-dropped", dropped)) }
@@ -535,10 +628,11 @@ public struct FolderSync {
         if members.count > Self.maxMembersSeen { members = current }
 
         if Identifier.isSafeDeviceFile(state.deviceID) { sweepOwnTempFiles(state.deviceID) }
-        // Each member's signing key from the accepted keyring (format 2); a different pin is replaced and reported.
-        let ringKeys = Keyring.memberSigningKeys(ring).filter { $0.key != state.deviceID }
+        // Each member's signing key from the accepted keyring (format 2); a different view pin is replaced and reported,
+        // and so is a key that differs from its record-signing pin (until the user confirms the member).
         for (device, key) in ringKeys.sorted(by: { $0.key < $1.key }) {
-            if let pinned = state.viewSigners[device], pinned != key {
+            if (state.viewSigners[device].map { $0 != key } ?? false)
+                || (rekeyed.contains(device) && !unackedBefore.contains(device)) {
                 issues.append(SyncIssue("signer-changed", "\(device): the keyring lists another signing key"))
             }
         }
@@ -556,12 +650,22 @@ public struct FolderSync {
         // Personal collections sync only when every other member wrote a valid signed collections capability file:
         // the view file is read by all of them (an older app would refuse the states). Desktop `col_signers`.
         let capabilitySigners = state.viewSigners.merging(peers.signers) { $1 }.merging(ringKeys) { $1 }
-        let withCollections = collections && current.subtracting([state.deviceID]).allSatisfy {
-            folderBlobs.capable(gk, deviceID: $0, signer: capabilitySigners[$0], feature: .collections)
-        }
+        // Capability files of either kind count until this device pinned the feature for the group (`groupCapable`).
+        let capPins = CapabilityPins.load(capabilityPins, groupID: state.groupID, deviceID: state.deviceID)
+        let collectionsCap: (capable: Bool, allV2: Bool) = collections
+            ? folderBlobs.groupCapable(gk, members: current.subtracting([state.deviceID]), signers: capabilitySigners,
+                                       feature: .collections, pinned: capPins)
+            : (capable: false, allV2: false)
+        let withCollections = collectionsCap.capable
+        // Custom item icons the same way, with their own signed `.lgkicon` file.
+        let iconsCap: (capable: Bool, allV2: Bool) = icons
+            ? folderBlobs.groupCapable(gk, members: current.subtracting([state.deviceID]), signers: capabilitySigners,
+                                       feature: .icons, pinned: capPins)
+            : (capable: false, allV2: false)
+        let withIcons = iconsCap.capable
         var report = SyncRunner.run(store: snapshot, views: peers.views, device: state.deviceID, now: now,
                                     licenseKeys: licenseKeys, known: knownDevices, blobs: attachmentBlobs,
-                                    collections: withCollections, shares: collectionShares)
+                                    collections: withCollections, shares: collectionShares, icons: withIcons)
         issues += report.issues
 
         // Rollback witnesses (desktop run_once step 9): check every accepted peer generation against this vault's.
@@ -604,10 +708,21 @@ public struct FolderSync {
             signers = signers.filter { members.contains($0.key) }
         }
         // Documents are published only when every other member wrote a valid signed capability file.
-        let documents = attachmentBlobs != nil
-            && others.allSatisfy { folderBlobs.capable(gk, deviceID: $0, signer: signers[$0]) }
+        let documentsCap: (capable: Bool, allV2: Bool) = attachmentBlobs != nil
+            ? folderBlobs.groupCapable(gk, members: others, signers: signers, feature: .documents, pinned: capPins)
+            : (capable: false, allV2: false)
+        let documents = documentsCap.capable
         // The emergency access plan only when every other member advertised the heir feature (sub-plan 08).
         let heirCapable = others.allSatisfy { folderBlobs.capable(gk, deviceID: $0, signer: signers[$0], heir: true) }
+        // Every other member wrote a second-kind file for a feature: from now on only that kind counts for it here.
+        var proven = Set<String>()
+        if collectionsCap.allV2, let name = FeatureCapability.Feature.collections.pinName { proven.insert(name) }
+        if iconsCap.allV2, let name = FeatureCapability.Feature.icons.pinName { proven.insert(name) }
+        if documentsCap.allV2, let name = FeatureCapability.Feature.documents.pinName { proven.insert(name) }
+        proven.subtract(capPins)
+        if !others.isEmpty && !proven.isEmpty {
+            CapabilityPins.add(capabilityPins, groupID: state.groupID, deviceID: state.deviceID, features: proven)
+        }
         report.ownStates = report.ownStates.map {
             Heir.publishable(AttachmentDocuments.publishable($0, documents: documents), heir: heirCapable)
         }
@@ -617,6 +732,7 @@ public struct FolderSync {
         newState.unackedMembers = unacked
         newState.peerGenerations = peerGenerations; newState.rollbackSuspected = checked.rollbackSuspected
         newState.witnessPeers = witnessPeers; newState.witnessCounters = witnessCounters
+        newState.rotationNote = noteRaw; newState.noteBound = noteBound; newState.cloudLagSince = 0
         // Workstream 6: a peer whose newer view was accepted this run was synced with now (local only).
         let accepted = peers.seen.filter { $0.key != state.deviceID && $0.value > (state.lastSeen[$0.key] ?? -1) }.keys
         newState = newState.synced(with: accepted.sorted(), now: now)
@@ -648,8 +764,9 @@ public struct FolderSync {
                 needsWrite = true
             }
         }
-        if base >= VersionVector.maxCounter {
-            // Only a counter stored before the bounds existed can get here; never fail the whole run.
+        if base >= FeatureCapability.reservedCounterMin - 1 {
+            // Only a counter stored before the bounds existed can get here; never fail the whole run. The top of the
+            // range is reserved for capability files (`FeatureCapability.reservedCounterMin`).
             issues.append(SyncIssue("counter-exhausted", "own counter \(base)"))
             needsWrite = false
         }
@@ -659,9 +776,11 @@ public struct FolderSync {
         // Every read and check is done: commit once (records, meta, group state, reserved counter).
         let records = report.records ?? snapshot.records
         let meta = report.meta ?? snapshot.meta
-        if records != snapshot.records || meta != snapshot.meta || newState != original {
+        if records != snapshot.records || meta != snapshot.meta || newState != original || report.bases != nil || report.siblings != nil {
             do {
-                try store.commit(StoreChange(baseRevision: snapshot.revision, records: records, meta: meta, sync: newState))
+                try store.commit(StoreChange(baseRevision: snapshot.revision, records: records, meta: meta, sync: newState,
+                                             bases: report.bases.map(StoreChange.Bases.set) ?? .keep,
+                                             siblings: report.siblings.map(StoreChange.Siblings.set) ?? .keep))
             } catch {
                 issues.append(SyncIssue("busy", "\(error)"))
                 report.issues = issues
@@ -672,13 +791,25 @@ public struct FolderSync {
 
         // Attachment sync: own capability file, own blobs before the view, then the sweep.
         if attachmentBlobs != nil {
-            do { try folderBlobs.writeCapability(gk, identity: state.identity, clock: clock, random: random) } catch {
+            do {
+                try folderBlobs.writeCapability(gk, identity: state.identity, clock: clock, random: random)
+                try folderBlobs.writeCapabilityV2(gk, identity: state.identity, clock: clock, feature: .documents)
+            } catch {
                 issues.append(SyncIssue("write-failed", "capability: \(error)"))
             }
         }
         if collections {
             do {
                 try folderBlobs.writeCapability(gk, identity: state.identity, clock: clock, random: random, feature: .collections)
+                try folderBlobs.writeCapabilityV2(gk, identity: state.identity, clock: clock, feature: .collections)
+            } catch {
+                issues.append(SyncIssue("write-failed", "capability: \(error)"))
+            }
+        }
+        if icons {
+            do {
+                try folderBlobs.writeCapability(gk, identity: state.identity, clock: clock, random: random, feature: .icons)
+                try folderBlobs.writeCapabilityV2(gk, identity: state.identity, clock: clock, feature: .icons)
             } catch {
                 issues.append(SyncIssue("write-failed", "capability: \(error)"))
             }
@@ -709,6 +840,7 @@ public struct FolderSync {
            let sigPath = FolderLayout.signatureFile(state.deviceID) {
             do {
                 let witness = Witness.ownWitness(newState.peerGenerations, members: witnessKeep, ownID: state.deviceID)
+                try FeatureCapability.requireUnreserved(counter)
                 let raw = try ViewFile.encode(key: gk, deviceID: state.deviceID, counter: counter, states: own,
                                               now: clock, random: random, vaultGeneration: inline ? ownGeneration : nil,
                                               witness: inline ? witness : nil)
@@ -813,6 +945,13 @@ public struct FolderSync {
                 hasFolder: true, lastSeen: same ? old!.lastSeen : [:], peerDigests: same ? old!.peerDigests : [:],
                 membersEpoch: gk.epoch, members: Self.memberIDs(newRing).sorted(), keyring: written, ownCounter: 0,
                 generationOffset: old?.generationOffset ?? 0)
+            // A re-join of the group this vault is in keeps its Wi-Fi peers (desktop `lan_peers=state.lan_peers if same`).
+            if let old { newState.lanPeers = old.lanPeers }
+            // Removal records are of the group, not of this device's id: a re-join keeps them, and the record-signing
+            // keys pinned for the members (fix wave R2).
+            if let old { newState.removals = old.removals; newState.recordSigners = old.recordSigners }
+            // A removed Wi-Fi peer still holds the key only while the key is the same (desktop join).
+            if let old, old.key == gk.key { newState.lanRemoved = old.lanRemoved }
             if let reuse {
                 // The kept counters continue: peers refuse a lower view counter or generation from this device id.
                 newState.ownCounter = reuse.ownCounter
@@ -881,12 +1020,38 @@ public struct FolderSync {
         return runOnce(store: store, random: random, clock: clock)
     }
 
+    /// Puts `deviceName` in this device's keyring entry when the folder's keyring (at this device's epoch, under its
+    /// stored key) still holds another name: a rename in Settings reaches the other members on their next run.
+    /// Returns whether the keyring was rewritten; any doubt (other epoch, MAC, a concurrent write) leaves it alone.
+    @discardableResult
+    public func renameSelf(store: any ItemStore, deviceName: String, random: some RandomSource) -> Bool {
+        guard let snapshot = try? store.load(), let state = snapshot.sync, state.hasFolder,
+              state.installID == installID, let gk = try? state.groupKey(),
+              let raw = try? readKeyringBytes(), let ring = try? Keyring.parse(raw),
+              Keyring.str(Keyring.obj(ring)["group_id"]) == gk.groupID, Keyring.int(Keyring.obj(ring)["epoch"]) == gk.epoch,
+              let newRing = try? Keyring.renamed(ring, gk: gk, deviceID: state.deviceID, name: deviceName, random: random),
+              let written = try? CanonicalJSON.encode(newRing, dialect: .utf8)
+        else { return false }
+        do { try writeKeyring(written, expected: raw) } catch { return false }
+        var newState = state
+        newState.keyring = written
+        do {
+            try store.commit(StoreChange(baseRevision: snapshot.revision, records: snapshot.records,
+                                         meta: snapshot.meta, sync: newState))
+        } catch {
+            undoKeyringWrite(written: written, previous: raw)
+            return false
+        }
+        return true
+    }
+
     /// Whether a join of `ring`'s group may reuse `kept` (rule 6): the keyring is not at an older epoch than the one
-    /// it last held, the folder holds no removal notice for its id (any notice file: who wrote it cannot be checked
+    /// it last held, the folder holds no removal notice or removal record for its id (any such file: who wrote it cannot be checked
     /// after a Leave, and refusing only makes a new id) and the keyring lists the id, if at all, with its exchange key.
     func keptUsable(_ kept: KeptIdentity, ring: JSONValue) -> Bool {
         guard let epoch = Keyring.int(Keyring.obj(ring)["epoch"]), epoch >= kept.epoch,
-              let notice = RemovalNotice.path(kept.deviceID), !access.exists(notice) else { return false }
+              let notice = RemovalNotice.path(kept.deviceID), !access.exists(notice),
+              let record = RemovalRecords.path(kept.deviceID), !access.exists(record) else { return false }
         let listed = Self.memberIDs(ring).contains(kept.deviceID)
         return !listed || Keyring.listsSameExchangeKey(ring, kept.identity)
     }

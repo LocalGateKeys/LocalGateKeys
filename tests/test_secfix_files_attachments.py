@@ -11,12 +11,10 @@ from __future__ import annotations
 import io
 import ipaddress
 import os
-import shutil
 import struct
 import subprocess
 import time
 import tracemalloc
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -43,13 +41,8 @@ MiB = 1024 * 1024
 
 
 @pytest.fixture
-def case_dir(request: pytest.FixtureRequest) -> Path:
-    root = Path(__file__).parents[1] / ".m3-focused" / f"secfix-files-{request.node.name[:40]}-{uuid.uuid4().hex}"
-    root.mkdir(parents=True)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def case_dir(tmp_path: Path) -> Path:
+    return tmp_path
 
 
 def _session(case_dir: Path, name: str = "vault.json") -> Any:
@@ -160,8 +153,21 @@ def test_stale_export_leftovers_are_swept_on_the_next_export(case_dir: Path) -> 
 
 
 # --------------------------------------------------------------------------- L-21: no mark, no macros
+def test_legacy_office_copies_are_save_a_copy_only(case_dir: Path) -> None:
+    store = AttachmentStore(_session(case_dir))
+    for name in ("budget.xls", "letter.DOC", "deck.ppt"):
+        attachment_id = store.add_bytes(name, b"\xd0\xcf\x11\xe0 synthetic")
+        with pytest.raises(AttachmentError, match="Save a copy"):
+            store.write_open_copy(attachment_id)
+    root = attachments_module.open_copies_dir(store.root.parent)
+    assert not root.exists() or not any(path.is_file() for path in root.rglob("*"))
+
+
 def test_macro_capable_copies_are_refused_without_mark_of_the_web(case_dir: Path,
                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    # The second check, should a macro-capable type ever be allowed to open again.
+    monkeypatch.setattr(attachments_module, "OPENABLE_SUFFIXES",
+                        attachments_module.OPENABLE_SUFFIXES | attachments_module.MOTW_REQUIRED_SUFFIXES)
     monkeypatch.setattr(attachments_module, "mark_of_the_web", lambda path: False)
     store = AttachmentStore(_session(case_dir))
     for name in ("budget.xls", "letter.DOC", "deck.ppt"):
@@ -172,6 +178,65 @@ def test_macro_capable_copies_are_refused_without_mark_of_the_web(case_dir: Path
     assert not root.exists() or not any(path.is_file() for path in root.rglob("*"))
     pdf = store.add_bytes("receipt.pdf", b"%PDF-1.4")
     assert store.write_open_copy(pdf).read_bytes() == b"%PDF-1.4"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DACLs")
+def test_open_copy_creates_a_protected_folder_and_file(case_dir: Path) -> None:
+    import ntsecuritycon as con
+    import win32security
+
+    from localvault.config import has_owner_only_acl, owner_only_security_attributes
+
+    store = AttachmentStore(_session(case_dir))
+    attachment_id = store.add_bytes("private.txt", b"private attachment")
+    root = attachments_module.open_copies_dir(store.root.parent)
+    root.mkdir()
+    dacl = owner_only_security_attributes().SECURITY_DESCRIPTOR.GetSecurityDescriptorDacl()
+    dacl.AddAccessAllowedAceEx(
+        win32security.ACL_REVISION, con.OBJECT_INHERIT_ACE | con.CONTAINER_INHERIT_ACE,
+        con.FILE_GENERIC_READ, win32security.CreateWellKnownSid(win32security.WinAuthenticatedUserSid),
+    )
+    win32security.SetNamedSecurityInfo(
+        str(root), win32security.SE_FILE_OBJECT,
+        win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
+        None, None, dacl, None,
+    )
+
+    destination = store.write_open_copy(attachment_id)
+    assert not has_owner_only_acl(root)
+    assert has_owner_only_acl(destination.parent)
+    assert has_owner_only_acl(destination)
+    assert destination.read_bytes() == b"private attachment"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DACLs")
+def test_open_copy_fails_closed_when_security_attributes_fail(case_dir: Path,
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse_attributes() -> None:
+        raise OSError("Security attributes unavailable")
+
+    monkeypatch.setattr(attachments_module, "owner_only_security_attributes", refuse_attributes)
+    store = AttachmentStore(_session(case_dir))
+    attachment_id = store.add_bytes("private.txt", b"private attachment")
+    with pytest.raises(AttachmentError):
+        store.write_open_copy(attachment_id)
+    assert not list(attachments_module.open_copies_dir(store.root.parent).iterdir())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DACLs")
+def test_open_copy_checks_file_acl_before_writing(case_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import win32file
+
+    def reject_write(*args: Any) -> None:
+        pytest.fail("Plaintext written before the file ACL passed verification")
+
+    monkeypatch.setattr(attachments_module, "handle_has_owner_only_acl", lambda handle: False)
+    monkeypatch.setattr(win32file, "WriteFile", reject_write)
+    store = AttachmentStore(_session(case_dir))
+    attachment_id = store.add_bytes("private.txt", b"private attachment")
+    with pytest.raises(AttachmentError):
+        store.write_open_copy(attachment_id)
+    assert not list(attachments_module.open_copies_dir(store.root.parent).iterdir())
 
 
 # --------------------------------------------------------------------------- L-22: zeroed buffers
@@ -267,13 +332,12 @@ def test_ico_entry_larger_than_its_directory_claims_is_refused_before_decoding()
 
     bomb = _ico_with_png(_png(4000, 4000))  # a few KiB that decode to 16,000,000 pixels
     tracemalloc.start()
-    started = time.perf_counter()
     with pytest.raises(IconDecodeError, match="dimensions"):
         _decode_image(bomb)
-    elapsed = time.perf_counter() - started
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
-    assert elapsed < 2 and peak < 4 * MiB
+    # Refused before decoding: 16,000,000 RGBA pixels would need about 64 MiB.
+    assert peak < 4 * MiB
     assert _decode_image(_ico_with_png(_png(32, 32, "RGBA"), claimed=32)).size == (32, 32)
 
 

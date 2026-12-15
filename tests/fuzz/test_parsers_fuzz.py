@@ -525,7 +525,7 @@ def _migration_payload(rng: random.Random, accounts: int) -> bytes:
             + _field(6, 0, rng.choice([0, 1, 2]))
         )
         body += _field(1, 2, bytes(account))
-    body += _field(2, 0, 1) + _field(3, 0, 0) + _field(4, 0, rng.randrange(2**31)) + _field(5, 0, 1)
+    body += _field(2, 0, 1) + _field(3, 0, 1) + _field(4, 0, 0) + _field(5, 0, rng.randrange(2**31))  # version, size, index, id
     return bytes(body)
 
 

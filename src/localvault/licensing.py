@@ -23,9 +23,9 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from . import config
+from .i18n import t
 from .updates import UpdateCheckError, _parse_published, _unique_object, canonical_json
 from .version import APP_VERSION, BUILD_DATE
-from .i18n import t
 
 _log = logging.getLogger(__name__)
 

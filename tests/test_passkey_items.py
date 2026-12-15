@@ -13,8 +13,8 @@ def _session(tmp_path):
     return create_vault(tmp_path / "passkeys.json", "passkey items test master", kdf_overrides=KDF)
 
 
-def test_item_schema_version_is_3() -> None:
-    assert ITEM_SCHEMA_VERSION == 3
+def test_item_schema_version() -> None:
+    assert ITEM_SCHEMA_VERSION == 5
 
 
 def test_passkey_payload_accepts_new_fields_and_defaults_discoverable() -> None:

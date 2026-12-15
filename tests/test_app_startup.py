@@ -90,8 +90,7 @@ def test_lock_sweep_retries_while_copies_remain_and_stops_after_unlock(tmp_path,
     assert len([1 for delay, _ in sched.calls if delay == 30]) == 2
     controller.unlock(MASTER)
     sched.calls.clear()
-    left[0] = []
-    [fn for delay, fn in sched.calls if delay == 30]
+    assert left[0]  # copies still in use: only the unlock can stop the retry
     retries[0]()  # an old retry after a new unlock does nothing more
     assert [1 for delay, _ in sched.calls if delay == 30] == []
 

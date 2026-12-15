@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/switch/nordpass">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/switch/nordpass">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/switch/nordpass">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/switch/nordpass">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/switch/nordpass">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/switch/nordpass">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="LocalGateKeys 로고: Windows, Mac, iPhone용 비밀번호 관리자.">
+  <meta property="og:image:alt" content="LocalGateKeys 로고: Windows, Mac, iPhone, Android용 비밀번호 관리자.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NordPass에서 LocalGateKeys로 갈아타기">
   <meta name="twitter:description" content="NordPass에서 비밀번호를 내보내 LocalGateKeys로 가져오는 방법과 옮겨지지 않는 항목.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../../brand/icon-256.png">
-  <link rel="stylesheet" href="../../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../../styles.css?v=b63991d72a">
+  <script src="../../dl.js?v=5" defer></script>
 </head>
 <body class="page">
   <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>언어</span></summary>
-        <ul class="lang-menu-list"><li><a href="../../switch/nordpass" hreflang="en" lang="en">English</a></li><li><a href="../../es/switch/nordpass" hreflang="es" lang="es">Español</a></li><li><a href="../../it/switch/nordpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/switch/nordpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/switch/nordpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/switch/nordpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/switch/nordpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/switch/nordpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/switch/nordpass" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/switch/nordpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/switch/nordpass" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../../switch/nordpass" hreflang="en" lang="en">English</a></li><li><a href="../../es/switch/nordpass" hreflang="es" lang="es">Español</a></li><li><a href="../../it/switch/nordpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/switch/nordpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/switch/nordpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/switch/nordpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/switch/nordpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/switch/nordpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/switch/nordpass" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/switch/nordpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/switch/nordpass" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/switch/nordpass" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/switch/nordpass" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -100,7 +103,7 @@
   </ol>
 
   <h2>2. LocalGateKeys로 가져오기</h2>
-  <p>LocalGateKeys에서 가져오기를 선택하고 CSV 파일을 고른 뒤 미리보기를 확인하세요. LocalGateKeys가 형식을 인식하고 열을 맞춥니다. 확인하기 전에는 아무것도 저장되지 않습니다. 그다음 CSV 파일은 비밀번호가 암호화되지 않은 채 들어 있으므로 삭제하세요.</p>
+  <p>LocalGateKeys에서 가져오기를 선택하고 CSV 파일을 고른 뒤 각 열이 무엇인지 앱에 알려 주세요. 미리보기를 확인하며, 확정하기 전에는 아무것도 저장되지 않습니다. 그다음 CSV 파일은 비밀번호가 암호화되지 않은 채 들어 있으므로 삭제하세요.</p>
   <p class="quiet">LocalGateKeys가 읽는 형식: Generic CSV (choose columns)</p>
   <p class="callout">패스키는 CSV 내보내기로 옮겨지지 않습니다. LocalGateKeys는 CXF 파일(Apple 암호 앱 및 CXF로 내보내는 다른 앱)에서 패스키를 가져오며, PC, Android, iPhone, Mac에서 지원됩니다.</p>
 
@@ -122,8 +125,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>보관함을 내 기기에 두는 Windows, Mac 및 iPhone용 비밀번호 관리자입니다.</p>
-        <p class="quiet">이 웹사이트는 쿠키를 사용하지 않는 Cloudflare Web Analytics로 페이지 방문 수를 집계합니다. 광고 추적기를 사용하지 않으며 쿠키를 설정하지 않습니다.</p>
+        <p>보관함을 내 기기에 두는 Windows, Mac, iPhone 및 Android용 비밀번호 관리자입니다.</p>
       </div>
       <nav aria-label="제품">
         <h2>제품</h2>
@@ -162,7 +164,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. 문의: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows는 Microsoft 그룹 회사의 상표입니다. Chrome은 Google LLC의 상표입니다. Apple, iPhone, Apple Watch, Face ID, Touch ID, Safari는 미국 및 기타 국가에 등록된 Apple Inc.의 상표입니다.</p>
-      <nav class="lang-switch" aria-label="언어"><ul><li><a href="../../switch/nordpass" hreflang="en" lang="en">English</a></li><li><a href="../../es/switch/nordpass" hreflang="es" lang="es">Español</a></li><li><a href="../../it/switch/nordpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/switch/nordpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/switch/nordpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/switch/nordpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/switch/nordpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/switch/nordpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/switch/nordpass" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/switch/nordpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/switch/nordpass" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="언어"><ul><li><a href="../../switch/nordpass" hreflang="en" lang="en">English</a></li><li><a href="../../es/switch/nordpass" hreflang="es" lang="es">Español</a></li><li><a href="../../it/switch/nordpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/switch/nordpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/switch/nordpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/switch/nordpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/switch/nordpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/switch/nordpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/switch/nordpass" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/switch/nordpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/switch/nordpass" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/switch/nordpass" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/switch/nordpass" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

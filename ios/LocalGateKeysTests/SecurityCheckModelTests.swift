@@ -83,6 +83,26 @@ final class SecurityCheckModelTests: XCTestCase {
         XCTAssertEqual(m.ids(.noTwoFactor), ["a", "b"])
     }
 
+    /// Scan 2026-11-19 ios-app-7: a duress session neither shows nor overwrites the real vault's dismissals.
+    func testADuressSessionLeavesTheStoredDismissalsAlone() {
+        let s = settings()
+        let real = model([login("a", "password"), login("b", "Unique-Lantern-Quartz-9921")], settings: s)
+        real.dismiss(.noTwoFactor, id: "a")
+        let stored = s.defaults.stringArray(forKey: SecurityCheckModel.dismissedKey)
+        XCTAssertEqual(stored, [SecurityCheckModel.dismissKey(.noTwoFactor, "a")])
+
+        let features = exampleOffersTotp
+        let decoy = SecurityCheckModel(store: MemoryStore(snapshot([login("x", "password")])), settings: s,
+                                       clock: { Date(timeIntervalSince1970: 1_800_000_000) }, features: { features },
+                                       persistsDismissals: false)
+        decoy.refresh()
+        XCTAssertTrue(decoy.dismissed.isEmpty, "nothing of the real vault's shows")
+        decoy.dismiss(.noTwoFactor, id: "x")
+        XCTAssertEqual(decoy.ids(.noTwoFactor), [], "dismissed for this session")
+        decoy.restoreDismissed()
+        XCTAssertEqual(s.defaults.stringArray(forKey: SecurityCheckModel.dismissedKey), stored, "the real vault's stay")
+    }
+
     func testBreachChecksAreOffOnANewInstallAndSendNothing() async {
         let s = settings()
         XCTAssertFalse(s.breachCheckEnabled)

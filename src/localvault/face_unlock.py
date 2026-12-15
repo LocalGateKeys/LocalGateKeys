@@ -28,7 +28,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -40,6 +40,7 @@ from .face_models import (
     MODEL_ID,
     normalize_embedding,
 )
+from .i18n import t
 from .vault import (
     VaultError,
     VaultSession,
@@ -48,7 +49,6 @@ from .vault import (
     unlock_context_for_header,
 )
 from .windows_hello import wipe
-from .i18n import t
 
 SCHEME = "rgb-webcam-sface-dpapi-aes256gcm-v1"
 MAX_RECORD_BYTES = 96 * 1024
@@ -68,6 +68,8 @@ _FAILURE_FILE_NAME = "face-failures.json"
 
 class FaceError(Exception):
     """Safe local diagnostic that never contains an embedding or secret."""
+
+    face_rejected: bool = False  # set by the camera enrollment when it saw someone else
 
 
 class FaceCancelled(FaceError):
@@ -512,7 +514,7 @@ def _load_persisted_failures() -> dict[str, tuple[int, float]]:
         if isinstance(blocked_until, bool):
             continue
         try:
-            blocked_until = float(blocked_until)
+            blocked_until = float(cast(Any, blocked_until))  # None raises TypeError, handled below
         except (TypeError, ValueError):
             continue
         if not math.isfinite(blocked_until) or blocked_until < 0:
@@ -544,7 +546,7 @@ def _merge_persisted_failures() -> None:
 
 def check_attempt(record_id: str, *, now: float | None = None) -> None:
     persistent = now is None
-    now = time.time() if persistent else float(now)
+    now = time.time() if now is None else float(now)
     with _FAILURE_LOCK:
         if persistent:
             _merge_persisted_failures()
@@ -556,7 +558,7 @@ def check_attempt(record_id: str, *, now: float | None = None) -> None:
 
 def record_failure(record_id: str, *, now: float | None = None) -> None:
     persistent = now is None
-    now = time.time() if persistent else float(now)
+    now = time.time() if now is None else float(now)
     with _FAILURE_LOCK:
         if persistent:
             _merge_persisted_failures()

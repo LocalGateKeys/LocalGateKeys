@@ -70,7 +70,7 @@ test("safari manifest drops Chromium-only keys and keeps only storage and native
   const { safariManifest, SAFARI_FILES } = loadBuild();
   const source = JSON.parse(readSource("manifest.json"));
   const m = safariManifest(source);
-  for (const key of ["key", "minimum_chrome_version", "browser_specific_settings", "commands"]) {
+  for (const key of ["key", "minimum_chrome_version", "cross_origin_embedder_policy", "browser_specific_settings", "commands"]) {
     assert.equal(m[key], undefined, `${key} dropped`);
   }
   // The save panel frame: panel.html only, for web pages, without the
@@ -202,6 +202,34 @@ test("rejects a message whose sender origin differs from request.origin", async 
   // http on localhost is allowed.
   const local = await h.send({ type: "status", origin: "http://localhost:8080" }, h.sender("http://localhost:8080/login"));
   assert.equal(local.ok, true);
+});
+
+test("plain http is accepted only on the same local development hosts as the other browsers", async () => {
+  const h = safariHarness();
+  const status = (origin, page = `${origin}/login`) => h.send({ type: "status", origin }, h.sender(page));
+  // Accepted: localhost, any *.localhost name, 127.0.0.1 and [::1], with or without a port.
+  for (const origin of ["http://localhost", "http://localhost:8080", "http://app.localhost", "http://a.b.localhost:3000",
+    "http://127.0.0.1", "http://127.0.0.1:5173", "http://[::1]", "http://[::1]:8443"]) {
+    assert.equal((await status(origin)).ok, true, origin);
+  }
+  // The origin is compared in URL-canonical form: host lower-cased, default port dropped.
+  assert.equal((await status("http://APP.LocalHost:80", "http://app.localhost/login")).ok, true);
+  assert.equal((await status("http://[0:0:0:0:0:0:0:1]:8080", "http://[::1]:8080/login")).ok, true);
+  // Refused over http: anything else, including look-alikes of the local names.
+  for (const origin of ["http://localhost.example", "http://notlocalhost", "http://app.localhost.", "http://localhost.",
+    "http://127.0.0.2", "http://[::2]", "http://[::ffff:127.0.0.1]", "http://0.0.0.0", "http://example.test"]) {
+    const r = await status(origin);
+    assert.equal(r.ok, false, origin);
+  }
+  // https is unchanged: any host, and a trailing dot is still refused.
+  assert.equal((await status("https://app.localhost")).ok, true);
+  assert.equal((await status("https://example.test.")).ok, false);
+  assert.equal(h.calls.length, 0, "status never reaches the native handler");
+});
+
+test("Safari and the other browsers' background scripts share one local-host rule", () => {
+  const rule = name => readSource(name).match(/const local = ([^;]+);/)[1];
+  assert.equal(rule("background-safari.js"), rule("background.js"));
 });
 
 test("capture then pending returns the native status and a token", async () => {
@@ -493,7 +521,7 @@ test("content.js shows no fill icon when features.fill is false", async () => {
   assert.equal(p.sent("begin_browser").length, 0);
   // The save prompt still works.
   const q = await capturedSafariPage({ pendingStatus: "exists" });
-  assert.match(q.panelText(), /Save \/ update in LocalGateKeys\?/);
+  assert.match(q.panelText(), /Update saved login\?/);
   assert.doesNotMatch(q.panelText(), /Update saved password/);
 });
 
@@ -842,7 +870,7 @@ test("content.js with the Safari background: a filled sign-in shows nothing, an 
   assert.ok(!filled.sent.includes("save_pending_browser") && !filled.sent.includes("save_browser"));
   const exists = await signIn("exists");
   assert.equal(exists.p.panelVisible(), true);
-  assert.match(exists.p.panelText(), /Save \/ update in LocalGateKeys\?/);
+  assert.match(exists.p.panelText(), /Update saved login\?/);
 });
 
 // ---- toolbar button: popup messages and badge

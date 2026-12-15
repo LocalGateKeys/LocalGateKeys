@@ -44,4 +44,11 @@ enum MacAccess {
     static func travelHidden(_ snapshot: StoreSnapshot) -> Set<String> {
         TravelModeBox.shared.current.hiddenIDs(in: snapshot)
     }
+
+    /// Items this Mac neither fills, offers, checks nor hands to an agent: travel-hidden ones and items waiting for
+    /// Pro (contract 2026-12-01 L4; none on Pro). The list still shows waiting items, with their badge.
+    @MainActor
+    static func leftOutOfUse(_ snapshot: StoreSnapshot) -> Set<String> {
+        travelHidden(snapshot).union(LockedItemsBox.shared.current)
+    }
 }

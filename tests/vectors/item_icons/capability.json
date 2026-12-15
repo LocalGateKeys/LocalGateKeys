@@ -1,0 +1,84 @@
+{
+  "comment": [
+    "Icon gating (contract I4), written by scripts/make_item_icon_vectors.py.",
+    "lgkicon: device A's (tests/vectors/sync/identities.json) signed folder capability file for custom item icons under group_key: a zero-record format-1 view (same format as the .lgkcol file) whose header counter is 2. File name attachments/<device id>.lgkicon, signature attachments/<device id>.lgkicon.lgksig. A device is icon-capable in a folder only with a file that decodes under the group key, names the device, holds no record, has counter 2, and whose signature verifies with the device's signing key. lgkcol_copied_as_lgkicon: the .lgkcol file of A (counter 1) placed under the .lgkicon names must NOT count.",
+    "features: what this build sends in its LAN v3 'features' message (features_message is the exact bytes). messages[]: {name, raw, verdict, icon_peer}: verdict 'ok' or the parse error reason; icon_peer is whether the peer is recorded in icon_peers (feature name 'icons', exact, case-sensitive). A malformed message (bad-message) means not capable."
+  ],
+  "device": "A",
+  "epoch": 3,
+  "feature": "icons",
+  "features": [
+    "collections",
+    "removal-v2",
+    "icons"
+  ],
+  "features_message": "{\"features\":[\"collections\",\"removal-v2\",\"icons\"],\"type\":\"features\"}",
+  "group_id": "7c2e9b41-3d5a-4f80-9e16-b0a4c8d2f357",
+  "group_key_hex": "36489f27e201ef8f4ac5a529e8f67988ed30feec4ce85b400808aabf70f2b1cd",
+  "lgkcol_copied_as_lgkicon": {
+    "capable": false,
+    "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjoxLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MywiZm9ybWF0IjoxLCJncm91cF9pZCI6IjdjMmU5YjQxLTNkNWEtNGY4MC05ZTE2LWIwYTRjOGQyZjM1NyIsIndyaXR0ZW5fYXQiOjE4MDAwMDAwMDB9Cu9e7h4RynIgge9sz7Jv6QL0509+IGvnHDwChDvtCg==",
+    "sig_b64": "eyJjb3VudGVyIjoxLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MywiZm9ybWF0IjoxLCJncm91cF9pZCI6IjdjMmU5YjQxLTNkNWEtNGY4MC05ZTE2LWIwYTRjOGQyZjM1NyIsInNpZyI6IjJCOHJxbjlla01iVXNFNmpRVnJPckRpOE52QUhXWTQraG1vd3QrODc0c2d3Ynk5cVg3T2RVOEcrZGdDblpVejQ4eU90ZW1zU0JHZFVnR0YyN0V5akRnPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiIxNTJkODQwOGZmNjAyODY2ZDEyYTFkZjA2Nzc5NzA0Yzk3Yjg3OGJhYjMxNzI2Mjc1Y2Y4MzY5YzViMjY3ZWIyIn0="
+  },
+  "lgkicon": {
+    "counter": 2,
+    "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjoyLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MywiZm9ybWF0IjoxLCJncm91cF9pZCI6IjdjMmU5YjQxLTNkNWEtNGY4MC05ZTE2LWIwYTRjOGQyZjM1NyIsIndyaXR0ZW5fYXQiOjE4MDAwMDAwMDB9ChEGl3CxHuVMoRsWPoj3MO6S7kE3KSxfmlLJ1NKeuQ==",
+    "sig_b64": "eyJjb3VudGVyIjoyLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MywiZm9ybWF0IjoxLCJncm91cF9pZCI6IjdjMmU5YjQxLTNkNWEtNGY4MC05ZTE2LWIwYTRjOGQyZjM1NyIsInNpZyI6Ii82TjZWdnYxTXhydmhkdGRNUVpiZk54enhhZVJxR25aUVBzbkxFUW5VdWF3c1VPY3N2cWs0cEV6eTdCOTN4cEEwbCtKMHJRMmI3SFducUkyVkQ5MENRPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiI5NjFiNjBjNGQwY2U5NTZiYWI4YTI1NTEyYzMxYzhjNjcyOWUzMDc4MDU1ZTdmMzk0MWFmNWQ5NDJmOWQxMzk4In0="
+  },
+  "messages": [
+    {
+      "icon_peer": true,
+      "name": "ours",
+      "raw": "{\"features\":[\"collections\",\"removal-v2\",\"icons\"],\"type\":\"features\"}",
+      "verdict": "ok"
+    },
+    {
+      "icon_peer": false,
+      "name": "older_build_without_icons",
+      "raw": "{\"features\":[\"collections\",\"removal-v2\"],\"type\":\"features\"}",
+      "verdict": "ok"
+    },
+    {
+      "icon_peer": true,
+      "name": "icons_only",
+      "raw": "{\"features\":[\"icons\"],\"type\":\"features\"}",
+      "verdict": "ok"
+    },
+    {
+      "icon_peer": true,
+      "name": "icons_and_unknown",
+      "raw": "{\"features\":[\"later\",\"icons\"],\"type\":\"features\"}",
+      "verdict": "ok"
+    },
+    {
+      "icon_peer": false,
+      "name": "uppercase_is_another_feature",
+      "raw": "{\"features\":[\"ICONS\"],\"type\":\"features\"}",
+      "verdict": "ok"
+    },
+    {
+      "icon_peer": false,
+      "name": "prefix_is_another_feature",
+      "raw": "{\"features\":[\"icons2\"],\"type\":\"features\"}",
+      "verdict": "ok"
+    },
+    {
+      "icon_peer": false,
+      "name": "empty_list",
+      "raw": "{\"features\":[],\"type\":\"features\"}",
+      "verdict": "ok"
+    },
+    {
+      "icon_peer": false,
+      "name": "bad_message_is_not_capable",
+      "raw": "{\"features\":\"icons\",\"type\":\"features\"}",
+      "verdict": "bad-message"
+    }
+  ],
+  "signer_b64": "9CAEqgRQXMal1O1n+tqMfqx9idImu34isfXfJce+IRU=",
+  "suffixes": {
+    "icons": ".lgkicon",
+    "icons_sig": ".lgkicon.lgksig"
+  },
+  "written_at": 1800000000
+}

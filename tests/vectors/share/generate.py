@@ -76,7 +76,8 @@ def _case(name: str, item: dict, package_id: str, salt_byte: int, nonce_byte: in
             "item": item, "package": data.decode("utf-8"), **extra}
 
 
-def main() -> None:
+def main(dest: Path | None = None) -> None:
+    """Write v1.json next to this file, or to *dest* (the drift test compares the two)."""
     cases = [
         _case("wifi", WIFI, "0c7e4f0a-9c55-4c6b-8a7e-3c2b1a0f9e01", 1, 2, "Alex's iPhone", phone_saves=True),
         _case("login", LOGIN, "5d1e2f3a-4b5c-4d6e-8f70-819203a4b5c6", 3, 4, "Desk PC", phone_saves=True),
@@ -117,7 +118,7 @@ def main() -> None:
     ]
     out = {"format": "localgatekeys-share", "version": 1, "spec": "docs/formats/LGKSHARE_V1.md",
            "opens": cases, "legacy": legacy, "refused": refused}
-    path = Path(__file__).with_name("v1.json")
+    path = dest or Path(__file__).with_name("v1.json")
     path.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 

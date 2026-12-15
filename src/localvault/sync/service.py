@@ -110,917 +110,157 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import functools
-import logging
-import queue
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Protocol
+from collections.abc import Callable, Sequence
+from typing import Any, cast
 
 from .. import licensing
 from .folder_transport import FolderSync
-from .lan_sync import ENROLL_GRACE_SECONDS, LanResponder, sync_with, transport_state
+from .lan_sync import ENROLL_GRACE_SECONDS
+from .lan_sync import (
+    sync_with as sync_with,  # noqa: F401 (moved code and tests use this name on this module)
+)
+from .pairing import (
+    computer_device_name as computer_device_name,  # noqa: F401 (moved code and tests use this name on this module)
+)
+from .pairing import (
+    effective_device_name as effective_device_name,  # noqa: F401 (service_adapters use it on this module)
+)
+from .pairing import (
+    stored_device_name as stored_device_name,  # noqa: F401 (service_adapters use it on this module)
+)
 from .runner import RunReport, SyncIssue
-from .transport import LANEndpoint, SyncTransport
+from .service_adapters import (
+    _LAN_BLOCKING_ISSUES as _LAN_BLOCKING_ISSUES,
+)
+from .service_adapters import (
+    _LISTEN_ERRNO_TEXT as _LISTEN_ERRNO_TEXT,
+)
+from .service_adapters import (
+    _UNSET as _UNSET,
+)
+from .service_adapters import (  # noqa: F401 (re-exported: callers and tests use service.<name>)
+    FOLDER_IO_STEPS as FOLDER_IO_STEPS,
+)
+from .service_adapters import (
+    SHARE_FOLDER_IO_STEPS as SHARE_FOLDER_IO_STEPS,
+)
+from .service_adapters import (
+    SHARE_PREFIX as SHARE_PREFIX,
+)
+from .service_adapters import (
+    FencedLease as FencedLease,
+)
+from .service_adapters import (
+    FolderAdapter as FolderAdapter,
+)
+from .service_adapters import (
+    LanAdapter as LanAdapter,
+)
+from .service_adapters import (
+    SyncTransportAdapter as SyncTransportAdapter,
+)
+from .service_adapters import (
+    _call_lease as _call_lease,
+)
+from .service_adapters import (
+    _changed_items as _changed_items,
+)
+from .service_adapters import (
+    _fenced as _fenced,
+)
+from .service_adapters import (
+    _GatedEnrollment as _GatedEnrollment,
+)
+from .service_adapters import (
+    _listen_failure_detail as _listen_failure_detail,
+)
+from .service_adapters import (
+    _release_folder_io as _release_folder_io,
+)
+from .service_adapters import (
+    _ReleasingTransport as _ReleasingTransport,
+)
+from .service_adapters import (
+    _Status as _Status,
+)
+from .service_adapters import (
+    _synced as _synced,
+)
+from .service_adapters import (
+    _ui_released as _ui_released,
+)
+from .service_adapters import (
+    dedupe_issues as dedupe_issues,
+)
+from .service_adapters import (
+    reset_sync as reset_sync,
+)
+from .service_adapters import (
+    vault_change_marker as vault_change_marker,
+)
+from .service_gate import (  # noqa: F401 (re-exported: callers and tests use service.<name>)
+    DEBOUNCE_SECONDS as DEBOUNCE_SECONDS,
+)
+from .service_gate import (
+    LICENCE_ONLY_LISTEN_SECONDS as LICENCE_ONLY_LISTEN_SECONDS,
+)
+from .service_gate import (
+    MAX_UI_PARK_SECONDS as MAX_UI_PARK_SECONDS,
+)
+from .service_gate import (
+    NOTICE_KINDS as NOTICE_KINDS,
+)
+from .service_gate import (
+    POLL_SECONDS as POLL_SECONDS,
+)
+from .service_gate import (
+    RUN_INTERVAL_SECONDS as RUN_INTERVAL_SECONDS,
+)
+from .service_gate import (
+    ParkToken as ParkToken,
+)
+from .service_gate import (
+    Scheduler as Scheduler,
+)
+from .service_gate import (
+    SyncAborted as SyncAborted,
+)
+from .service_gate import (
+    SyncGate as SyncGate,
+)
+from .service_gate import (
+    SyncStatusView as SyncStatusView,
+)
+from .service_gate import (
+    ThreadScheduler as ThreadScheduler,
+)
+from .service_gate import (
+    ThreadWorker as ThreadWorker,
+)
+from .service_gate import (
+    TkScheduler as TkScheduler,
+)
+from .service_gate import (
+    TransportStatus as TransportStatus,
+)
+from .service_gate import (
+    UiBarrier as UiBarrier,
+)
+from .service_gate import (
+    _log as _log,
+)
+from .transport import LANEndpoint
 from .vault_bridge import (
-    KEPT_IDENTITY_KEY,
     BridgeError,
     SyncGroupState,
     _check_lease,
-    load_sync_state,
     published_licenses,
 )
-
-RUN_INTERVAL_SECONDS = 5 * 60
-DEBOUNCE_SECONDS = 10
-POLL_SECONDS = 1.0
-#: Licence-only: how long the LAN listener stays up after a requested round (and after a pairing code expires).
-LICENCE_ONLY_LISTEN_SECONDS = 120.0
-#: Longest the Tk thread stays parked for one held gate before it carries on regardless.
-MAX_UI_PARK_SECONDS = 120.0
-
-#: Issue kinds that are informational: shown in the sync screen, but the status bar stays calm.
-NOTICE_KINDS = frozenset({
-    "counter-resynced", "keyring-restored", "busy", "ignored-file", "stale-self", "unreachable", "no-endpoint",
-    # A share owner re-signed its approvals over a join that raced them (sub-plan 07): information only.
-    "keyring-merged",
-    # A share member waits for the owner's approval before anything syncs (sub-plan 07): information only.
-    "awaiting-approval",
-})
-
-_log = logging.getLogger(__name__)
-
-
-class SyncAborted(RuntimeError):
-    """The run stopped because the service stopped or the vault locked."""
-
-
-# --- UI barrier and the gate ----------------------------------------------------------------------
-
-
-class ParkToken:
-    """One parking of the UI thread: ``release`` lets it go; ``broken`` is set if it gave up waiting."""
-
-    def __init__(self) -> None:
-        self.release = threading.Event()
-        self.broken = threading.Event()
-
-
-class UiBarrier:
-    """Parks the UI thread inside a posted callable while a worker uses the vault.
-
-    *post* queues a callable on the UI thread (``AgentApp._post_to_ui``).
-    ``park`` returns once the UI thread is parked; ``unpark`` lets it go.  On
-    the UI thread itself both are no-ops.
-
-    Safety valve: after *max_park* seconds the UI thread marks the token
-    broken and resumes.  From then on the gate refuses every vault touch of
-    that hold (``SyncGate.check`` raises ``SyncAborted``), so the run aborts at
-    its next check without writing.
-    """
-
-    def __init__(self, post: Callable[[Callable[[], None]], None], *,
-                 is_ui_thread: Callable[[], bool], max_park: float = MAX_UI_PARK_SECONDS,
-                 poll: float = 0.05) -> None:
-        self._post = post
-        self._is_ui_thread = is_ui_thread
-        self._max_park = max_park
-        self._poll = poll
-
-    def park(self, cancelled: Callable[[], bool]) -> ParkToken | None:
-        if self._is_ui_thread():
-            return None
-        parked = threading.Event()
-        token = ParkToken()
-        max_park = self._max_park
-
-        def hold() -> None:
-            parked.set()
-            if not token.release.wait(max_park):
-                token.broken.set()  # set before the UI resumes: the worker's next check aborts
-                _log.warning("sync kept the UI parked for %.0f s; aborting the run and resuming the UI", max_park)
-
-        self._post(hold)
-        while not parked.wait(self._poll):
-            if cancelled():
-                token.release.set()  # if the UI picks it up later, it returns at once
-                raise SyncAborted("Sync stopped while waiting for the UI")
-        return token
-
-    @staticmethod
-    def unpark(token: ParkToken | None) -> None:
-        if token is not None:
-            token.release.set()
-
-
-class SyncGate:
-    """The one lock for sync state, plus the optional UI barrier (see the module docstring)."""
-
-    def __init__(self, barrier: UiBarrier | None = None, *, cancelled: Callable[[], bool] | None = None) -> None:
-        self._cond = threading.Condition(threading.Lock())
-        self._owner: int | None = None
-        self._count = 0
-        self._barrier = barrier
-        self._token: Any = None
-        self._parked = False
-        self._broken = False  # a park of the current outermost hold timed out
-        self.cancelled: Callable[[], bool] = cancelled or (lambda: False)
-        #: Optional vault change marker (set by the service).  Each window in which
-        #: the owner lets the UI run (``ui_released``/``released``) compares it
-        #: before and after; a change not explained by gated (sync) holds inside
-        #: the window sets ``ui_changed``.
-        self.watch: Callable[[], Any] | None = None
-        self.ui_changed = False
-        self._window_log: list[tuple[Any, Any]] | None = None
-
-    def _watched(self) -> Any:
-        watch = self.watch
-        if watch is None:
-            return None
-        try:
-            return watch()
-        except Exception:  # noqa: BLE001 - a locked session has no marker
-            return None
-
-    def _open_window(self) -> tuple[Any, Any]:
-        """Start watching a UI window; returns (marker before, the enclosing window's log)."""
-        outer = self._window_log
-        self._window_log = []
-        return self._watched(), outer
-
-    def _close_window(self, before: Any, outer: list[tuple[Any, Any]] | None) -> None:
-        """End a UI window: any marker change not made by a gated hold may be a user edit."""
-        log, self._window_log = self._window_log or [], outer
-        if outer is not None:
-            outer.extend(log)
-        if self.watch is None:
-            return
-        current = before
-        for entered, left in log:
-            if entered != current:
-                self.ui_changed = True
-            current = left
-        if self._watched() != current:
-            self.ui_changed = True
-
-    def owned(self) -> bool:
-        return self._owner == threading.get_ident()
-
-    def _acquire(self) -> None:
-        me = threading.get_ident()
-        with self._cond:
-            if self._owner == me:
-                self._count += 1
-                return
-            while self._owner is not None:
-                self._cond.wait()
-            self._owner, self._count = me, 1
-
-    def _release(self) -> None:
-        with self._cond:
-            self._count -= 1
-            if self._count == 0:
-                self._owner = None
-                self._broken = False
-                self._cond.notify_all()
-
-    @staticmethod
-    def _token_broken(token: Any) -> bool:
-        broken = getattr(token, "broken", None)
-        return isinstance(broken, threading.Event) and broken.is_set()
-
-    def check(self) -> None:
-        """Raise ``SyncAborted`` if the UI stopped being parked under this hold (park timeout).
-
-        Called before every vault touch (through the service's lease); a no-op
-        for threads that do not hold the gate.
-        """
-        if not self.owned():
-            return
-        if self._parked and self._token_broken(self._token):
-            self._broken = True
-        if self._broken:
-            raise SyncAborted("The UI resumed after the park timeout; sync run aborted")
-
-    def _park(self) -> None:
-        if self._barrier is not None and not self._parked:
-            self._token = self._barrier.park(self.cancelled)
-            self._parked = True
-
-    def _unpark(self) -> None:
-        if self._parked:
-            self._parked = False
-            token, self._token = self._token, None
-            if self._token_broken(token):
-                self._broken = True
-            if self._barrier is not None:
-                self._barrier.unpark(token)
-
-    @contextlib.contextmanager
-    def hold(self) -> Iterator[None]:
-        """Hold the lock (reentrant) and park the UI thread for the outermost hold."""
-        self._acquire()
-        parked_here = False
-        # Inside a UI window of the owner, record the marker around this (sync) hold.
-        log = self._window_log if not self._parked else None
-        entered = self._watched() if log is not None else None
-        try:
-            if not self._parked:
-                self._park()
-                parked_here = self._parked
-            yield
-        finally:
-            if log is not None:
-                log.append((entered, self._watched()))
-            if parked_here:
-                self._unpark()
-            self._release()
-
-    @contextlib.contextmanager
-    def ui_released(self) -> Iterator[None]:
-        """Inside ``hold``: let the UI run (no vault access here) but keep the lock."""
-        was_parked = self.owned() and self._parked
-        before, outer = self._open_window()
-        if was_parked:
-            self._unpark()
-        try:
-            yield
-        finally:
-            if was_parked:
-                self._park()
-            self._close_window(before, outer)
-
-    @contextlib.contextmanager
-    def released(self) -> Iterator[None]:
-        """Inside ``hold``: give up the lock and the UI completely (network waits)."""
-        if not self.owned():
-            yield
-            return
-        was_parked = self._parked
-        before, outer = self._open_window()
-        self._unpark()
-        broken, self._broken = self._broken, False
-        with self._cond:
-            count, self._count, self._owner = self._count, 0, None
-            self._cond.notify_all()
-        try:
-            yield
-        finally:
-            self._acquire()
-            with self._cond:
-                self._count = count
-            self._broken = broken  # a timed-out park earlier in this run still aborts it
-            if was_parked:
-                self._park()
-            self._close_window(before, outer)
-
-    def wrap(self, fn: Callable[..., Any]) -> Callable[..., Any]:
-        """*fn* run inside ``hold`` (for handlers called on transport threads)."""
-
-        def gated(*args: Any, **kwargs: Any) -> Any:
-            with self.hold():
-                return fn(*args, **kwargs)
-
-        gated.__wrapped__ = fn  # type: ignore[attr-defined]
-        return gated
-
-
-# --- worker and schedulers ------------------------------------------------------------------------
-
-
-class Scheduler(Protocol):
-    def call_later(self, delay: float, fn: Callable[[], None]) -> Any: ...
-
-    def cancel(self, handle: Any) -> None: ...
-
-
-class ThreadScheduler:
-    """``threading.Timer`` scheduler (callbacks on timer threads)."""
-
-    def call_later(self, delay: float, fn: Callable[[], None]) -> threading.Timer:
-        timer = threading.Timer(max(0.0, delay), fn)
-        timer.daemon = True
-        timer.name = "localgatekeys-sync-timer"
-        timer.start()
-        return timer
-
-    def cancel(self, handle: Any) -> None:
-        if isinstance(handle, threading.Timer):
-            handle.cancel()
-
-
-class TkScheduler:
-    """``root.after`` scheduler: callbacks run on the Tk thread; call it from the Tk thread only."""
-
-    def __init__(self, root: Any) -> None:
-        self.root = root
-
-    def call_later(self, delay: float, fn: Callable[[], None]) -> Any:
-        return self.root.after(max(1, int(delay * 1000)), fn)
-
-    def cancel(self, handle: Any) -> None:
-        with contextlib.suppress(Exception):
-            self.root.after_cancel(handle)
-
-
-class ThreadWorker:
-    """One daemon thread running submitted jobs in order; started on the first job.
-
-    A job that raises never ends the thread (any ``BaseException`` is logged),
-    except ``KeyboardInterrupt``/``SystemExit``: those are logged and the
-    thread stops.  ``submit`` starts a new thread whenever the previous one is
-    gone, so a worker never stays dead with jobs waiting.
-    """
-
-    def __init__(self, name: str = "localgatekeys-sync") -> None:
-        self.name = name
-        self._queue: queue.Queue[Callable[[], None] | None] = queue.Queue()
-        self._lock = threading.Lock()
-        self._thread: threading.Thread | None = None
-        self._stopped = False
-
-    @property
-    def alive(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
-
-    def submit(self, fn: Callable[[], None]) -> None:
-        with self._lock:
-            if self._stopped:
-                return
-            if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._loop, name=self.name, daemon=True)
-                self._thread.start()
-            self._queue.put(fn)
-
-    def _loop(self) -> None:
-        try:
-            while True:
-                fn = self._queue.get()
-                if fn is None:
-                    return
-                try:
-                    fn()
-                except (KeyboardInterrupt, SystemExit):
-                    _log.exception("sync worker interrupted; its thread stops (the next job starts a new one)")
-                    return
-                except BaseException:  # noqa: BLE001 - one failed job must not end the worker
-                    _log.exception("sync job failed")
-        finally:
-            with self._lock:
-                if self._thread is threading.current_thread():
-                    self._thread = None
-
-    def stop(self, wait: bool = False, timeout: float = 2.0) -> None:
-        with self._lock:
-            self._stopped = True
-            thread = self._thread
-        self._queue.put(None)
-        if wait and thread is not None and thread is not threading.current_thread():
-            thread.join(timeout)
-
-
-# --- status -----------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class TransportStatus:
-    """``last_sync``: when a run of this transport last reached the merge step."""
-
-    name: str
-    configured: bool = False
-    last_run: int | None = None
-    last_sync: int | None = None
-    issues: tuple[SyncIssue, ...] = ()
-
-
-@dataclass(frozen=True)
-class SyncStatusView:
-    """What the status bar and the sync screen show.
-
-    ``issues`` are de-duplicated by (kind, detail) across transports;
-    ``skipped`` lists local records sync cannot read (id, reason);
-    ``conflicts`` counts conflict copies made since unlock.
-    """
-
-    configured: bool = False
-    last_sync: int | None = None
-    transports: tuple[TransportStatus, ...] = ()
-    issues: tuple[SyncIssue, ...] = ()
-    skipped: tuple[tuple[str, str], ...] = ()
-    conflicts: int = 0
-    running: bool = False
-    listening: bool = False
-    aborted: bool = False
-    #: The last run installed a Pro licence received by sync.
-    license_adopted: bool = False
-    #: How many items the last run, or the last sync a peer started, added, changed or deleted.
-    items_changed: int = 0
-    #: Per-device "last synced" times (``SyncGroupState.peer_synced_at``): peer id -> unix seconds.
-    peer_synced_at: Mapping[str, int] = field(default_factory=dict)
-    #: Shared collections (sub-plan 07): one status per share group (``name`` is the group id), kept
-    #: apart from the device-sync ``issues``.
-    shares: tuple[TransportStatus, ...] = ()
-
-    @property
-    def needs_attention(self) -> bool:
-        return any(issue.kind not in NOTICE_KINDS for issue in self.issues)
-
-
-def dedupe_issues(issues: Iterable[SyncIssue]) -> tuple[SyncIssue, ...]:
-    seen: set[tuple[str, str]] = set()
-    out: list[SyncIssue] = []
-    for issue in issues:
-        key = (issue.kind, issue.detail)
-        if key not in seen:
-            seen.add(key)
-            out.append(issue)
-    return tuple(out)
-
-
-# --- transports -------------------------------------------------------------------------------------
-
-
-class SyncTransportAdapter(Protocol):
-    name: str
-
-    def configured(self, state: SyncGroupState) -> bool: ...
-
-    def run(self, session: Any, lease: Any, *, now: int, gate: SyncGate) -> RunReport: ...
-
-
-class FolderAdapter:
-    """The cloud-folder transport (``FolderSync.run_once``) for the stored ``folder_path``."""
-
-    name = "folder"
-
-    def __init__(self, *, install_id: str, _kdf_override: tuple[int, int, int] | None = None) -> None:
-        self.install_id = install_id
-        self._kdf_override = _kdf_override
-        #: Set by a licence-only ``SyncService``: runs read licences only (``FolderSync.licence_round``).
-        self.licence_only = False
-
-    def configured(self, state: SyncGroupState) -> bool:
-        return bool(state.folder_path)
-
-    def run(self, session: Any, lease: Any, *, now: int, gate: SyncGate) -> RunReport:
-        state = load_sync_state(session)
-        if state is None or not state.folder_path:
-            return RunReport(issues=(SyncIssue("not-joined"),))
-        fs = FolderSync(state.folder_path, install_id=self.install_id, _kdf_override=self._kdf_override)
-        _release_folder_io(fs, gate, lease)
-        if self.licence_only:
-            return fs.licence_round(session, lease, now=now)
-        return fs.run_once(session, lease, now=now)
-
-
-#: Result key prefix of a share group's run (``SyncService._run_shares``).
-SHARE_PREFIX = "share:"
-#: Folder-only steps of a share run (keyring and notice I/O; never the vault), next to ``FOLDER_IO_STEPS``.
-SHARE_FOLDER_IO_STEPS = ("read_keyring_bytes", "write_keyring", "_read_share_notice")
-
-#: ``FolderSync`` steps that only touch the folder (never the vault).
-FOLDER_IO_STEPS = ("_folder_exists", "_trusted_keyring", "_sweep_own_temp_files", "_sweep_keyring_temp_files",
-                   "read_peers", "_own_file_status", "write_own")
-
-
-def _release_folder_io(fs: FolderSync, gate: SyncGate, lease: Any, extra: tuple[str, ...] = ()) -> None:
-    """Folder I/O (a cloud placeholder download can stall any of these) runs with the UI free.
-
-    The state lock stays held; only vault access stays parked.  The own-file write is fenced:
-    lease, service and park state are checked again right before it.
-    """
-    for name in (*FOLDER_IO_STEPS, *extra):
-        setattr(fs, name, _ui_released(gate, getattr(fs, name)))
-    fs.write_own = _fenced(lease, fs.write_own)
-
-
-def _ui_released(gate: SyncGate, fn: Callable[..., Any]) -> Callable[..., Any]:
-    def call(*args: Any, **kwargs: Any) -> Any:
-        with gate.ui_released():
-            return fn(*args, **kwargs)
-
-    return call
-
-
-def _fenced(lease: Any, fn: Callable[..., Any]) -> Callable[..., Any]:
-    def call(*args: Any, **kwargs: Any) -> Any:
-        _call_lease(lease)
-        return fn(*args, **kwargs)
-
-    return call
-
-
-def _call_lease(lease: Any) -> None:
-    check = getattr(lease, "check", None)
-    if check is None and callable(lease):
-        check = lease
-    if check is None:
-        raise SyncAborted("A sync lease is required")
-    check()
-
-
-class FencedLease:
-    """The lease the service hands to transports: refuses once the service stopped or the UI park broke.
-
-    Every bridge read/write and every transport write checks the lease first,
-    so this is the per-service write fence: a run of a stopped service (vault
-    locked, maybe unlocked again with a new service) or a run whose UI park
-    timed out aborts at its next check without writing.
-    """
-
-    def __init__(self, lease: Any, gate: SyncGate, stopped: Callable[[], bool]) -> None:
-        self._lease, self._gate, self._stopped = lease, gate, stopped
-
-    def check(self) -> None:
-        if self._stopped():
-            raise SyncAborted("The sync service stopped")
-        self._gate.check()
-        _call_lease(self._lease)
-
-
-class _ReleasingTransport:
-    """The listener transport for ``sync_with``: network round trips release the gate."""
-
-    def __init__(self, inner: Any, gate: SyncGate) -> None:
-        self._inner, self._gate = inner, gate
-
-    @property
-    def state(self) -> Any:
-        return self._inner.state
-
-    def request(self, *args: Any, **kwargs: Any) -> bytes:
-        with self._gate.released():
-            return self._inner.request(*args, **kwargs)
-
-
-class _GatedEnrollment:
-    """Passed to ``LanResponder.start_enrollment`` so the enrollment handler runs inside the gate."""
-
-    def __init__(self, inner: Any, gate: SyncGate) -> None:
-        self._inner, self._gate = inner, gate
-
-    @property
-    def state(self) -> Any:
-        return self._inner.state
-
-    def set_enrollment_handler(self, handler: Callable[[bytes], bytes | None] | None) -> None:
-        """Install *handler* behind the gate; its responder's ``enroll_prefilter`` runs first, outside it.
-
-        A frame for no armed offer, an expired one or another offer id is answered
-        without waiting for the gate (a sync run in progress), so stray frames
-        cannot queue up behind it or delay it.
-        """
-        if handler is None:
-            self._inner.set_enrollment_handler(None)
-            return
-        owner = getattr(handler, "__self__", None)
-        prefilter = getattr(owner, "enroll_prefilter", None)
-        verify, reveal, wait, finish = (getattr(owner, name, None) for name in (
-            "enroll_verify", "enroll_reveal", "await_decision", "enroll_finish"))
-        if callable(verify) and callable(reveal) and callable(wait) and callable(finish):
-            # Verify and admit inside the gate; sending the reveal and the wait for Accept (up to a
-            # minute) hold no gate, so sync runs and other requests go on while the prompt is open.
-            gated_verify, gated_finish = self._gate.wrap(verify), self._gate.wrap(finish)
-
-            def run(raw: bytes, send: Callable[[bytes], None] | None = None) -> bytes | None:
-                first = gated_verify(raw)
-                if isinstance(first, bytes) or first is None:
-                    return first
-                if not reveal(first, send):
-                    return None
-                return gated_finish(first, wait(first))
-        else:
-            run = self._gate.wrap(handler)
-
-        def enroll(raw: bytes, send: Callable[[bytes], None] | None = None) -> bytes | None:
-            if callable(prefilter):
-                answered, reply = prefilter(raw)
-                if answered:
-                    return reply
-            return run(raw, send)
-
-        self._inner.set_enrollment_handler(enroll)
-
-
-#: Global issues that stop the LAN listener from starting (``_joined_state`` returns None for them).
-_LAN_BLOCKING_ISSUES = frozenset({"rejoin-required", "state-corrupt", "not-joined"})
-
-_LISTEN_ERRNO_TEXT = {
-    10049: "this address does not belong to this PC any more",  # WSAEADDRNOTAVAIL
-    49: "this address does not belong to this PC any more",  # EADDRNOTAVAIL (macOS)
-    99: "this address does not belong to this PC any more",  # EADDRNOTAVAIL (Linux)
-    10048: "another app already uses this port",  # WSAEADDRINUSE
-    48: "another app already uses this port",
-    98: "another app already uses this port",
-    10013: "Windows refused this port (another app or a reserved port range)",  # WSAEACCES
-    13: "the system refused this port",
-}
-
-
-def _listen_failure_detail(exc: BaseException) -> str:
-    """Readable reason for a failed bind; the original error stays in the text for the error log."""
-    cause = exc if isinstance(exc, OSError) else exc.__cause__
-    text = f"{type(exc).__name__}: {exc}"
-    if isinstance(cause, OSError):
-        code = getattr(cause, "winerror", None) or cause.errno
-        reason = _LISTEN_ERRNO_TEXT.get(int(code)) if code is not None else None
-        text = f"{reason} ({type(cause).__name__} {code})" if reason else f"{type(cause).__name__}: {cause}"
-    return text
-
-
-class LanAdapter:
-    """LAN sync: owns the listener and the vault's ONE transport state (one hello counter source).
-
-    The listener runs while the vault is unlocked, joined on this installation,
-    and *endpoint* (this device's own private ``LANEndpoint``, from settings)
-    is set.  Listening, serving and requesting all use the same transport and
-    transport state; the hello counter source and the request handlers run
-    inside the gate.
-    """
-
-    name = "lan"
-
-    def __init__(self, *, install_id: str, endpoint: Callable[[], LANEndpoint | None],
-                 transport_factory: Callable[[Any], Any] | None = None,
-                 clock: Callable[[], float] | None = None, monotonic: Callable[[], float] | None = None,
-                 timeout: float | None = None, announcer: Any = None, browser: Any = None) -> None:
-        self.install_id = install_id
-        #: sync.discovery_client browser: finds a paired host whose pinned address stopped answering
-        #: (None: no discovery).
-        self.browser = browser
-        self._endpoint = endpoint
-        self.announcer = announcer  # sync.announce.Announcer, or None (no Bonjour announcement)
-        self._factory = transport_factory or SyncTransport
-        self._clock = clock or time.time
-        self._monotonic = monotonic or time.monotonic
-        self._timeout = timeout
-        self._mu = threading.Lock()
-        self._closed = False
-        self._key: tuple[str, str, LANEndpoint] | None = None
-        self.transport: Any = None
-        self.responder: LanResponder | None = None
-        self.listen_issue: SyncIssue | None = None
-        #: Set by the service: called with the report of each merge a peer (a phone) started.
-        self.on_served: Callable[[RunReport], None] | None = None
-        #: Set by a licence-only ``SyncService``: exchanges send an empty view and keep only licences.
-        self.licence_only = False
-
-    @property
-    def listening(self) -> bool:
-        return self.transport is not None
-
-    def _wanted_endpoint(self) -> LANEndpoint | None:
-        try:
-            endpoint = self._endpoint()
-        except Exception:  # noqa: BLE001 - a bad setting means "not listening"
-            return None
-        return endpoint if isinstance(endpoint, LANEndpoint) else None
-
-    def configured(self, state: SyncGroupState) -> bool:
-        return self._wanted_endpoint() is not None
-
-    def ensure_listener(self, session: Any, lease: Any, state: SyncGroupState, gate: SyncGate) -> None:
-        """Start (or restart for another identity/endpoint) the listener; call inside the gate."""
-        endpoint = self._wanted_endpoint()
-        with self._mu:
-            if self._closed:
-                self.listen_issue = None
-                return
-            key = None if endpoint is None else (state.device_id, state.group_id, endpoint)
-            if key is not None and key == self._key and self.transport is not None:
-                self.listen_issue = None  # already listening there: an old failure no longer applies
-                self._announce(state, endpoint)  # the group key may have rotated
-                return
-            self._stop_locked()
-            if key is None:
-                self.listen_issue = None
-                return
-            try:
-                tstate = transport_state(state, session, lease, gate=gate.hold)  # gate only for block refills
-                transport = self._factory(tstate)
-                responder = LanResponder(session, lease, install_id=self.install_id,
-                                         clock=lambda: int(self._clock()), monotonic=self._monotonic)
-                responder.on_served = self._served
-                responder.licence_only = self.licence_only
-                transport.set_peer_request_handler(gate.wrap(responder))
-            except Exception as exc:
-                # Kept visible (the pairing screen reports it) instead of only in a log line.
-                self.listen_issue = SyncIssue("listen-failed", f"{type(exc).__name__}: {exc}")
-                raise
-            try:
-                transport.start(endpoint)
-            except (OSError, ValueError) as exc:  # TransportError is a ValueError
-                self.listen_issue = SyncIssue("listen-failed", _listen_failure_detail(exc))
-                return
-            self.listen_issue = None
-            self.transport, self.responder, self._key = transport, responder, key
-            self._announce(state, endpoint)
-
-    def _announce(self, state: SyncGroupState, endpoint: LANEndpoint | None) -> None:
-        if self.announcer is None or endpoint is None:
-            return
-        from .lan_sync import _group_key
-
-        with contextlib.suppress(Exception):  # announcing is best effort; the pinned address still works
-            self.announcer.start(_group_key(state), state.device_id, endpoint.host, endpoint.port)
-
-    def _served(self, report: RunReport) -> None:
-        on_served = self.on_served
-        if on_served is not None:
-            on_served(report)
-
-    def _stop_locked(self) -> None:
-        if self.announcer is not None:
-            with contextlib.suppress(Exception):
-                self.announcer.stop()
-        transport, responder = self.transport, self.responder
-        self.transport = self.responder = None
-        self._key = None
-        if responder is not None:
-            with contextlib.suppress(Exception):
-                responder.stop_enrollment()
-        if transport is not None:
-            with contextlib.suppress(Exception):
-                transport.stop()
-
-    def listening_endpoint(self) -> LANEndpoint | None:
-        """The endpoint the listener is bound to and accepting on, or None when nothing listens."""
-        transport, key = self.transport, self._key
-        if transport is None or key is None:
-            return None
-        if getattr(transport, "running", True) is False:
-            return None
-        thread = getattr(transport, "_listener_thread", None)
-        if thread is not None and not thread.is_alive():
-            return None
-        endpoint = getattr(transport, "endpoint", None)
-        return endpoint if isinstance(endpoint, LANEndpoint) else key[2]
-
-    def stop_listener(self) -> None:
-        with self._mu:
-            self._stop_locked()
-
-    def close(self) -> None:
-        """Stop the listener for good (the service stopped)."""
-        with self._mu:
-            self._closed = True
-            self._stop_locked()
-
-    def start_enrollment(self, offer: Any, gate: SyncGate) -> bool:
-        responder, transport = self.responder, self.transport
-        if responder is None or transport is None:
-            return False
-        responder.start_enrollment(offer, _GatedEnrollment(transport, gate))
-        return True
-
-    def expire_enrollment(self) -> None:
-        responder = self.responder
-        if responder is not None:
-            responder.expire_enrollment()
-
-    def _find_again(self, releasing: Any, gate: SyncGate, session: Any, lease: Any, peer_id: str, now: int,
-                    found_box: list[Any]) -> RunReport | None:
-        """The pinned address of *peer_id* failed: dial its announced LAN addresses (capped).
-
-        The first exchange that completes (``wrote``: the hello verified the pinned keys) stores that
-        address and its report is returned; None when no announced address worked.
-        """
-        from . import discovery, discovery_client
-        from .lan_sync import _group_key, peer_endpoint, save_peer_endpoint
-
-        if not found_box:
-            try:
-                with gate.released():  # the browse waits on the network: never inside the gate
-                    found_box.append(self.browser.browse(discovery.SERVICE_TYPE, discovery_client.BROWSE_SECONDS))
-            except Exception:  # noqa: BLE001 - discovery is best effort; the pinned failure stands
-                found_box.append([])
-        _check_lease(session, lease)
-        state = load_sync_state(session)  # read again: the gate was released while browsing
-        pinned = peer_endpoint(state, peer_id) if state is not None else None
-        if pinned is None or not found_box[0]:
-            return None
-        targets = discovery_client.candidates(found_box[0], _group_key(state), peer_id, now,
-                                              port=pinned.port, exclude=pinned)
-        timeout = min(self._timeout or discovery_client.DIAL_SECONDS, discovery_client.DIAL_SECONDS)
-        for target in targets:
-            report = sync_with(releasing, peer_id, session, lease, install_id=self.install_id, now=now,
-                               endpoint=target, timeout=timeout, licence_only=self.licence_only)
-            if report.wrote:
-                save_peer_endpoint(session, lease, peer_id, target, install_id=self.install_id)
-                return report
-        return None
-
-    def run(self, session: Any, lease: Any, *, now: int, gate: SyncGate) -> RunReport:
-        transport, responder = self.transport, self.responder
-        if transport is None:
-            issue = self.listen_issue or SyncIssue("lan-not-listening")
-            return RunReport(issues=(issue,))
-        state = load_sync_state(session)
-        if state is None:
-            return RunReport(issues=(SyncIssue("not-joined"),))
-        issues: list[SyncIssue] = []
-        skipped: set[tuple[str, str]] = set()
-        applied = deleted = conflicts = 0
-        own = None
-        wrote = False
-        licenses: list[dict[str, Any]] = []
-        releasing = _ReleasingTransport(transport, gate)
-        found_box: list[Any] = []  # one browse per run, shared by every unreachable host
-        for entry in state.lan_peers:
-            peer_id = entry.get("device_id")
-            if not isinstance(peer_id, str) or entry.get("revoked") is True or not entry.get("endpoint"):
-                continue  # a peer without an endpoint (a phone) connects to us instead
-            try:
-                report = sync_with(releasing, peer_id, session, lease, install_id=self.install_id, now=now,
-                                   timeout=self._timeout, licence_only=self.licence_only)
-                if any(i.kind == "unreachable" for i in report.issues) and self.browser is not None:
-                    report = self._find_again(releasing, gate, session, lease, peer_id, now, found_box) or report
-            except SyncAborted:
-                raise  # the vault locked or the service stopped: no further peer, no normal run record
-            except Exception as exc:  # noqa: BLE001 - one broken or hostile peer must not stop the others
-                issues.append(SyncIssue("error", f"{peer_id}: {type(exc).__name__}"))
-                continue
-            applied, deleted = applied + report.applied, deleted + report.deleted
-            conflicts += report.conflicts
-            skipped.update(report.skipped)
-            issues.extend(report.issues)
-            wrote = wrote or report.wrote
-            licenses.extend(report.licenses)
-            if report.own_states is not None:
-                own = report.own_states
-        if responder is not None and responder.last_report is not None:
-            issues.extend(responder.last_report.issues)  # problems seen while serving peers
-            licenses.extend(responder.last_report.licenses)  # licences received from peers we served
-            responder.last_report = None
-        take_outdated = getattr(transport, "take_outdated_peers", None)
-        if callable(take_outdated):
-            # Paired devices whose signed hello was of an older protocol (refused, never downgraded).
-            for peer_id in take_outdated():
-                issues.append(SyncIssue("peer-update-needed", f"{peer_id}: older Wi-Fi sync version"))
-        return RunReport(applied=applied, deleted=deleted, conflicts=conflicts, skipped=tuple(sorted(skipped)),
-                         issues=tuple(issues), own_states=own, wrote=wrote, licenses=tuple(licenses))
-
-
-# --- reset ---------------------------------------------------------------------------------------------
-
-
-def reset_sync(session: Any, lease: Any) -> bool:
-    """Forget this vault's sync state (``sync_meta``, the group, the kept identity) in one transaction.
-
-    For recovery from structural sync-metadata corruption or a forged conflict.
-    Call it ONLY after the user explicitly confirmed (it drops the group key,
-    device identity and all per-item version vectors; re-joining is needed).
-    Items stay; the next join publishes them anew.  Returns whether anything
-    was cleared.  In the app, use ``SyncService.reset`` (worker + gate).
-    """
-    _check_lease(session, lease)
-    from .removal import forget_session_watch
-
-    forget_session_watch(session)  # a later removal notice must not erase a vault that reset sync
-    payload = session._require_typed_catalog()
-    if "sync_meta" not in payload and "sync_group" not in payload and KEPT_IDENTITY_KEY not in payload:
-        return False
-    with session.transaction():
-        payload = session._require_typed_catalog()
-        payload.pop("sync_meta", None)
-        payload.pop("sync_group", None)
-        payload.pop(KEPT_IDENTITY_KEY, None)  # after a reset the next join gets a new device id
-        _check_lease(session, lease)
-    return True
-
-
-def vault_change_marker(session: Any) -> Any:
-    """Cheap value that changes on every vault write (the digest of the last saved file)."""
-    return getattr(session, "_disk_digest", None)
-
-
-# --- the service ---------------------------------------------------------------------------------------
-
-
-_UNSET = object()
-
-
-@dataclass
-class _Status:
-    configured: bool = False
-    global_issues: tuple[SyncIssue, ...] = ()
-    transports: dict[str, TransportStatus] = field(default_factory=dict)
-    skipped: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
-    conflicts: int = 0
-    aborted: bool = False
-    license_adopted: bool = False
-    items_changed: int = 0
-    shares: dict[str, TransportStatus] = field(default_factory=dict)
-
-
-def _synced(report: RunReport) -> bool:
-    """Whether *report* counts for "Last synced": it merged, and no host closed on this device."""
-    return report.own_states is not None and not any(i.kind == "not-accepted" for i in report.issues)
-
-
-def _changed_items(report: RunReport) -> int:
-    return report.applied + report.deleted + report.conflicts
+from .vault_bridge import (
+    load_sync_state as load_sync_state,
+)
 
 
 class SyncService:
@@ -1417,6 +657,7 @@ class SyncService:
                     adapter.name, True, now, now if synced else old.last_sync, dedupe_issues(report.issues))
                 st.skipped[adapter.name] = tuple(report.skipped)
                 st.conflicts += report.conflicts
+                st.merged += report.merged
             for name, report in results.items():
                 if not name.startswith(SHARE_PREFIX):
                     continue
@@ -1426,6 +667,7 @@ class SyncService:
                 st.shares[group_id] = TransportStatus(group_id, True, now, now if synced else old.last_sync,
                                                       dedupe_issues(report.issues))
                 st.conflicts += report.conflicts
+                st.merged += report.merged
 
     def _peer_synced(self, name: str, report: RunReport) -> None:
         """A peer (a phone, which connects to this PC) synced with us: record it like a run of *name*."""
@@ -1439,6 +681,7 @@ class SyncService:
             st.items_changed = _changed_items(report)
             st.license_adopted = False
             st.conflicts += report.conflicts
+            st.merged += report.merged
         self._publish()
         if self.licence_only and report.licenses:
             self._request()  # a round offers the served licences for adoption at once
@@ -1456,7 +699,7 @@ class SyncService:
             synced = [t.last_sync for t in transports if t.last_sync is not None]
             return SyncStatusView(
                 configured=st.configured, last_sync=max(synced) if synced else None, transports=transports,
-                issues=issues, skipped=skipped, conflicts=st.conflicts, running=self._running,
+                issues=issues, skipped=skipped, conflicts=st.conflicts, merged=st.merged, running=self._running,
                 listening=any(getattr(t, "listening", False) for t in self._transports), aborted=st.aborted,
                 license_adopted=st.license_adopted, items_changed=st.items_changed,
                 peer_synced_at=self._peer_synced_at(), shares=tuple(st.shares[k] for k in sorted(st.shares)))
@@ -1480,7 +723,7 @@ class SyncService:
 
     def arm_enrollment(self, offer: Any) -> None:
         """Arm the LAN listener for one QR enrollment of *offer*; disarms itself when it expires."""
-        lan = next((t for t in self._transports if hasattr(t, "start_enrollment")), None)
+        lan: Any = next((t for t in self._transports if hasattr(t, "start_enrollment")), None)
         if lan is None or self._stopped.is_set():
             return
         if self.licence_only:
@@ -1574,7 +817,7 @@ class SyncService:
                 responder = getattr(lan, "responder", None)
                 pairing = getattr(responder, "pairing", None)
                 if pairing is not None and getattr(pairing.offer, "offer_id", None) == offer_id:
-                    responder.stop_enrollment()
+                    cast(Any, responder).stop_enrollment()  # pairing is only set on a responder
 
         self._worker.submit(job)
         return True
@@ -1605,7 +848,7 @@ class SyncService:
 
     def lan_transport(self) -> Any:
         """The running LAN transport (pass it to ``remove_lan_peer`` so the peer is revoked at once)."""
-        lan = next((t for t in self._transports if hasattr(t, "start_enrollment")), None)
+        lan: Any = next((t for t in self._transports if hasattr(t, "start_enrollment")), None)
         return None if lan is None else lan.transport
 
     # UI jobs ---------------------------------------------------------------------------------------------------

@@ -1,0 +1,61 @@
+{
+  "description": "2FA lock vectors, see docs/superpowers/specs/2026-12-02-totp-lock.md. Fixed nonces for testing only.",
+  "password": "correct horse 2fa",
+  "kek_hex": "0358cc3918571f273f48f74d36431e16d74d0261698812723499245d9563ce66",
+  "tk_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "wrap_nonce_hex": "6465666768696a6b6c6d6e6f",
+  "seal_nonce_hex": "c8c9cacbcccdcecfd0d1d2d3",
+  "secret": "JBSWY3DPEHPK3PXP",
+  "totp": {
+    "sealed": "v1.0123456789abcdef.yMnKy8zNzs/Q0dLT7wv9tepl5pIb19Om0ShdhKygvLEjPagQd7X/FTMPs0c=",
+    "lock": {
+      "v": 1,
+      "key_id": "0123456789abcdef",
+      "salt": "AAECAwQFBgcICQoLDA0ODw==",
+      "t": 3,
+      "m": 65536,
+      "p": 4,
+      "wrapped": "ZGVmZ2hpamtsbW5vSe8az1kdqnFRWGf477aO95eovcquyxeybH2X+EDcqyotKDuq1Ul7ZTCsK2Smr4Oc"
+    },
+    "algorithm": "SHA1",
+    "digits": 6,
+    "period": 30
+  },
+  "code_at_59": "996554",
+  "wrong_password": "Correct horse 2fa",
+  "recovery": {
+    "description": "The same TK and sealed secret, with a recovery code wrapping (spec section 7). The lock with rsalt/rwrapped must open with both the password and the recovery code.",
+    "recovery_code": "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2",
+    "recovery_code_typed": " abcde fghjk-lmnpq rstuv-wxyz2 ",
+    "normalized": "ABCDEFGHJKLMNPQRSTUVWXYZ2",
+    "rkek_hex": "304f61fd25959987bcc7a0e481248703d7ccc1386667ca525c3923a20b63e14b",
+    "rwrap_nonce_hex": "707172737475767778797a7b",
+    "lock": {
+      "v": 1,
+      "key_id": "0123456789abcdef",
+      "salt": "AAECAwQFBgcICQoLDA0ODw==",
+      "t": 3,
+      "m": 65536,
+      "p": 4,
+      "wrapped": "ZGVmZ2hpamtsbW5vSe8az1kdqnFRWGf477aO95eovcquyxeybH2X+EDcqyotKDuq1Ul7ZTCsK2Smr4Oc",
+      "rsalt": "QEFCQ0RFRkdISUpLTE1OTw==",
+      "rwrapped": "cHFyc3R1dnd4eXp7UI7wOKH++ItNL9YZOmDc5odo8HC+nDe3q5zZp97G3C/Fuem8BbZ0+/ODgPuQHdrd"
+    },
+    "malformed_codes": [
+      "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ",
+      "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ0",
+      "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZI",
+      "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ22",
+      "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZß",
+      "ABCDE-FGHJK-LMNPQ-RSTUV-WXYſ2",
+      "ABCDE FGHJK-LMNPQ-RSTUV-WXYZ2"
+    ],
+    "wrong_code": "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ3",
+    "rejected_locks": [
+      "rsalt without rwrapped",
+      "rwrapped without rsalt",
+      "rwrapped of 59 bytes"
+    ],
+    "recovery_code_tab": "abcde\tfghjk lmnpq - rstuv-wxyz2"
+  }
+}

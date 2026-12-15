@@ -48,7 +48,7 @@ class WebUiPort:
         self._on_show: Callable[[], None] | None = None
         self._on_idle: Callable[[], None] | None = None
 
-    def popup_view(self, *, on_show: Callable[[], None], on_idle: Callable[[], None]) -> "WebUiPort":
+    def popup_view(self, *, on_show: Callable[[], None], on_idle: Callable[[], None]) -> WebUiPort:
         """The same port for prompts the small popup window shows (fills started outside the app).
 
         Requests carry ``surface: "popup"``; ``on_show`` runs before each one and ``on_idle`` once none is left.
@@ -57,7 +57,7 @@ class WebUiPort:
         return self.surface_view("popup", on_show=on_show, on_idle=on_idle)
 
     def surface_view(self, surface: str, *, on_show: Callable[[], None] | None = None,
-                     on_idle: Callable[[], None] | None = None) -> "WebUiPort":
+                     on_idle: Callable[[], None] | None = None) -> WebUiPort:
         """The same port for prompts another window shows (``popup``, or the quick-search ``palette``)."""
         import copy
 
@@ -136,8 +136,17 @@ class WebUiPort:
                     converted.wipe()
                 raise
 
-    def confirm(self, title: str, message: str) -> bool:
-        return self._ask({"kind": "confirm", "title": title, "message": message}) is True
+    def confirm(self, title: str, message: str, *, confirm_label: str | None = None, cancel_label: str | None = None,
+                danger: bool = False) -> bool:
+        """``confirm_label``/``cancel_label`` replace Allow/Deny; ``danger`` shows the confirm button in red."""
+        detail: dict[str, Any] = {"kind": "confirm", "title": title, "message": message}
+        if confirm_label:
+            detail["confirm_label"] = str(confirm_label)
+        if cancel_label:
+            detail["cancel_label"] = str(cancel_label)
+        if danger:
+            detail["danger"] = True
+        return self._ask(detail) is True
 
     def notify(self, kind: Literal["info", "error"], title: str, message: str) -> None:
         self._bus.emit("toast", {"kind": kind, "title": title, "message": message})

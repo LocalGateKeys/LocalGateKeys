@@ -9,7 +9,7 @@ from localvault.cli_service import CliService
 from localvault.local_clients import Approvals, ClientIdentity
 from localvault.settings import AppSettings
 
-CLIENT = ClientIdentity(5150, r"C:\Program Files\LocalGateKeys\cli\lgk.exe", (), None, (77, 700))
+CLIENT = ClientIdentity(5150, r"C:\Program Files\LocalGateKeys\cli\lgk.exe", (), "LocalGateKeys", (77, 700))
 SECRET = "JBSWY3DPEHPK3PXP"
 
 
@@ -205,9 +205,11 @@ def test_cli_settings_default_off_and_device_only(tmp_path):
     defaults = AppSettings()
     assert defaults.developer_cli is False and defaults.developer_cli_items == []
     path = tmp_path / "settings.json"
+    # D11: the switch and the item list live in the vault; the settings file never stores them.
     AppSettings(developer_cli=True, developer_cli_items=["a", "a", "", "b"]).save(path)
     loaded = AppSettings.load(path)
-    assert loaded.developer_cli is True and loaded.developer_cli_items == ["a", "b"]
+    assert loaded.developer_cli is False and loaded.developer_cli_items == []
+    assert "developer_cli" not in path.read_text(encoding="utf-8")
     assert {"developer_cli", "developer_cli_items"} <= set(DEVICE_ONLY_SETTINGS)
 
 

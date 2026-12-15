@@ -84,6 +84,9 @@ final class ReminderNotifier {
     private var added: Set<String> = []
     /// "Soon" requests this notifier added that may not have fired yet; kept across reschedules.
     private var soon: Set<String> = []
+    /// 09:00 requests this notifier added, with their day ("YYYY-MM-DD"). Once that day is past 09:00 the request
+    /// has fired, so a later reschedule that day plans no second, "soon" notification for the reminder.
+    private var atNine: [String: String] = [:]
 
     init(centre: any NotificationScheduling, settings: AppSettings, clock: @escaping () -> Date = Date.init,
          calendar: Calendar = .current) {
@@ -152,8 +155,15 @@ final class ReminderNotifier {
         let now = clock()
         let today = OverviewModel.day(now, calendar: calendar)
         let pastNine = calendar.component(.hour, from: now) >= Self.hour
-        let planned = Self.plan(reminders, items: items, today: today, pastNine: pastNine,
-                                showNames: settings.showItemNamesInReminders)
+        let all = Self.plan(reminders, items: items, today: today, pastNine: pastNine,
+                            showNames: settings.showItemNamesInReminders)
+        let firedAtNine: Set<String> = pastNine ? Set(atNine.filter { $0.value == today }.keys) : []
+        let planned = all.filter { p in
+            if case .after = p.trigger, firedAtNine.contains(p.identifier) { return false }
+            return true
+        }
+        // Today's 09:00 notification already fired for these: recorded as notified today.
+        let firedIDs = all.filter { p in !planned.contains(where: { $0.identifier == p.identifier }) }.map(\.reminderID)
         let pending = await centre.pendingIdentifiers().filter { $0.hasPrefix(Self.prefix) }
         let delivered = await centre.deliveredIdentifiers().filter { $0.hasPrefix(Self.prefix) }
         guard mine == generation, !Task.isCancelled else { return Outcome() }
@@ -168,7 +178,8 @@ final class ReminderNotifier {
         // Every pending one is removed; the plan is added again so a new date, title or setting takes effect.
         centre.removePending(identifiers: Array(Set(pending).union(added).subtracting(keepSoon)))
         added = keepSoon
-        var outcome = Outcome()
+        atNine = atNine.filter { $0.value >= today }
+        var outcome = Outcome(notifiedToday: firedIDs)
         for p in planned {
             guard mine == generation, !Task.isCancelled else { return outcome }
             do {
@@ -176,6 +187,9 @@ final class ReminderNotifier {
                 if mine == generation {
                     added.insert(p.identifier)
                     if case .after = p.trigger { soon.insert(p.identifier); outcome.notifiedToday.append(p.reminderID) }
+                    if case .at(let c) = p.trigger {
+                        atNine[p.identifier] = String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+                    }
                 } else if !added.contains(p.identifier) {
                     // Superseded while adding: undone unless the newer run added it too.
                     centre.removePending(identifiers: [p.identifier])
@@ -194,7 +208,7 @@ final class ReminderNotifier {
         let delivered = await centre.deliveredIdentifiers().filter { $0.hasPrefix(Self.prefix) }
         centre.removePending(identifiers: Array(Set(pending).union(added)))
         centre.removeDelivered(identifiers: delivered)
-        added = []; soon = []
+        added = []; soon = []; atNine = [:]
     }
 
     func requestAuthorization() async -> Bool { await centre.requestAuthorization() }

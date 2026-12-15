@@ -18,6 +18,8 @@ struct HygieneActions {
         case readOnly
         /// An item changed or went away after the review.
         case changed
+        /// The keeper was saved, but the other copy could not be moved to Recently deleted: both are still there.
+        case mergedNotMoved
         case failed
     }
 
@@ -32,7 +34,7 @@ struct HygieneActions {
         let merged: [String: JSONValue]
         let keeperBefore: [String: JSONValue]
         let other: [String: JSONValue]
-        /// Typed items: the merged collections, nil when the keeper's stay as they are.
+        /// The merged collections (any kind), nil when the keeper's stay as they are.
         let collections: [String]?
     }
 
@@ -78,6 +80,7 @@ struct HygieneActions {
         case .refused(let r): refusalText(r)
         case .readOnly: EditorModel.readOnlyItemText
         case .changed: String(localized: "These items changed. Check them again.")
+        case .mergedNotMoved: String(localized: "Merged, but the other copy could not be moved to Recently deleted. Delete it yourself.")
         case .failed: String(localized: "The change could not be saved on this device.")
         }
     }
@@ -85,7 +88,7 @@ struct HygieneActions {
     // MARK: - Merge one pair
 
     static func live(_ id: String, in snapshot: StoreSnapshot) -> (Namespace, [String: JSONValue])? {
-        guard snapshot.meta[id]?.deleted != true, !CollectionStates.isStateID(id), case .object(let w)? = snapshot.records[id],
+        guard snapshot.meta[id]?.deleted != true, !CollectionStates.isStateID(id), !IconStates.isStateID(id), case .object(let w)? = snapshot.records[id],
               case .string(let ns)? = w["ns"], let namespace = Namespace(rawValue: ns),
               namespace == .entry || namespace == .item, case .object(let r)? = w["record"] else { return nil }
         return (namespace, r)
@@ -101,15 +104,14 @@ struct HygieneActions {
         let kind = keeper["kind"]?.stringValue ?? ""
         let merged: [String: JSONValue]
         do { merged = try Hygiene.merge(keeper: keeper, other: other, now: now) } catch { return .failure(error) }
+        // Every kind (logins too) keeps the union of both copies' collections.
         var collections: [String]?
-        if kind != "web" {
-            let mine = CollectionCatalog.memberships(of: keeperID, in: snapshot)
-            let union: [String]
-            do { union = try Hygiene.mergedCollections(mine, CollectionCatalog.memberships(of: otherID, in: snapshot)) } catch {
-                return .failure(error)
-            }
-            if union.count != mine.count { collections = union }
+        let mine = CollectionCatalog.memberships(of: keeperID, in: snapshot)
+        let union: [String]
+        do { union = try Hygiene.mergedCollections(mine, CollectionCatalog.memberships(of: otherID, in: snapshot)) } catch {
+            return .failure(error)
         }
+        if union.count != mine.count { collections = union }
         return .success(MergePreview(keeperID: keeperID, otherID: otherID, kind: kind,
                                      changes: ItemHistory.diff(before: keeper, after: merged, kind: kind),
                                      merged: merged, keeperBefore: keeper, other: other, collections: collections))
@@ -129,7 +131,12 @@ struct HygieneActions {
             do {
                 guard let change = try CollectionCatalog.setMemberships(itemID: p.keeperID, kind: p.kind, to: collections,
                                                                        in: snap) else { return .failed }
-                snap.records = change.records
+                // 2FA lock: a keeper that enters a shared collection is unsealed; while the codes are locked the
+                // merge does not happen.
+                guard let open = try? TwoFactorLock.shared.unsealedForSharing(change, base: snap, itemIDs: [p.keeperID]) else {
+                    return .failed
+                }
+                snap.records = open.records
             } catch { return .refused(.tooManyValues) }
         }
         let change = StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync)
@@ -144,7 +151,8 @@ struct HygieneActions {
                                           changeType: .merge, record: .object(stored)) {
             recordHistory([row])
         }
-        return moveToTrash([p.otherID]).isEmpty ? .failed : .done
+        // Scan 2026-11-19 ios-app-10: the keeper is already saved here, so a failed move is not "could not be saved".
+        return moveToTrash([p.otherID]).isEmpty ? .mergedNotMoved : .done
     }
 
     // MARK: - Bulk (Pro)
@@ -165,6 +173,7 @@ struct HygieneActions {
         var journal = Hygiene.UndoJournal()
         var beforeOf: [String: [String: JSONValue]] = [:]
         var refused: Hygiene.MergeRefusal?
+        var notMoved = false
         for finding in findings where finding.type == .sameLogin {
             guard let keeperID = finding.ids.first else { continue }
             for otherID in finding.ids.dropFirst() {
@@ -173,7 +182,11 @@ struct HygieneActions {
                 case .failure(let r): refused = r
                 case .success(let p):
                     if beforeOf[keeperID] == nil { beforeOf[keeperID] = p.keeperBefore }
-                    if merge(p) == .done { journal.trashed.append(otherID) }
+                    switch merge(p) {
+                    case .done: journal.trashed.append(otherID)
+                    case .mergedNotMoved: notMoved = true
+                    default: break
+                    }
                 }
             }
         }
@@ -185,7 +198,7 @@ struct HygieneActions {
         }
         guard !journal.trashed.isEmpty || !journal.merged.isEmpty else { return refused.map { .refused($0) } ?? .done }
         Self.lastBulk = journal
-        return .done
+        return notMoved ? .mergedNotMoved : .done
     }
 
     /// Undoes the last bulk action: keepers still as the merge wrote them get their earlier version back, and the

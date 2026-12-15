@@ -20,7 +20,7 @@ enum SettingsSection: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .locking: String(localized: "Auto-lock and idle timeouts")
         case .unlocking: String(localized: "Master password and Touch ID")
-        case .privacy: String(localized: "Clipboard, breach checks and trash")
+        case .privacy: String(localized: "Clipboard, breach checks and Recently deleted")
         case .appearance: String(localized: "Theme")
         case .plan: String(localized: "Pro and purchases")
         }
@@ -113,7 +113,7 @@ final class PaletteModel {
                        group: .actions, action: .securityCheck, keywords: ["security", "check", "weak", "reused", "breach", "health"]),
         PaletteCommand(id: "reminders", title: String(localized: "Reminders"), subtitle: String(localized: "Expiring and overdue items"), group: .actions,
                        action: .reminders, keywords: ["expiry", "due", "rotate"]),
-        PaletteCommand(id: "trash", title: String(localized: "Trash"), subtitle: String(localized: "Recently deleted items"), group: .actions,
+        PaletteCommand(id: "trash", title: String(localized: "Recently deleted"), subtitle: String(localized: "Restore or delete forever"), group: .actions,
                        action: .trash, keywords: ["deleted", "restore"]),
         PaletteCommand(id: "activity", title: String(localized: "Activity"), subtitle: String(localized: "Recent vault activity"), group: .actions,
                        action: .activity, keywords: ["log", "history", "audit"]),
@@ -192,7 +192,7 @@ final class PaletteModel {
             guard unlocked else { return [] }
             let needle = Casefold.fold(String(text.dropFirst()).trimmingCharacters(in: .whitespaces))
             let ids = Set(collections.filter { needle.isEmpty || Casefold.fold($0.name).contains(needle) }.map(\.id))
-            let matched = items.filter { MacCollectionsModel.canBeMember($0) && !(Set(memberships[$0.id] ?? []).isDisjoint(with: ids)) }
+            let matched = items.filter { !(Set(memberships[$0.id] ?? []).isDisjoint(with: ids)) }
                 .sorted { (Casefold.fold($0.title), $0.id) < (Casefold.fold($1.title), $1.id) }
             return matched.prefix(min(limit, 12)).map(itemRow)
         }

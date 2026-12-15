@@ -42,6 +42,15 @@ final class AccessGate {
 
     static let viewOnlyMessage = String(localized: "This login is view only on phones: it can't be copied, shared, exported or autofilled here.")
 
+    /// Refused actions on an item waiting for Pro (contract 2026-12-01 L8 `locked.itemWaits`).
+    static var itemWaitsMessage: String {
+        String(localized: "locked.itemWaits", defaultValue: "This item waits for LocalGateKeys Pro.")
+    }
+
+    /// Whether `item` waits for Pro (contract 2026-12-01 L4): its title, kind, website, username, tags and dates are
+    /// listed, but nothing is revealed, copied (the username neither), shared or edited. Never on Pro.
+    func waits(_ item: VaultItem) -> Bool { LockedItemsBox.shared.isWaiting(item.id) }
+
     /// Copy once (§4.1): a copy of the item's secrets is cleared after at most 10 s (as the Mac's `StrictItemGate`).
     static let copyOnceClearSeconds: Int64 = 10
 
@@ -49,6 +58,10 @@ final class AccessGate {
     /// username or another plain field): copy once neither counts it nor asks for it, as on the Mac (§4.1 counts the
     /// item's secrets only).
     func mayCopy(_ item: VaultItem, secret: Bool = true) async -> Bool {
+        if waits(item) {
+            CopyToast.shared.show(Self.itemWaitsMessage)
+            return false
+        }
         let rules = PhoneFeaturePack.rules(item, today: today())
         if rules.refusesCopy(on: .phone) {
             CopyToast.shared.show(Self.viewOnlyMessage)
@@ -70,6 +83,10 @@ final class AccessGate {
 
     /// May a secret of `item` be shown now? Asks the owner when a rule needs it.
     func mayReveal(_ item: VaultItem) async -> Bool {
+        if waits(item) {
+            CopyToast.shared.show(Self.itemWaitsMessage)
+            return false
+        }
         guard masksSecrets(item) else { return true }
         return await confirmOwner(String(localized: "Show a protected login"))
     }
@@ -77,6 +94,7 @@ final class AccessGate {
     /// Whether `item`'s secrets, its live 2FA code included, stay masked until `mayReveal` passes: re-authenticate
     /// (`require_master_password`, an expired rule, a rule from a newer version) or view only on phones.
     func masksSecrets(_ item: VaultItem) -> Bool {
+        if waits(item) { return true }
         let rules = PhoneFeaturePack.rules(item, today: today())
         return rules.reauth || rules.phoneView
     }
@@ -86,5 +104,31 @@ final class AccessGate {
     func concealsOnOpen(_ item: VaultItem, setting: Bool) -> Bool { setting || masksSecrets(item) }
 
     /// May `item` be shared from this phone (view only refuses)?
-    func mayShare(_ item: VaultItem) -> Bool { !PhoneFeaturePack.rules(item, today: today()).refusesCopy(on: .phone) }
+    func mayShare(_ item: VaultItem) -> Bool {
+        !waits(item) && !PhoneFeaturePack.rules(item, today: today()).refusesCopy(on: .phone)
+    }
+
+    static let viewOnlyEditMessage = String(localized: "This login is view only on phones: it can't be edited here.")
+
+    /// Whether the editor is offered for the stored `item`. A revealed secret field in the editor is plain text that
+    /// can be selected and copied, so a login that is view only on phones (or holds a rule from a newer version) is
+    /// not edited here.
+    func offersEdit(_ item: VaultItem) -> Bool {
+        !waits(item) && !PhoneFeaturePack.rules(item, today: today()).refusesCopy(on: .phone)
+    }
+
+    /// May the editor open on the stored `item`? Every route into the editor for an existing item asks this: a
+    /// view-only login is refused (and says why), and a login whose rules mask its secrets asks the owner first, as a
+    /// reveal on the detail screen does.
+    func mayEdit(_ item: VaultItem) async -> Bool {
+        if waits(item) {
+            CopyToast.shared.show(Self.itemWaitsMessage)
+            return false
+        }
+        guard offersEdit(item) else {
+            CopyToast.shared.show(Self.viewOnlyEditMessage)
+            return false
+        }
+        return await mayReveal(item)
+    }
 }

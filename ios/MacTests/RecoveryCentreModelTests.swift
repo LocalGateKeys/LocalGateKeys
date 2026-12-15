@@ -180,6 +180,22 @@ final class RecoveryCentreModelTests: XCTestCase {
         }
     }
 
+    /// The preview sheet closing ends the chain: passwords it or an approval still held are dropped at once.
+    func testPreviewDismissedWithoutApprovalDropsPasswords() throws {
+        let m = RecoveryCentreModel(backup: nil, passwords: nil, history: BackupHistory(defaults: defaults),
+                                    hasPhrase: { false }, now: { [unowned self] in self.now })
+        let pending = RecoveryCentreModel.PendingRestore(url: dir.appendingPathComponent("b.lgk"), password: "backup password 1",
+                                                         vaultPassword: "x", preview: try XCTUnwrap(Self.preview))
+        m.pendingRestore = pending
+        m.startApprovedRestore()
+        XCTAssertNil(m.pendingRestore)
+        XCTAssertNil(m.approvedRestore)
+        m.approveRestore(pending)
+        m.startApprovedRestore()   // no backup service: nothing runs, nothing is kept
+        XCTAssertNil(m.approvedRestore)
+        XCTAssertNil(m.readyPreview)
+    }
+
     private static let preview: RestorePreview? = RestorePreview(
         profileName: "p", createdAt: nil, logins: 0, otherItems: 0, keptOnly: 0, attachments: 0,
         recoveryPhraseEnrolled: false, currentItems: 0, added: 0, replaced: 0, unchanged: 0, removed: 0,

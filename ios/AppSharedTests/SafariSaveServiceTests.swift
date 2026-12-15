@@ -172,6 +172,32 @@ final class SafariSaveServiceTests: XCTestCase {
         XCTAssertNil(stored)
     }
 
+    func test_blocked_safari_requests_do_not_disclose_saved_site_verdicts() async throws {
+        try storeKeys()
+        try publishIndex([("https://example.com", "alex", "pw1")])
+        try publishSites(["paypal.com"])
+        let files: URL = filesDir
+        let s = SafariSaveService(keychain: keychain, files: { files }, entitlement: entitlement,
+                                 now: { 1000 }, random: FixedRandom(),
+                                 matcher: URLMatcher(rules: PublicSuffixRules.parse(lines: ["com", "net"])),
+                                 blocked: { true })
+
+        let classified = await s.handle(["action": "classify", "origin": "https://paypa1.com",
+                                         "username": "alex", "password": "pw1"])
+        XCTAssertEqual(classified["status"] as? String, "new")
+        XCTAssertNil(classified["site"])
+        XCTAssertNil(classified["site_reason"])
+        XCTAssertNil(classified["site_matched"])
+        XCTAssertNil(classified["site_pair"])
+
+        let saved = await s.handle(["action": "save", "origin": "https://paypa1.com",
+                                    "username": "alex", "password": "pw1"])
+        XCTAssertEqual(saved["stored"] as? Bool, true, "blocked saves still go to the sealed inbox")
+        XCTAssertNil(saved["site"])
+        XCTAssertNil(saved["site_matched"])
+        XCTAssertEqual(inbox.entries().entries.count, 1)
+    }
+
     func test_full_vault_new_login_is_full_unless_entitled() async throws {
         try storeKeys()
         try publishIndex([("https://example.com", "alex", "pw1")])

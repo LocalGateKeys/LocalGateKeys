@@ -10,10 +10,11 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from ..i18n import t
 
+from ..i18n import t
 from . import (
     MAX_JSON_BYTES,
+    TOTP_NOTE_FIELD,
     ImportedRecord,
     ImportFormatError,
     ImportResult,
@@ -26,6 +27,7 @@ from . import (
 from ._source import (
     as_list,
     decode_text,
+    keep_extra_columns,
     parse_timestamp,
     pick,
     read_bounded,
@@ -124,8 +126,8 @@ def _login_fields(details: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def item_to_record(item: Mapping[str, Any], vault_name: str, *, source_row: int | None = None) -> ImportedRecord | None:
-    overview = item.get("overview") if isinstance(item.get("overview"), dict) else {}
-    details = item.get("details") if isinstance(item.get("details"), dict) else {}
+    overview = raw if isinstance(raw := item.get("overview"), dict) else {}
+    details = raw if isinstance(raw := item.get("details"), dict) else {}
     category = str(item.get("categoryUuid") or "001")
     title = str(overview.get("title") or "")
     urls: list[str] = []
@@ -137,7 +139,7 @@ def item_to_record(item: Mapping[str, Any], vault_name: str, *, source_row: int 
     folder = vault_name
     if str(item.get("state") or "").casefold() == "archived":
         folder = f"{vault_name}/Archive" if vault_name else "Archive"
-    base = {
+    base: dict[str, Any] = {
         "title": title, "notes": str(details.get("notesPlain") or ""), "folder": folder,
         "favorite": bool(item.get("favIndex")), "created": parse_timestamp(item.get("createdAt")),
         "modified": parse_timestamp(item.get("updatedAt")), "tags": [str(tag) for tag in as_list(overview.get("tags"))],
@@ -177,9 +179,9 @@ def item_to_record(item: Mapping[str, Any], vault_name: str, *, source_row: int 
                         if address.get(key):
                             record.identity[target] = str(address[key])
                     continue
-                target = _IDENTITY_IDS.get(field_id)
-                if target and not record.identity.get(target):
-                    record.identity[target] = text
+                identity_key = _IDENTITY_IDS.get(field_id)
+                if identity_key and not record.identity.get(identity_key):
+                    record.identity[identity_key] = text
                     continue
             if record.kind == "card" and field_id in _CARD_IDS and not record.card.get(_CARD_IDS[field_id]):
                 value = card_expiry(text) if field_id == "expiry" else text
@@ -221,7 +223,7 @@ def records_from_export(document: Mapping[str, Any]) -> ImportResult:
         for vault in as_list(account.get("vaults")):
             if not isinstance(vault, dict):
                 continue
-            attrs = vault.get("attrs") if isinstance(vault.get("attrs"), dict) else {}
+            attrs = raw if isinstance(raw := vault.get("attrs"), dict) else {}
             vault_name = str(attrs.get("name") or "")
             for item in as_list(vault.get("items")):
                 index += 1
@@ -232,7 +234,7 @@ def records_from_export(document: Mapping[str, Any]) -> ImportResult:
                 if item.get("trashed") or str(item.get("state") or "").casefold() == "trashed":
                     trashed += 1
                     continue
-                details = item.get("details") if isinstance(item.get("details"), dict) else {}
+                details = raw if isinstance(raw := item.get("details"), dict) else {}
                 if details.get("passkey"):
                     passkeys += 1
                 record = item_to_record(item, vault_name, source_row=index)
@@ -303,19 +305,20 @@ def load_1password_csv(source: Path | str | bytes) -> ImportResult:
         username = pick(row, "username")
         password = pick(row, "password")
         notes = pick(row, "notes", "notesplain")
+        totp = totp_uri_from_secret(pick(row, "otpauth", "one-time password", "totp"), label=title)
         if not (url or username or password):
             record = ImportedRecord(kind="note", title=title, notes=notes, source_row=number)
+            add_custom_field(record, TOTP_NOTE_FIELD, totp, hidden=True)  # never drop a 2FA secret
         else:
             record = ImportedRecord(kind="login", title=title or url, username=username, password=password,
-                                    urls=[url] if url else [], notes=notes,
-                                    totp_uri=totp_uri_from_secret(pick(row, "otpauth", "one-time password", "totp"), label=title),
-                                    source_row=number)
+                                    urls=[url] if url else [], notes=notes, totp_uri=totp, source_row=number)
         record.favorite = truthy(pick(row, "favorite"))
         if truthy(pick(row, "archived")):
             record.folder = "Archive"
         record.tags = [tag.strip() for tag in pick(row, "tags").replace(";", ",").split(",") if tag.strip()]
         result.records.append(record)
         check_record_count(len(result.records))
+    keep_extra_columns(result.records, rows)
     result.records = enforce_record_limit(result.records)
     return result
 

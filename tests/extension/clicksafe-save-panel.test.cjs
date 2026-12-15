@@ -253,7 +253,7 @@ test("save panel: an existing login on a site with several logins offers the cho
   p.trusted(radios[1], "click", { composed: true }, p.impls.MouseEventImpl);
   assert.equal(radios[0].getAttribute("aria-checked"), "false", "one choice at a time");
   assert.equal(radios[1].getAttribute("aria-checked"), "true");
-  click(p, "Save / update");
+  click(p, "Update");
   await p.tick(8);
   assert.equal(state.savedPending.entry_id, "e2");
 });
@@ -262,7 +262,7 @@ test("save panel: an older app without site_logins_browser shows no chooser and 
   const state = { status: "exists" };
   const p = await savePanel(state);
   assert.equal(buttons(p).filter(b => b.getAttribute("role") === "radio").length, 0);
-  click(p, "Save / update");
+  click(p, "Update");
   await p.tick(8);
   assert.equal(state.savedPending.pending_token, "tok-1");
 });
@@ -473,8 +473,9 @@ test("passkey hint: nothing when the app lacks the command, the vault has a pass
 
 // ---- service worker
 
-function worker(native, { frameId = 0, tabUrl = "https://example.test/login", clock = null, session = null } = {}) {
+function worker(native, { frameId = 0, tabUrl = "https://example.test/login", tabUrls = null, clock = null, session = null } = {}) {
   let listener; const calls = []; const id = "testextension"; const url = tabUrl; const origin = new URL(url).origin;
+  const queriedUrls = tabUrls || [tabUrl]; let queryCount = 0;
   const frames = { 0: { documentId: "doc-top", url, documentLifecycle: "active", errorOccurred: false, parentFrameId: -1 },
     3: { documentId: "doc-3", url, documentLifecycle: "active", errorOccurred: false, parentFrameId: 0 } };
   const chrome = {
@@ -482,7 +483,7 @@ function worker(native, { frameId = 0, tabUrl = "https://example.test/login", cl
     runtime: { id, getManifest: () => ({ version: "0.4.12", permissions: [] }), getURL: p => `chrome-extension://${id}/${p}`, onMessage: { addListener: f => listener = f },
       sendNativeMessage: (host, req) => { calls.push(req); return Promise.resolve(typeof native === "function" ? native(req) : { ...native }); } },
     webNavigation: { getFrame: async ({ frameId: f }) => frames[f], onDOMContentLoaded: { addListener() {} }, onCompleted: { addListener() {} }, onHistoryStateUpdated: { addListener() {} } },
-    tabs: { get: async () => ({ active: true, discarded: false }), query: async () => [{ id: 8, url }], sendMessage: () => Promise.resolve() },
+    tabs: { get: async () => ({ active: true, discarded: false }), query: async () => [{ id: 8, url: queriedUrls[Math.min(queryCount++, queriedUrls.length - 1)] }], sendMessage: () => Promise.resolve() },
     ...(session ? { storage: { session } } : {}),
   };
   const context = vm.createContext({ chrome, URL, Set, Map, Promise, setTimeout, clearTimeout, Uint8Array, btoa, crypto: globalThis.crypto, fetch: async () => ({ ok: false }),
@@ -514,12 +515,30 @@ test("worker: site_logins_browser is cleaned (no secrets, at most 20) and refuse
 });
 
 test("worker: the popup's site_logins uses the active tab's origin, never one from the request", async () => {
-  const w = worker({ ok: true, logins: [LOGINS[0]] });
+  const w = worker({ ok: true, logins: [LOGINS[0]] }, { tabUrl: "https://example.test/login?next=%2Fhome#section" });
   const r = await w.popup({ type: "site_logins", origin: "https://evil.test" });
   assert.equal(r.ok, true);
   assert.equal(r.origin, "https://example.test");
   assert.equal(w.calls[0].origin, "https://example.test");
+  assert.equal(w.calls[0].url, "https://example.test/login?next=%2Fhome", "safe URL keeps query matching and strips fragments");
   assert.deepEqual(r.logins, [LOGINS[0]]);
+});
+
+test("worker: popup site logins are discarded when the active tab changes path while the app answers", async () => {
+  const w = worker({ ok: true, logins: [LOGINS[0]] }, {
+    tabUrls: ["https://example.test/login", "https://example.test/admin"],
+  });
+  assert.deepEqual(await w.popup({ type: "site_logins" }), { ok: false, error: "destination_changed" });
+  assert.equal(w.calls[0].url, "https://example.test/login");
+});
+
+test("worker: oversized popup URLs safely fall back to origin-only matching", async () => {
+  const longUrl = `https://example.test/${"a".repeat(4100)}?tenant=one`;
+  const w = worker({ ok: true, logins: [LOGINS[0]] }, { tabUrl: longUrl });
+  const r = await w.popup({ type: "site_logins" });
+  assert.equal(r.ok, true);
+  assert.equal(w.calls[0].origin, "https://example.test");
+  assert.equal(Object.hasOwn(w.calls[0], "url"), false);
 });
 
 test("worker: save_pending_browser forwards an edited username and entry_id; passkey_hint is reduced to two flags", async () => {
@@ -599,7 +618,17 @@ test("W-L2: a password-only submit without transient activation (script requestS
   d.getElementById("user").value = "alice"; d.getElementById("pw").value = "pw";
   p.trusted(d.getElementById("login"), "submit", { submitter: d.getElementById("submit") }, p.impls.SubmitEventImpl);
   await p.tick(6);
-  assert.equal(p.sent("capture_browser").length, 1, "a named sign-in is still captured");
+  assert.equal(p.sent("capture_browser").length, 0, "EXT-4: a script-set password with sticky activation only is not captured");
+  p.trusted(d.getElementById("pw"), "input");
+  p.trusted(d.getElementById("login"), "submit", { submitter: d.getElementById("submit") }, p.impls.SubmitEventImpl);
+  await p.tick(6);
+  assert.equal(p.sent("capture_browser").length, 1, "a named sign-in the user typed is still captured");
+  // EXT-4: the page swaps the typed password for its own and submits later: not captured.
+  p.clock.now += 2000;
+  d.getElementById("pw").value = "Attacker-Chosen-3";
+  p.trusted(d.getElementById("login"), "submit", { submitter: d.getElementById("submit") }, p.impls.SubmitEventImpl);
+  await p.tick(6);
+  assert.equal(p.sent("capture_browser").length, 1, "a value the user did not type is not captured");
   p.window.navigator.userActivation.isActive = true;
   p.clock.now += 2000;
   d.getElementById("new1").value = "N3w-pw!2"; d.getElementById("new2").value = "N3w-pw!2";

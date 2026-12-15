@@ -1,5 +1,6 @@
 package app.localgatekeys.android.history
 
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.android.collections.CollectionsModel
 import app.localgatekeys.android.editor.SaveResult
 import app.localgatekeys.android.trash.PhoneTrash
@@ -10,6 +11,8 @@ import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.primitives.UnixClock
 import app.localgatekeys.core.records.Namespace
 import app.localgatekeys.core.records.Wrapper
+import app.localgatekeys.core.sync.CollectionCatalog
+import app.localgatekeys.core.sync.CollectionStates
 import app.localgatekeys.core.sync.ItemStore
 import app.localgatekeys.core.sync.StoreChange
 import app.localgatekeys.core.sync.StoreSnapshot
@@ -45,11 +48,14 @@ class CleanUpModel(
 
     val canUndo: Boolean get() = journal != null
 
-    /** The live records the sweep reads (entries and typed items, not hidden by travel mode). */
+    /**
+     * The live records the sweep reads (entries and typed items, not hidden by travel mode). Items waiting for Pro are
+     * left out (contract 2026-12-01): no finding or pair names them, so a merge never reads or moves their secrets.
+     */
     fun records(snap: StoreSnapshot): List<Map<String, JsonValue>> {
         val hidden = TravelMode.hiddenIds(snap, travel())
         return snap.itemRecords.mapNotNull { (id, w) ->
-            if (snap.meta[id]?.deleted == true || id in hidden) return@mapNotNull null
+            if (snap.meta[id]?.deleted == true || id in hidden || WaitingItems.isWaiting(id)) return@mapNotNull null
             val f = (w as? JsonValue.Obj)?.fields ?: return@mapNotNull null
             val ns = (f["ns"] as? JsonValue.Str)?.v
             if (ns != Namespace.ENTRY.wire && ns != Namespace.ITEM.wire) return@mapNotNull null
@@ -70,14 +76,21 @@ class CleanUpModel(
         val ns = (kw?.get("ns") as? JsonValue.Str)?.v?.let { Namespace.fromWire(it) }
         if (kr == null || or == null || ns == null || kw["ns"] != ow["ns"]) return Result.Failed
         if (CollectionsModel.itemIsReadOnly(keeperId, snap) || CollectionsModel.itemIsReadOnly(otherId, snap)) return Result.Refused("read_only")
+        if (WaitingItems.isWaiting(keeperId) || WaitingItems.isWaiting(otherId)) return Result.Refused("waiting")
         val merged = try {
             Hygiene.merge(kr, or, clock.now)
         } catch (e: MergeException) {
             return Result.Refused(e.code)
         }
+        // Every kind (logins too) keeps the union of both copies' collections, in the same commit (at most 20).
+        val mine = CollectionCatalog.memberships(keeperId, snap)
+        val union = CollectionStates.union(mine, CollectionCatalog.memberships(otherId, snap)) ?: return Result.Refused("too_many_values")
         val wrapper = Wrapper.make(ns, JsonValue.Obj(merged))
         val records = LinkedHashMap(snap.records)
         records[keeperId] = wrapper
+        if (union != mine) {
+            records[CollectionStates.MEMBERSHIP_PREFIX + keeperId] = CollectionStates.wrapper(CollectionStates.membership(keeperId, union))
+        }
         val deleted = CommitOrigin.with("merge") {
             store.commit(StoreChange(snap.revision, records, snap.meta, snap.sync))
             try {

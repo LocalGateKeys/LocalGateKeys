@@ -25,11 +25,21 @@ final class NoteMarkdownTests: XCTestCase {
 
     /// Every unclosed `*` used to rescan to the end; the skip and closer tables keep it linear.
     func testUnclosedStarsParseInLinearTime() {
-        let text = String(repeating: "*a ", count: 6666)
-        let start = Date()
-        let nodes = NoteMarkdown.parse(text)
-        let elapsed = Date().timeIntervalSince(start)
-        XCTAssertEqual(nodes, [.paragraph([.text(text)])])
-        XCTAssertLessThan(elapsed, 1)
+        // Best of three runs at two sizes: four times the input may take about four times as long, never the
+        // sixteen times a quadratic rescan would; the absolute floor keeps a fast run from failing on noise.
+        func time(_ count: Int) -> TimeInterval {
+            let text = String(repeating: "*a ", count: count)
+            var best = TimeInterval.infinity
+            for _ in 0..<3 {
+                let start = Date()
+                let nodes = NoteMarkdown.parse(text)
+                best = min(best, Date().timeIntervalSince(start))
+                XCTAssertEqual(nodes, [.paragraph([.text(text)])])
+            }
+            return best
+        }
+        let small = time(6666), large = time(4 * 6666)
+        XCTAssertLessThan(large, max(small * 8, 0.05), "small \(small) s, large \(large) s")
+        XCTAssertLessThan(large, 10)
     }
 }

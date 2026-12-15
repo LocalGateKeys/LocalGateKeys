@@ -66,6 +66,7 @@ struct RecoveryCentrePage: View {
             // After the page is up, so the panel opens over it.
             DispatchQueue.main.async { start(initial) }
         }
+        .onDisappear { model.dropPendingPasswords() }
         .sheet(item: $phraseMode, onDismiss: { model.refresh() }) { box in
             if let passwords = model.passwords {
                 RecoveryPhraseSheet(passwords: passwords, mode: box.mode, onClose: { phraseMode = nil },
@@ -176,7 +177,7 @@ struct RecoveryCentrePage: View {
                         if i > 0 { Rectangle().fill(theme.line).frame(height: 1) }
                         HStack {
                             Image(systemName: "clock.arrow.circlepath").foregroundStyle(theme.textMuted)
-                            Text("Before a restore on \(Self.date(copy.createdAtMillis))").font(.system(size: 12.5))
+                            Text(Self.label(copy)).font(.system(size: 12.5))
                             Spacer()
                             Button("Put back…") { puttingBack = copy }.buttonStyle(PillButtonStyle(primary: false))
                         }
@@ -209,6 +210,12 @@ struct RecoveryCentrePage: View {
     }
 
     static func date(_ millis: Int64) -> String { RestorePreview.dateText(millis / 1000) }
+
+    /// A put-back row: an automatic copy (made as the vault is saved) or the copy kept before a restore.
+    static func label(_ copy: MacFullBackup.SafetyCopy) -> String {
+        let when = date(copy.createdAtMillis)
+        return copy.isAutomatic ? String(localized: "Automatic copy from \(when)") : String(localized: "Before a restore on \(when)")
+    }
 
     /// Emergency access (sub-plan 08, Task 5c): the owner's requests and the holder's shards, in a sheet.
     private var emergencyCard: some View {
@@ -272,7 +279,11 @@ struct ScheduleControls: View {
                     }
                     .frame(width: 160)
                 }
-                if schedule.frequency != "off" {
+            }
+            .font(.system(size: 12.5))
+            // A second row, so the controls fit a narrow window (760 pt).
+            if schedule.frequency != "off" {
+                HStack(spacing: 12) {
                     TextField("12:00", text: $timeText).frame(width: 64).glassField()
                         .onSubmit { commitTime() }
                     Picker("Old scheduled backups", selection: $schedule.keep) {
@@ -282,8 +293,8 @@ struct ScheduleControls: View {
                     }
                     .frame(width: 300)
                 }
+                .font(.system(size: 12.5))
             }
-            .font(.system(size: 12.5))
             if let timeError { Text(timeError).font(.system(size: 12)).foregroundStyle(theme.warning) }
             if schedule.frequency != "off", let next = schedule.nextText() {
                 Text(next).font(.system(size: 12)).foregroundStyle(theme.textMuted)
@@ -409,7 +420,7 @@ struct SchedulePasswordSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Backup password").font(.title3.weight(.semibold))
-            Text(String(localized: "Scheduled backups are locked with a public key made from this password. The password itself is not stored, so keep it safe: it is needed with the master password to restore a backup. Choose one different from your master password, at least 12 characters."))
+            Text(String(localized: "This Mac does not store this password. To restore, you'll need this backup password and the master password you used on the day of the backup. Keep both in your Emergency Kit. Choose one different from your master password, at least 12 characters."))
                 .font(.system(size: 12.5)).foregroundStyle(theme.textMuted).fixedSize(horizontal: false, vertical: true)
             SecureField("Backup password", text: $password).glassField()
             SecureField("Confirm backup password", text: $again).glassField()
@@ -461,7 +472,7 @@ struct FullBackupPasswordSheet: View {
     private var detail: String {
         switch form.kind {
         case .create(let folder):
-            String(localized: "Saved in \(folder.lastPathComponent) with its checksum file. Choose a backup password different from your master password, at least 12 characters. Both are needed to restore it.")
+            String(localized: "Saved in \(folder.lastPathComponent). Choose a backup password different from your master password, at least 12 characters. To restore, you'll need this backup password and the master password you used on the day of the backup. Keep both in your Emergency Kit.")
         case .verify(let url):
             String(localized: "\(url.lastPathComponent): opened and checked item by item. Nothing on this Mac is changed.")
         case .restore(let url):
@@ -505,8 +516,13 @@ struct FullBackupPasswordSheet: View {
             Text(detail).font(.system(size: 12.5)).foregroundStyle(theme.textMuted).fixedSize(horizontal: false, vertical: true)
             if let keyLine { Text(keyLine).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true) }
             SecureField("Backup password", text: $password).glassField()
-            if isCreate { SecureField("Confirm backup password", text: $again).glassField() }
+                .accessibilityLabel(String(localized: "Backup password"))
+            if isCreate {
+                SecureField("Confirm backup password", text: $again).glassField()
+                    .accessibilityLabel(String(localized: "Confirm backup password"))
+            }
             SecureField(isCreate ? String(localized: "Master password") : String(localized: "Master password when the backup was made"), text: $master).glassField()
+                .accessibilityLabel(isCreate ? String(localized: "Master password") : String(localized: "Master password when the backup was made"))
             factorRows
             YubiKeyTouchBanner(prompt: YubiKeyPrompt.shared)
             if let e = model.error { Text(e).font(.system(size: 12.5)).foregroundStyle(theme.warning) }
@@ -582,6 +598,8 @@ struct BackupKeySheet: View {
     @State private var master = ""
     @State private var relock = true
     @State private var usePhrase = false
+    /// The recovery phrase is masked until Show is pressed.
+    @State private var phraseShown = false
     @State private var error: String?
     @State private var result: String?
     @State private var working = false
@@ -636,7 +654,20 @@ struct BackupKeySheet: View {
             }
             if needsCurrent { SecureField(String(localized: "Current backup password"), text: $current).glassField() }
             if needsPhrase && canReset {
-                TextField(String(localized: "Recovery phrase (24 words)"), text: $phrase, axis: .vertical).lineLimit(3...5).glassField()
+                HStack(spacing: 8) {
+                    Group {
+                        if phraseShown {
+                            TextField(String(localized: "Recovery phrase (24 words)"), text: $phrase, axis: .vertical)
+                                .lineLimit(3...5).autocorrectionDisabled()
+                        } else {
+                            SecureField(String(localized: "Recovery phrase (24 words)"), text: $phrase)
+                        }
+                    }
+                    .glassField()
+                    .privacySensitive()
+                    Button(phraseShown ? String(localized: "Hide") : String(localized: "Show")) { phraseShown.toggle() }
+                        .buttonStyle(.plain).foregroundStyle(theme.link)
+                }
             }
             if needsNew && canReset {
                 SecureField(String(localized: "New backup password"), text: $new).glassField()
@@ -754,7 +785,7 @@ enum RecoveryPanels {
         panel.nameFieldStringValue = "recovery-kit.json"
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [.json]
-        panel.message = String(localized: "Write recovery kit (.json). Keep it with your encrypted backup.")
+        panel.message = String(localized: "Save recovery kit. Keep it with your encrypted backup.")
         panel.prompt = String(localized: "Save")
         return panel.runModal() == .OK ? panel.url : nil
     }

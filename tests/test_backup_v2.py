@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import uuid
 import zipfile
 from pathlib import Path
@@ -25,13 +24,10 @@ TEST_KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len
 
 
 @pytest.fixture
-def case_dir(request: pytest.FixtureRequest) -> Path:
-    root = Path(__file__).parents[1] / ".m3-focused" / f"backup-{request.node.name}-{uuid.uuid4().hex}"
-    root.mkdir(parents=True)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def case_dir(tmp_path: Path) -> Path:
+    root = tmp_path / "backup-case"
+    root.mkdir()
+    return root
 
 
 def _profile(profile: Path, marker: bytes = b"synthetic attachment") -> tuple[Path, str, bytes]:
@@ -45,13 +41,14 @@ def _profile(profile: Path, marker: bytes = b"synthetic attachment") -> tuple[Pa
     return profile, item_id, marker
 
 
-def _export(case_dir: Path, profile: Path) -> Path:
+def _export(case_dir: Path, profile: Path, *, fast: bool = True) -> Path:
     backup = case_dir / "profile.lgk"
     export_full_backup(
         backup,
         profile_dir=profile,
         profile_name="Synthetic profile",
         backup_password=BACKUP_PASSWORD,
+        kdf_overrides=FAST_BACKUP_KDF if fast else None,
     )
     return backup
 
@@ -270,7 +267,7 @@ def test_v2_kdf_header_uses_vault_defaults_and_accepts_only_bounded_parameters(c
     import json
 
     profile, _, _ = _profile(case_dir / "source")
-    default = _export(case_dir, profile)
+    default = _export(case_dir, profile, fast=False)
     with zipfile.ZipFile(default) as archive:
         header = json.loads(archive.read("header.json"))
     assert header["version"] == 2
@@ -321,10 +318,11 @@ def test_v2_full_backup_keeps_the_per_device_language_out(case_dir: Path) -> Non
     profile, _item_id, _marker = _profile(case_dir / "source")
     atomic_write_json(profile / "settings.json", {"version": SETTINGS_VERSION, "language": "de"})
     backup = _export(case_dir, profile)
-    with zipfile.ZipFile(backup) as archive:
-        settings_blobs = [archive.read(n) for n in archive.namelist() if n.endswith("settings.json")]
-    if settings_blobs:
-        assert all("language" not in json.loads(b) for b in settings_blobs)
+    # The export leaves the language out: a fresh restore gets settings without one.
+    fresh = case_dir / "fresh"
+    _restore(backup, fresh)
+    assert (fresh / "settings.json").exists()
+    assert "language" not in json.loads((fresh / "settings.json").read_text("utf-8"))
 
     # Restoring a backup that carries a language keeps this device's choice.
     restored = case_dir / "restored"

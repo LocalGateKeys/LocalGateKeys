@@ -129,7 +129,7 @@ test("the url is only attached to begin_browser and get_browser, never to other 
 });
 
 test("card errors from the broker get readable messages", async () => {
-  for (const [error, pattern] of [["card_not_found", /No payment card/], ["invalid_card_fields", /reviewed card fields/], ["user_cancelled", /cancelled/]]) {
+  for (const [error, pattern] of [["card_not_found", /No payment card/], ["invalid_card_fields", /card fields you ticked/], ["user_cancelled", /Cancelled/]]) {
     const h = harness({ response: { ok: false, error } });
     const r = await h.send({ type: "begin_card_browser", card_protocol: 1 });
     assert.equal(r.error, error);

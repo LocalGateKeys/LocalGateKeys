@@ -3,7 +3,7 @@
 <resources>
     <string name="collections_title">Coleções</string>
     <string name="collections_none">Ainda não há coleções.</string>
-    <string name="collections_footer">Notas, cartões e outros itens com tipo podem ser adicionados a coleções. Logins não.</string>
+    <string name="collections_footer">Qualquer item pode ser adicionado a uma coleção. Em uma coleção compartilhada, logins e documentos ficam nos seus dispositivos e não são compartilhados.</string>
     <string name="collections_add_starters">Adicionar coleções iniciais</string>
     <string name="collections_new">Nova coleção</string>
     <string name="collections_name">Nome</string>
@@ -22,7 +22,6 @@
     <string name="collections_read_only">Esta coleção foi compartilhada com você só para ver, então não pode ser alterada neste dispositivo.</string>
     <string name="collections_shared_delete">Uma coleção compartilhada não pode ser excluída. Pare de compartilhá-la ou saia dela primeiro.</string>
     <string name="collections_limit">Você pode ter no máximo 500 coleções.</string>
-    <string name="collections_not_member">Logins e documentos não podem ser adicionados a uma coleção.</string>
     <string name="collections_bad_name">Este nome não pode ser usado.</string>
     <string name="collections_gone">Essa coleção não existe mais.</string>
     <string name="collections_failed">Não foi possível alterar a coleção.</string>

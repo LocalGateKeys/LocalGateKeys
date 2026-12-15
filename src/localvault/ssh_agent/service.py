@@ -1,8 +1,10 @@
 """What the SSH agent serves: allow-listed vault SSH keys, each signature approved by the user.
 
-Listing is never interactive: a locked vault lists nothing. A signature unlocks first (the compact unlock in the
-popup), then asks through the shared approval layer, then re-checks that the vault is still unlocked and the key
-still offered before it signs. The whole request has one deadline (95 s), so a client never hangs on a prompt
+Listing is never interactive: a locked vault lists nothing. Keys are offered only while the vault's
+``developer_ssh_agent`` switch is on (it reads as off while locked). A signature while locked opens the compact unlock
+in the popup only when the switch or this device's "ssh_agent" unlock prompt hint is set; after the unlock it asks
+through the shared approval layer, then re-checks that the vault is still unlocked and the key still offered before
+it signs. The whole request has one deadline (95 s), so a client never hangs on a prompt
 nobody answers. Nothing here logs key material, data to sign, signatures or item titles.
 """
 from __future__ import annotations
@@ -25,11 +27,13 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from ..i18n import t
 from ..local_clients import ApprovalRequest, ClientIdentity
+from ..settings import prompt_hinted
 from ..ssh_keys import SSH_AGENT_RSA_SHA2_256, SSH_AGENT_RSA_SHA2_512, load_private_key
 
 _log = logging.getLogger(__name__)
 SIGN_DEADLINE = 95.0
 VAULT_LOCK_TIMEOUT = 5.0
+SWITCHES_WAIT = 5.0  # after an unlock: the longest wait for its hooks to load the vault's switches
 KNOWN_HOSTS_MAX_BYTES = 4 * 1024 * 1024
 SUPPORTED_KEY_TYPES = frozenset({"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ssh-rsa"})
 # Host keys only (session-bind): nistp521 hosts are named too, though the agent serves no P-521 keys.
@@ -112,8 +116,8 @@ def verify_ssh_signature(public_blob: bytes, signature_blob: bytes, data: bytes)
             parts = _strings(public_blob, 3)
             if parts is None:
                 return False
-            public = rsa.RSAPublicNumbers(_int(parts[1]), _int(parts[2])).public_key()
-            public.verify(raw, data, padding.PKCS1v15(), _RSA_SIGNATURES[algorithm]())
+            rsa_public = rsa.RSAPublicNumbers(_int(parts[1]), _int(parts[2])).public_key()
+            rsa_public.verify(raw, data, padding.PKCS1v15(), _RSA_SIGNATURES[algorithm]())
             return True
     except (InvalidSignature, ValueError, TypeError, UnicodeDecodeError):
         return False
@@ -129,7 +133,12 @@ class SshAgentService:
         self._clock = clock
 
     # ---------------------------------------------------------------- keys
+    def _enabled(self) -> bool:
+        return getattr(self._host.settings, "developer_ssh_agent", False) is True
+
     def _allowed_ids(self) -> list[str]:
+        if not self._enabled():
+            return []  # the vault's switch is off (or not loaded yet): no key is offered
         ids = getattr(self._host.settings, "developer_ssh_keys", None)
         return [value for value in ids if isinstance(value, str)] if isinstance(ids, list) else []
 
@@ -138,8 +147,16 @@ class SshAgentService:
         session = self._host.session
         if session is None:
             return []
+        from .. import waiting_items
+        from ..travel import hidden_id_set
+
+        hidden = hidden_id_set(session)  # travel mode: a hidden key is neither listed nor used (contract 2.3)
+        # A key waiting for Pro is neither listed nor used either (L4); signing would refuse it anyway (ItemLocked).
+        hidden = frozenset(hidden) | waiting_items.waiting_set(session)
         rows = []
         for item_id in self._allowed_ids():
+            if item_id in hidden:
+                continue
             item = session.item_service.get_item(item_id)
             if not item or item.get("kind") != "ssh_key":
                 continue
@@ -198,15 +215,26 @@ class SshAgentService:
         if key_type == "ssh-rsa" and not flags & (SSH_AGENT_RSA_SHA2_256 | SSH_AGENT_RSA_SHA2_512):
             _log.info("SSH agent refused an SHA-1 ssh-rsa signature")
             return None
-        if self._host.session is None and not self._until(deadline, self._host.ensure_unlocked):
-            return None
+        if self._host.session is None:
+            # Locked: the switches read as off. Only this device's "ssh_agent" unlock prompt hint (or a switch
+            # already on) opens the unlock; after it, the switch and key list loaded from the vault decide.
+            if not self._enabled() and not prompt_hinted(self._host.settings, "ssh_agent"):
+                return None
+            if not self._until(deadline, self._host.ensure_unlocked):
+                return None
+            wait = getattr(self._host, "wait_developer_switches", None)
+            if callable(wait):
+                wait(max(0.0, min(SWITCHES_WAIT, deadline - self._clock())))
         match = self._with_vault(lambda: next(((i, title) for i, title, b, _c in self._offered() if b == blob), None),
                                  min(VAULT_LOCK_TIMEOUT, deadline - self._clock()))
         if match is None:
             return None
         item_id, title = match
-        detail = t("ssh_agent.detail.host", host=bound_host) if bound_host else ""
-        request = ApprovalRequest("ssh_sign", client, item_id, title, detail)
+        # A connection that named no host (no session-bind: OpenSSH before 8.9, the Windows inbox ssh) may be a
+        # forwarded agent (ssh -A): always ask, say so, and never remember. A remembered approval is per host.
+        detail = t("ssh_agent.detail.host", host=bound_host) if bound_host else t("ssh_agent.detail.unknownHost")
+        request = ApprovalRequest("ssh_sign", client, item_id, title, detail, scope=bound_host or "",
+                                  rememberable=bool(bound_host))
         if not self._until(deadline, lambda: self._host.approve_local_client(request)):
             _log.info("SSH agent signature not approved")
             return None

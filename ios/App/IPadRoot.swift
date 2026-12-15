@@ -21,7 +21,7 @@ enum SidebarEntry: Hashable {
     @MainActor func items(_ model: VaultListModel) -> [VaultItem] {
         switch self {
         case .favorites: model.listItems.filter(\.favorite)
-        case .codes: model.items.filter(\.hasTOTP)
+        case .codes: model.items.filter { $0.hasTOTP && !model.waitingIDs.contains($0.id) }
         case .kind(let k): model.listItems.filter { $0.kind == k }
         default: model.listItems
         }
@@ -45,6 +45,10 @@ struct IPadRoot: View {
     let collectionsScreen: () -> AnyView
     let openImport: () -> Void
 
+    #if DEBUG
+    /// `-LGKScreen generator` (screenshots): the generator sheet over the vault.
+    @State private var screenshotGenerator = false
+    #endif
     @State private var selection: String?
     @State private var query = ""
     @State private var searchPresented = false
@@ -82,7 +86,7 @@ struct IPadRoot: View {
                                           random: SystemRandomSource()),
                        pro: pro) { _ in edited() }
         }
-        .sheet(isPresented: $showUpgrade) { UpgradeView(pro: pro, itemsUsed: model.liveCount) }
+        .sheet(isPresented: $showUpgrade) { UpgradeView(pro: pro, itemsUsed: model.usableCount) }
         .sheet(isPresented: $showCollections, onDismiss: edited) { NavigationStack { collectionsScreen() } }
         .modifier(AddFileFlow(isPresented: $addingFile, store: store, pro: pro,
                               onNeedsPro: { showUpgrade = true }, onAdded: edited))
@@ -95,6 +99,9 @@ struct IPadRoot: View {
             guard link != nil, let link = TwoFactorLinkRoute.shared.take() else { return }
             openTwoFactorLink(link)
         }
+        #if DEBUG
+        .sheet(isPresented: $screenshotGenerator) { GeneratorView { SecretClipboard.shared.copy($0) } }
+        #endif
         .sheet(item: $scannedLogin) { login in
             EditorView(model: login.editor, pro: pro) { _ in edited() }
         }
@@ -106,6 +113,7 @@ struct IPadRoot: View {
                 selection = (model.items.first(where: \.favorite) ?? model.items.first)?.id
             }
             if ScreenshotScreen.requested == .codes { section = .codes }
+            if ScreenshotScreen.requested == .generator { screenshotGenerator = true }
             // `-LGKSelect <title>` opens that item instead.
             if let title = UserDefaults.standard.string(forKey: "LGKSelect") {
                 selection = model.items.first(where: { $0.title == title })?.id
@@ -179,9 +187,19 @@ struct IPadRoot: View {
                 Text(error).foregroundStyle(Palette.danger)
             }
             // The phone's Codes row above the items (All items and Favorites; Codes lists them itself).
-            let codes = model.items.filter(\.hasTOTP)
+            // Items waiting for Pro (contract 2026-12-01 L8): one line, a tap opens the Upgrade sheet.
+            if !pro.isPro, !model.waitingIDs.isEmpty {
+                Button { showUpgrade = true } label: {
+                    Label(WaitingItems.waitingLine(model.waitingIDs.count), systemImage: "lock.fill").font(.footnote)
+                        .foregroundStyle(Palette.accentText)
+                }
+                .buttonStyle(.plain)
+                .selectionDisabled()
+                .accessibilityIdentifier("vault-waiting-line")
+            }
+            let codes = model.items.filter { $0.hasTOTP && !model.waitingIDs.contains($0.id) }
             if [.all, .favorites].contains(section), query.isEmpty, !codes.isEmpty, AppSettings.shared.showCodesRow {
-                CodesRow(items: codes)
+                CodesRow(items: codes, threeAcross: true)
                     .listRowSeparator(.hidden).listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                     .selectionDisabled()
@@ -192,6 +210,12 @@ struct IPadRoot: View {
                     .contextMenu { QuickActionsMenu(item: item, onFavorite: toggleFavorite) }
             }
             if model.items.isEmpty && model.loadError == nil {
+                // UX 2026-11 (audit #2): an empty iPad vault also offers the PC first, as the iPhone's empty list
+                // does; "Connect to my PC" opens Sync in the detail column (the sidebar follows `tab`).
+                PCConnectCard(onConnect: { tab = .sync })
+                    .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    .selectionDisabled()
                 Text("No items yet. Tap + to add one.").foregroundStyle(Palette.secondaryText)
                 Button("Restore from a backup", action: openImport).foregroundStyle(Palette.accentText)
             } else if items.isEmpty && model.loadError == nil {
@@ -219,7 +243,7 @@ struct IPadRoot: View {
     @ViewBuilder private var detail: some View {
         if let id = selection, let item = model.items.first(where: { $0.id == id }) {
             NavigationStack {
-                ItemDetailView(item: item, store: store, pro: pro, onChange: edited)
+                ItemDetailView(item: item, store: store, pro: pro, sync: sync, onChange: edited)
             }
             .id(item.id)
         } else {

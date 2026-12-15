@@ -2,10 +2,13 @@ package app.localgatekeys.android.unlock
 
 import android.app.AlertDialog
 import android.text.InputType
+import android.view.View
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
 import app.localgatekeys.android.R
+import app.localgatekeys.android.autofill.hideOverlays
 import app.localgatekeys.android.i18n.Txt
 import app.localgatekeys.core.crypto.AppPasswordRecord
 import kotlinx.coroutines.Dispatchers
@@ -25,9 +28,13 @@ object OwnerPasswordDialog {
             if (act.isFinishing || act.isDestroyed) return@withContext null
             suspendCancellableCoroutine { cont ->
                 val field = EditText(act).apply {
-                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                    hint = t.s(R.string.app_password_field)
+                    // Single line first: setting it after the input type replaced the password masking with the
+                    // plain single-line one, and the typed password showed in clear.
                     isSingleLine = true
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+                    hint = t.s(R.string.app_password_field)
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 }
                 val pad = (20 * act.resources.displayMetrics.density).toInt()
                 val box = FrameLayout(act).apply { setPadding(pad, 0, pad, 0); addView(field) }
@@ -49,6 +56,14 @@ object OwnerPasswordDialog {
                     .setOnCancelListener { answer(null) }
                     .setOnDismissListener { answer(null) }
                     .create()
+                // A dialog has its own window: give it the unlock screen's protections (Ruling 15). Out of
+                // screenshots, no third-party autofill service sees or offers to save the app password, and no other
+                // app's overlay sits on top of it.
+                dialog.window?.let { w ->
+                    w.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                    w.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                    w.hideOverlays()
+                }
                 cont.invokeOnCancellation { act.runOnUiThread { dialog.dismiss() } }
                 dialog.show()
                 field.requestFocus()

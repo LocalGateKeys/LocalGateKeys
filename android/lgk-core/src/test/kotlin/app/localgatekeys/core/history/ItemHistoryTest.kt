@@ -136,9 +136,9 @@ class ItemHistoryTest {
     // MARK: shared vectors (tests/vectors/history/)
 
     private fun cases(file: String): List<Map<String, JsonValue>> {
-        val root = Vectors.json(Vectors.optional("history/$file"))
+        val root = Vectors.json(Vectors.file("history/$file"))
         val list = (root as? JsonValue.Arr)?.items ?: ((root as JsonValue.Obj).fields["cases"] as JsonValue.Arr).items
-        return list.map { (it as JsonValue.Obj).fields }
+        return Vectors.nonEmpty(file, list).map { (it as JsonValue.Obj).fields }
     }
 
     private fun limits(v: JsonValue): ItemHistory.Limits {

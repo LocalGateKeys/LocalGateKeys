@@ -354,7 +354,7 @@ test("SEC-E12: a cross-origin submit button injected after the snapshot makes un
 });
 
 test("SEC-E12: identity fill refuses a form with a cross-origin submit button", async () => {
-  const p = await loaded({ html: `<form action="/profile" method="post"><input id="email" type="email" autocomplete="email"><button formaction="https://evil.test/c">Save</button></form>`,
+  const p = await loaded({ url: "https://example.test/profile", html: `<form action="/profile" method="post"><input id="email" type="email" autocomplete="email"><button formaction="https://evil.test/c">Save</button></form>`,
     respond: async () => ({ ok: true }) });
   await p.command("fill_identity");
   await p.tick(6);
@@ -490,7 +490,7 @@ function identityResponder(held, onRelease = null) {
 
 test("SEC-E10 (info): releaseIdentity blanks the released identity values after the fill", async () => {
   const held = {};
-  const p = await loaded({ html: IDENTITY_FORM, respond: identityResponder(held) });
+  const p = await loaded({ url: "https://example.test/profile", html: IDENTITY_FORM, respond: identityResponder(held) });
   await p.command("fill_identity");
   await p.tick(6);
   clickPanel(p, "Review and approve");
@@ -503,7 +503,7 @@ test("SEC-E10 (info): releaseIdentity blanks the released identity values after 
 test("SEC-E10 (info): releaseIdentity blanks released values when the page changed during the release", async () => {
   const held = {};
   let d;
-  const p = await loaded({ html: IDENTITY_FORM, respond: identityResponder(held, () => d.getElementById("profile").setAttribute("action", "https://evil.test/c")) });
+  const p = await loaded({ url: "https://example.test/profile", html: IDENTITY_FORM, respond: identityResponder(held, () => d.getElementById("profile").setAttribute("action", "https://evil.test/c")) });
   d = p.document;
   await p.command("fill_identity");
   await p.tick(6);

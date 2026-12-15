@@ -16,18 +16,21 @@ import secrets
 import sys
 import threading
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any, cast
 
 from ..api.result import ApiError, points_to_error_log
+from ..i18n import t
+from ..secret_text import SecretText, is_blank_secret
 from .sync_view import (
     _ACTION_LABELS,
     _ACTION_ORDER,
     _PRIMARY,
     DEFAULT_LAN_PORT,
+    ISSUE_COPY,
     PASSWORD_ADVICE,
     RESET_TEXT_1,
     RESET_TEXT_2,
-    ISSUE_COPY,
     ROLLBACK_CONFIRM_TEXT,
     ROLLBACK_CONFIRM_TITLE,
     acknowledge_job,
@@ -39,6 +42,7 @@ from .sync_view import (
     create_group_job,
     default_device_name,
     dismiss_peer_rollback_job,
+    drop_job,
     enroll_job,
     error_text,
     folder_setup,
@@ -51,13 +55,12 @@ from .sync_view import (
     lost_device_checklist,
     orphan_members,
     refind_job,
-    remove_lan_peer_job,
-    remove_wifi_device_text,
+    rename_peer_job,
     reset_result_text,
-    rotate_job,
-    rotation_intro,
     rollback_issues,
     rollback_view,
+    rotate_job,
+    rotation_intro,
     rotation_plan,
     sanitize_name,
     short_id,
@@ -66,7 +69,7 @@ from .sync_view import (
     sync_view,
     validate_lan_endpoint,
 )
-from ..i18n import t
+from .ui_port import confirm_action
 
 JOB_TIMEOUT = 180.0
 CONFIRM_SYNC = "sync.confirmToSyncPasswordsTo"
@@ -118,11 +121,16 @@ class AddressFollower:
 
     Probes the adapters at most every *min_interval* seconds (``route print`` is a process).
     ``moved`` is ``(old, new)`` after a move, for the Sync page.
+
+    *settings* is the settings object or, as the app passes it, a getter for the controller's
+    current one: app services replace ``controller.settings`` with a new object on every change,
+    so a kept object would hide later changes (Wi-Fi sync off, a new address) from the listener
+    and its save would write those changes back to their old values.
     """
 
     def __init__(self, settings: Any, *, probe: Callable[[], Any] = _probe_network,
                  clock: Callable[[], float] = time.monotonic, min_interval: float = 30.0) -> None:
-        self._settings = settings
+        self._get = settings if callable(settings) else (lambda: settings)
         self._probe = probe
         self._clock = clock
         self._min_interval = min_interval
@@ -134,7 +142,8 @@ class AddressFollower:
         from ..sync.lan_interfaces import followed_endpoint
 
         with self._mu:
-            value = getattr(self._settings, "sync_lan_endpoint", None)
+            settings = self._get()  # one object for the whole read-modify-save
+            value = getattr(settings, "sync_lan_endpoint", None)
             if not isinstance(value, str) or ":" not in value:
                 return value
             now = self._clock()
@@ -147,11 +156,11 @@ class AddressFollower:
                 return value
             if new is None or new == value:
                 return value
-            if getattr(self._settings, "sync_lan_endpoint_confirmed", "") == value:
-                self._settings.sync_lan_endpoint_confirmed = new
-            self._settings.sync_lan_endpoint = new
+            if getattr(settings, "sync_lan_endpoint_confirmed", "") == value:
+                settings.sync_lan_endpoint_confirmed = new
+            settings.sync_lan_endpoint = new
             try:
-                self._settings.save()
+                settings.save()
             except OSError as exc:  # kept in memory; saved with the next settings write
                 from ..error_log import log_exception
 
@@ -172,7 +181,7 @@ def qr_layout(payload: str, *, max_css_px: int = QR_MAX_CSS_PX) -> tuple[int, in
     """
     import segno
 
-    modules = segno.make(payload, error="m", micro=False, boost_error=False).symbol_size()[0]
+    modules = cast(int, segno.make(payload, error="m", micro=False, boost_error=False).symbol_size()[0])
     per_module = max(1, max_css_px // modules)
     return min(32, 2 * per_module), modules * per_module
 
@@ -253,7 +262,7 @@ def _default_factory(controller: Any, on_status: Callable[[Any, Any], None], *, 
 
     owner: list[Any] = []
 
-    follower = AddressFollower(controller.settings)
+    follower = AddressFollower(lambda: controller.settings)  # always the current object
 
     def endpoint() -> Any:
         from ..sync.transport import LANEndpoint
@@ -272,17 +281,17 @@ def _default_factory(controller: Any, on_status: Callable[[Any, Any], None], *, 
         transports=[sync_service.FolderAdapter(install_id=install_id),
                     sync_service.LanAdapter(install_id=install_id, endpoint=endpoint, announcer=_announcer(),
                                               browser=_browser())],
-        scheduler=sync_service.ThreadScheduler(), gate=sync_service.SyncGate(VaultLockBarrier(controller.vault_lock)),
+        scheduler=sync_service.ThreadScheduler(), gate=sync_service.SyncGate(cast(Any, VaultLockBarrier(controller.vault_lock))),
         post_result=lambda view: on_status(owner[0] if owner else None, view),
         change_marker=lambda: sync_service.vault_change_marker(session), licence_only=licence_only)
     owner.append(service)
-    service.address_follower = follower
+    service.address_follower = follower  # type: ignore[attr-defined]  # read back with getattr (moved)
     return service
 
 
 class SyncWebService:
     def __init__(self, controller: Any, port: Any, bus: Any, dialogs: Any, *,
-                 factory: Callable[[Any, Callable[[Any, Any], None]], Any] = _default_factory,
+                 factory: Callable[..., Any] = _default_factory,
                  on_licence: Callable[[], None] | None = None, timeout: float = JOB_TIMEOUT,
                  network: Callable[[], Any] = _probe_network, firewall: Any = None,
                  on_removal: Callable[[], None] | None = None) -> None:
@@ -300,6 +309,11 @@ class SyncWebService:
         self.service: Any = None
         self.status: Any = None
         self._snapshot: Any = None
+        #: A run ended (or a peer's sync was served) since the snapshot was read: it may hold an older key or
+        #: member list, so :meth:`current_view` reads it again first.  ``_ended_mark`` holds the run times last
+        #: seen: every UI job publishes a status too, and only new times count (else each read starts another).
+        self._snapshot_stale = False
+        self._ended_mark: Any = None
         self._state_corrupt = False
         self._folders: dict[str, str] = {}
         self._offers: dict[str, tuple[Any, str]] = {}
@@ -386,6 +400,11 @@ class SyncWebService:
             if source is None or source is not self.service:
                 return  # a stopped service (the vault locked, maybe unlocked again since)
             self.status = view
+            if not getattr(view, "running", False):
+                ended = self._ended_runs(view)
+                if ended != self._ended_mark:
+                    self._ended_mark = ended
+                    self._snapshot_stale = True
             if self._rollback_hidden and self._run_mark(view) != self._rollback_mark:
                 self._rollback_hidden.clear()  # a newer run: show what it reports
         if getattr(view, "license_adopted", False) and self._on_licence is not None:
@@ -401,6 +420,12 @@ class SyncWebService:
                                      "message": synced_items_text(int(changed))})
 
     # ------------------------------------------------------------ rollback
+    @staticmethod
+    def _ended_runs(status: Any) -> Any:
+        """When each transport last ran and last synced (a served peer's sync included)."""
+        return tuple((getattr(t, "name", None), getattr(t, "last_run", None), getattr(t, "last_sync", None))
+                     for t in getattr(status, "transports", ()) or ())
+
     @staticmethod
     def _run_mark(status: Any) -> Any:
         """Identifies the last sync runs (each transport's last sync time and issues)."""
@@ -436,6 +461,10 @@ class SyncWebService:
         if not isinstance(device_id, str) or not any(
                 i.kind == "peer-vault-rollback" and i.detail == device_id for i in rollback_issues(self.status)):
             raise ApiError("invalid", t("sync.thatWarningIsNoLonger"))
+        # Accepting another device's older copy weakens rollback protection: the same check as "This was me".
+        lease = self._controller.guard.lease()
+        self._auth.reauthenticate(t("sync.confirmAcceptOlderCopy"), lease, allow_hello=True)
+        self._controller.require_lease(lease)
         self._run(dismiss_peer_rollback_job(device_id), t("typedEditor.saving"))
         self._hide_rollback("peer-vault-rollback", device_id)
         return self.refresh()
@@ -501,6 +530,10 @@ class SyncWebService:
         finally:
             if not handed_over:
                 finish_busy()
+                # The job ended or never ran: its own copy of a sync password goes now (``PasswordJob``).
+                wipe = getattr(job, "wipe", None)
+                if callable(wipe):
+                    wipe()
 
     def refresh(self) -> dict[str, Any]:
         service = self.service
@@ -509,6 +542,17 @@ class SyncWebService:
             result = self._run(snapshot_job(service.install_id, skipped), "")
             if isinstance(result, tuple):
                 self._snapshot, self._state_corrupt = result
+        return self.view()
+
+    def current_view(self) -> dict[str, Any]:
+        """The screen's view (``sync_view``); after a sync ended, the group is read again first, so a new key's
+        member list shows without reopening the screen.  While another action runs, the stored snapshot is used."""
+        if self._snapshot_stale and self.service is not None:
+            self._snapshot_stale = False
+            try:
+                return self.refresh()
+            except ApiError:
+                pass  # busy (or stopped): show what is stored
         return self.view()
 
     # ----------------------------------------------------------------- view
@@ -542,7 +586,8 @@ class SyncWebService:
                 "last_sync_text": c.last_sync_text, "banner": issue(c.banner), "hint": c.hint,
                 "members_heading": t("sync.devices") if c.key == "folder" else t("sync.pairedDevices"),
                 "members": [{"id": m.device_id, "name": m.name, "detail": m.detail, "is_self": m.is_self,
-                             "removable": m.removable} for m in c.members],
+                             "removable": m.removable, "renamable": not m.is_self and c.state != "unavailable",
+                             "nickname": m.nickname} for m in c.members],
                 "issues": [issue(i) for i in c.issues[1:]],
                 "actions": [{"id": a, "label": t(_ACTION_LABELS[a]), "primary": a in _PRIMARY}
                             for a in _ACTION_ORDER if a in c.actions],
@@ -557,8 +602,9 @@ class SyncWebService:
             wifi["hint"] = t("sync.addressChanged", address=moved[1])
         if getattr(self.service, "lan_announcement", "off") == "public-network":
             wifi["hint"] = (t("sync.windowsTreatsThisNetworkAs"))
-        return {"intro": t(INTRO), "status_line": status_line, "banner": issue(view.banner),
-                "cards": [wifi, card(view.folder)], "own_id": view.own_id,
+        return {"intro": t(INTRO), "status_line": status_line, "merged_text": view.merged_text,
+                "banner": issue(view.banner),
+                "cards": [wifi, card(view.folder)], "own_id": view.own_id, "device_name": self._device_name(),
                 "rollback": rollback_view(self.status, self._snapshot, hidden=set(self._rollback_hidden)), "skipped": list(view.skipped),
                 "available": self._available(), "busy": bool(self._busy_text),
                 "advice": t(PASSWORD_ADVICE), "pro": self.sync_allowed() or not self._controller.is_unlocked(),
@@ -587,12 +633,12 @@ class SyncWebService:
         return folder
 
     @staticmethod
-    def password_check(password: str, confirm: str) -> dict[str, Any]:
+    def password_check(password: str | SecretText, confirm: str | SecretText) -> dict[str, Any]:
         check = check_sync_password(password, confirm)
         return {"ok": check.ok, "score": check.score, "label": check.label, "message": check.message}
 
     @staticmethod
-    def _require_strong(password: str, confirm: str) -> None:
+    def _require_strong(password: str | SecretText, confirm: str | SecretText) -> None:
         check = check_sync_password(password, confirm)
         if not check.ok:
             raise ApiError("invalid", check.message)
@@ -613,7 +659,7 @@ class SyncWebService:
         self._bus.emit("sync.status", {})
         return self.view()
 
-    def create(self, token: str, password: str, confirm: str) -> dict[str, Any]:
+    def create(self, token: str, password: str | SecretText, confirm: str | SecretText) -> dict[str, Any]:
         service = self._service()
         folder = self._folder(token)
         try:
@@ -625,10 +671,10 @@ class SyncWebService:
             password = confirm = ""
         return {"message": t("sync.syncGroupCreatedJoinIt"), **self.refresh()}
 
-    def join(self, token: str, password: str) -> dict[str, Any]:
+    def join(self, token: str, password: str | SecretText) -> dict[str, Any]:
         service = self._service()
         folder = self._folder(token)
-        if not password:
+        if is_blank_secret(password):
             raise ApiError("invalid", t("sync.enterTheSyncPassword"))
         try:
             self._confirm_handover()  # this PC's items are merged into the folder for the group's devices
@@ -638,7 +684,8 @@ class SyncWebService:
             password = ""
         return {"message": t("sync.thisPcJoinedTheSync"), **self.refresh()}
 
-    def folder_setup(self, action: str, token: str, password: str, confirm: str) -> dict[str, Any]:
+    def folder_setup(self, action: str, token: str, password: str | SecretText,
+                     confirm: str | SecretText) -> dict[str, Any]:
         service = self._service()
         setup = folder_setup(action)
         if setup is None:
@@ -647,7 +694,7 @@ class SyncWebService:
         try:
             if setup.confirm_twice:
                 self._require_strong(password, confirm)
-            elif not password:
+            elif is_blank_secret(password):
                 raise ApiError("invalid", t("sync.enterTheSyncPassword"))
             fresh_key = action == "add-folder" and bool(getattr(self._snapshot, "lan_removed", False))
             if fresh_key and not self._port.confirm(t("sync.newSyncKey"), lan_removed_folder_text(self._snapshot)):
@@ -667,8 +714,8 @@ class SyncWebService:
             raise ApiError("invalid", t("sync.unknownSyncAction"))
         return {"title": setup.title, "intro": setup.intro, "confirm_twice": bool(setup.confirm_twice)}
 
-    def _rotate(self, password: str, confirm: str, remove: tuple[str, ...], done_text: str, *,
-                lead: str = "") -> dict[str, Any]:
+    def _rotate(self, password: str | SecretText, confirm: str | SecretText, remove: tuple[str, ...],
+                done_text: str, *, lead: str = "") -> dict[str, Any]:
         """One rotation; the confirmation lists every member that gets the new key (audit M10).
 
         The keep-list is exactly the list shown in that confirmation, so a member that
@@ -680,9 +727,10 @@ class SyncWebService:
             plan = rotation_plan(self._snapshot, removing=remove)
             if plan.text:
                 text = f"{lead}\n\n{plan.text}" if lead else plan.text
-                if not self._port.confirm(t("sync.changeSyncPassword2") if not remove else t("sync.removeDevice"), text):
+                if not (self._port.confirm(t("sync.changeSyncPassword2"), text) if not remove else confirm_action(
+                        self._port, t("sync.removeDevice"), text, confirm_label=t("confirm.removeDevice"), cancel_label=t("confirm.keep"))):
                     raise ApiError("cancelled", t("error.cancelled"))
-            elif lead and not self._port.confirm(t("sync.removeDevice"), lead):
+            elif lead and not confirm_action(self._port, t("sync.removeDevice"), lead, confirm_label=t("confirm.removeDevice"), cancel_label=t("confirm.keep")):
                 raise ApiError("cancelled", t("error.cancelled"))
             self._run(rotate_job(password, remove, service.install_id, service.lan_transport, plan.keep),
                       t("sync.changingTheSyncPassword"), run_after=True)
@@ -707,7 +755,56 @@ class SyncWebService:
         self._run(acknowledge_job(ids, service.install_id), t("typedEditor.saving"))
         return {"message": t("sync.confirmedList", shown=shown), **self.refresh()}
 
-    def change_password(self, password: str, confirm: str) -> dict[str, Any]:
+    # ------------------------------------------------------------ device names
+    def _device_name(self) -> dict[str, str]:
+        """This PC's "Device name": what the user set ("" = not set) and the computer's name used then."""
+        from ..sync.pairing import clean_device_name, computer_device_name
+
+        return {"value": clean_device_name(getattr(self._controller.settings, "device_name", "")),
+                "default": computer_device_name()}
+
+    def set_device_name(self, name: str) -> dict[str, Any]:
+        """Save this PC's "Device name" ("" = use the computer's name), the same setting as in Settings.
+
+        New setups and the Wi-Fi ``name`` message use it; the cloud-folder key file gets it on the next run.
+        """
+        from dataclasses import replace
+
+        from ..settings_ui import settings_candidate
+
+        controller = self._controller
+        if not controller.is_unlocked():
+            raise ApiError("locked", t("error.lockedProfile"))
+        try:
+            candidate = settings_candidate(controller.settings, {"device_name": name})
+        except ValueError as exc:
+            raise ApiError("invalid", str(exc) or t("settings.error.deviceName")) from None
+        if candidate.device_name != getattr(controller.settings, "device_name", ""):
+            try:
+                replace(candidate).save()
+            except OSError:
+                raise ApiError("invalid", t("settings.error.notSaved")) from None
+            controller.settings = candidate
+            self._bus.emit("settings.changed", {"key": "device_name"})
+        return {"message": t("settings.saved"), **self.view()}
+
+    def rename_device(self, device_id: str, nickname: str) -> dict[str, Any]:
+        """Give another device a nickname on this PC only ("" = show the name it sent); never synced or sent."""
+        from ..sync.pairing import clean_device_name
+
+        self._service()  # sync must be running (unlocked, Pro)
+        text = nickname.strip() if isinstance(nickname, str) else ""
+        if text and not clean_device_name(text):
+            raise ApiError("invalid", t("settings.error.deviceName"))
+        group = self._snapshot
+        shown = {m.device_id for m in getattr(group, "members", ()) or () if not m.is_self}
+        shown |= {p.device_id for p in getattr(group, "lan_peers", ()) or ()}
+        if device_id not in shown:
+            raise ApiError("invalid", t("sync.thatDeviceIsNoLonger"))
+        self._run(rename_peer_job(device_id, text), t("typedEditor.saving"))
+        return {"message": t("sync.deviceRenamed") if text else t("sync.deviceNameReset"), **self.refresh()}
+
+    def change_password(self, password: str | SecretText, confirm: str | SecretText) -> dict[str, Any]:
         return self._rotate(password, confirm, (), t("sync.theSyncPasswordWasChanged"))
 
     def _members(self, card: str) -> list[Any]:
@@ -717,61 +814,79 @@ class SyncWebService:
         return [m for m in (view.folder.members if card == "folder" else view.wifi.members) if m.removable]
 
     def remove_info(self, card: str) -> dict[str, Any]:
+        """The removable devices of *card*; ``lost_needs_password``: a lost removal changes the sync password."""
         members = self._members(card)
         folder = bool(self._snapshot is not None and getattr(self._snapshot, "folder_path", None))
         return {"devices": [{"id": m.device_id, "name": m.name, "detail": m.detail} for m in members],
-                "needs_password": folder}
+                "lost_needs_password": folder}
 
-    def remove_device(self, card: str, device_id: str, password: str = "", confirm: str = "") -> dict[str, Any]:
+    def remove_device(self, card: str, device_id: str, lost: bool = False, password: str | SecretText = "",
+                      confirm: str | SecretText = "") -> dict[str, Any]:
+        """Remove one device (spec 2026-11-26, section A); the page asked "Do you still have it?" first.
+
+        Plain (*lost* False, "Yes, I still have it"): no password, no key change, a removal record that
+        reaches every device (``drop_job``).  Lost: in a cloud-folder group today's rotation with a new
+        sync password typed twice (``_rotate``); in a Wi-Fi-only group the plain removal with the key
+        marked as known (``lan_removed``).  Both lost cases return the lost-device ``checklist``.
+        """
         service = self._service()
         member = next((m for m in self._members(card) if m.device_id == device_id), None)
         if member is None:
             raise ApiError("invalid", t("sync.thatDeviceIsNoLonger"))
         name = member.name
-        if self._snapshot is not None and getattr(self._snapshot, "folder_path", None):
-            self._require_strong(password, confirm)
-            return self._rotate(password, confirm, (device_id,), t("sync.deviceRemovedFromSync", name=name),
-                                lead=t("sync.removeDeviceFromSync", name=name))
-        if not self._port.confirm(t("sync.removeDevice"), remove_wifi_device_text(name)):
-            raise ApiError("cancelled", t("error.cancelled"))
-        self._run(remove_lan_peer_job(device_id, service.install_id, service.lan_transport), t("sync.removing"))
-        return {"message": t("sync.deviceRemovedFromWifi", name=name),
-                **self.refresh()}
-
-    def lost_device(self, card: str, device_id: str, password: str = "", confirm: str = "") -> dict[str, Any]:
-        """"I lost a device": the usual removal, then the checklist of what to do next."""
         folder = bool(self._snapshot is not None and getattr(self._snapshot, "folder_path", None))
-        result = self.remove_device(card, device_id, password, confirm)
-        return {**result, "checklist": lost_device_checklist(folder=folder)}
+        if lost and folder:
+            self._require_strong(password, confirm)
+            # The page showed "Remove <name> from sync?…"; the confirmation lists who gets the new key.
+            result = self._rotate(password, confirm, (device_id,), t("sync.deviceRemovedFromSync", name=name))
+            return {**result, "checklist": lost_device_checklist(folder=True)}
+        if not (is_blank_secret(password) and is_blank_secret(confirm)):  # takes no password: refuse one
+            password = confirm = ""
+            raise ApiError("invalid", t("bridge.invalid", name="password"))
+        self._run(drop_job((device_id,), service.install_id, service.lan_transport, bool(lost)),
+                  t("sync.removing"), run_after=True)
+        result = {"message": t("sync.removedEverywhere", name=name), **self.refresh()}
+        return {**result, "checklist": lost_device_checklist(folder=False)} if lost else result
+
+    def lost_device(self, card: str, device_id: str, password: str | SecretText = "",
+                    confirm: str | SecretText = "") -> dict[str, Any]:
+        """"I lost a device" (older page builds): ``remove_device`` with *lost* True."""
+        return self.remove_device(card, device_id, True, password, confirm)
 
     def orphans(self) -> dict[str, Any]:
         orphans = orphan_members(self._snapshot, now=time.time())
         if not orphans:
             return {"devices": [], "message": t("sync.everyDeviceInThisSync")}
-        return {"devices": [{"id": m.device_id, "name": m.name, "detail": m.detail} for m in orphans],
-                "intro": rotation_intro(self._snapshot)}
+        return {"devices": [{"id": m.device_id, "name": m.name, "detail": m.detail} for m in orphans]}
 
-    def remove_orphans(self, ids: list[str], password: str, confirm: str) -> dict[str, Any]:
+    def remove_orphans(self, ids: list[str]) -> dict[str, Any]:
+        """Plain removal of unused members: no password, no key change (``drop_job``)."""
+        service = self._service()
         orphans = orphan_members(self._snapshot, now=time.time())
         chosen = [m for m in orphans if m.device_id in set(ids or ())]
         if not chosen:
             raise ApiError("invalid", t("sync.chooseAtLeastOneDevice"))
         names = ", ".join(m.name for m in chosen)
-        return self._rotate(password, confirm, tuple(m.device_id for m in chosen), t("sync.removedList", names=names),
-                            lead=t("sync.removeListFromSync", names=names))
+        text = f"{t('sync.removeListFromSync', names=names)}\n\n{t('sync.removeListKeepPassword', names=names)}"
+        if not confirm_action(self._port, t("sync.removeDevice"), text, confirm_label=t("confirm.removeDevice"),
+                              cancel_label=t("confirm.keep")):
+            raise ApiError("cancelled", t("error.cancelled"))
+        self._run(drop_job(tuple(m.device_id for m in chosen), service.install_id, service.lan_transport),
+                  t("sync.removing"), run_after=True)
+        return {"message": t("sync.removedList", names=names), **self.refresh()}
 
     def leave(self) -> dict[str, Any]:
         service = self._service()
-        if not self._port.confirm(t("sync.leaveSync2"), leave_text(self._snapshot)):
+        if not confirm_action(self._port, t("sync.leaveSync2"), leave_text(self._snapshot), confirm_label=t("confirm.leaveSync"), cancel_label=t("confirm.stay")):
             raise ApiError("cancelled", t("error.cancelled"))
         self._run(leave_job(service.install_id), t("sync.leaving"))
         return {"message": t("sync.thisPcLeftSyncRemove"), **self.refresh()}
 
     def reset(self) -> dict[str, Any]:
         service = self._service()
-        if not self._port.confirm(t("sync.resetSyncOnThisPc3"), t(RESET_TEXT_1)):
+        if not confirm_action(self._port, t("sync.resetSyncOnThisPc3"), t(RESET_TEXT_1), confirm_label=t("confirm.resetSync"), cancel_label=t("common.cancel")):
             raise ApiError("cancelled", t("error.cancelled"))
-        if not self._port.confirm(t("sync.resetSyncOnThisPc3"), t(RESET_TEXT_2)):
+        if not confirm_action(self._port, t("sync.resetSyncOnThisPc3"), t(RESET_TEXT_2), confirm_label=t("confirm.resetSync"), cancel_label=t("common.cancel")):
             raise ApiError("cancelled", t("error.cancelled"))
         if not self._busy.acquire(blocking=False):
             raise ApiError("busy", t("sync.anotherSyncActionIsStill"))
@@ -780,7 +895,11 @@ class SyncWebService:
         try:
             self._busy_text = t("sync.resettingSyncOnThisPc")
             self._bus.emit("sync.status", {})
-            if not service.reset(lambda cleared: (box.__setitem__("cleared", cleared), done.set())):
+            def on_reset_done(cleared: bool | None) -> None:
+                box["cleared"] = cleared
+                done.set()
+
+            if not service.reset(on_reset_done):
                 raise ApiError("stopped", t(STOPPED))
             if not done.wait(self._timeout):
                 raise ApiError("timeout", t("sync.syncIsTakingTooLong"))
@@ -817,7 +936,12 @@ class SyncWebService:
         * It no longer belongs to this PC: correct it when one candidate is obvious, else ask.
         * Without adapter data nothing is judged; the listener check still guards the QR.
         """
-        from ..sync.lan_interfaces import current_addresses, is_virtual_address, obvious_candidate, same_address
+        from ..sync.lan_interfaces import (
+            current_addresses,
+            is_virtual_address,
+            obvious_candidate,
+            same_address,
+        )
 
         host, port = _split_endpoint(value)
         snapshot, candidates = self._candidates()
@@ -1032,13 +1156,22 @@ class SyncWebService:
             self._run(_noop, t("sync.updatingWiFiSync"))  # the listener follows the setting
         return self.view()
 
+    def _unlocked(self) -> None:
+        """Network changes (Wi-Fi sync listener, firewall rule) are made from an unlocked vault only."""
+        controller = self._controller
+        if not controller.is_unlocked():
+            raise ApiError("locked", t("error.lockedProfile"))
+        controller.require_lease(controller.guard.lease())
+
     def wifi_enable(self, text: str) -> dict[str, Any]:
+        self._unlocked()
         value, problem = validate_lan_endpoint(text)
         if value is None:
             raise ApiError("invalid", problem)
         return self._save_endpoint(value, confirmed=True)  # typed or picked by the user: kept as chosen
 
     def wifi_disable(self) -> dict[str, Any]:
+        self._unlocked()
         return self._save_endpoint("")
 
     # ------------------------------------------------------------- firewall
@@ -1087,6 +1220,7 @@ class SyncWebService:
 
     def firewall_allow(self) -> dict[str, Any]:
         """The user's "Allow through Windows Firewall" button: an elevated netsh (UAC prompt)."""
+        self._unlocked()
         firewall = self._firewall_module()
         port, interface = self._firewall_target()
         before = firewall.firewall_status(port, interface=interface)

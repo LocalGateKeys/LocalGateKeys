@@ -7,15 +7,15 @@ from pathlib import Path
 import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from test_app_unlock_methods import MASTER as APP_MASTER
+from test_app_unlock_methods import env  # noqa: F401 - pytest fixture
+from test_face_unlock import KDF, MASTER, PROFILE, embeddings, protector
 
 from localvault import face_unlock as face
 from localvault import vault as V
 from localvault.app import unlock_methods
 from localvault.i18n import t
 from localvault.profiles import ProfileError, ProfileManager
-from tests.test_app_unlock_methods import MASTER as APP_MASTER
-from tests.test_app_unlock_methods import env  # noqa: F401 - pytest fixture
-from tests.test_face_unlock import KDF, MASTER, PROFILE, embeddings, protector
 
 
 @pytest.fixture(autouse=True)

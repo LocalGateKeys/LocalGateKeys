@@ -10,10 +10,14 @@ import json
 from types import SimpleNamespace as NS
 
 import pytest
-
-from localvault.identity_fill import CardReleaseManager, IdentityReleaseError, IdentityReleaseManager
-from localvault.session_guard import SessionGuard, StaleSession
 from test_security_audit_ipc import KDF, MASTER, SITE, _Broker, _ctx
+
+from localvault.identity_fill import (
+    CardReleaseManager,
+    IdentityReleaseError,
+    IdentityReleaseManager,
+)
+from localvault.session_guard import SessionGuard, StaleSession
 from localvault.vault import create_vault
 
 TOTP = {"secret": "JBSWY3DPEHPK3PXP", "digits": 6, "period": 30, "algorithm": "SHA1"}

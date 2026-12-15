@@ -32,7 +32,7 @@ enum MacShortcuts {
         Row(group: String(localized: "Main window"), keys: MacKey.find.label, description: String(localized: "Jump to the search box.")),
         Row(group: String(localized: "Main window"), keys: MacKey.newItem.label, description: String(localized: "Choose what to add: login, card, note, key and more.")),
         Row(group: String(localized: "Main window"), keys: "⇧⌘C", description: String(localized: "Copy the selected login's username.")),
-        Row(group: String(localized: "Main window"), keys: "⌘T", description: String(localized: "Copy the selected login's current two-factor code.")),
+        Row(group: String(localized: "Main window"), keys: "⌘T", description: String(localized: "Copy the selected login's current 2FA code.")),
         Row(group: String(localized: "Main window"), keys: "⌘,", description: String(localized: "Open Settings.")),
         Row(group: String(localized: "Main window"), keys: MacKey.lock.label, description: String(localized: "Lock the vault.")),
         Row(group: String(localized: "Main window"), keys: String(localized: "\(MacKey.shortcuts.label) or ?"), description: String(localized: "Show this list of shortcuts.")),

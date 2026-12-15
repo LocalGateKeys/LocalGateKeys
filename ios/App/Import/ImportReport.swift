@@ -16,6 +16,10 @@ struct ImportReport: Identifiable, Equatable, Sendable {
     let skipped: [SkipCount]
     /// The journal holds something to undo.
     let canUndo: Bool
+    /// Logins kept with one password and the older passwords saved in their history (import conflicts, rule 9).
+    let picked: ImportPickSummary
+    /// Items that arrived waiting for Pro (contract 2026-12-01 L9): brought over, and counted in `counts` too.
+    let waiting: Int
 
     struct KindCount: Equatable, Sendable { let kind: String; let count: Int }
     struct SkipCount: Equatable, Sendable { let reason: ImportJournal.SkipReason; let count: Int }
@@ -26,8 +30,11 @@ struct ImportReport: Identifiable, Equatable, Sendable {
     static let undoLabel = String(localized: "Undo this import")
     static let undoHelp = String(localized: "Items the last import added move to Recently deleted, and items it changed get their earlier version back. Anything changed since is kept.")
 
-    init(id: String, counts: [String: Int], skipped: [ImportJournal.SkipReason: Int], canUndo: Bool) {
+    init(id: String, counts: [String: Int], skipped: [ImportJournal.SkipReason: Int], canUndo: Bool,
+         picked: ImportPickSummary = ImportPickSummary(), waiting: Int = 0) {
         self.id = id
+        self.picked = picked
+        self.waiting = waiting
         self.counts = counts.filter { $0.value > 0 }
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
             .map { KindCount(kind: $0.key, count: $0.value) }
@@ -61,7 +68,24 @@ struct ImportReport: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// "2 logins: kept the password you chose, 3 other passwords saved in history"; nil when no login was picked.
+    static func pickedLine(_ p: ImportPickSummary) -> String? {
+        guard p.logins > 0 else { return nil }
+        let saved = p.saved
+        return countLine(KindCount(kind: "web", count: p.logins)) + ": "
+            + String(localized: "kept the password you chose, \(saved) other passwords saved in history")
+    }
+
     static func skippedHeader(_ total: Int) -> String { String(localized: "Not imported (\(total))") }
+
+    /// "3 items arrived and wait for Pro." (`switchReport.waiting`); nil when none.
+    static func waitingLine(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        if count == 1 {
+            return String(localized: "switchReport.waiting.one", defaultValue: "1 item arrived and waits for Pro.")
+        }
+        return String(localized: "switchReport.waiting.other", defaultValue: "\(count) items arrived and wait for Pro.")
+    }
 
     static func undoneText(_ trashed: Int) -> String { String(localized: "Import undone. \(trashed) items moved to Recently deleted.") }
     static func keptText(_ kept: Int) -> String { String(localized: "\(kept) items changed after the import were kept.") }
@@ -102,11 +126,13 @@ enum ImportUndo {
 
     /// The report: counts read back from `committed` for the ids the journal lists.
     static func report(_ journal: ImportJournal?, committed: StoreSnapshot,
-                                   skipped: [ImportJournal.SkipReason: Int], now: Int64) -> ImportReport {
+                                   skipped: [ImportJournal.SkipReason: Int], now: Int64,
+                                   picked: ImportPickSummary = ImportPickSummary(), waiting: Int = 0) -> ImportReport {
         let ids = journal.map { Array($0.created.keys) + Array($0.replaced.keys) } ?? []
         return ImportReport(id: journal?.importID ?? UUID().uuidString,
                             counts: ImportJournal.counts(ids: ids, committed: records(committed)),
-                            skipped: skipped, canUndo: journal?.isUndoable(now: now) ?? false)
+                            skipped: skipped, canUndo: journal?.isUndoable(now: now) ?? false, picked: picked,
+                            waiting: waiting)
     }
 
     /// What `undo` did.
@@ -161,11 +187,16 @@ enum ImportUndo {
 
 extension ImportReviewModel {
     /// The skipped-row reasons of this review (§6.1): rows the vault already had or the person skipped are
-    /// `duplicate`, rows held back by the free plan `over_free_limit`, rows the file could not give `invalid`.
+    /// `duplicate`, rows held back by the free plan `over_free_limit` (only where no waiting list is wired: with one
+    /// they are brought over and wait for Pro, contract 2026-12-01 L9), rows the file could not give `invalid`.
     var skipReasons: [ImportJournal.SkipReason: Int] {
         var out: [ImportJournal.SkipReason: Int] = [:]
+        let waits = importsWaiting
         for row in rows {
-            if row.limited { out[.overFreeLimit, default: 0] += 1; continue }
+            if row.limited {
+                if !waits { out[.overFreeLimit, default: 0] += 1 }
+                continue
+            }
             guard row.decision == .skip else { continue }
             if row.isSkippedSource { out[.invalid, default: 0] += 1 } else { out[.duplicate, default: 0] += 1 }
         }

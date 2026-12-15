@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Neu</string>
+    <string name="settings_rate">LocalGateKeys bewerten</string>
+    <string name="whats_new_title">Neu in LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Master-Passwort</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys öffnet sich jetzt mit einem Master-Passwort Ihrer Wahl, abgesichert durch eine Wiederherstellungsphrase aus 24 Wörtern. Fingerabdruck oder Gesichtsentsperrung bleibt als Abkürzung.</string>
+    <string name="whats_new_select_title">Mehrere Einträge auswählen</string>
+    <string name="whats_new_select_detail">Viele Einträge auf einmal löschen, in eine Sammlung verschieben, als Favorit markieren oder exportieren: „Auswählen“ im Tresor.</string>
+    <string name="whats_new_history_title">Objektverlauf</string>
+    <string name="whats_new_history_detail">Frühere Versionen eines Eintrags ansehen und wiederherstellen.</string>
+    <string name="whats_new_rules_title">Zugriffsregeln</string>
+    <string name="whats_new_rules_detail">Für jede Anmeldung: vor dem Anzeigen oder Kopieren bestätigen, dass Sie es sind, nur einmal kopieren oder nur ansehen.</string>
+    <string name="whats_new_travel_title">Reisemodus</string>
+    <string name="whats_new_travel_detail">Blendet die gewählten Sammlungen und Tags auf diesem Telefon aus, bis Sie ihn ausschalten.</string>
+    <string name="whats_new_cleanup_title">Aufräumen</string>
+    <string name="whats_new_cleanup_detail">Doppelte Anmeldungen finden und zusammenführen oder viele auf einmal löschen.</string>
+    <string name="whats_new_codes_title">2FA-Codes beim Ausfüllen</string>
+    <string name="whats_new_codes_detail">Nachdem Autofill eine Anmeldung ausgefüllt hat, wird ihr 2FA-Code kopiert, damit Sie ihn auf dem nächsten Bildschirm einfügen können.</string>
+    <string name="whats_new_import_title">Bessere Importe</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass und RoboForm, eine Auswahl bei verschiedenen Passwörtern für eine Anmeldung und „Diesen Import rückgängig machen“. Bis zu 20.000 Einträge, viel schneller.</string>
+    <string name="whats_new_sync_title">Synchronisierung mit Namen</string>
+    <string name="whats_new_sync_detail">Geräte erscheinen mit Namen, ein Gerät behält beim erneuten Beitritt seinen Platz, und „Automatisch synchronisieren“ lässt sich ausschalten. Aktualisieren Sie LocalGateKeys auf allen Geräten.</string>
+    <string name="autofill_setup_title">Autofill einrichten</string>
+    <string name="autofill_setup_on">Autofill ist an</string>
+    <string name="autofill_setup_checking">Autofill wird geprüft</string>
+    <string name="autofill_setup_step_open">Tippen Sie unten auf „Autofill-Einstellungen öffnen“.</string>
+    <string name="autofill_setup_step_choose">Wählen Sie LocalGateKeys als Autofill-Dienst. Auf neueren Telefonen ist das der bevorzugte Dienst unter „Passwörter, Passkeys und Konten“.</string>
+    <string name="autofill_setup_step_return">Kehren Sie hierher zurück. Sobald es an ist, erscheint ein Häkchen.</string>
+    <string name="autofill_setup_done">LocalGateKeys bietet Ihnen jetzt Ihre Logins und Passkeys an, wenn Sie auf ein Anmeldefeld tippen.</string>
+    <string name="autofill_setup_chrome_title">In Chrome ausfüllen</string>
+    <string name="autofill_setup_chrome_step1">Öffnen Sie in Chrome Einstellungen › Autofill-Dienste.</string>
+    <string name="autofill_setup_chrome_step2">Wählen Sie „Autofill über einen anderen Dienst“ und starten Sie Chrome neu, wenn Chrome danach fragt.</string>
+</resources>

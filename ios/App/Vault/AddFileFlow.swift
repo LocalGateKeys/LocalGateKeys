@@ -31,13 +31,13 @@ struct AddFileFlow: ViewModifier {
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
                 guard case .success(let url) = result else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > DocumentFiles.maxBytes {
-                    problem = DocumentFiles.tooLargeMessage; return
+                // Read off the main actor, never more than one byte past the limit (the reported size may be missing).
+                Task { @MainActor in
+                    let data = await Task.detached(priority: .userInitiated) { Self.readBounded(url) }.value
+                    guard let data else { problem = String(localized: "The file could not be read."); return }
+                    guard data.count <= DocumentFiles.maxBytes else { problem = DocumentFiles.tooLargeMessage; return }
+                    save(data, name: url.lastPathComponent)
                 }
-                guard let data = try? Data(contentsOf: url) else { problem = String(localized: "The file could not be read."); return }
-                save(data, name: url.lastPathComponent)
             }
             .photosPicker(isPresented: $pickingPhoto, selection: $photo, matching: .images)
             .onChange(of: photo) { _, item in
@@ -61,6 +61,15 @@ struct AddFileFlow: ViewModifier {
             }
     }
 
+    /// At most `DocumentFiles.maxBytes + 1` bytes of the picked file (nil when it cannot be read).
+    nonisolated static func readBounded(_ url: URL) -> Data? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        do { return try handle.read(upToCount: DocumentFiles.maxBytes + 1) ?? Data() } catch { return nil }   // nil read: empty file
+    }
+
     static func stamp() -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -68,11 +77,24 @@ struct AddFileFlow: ViewModifier {
         return f.string(from: Date())
     }
 
+    /// The plan and folder checks stay on the main actor; sealing the file and writing the blob and the vault (up to
+    /// 25 MB) run off it, then the result is shown here.
     @MainActor
     private func save(_ data: Data, name: String) {
         if let snap = try? store.load(), !ItemLimit.allows(.create, snapshot: snap, isPro: pro.isPro) { onNeedsPro(); return }
-        switch DocumentFiles.add(data: data, fileName: name, isPro: pro.isPro, store: store, blobs: AttachmentFiles.localFolder(),
-                                 clock: SystemClock(), random: SystemRandomSource()) {
+        let isPro = pro.isPro, store = store, blobs = AttachmentFiles.localFolder()
+        Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) {
+                DocumentFiles.add(data: data, fileName: name, isPro: isPro, store: store, blobs: blobs,
+                                  clock: SystemClock(), random: SystemRandomSource())
+            }.value
+            show(result)
+        }
+    }
+
+    @MainActor
+    private func show(_ result: DocumentFiles.AddResult) {
+        switch result {
         case .saved: onAdded()
         case .needsPro: onNeedsPro()
         case .tooLarge: problem = DocumentFiles.tooLargeMessage

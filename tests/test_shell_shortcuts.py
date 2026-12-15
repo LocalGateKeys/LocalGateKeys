@@ -1,8 +1,6 @@
 """Main-window keyboard shortcuts: binding table, cheat sheet and Ctrl+T."""
 from __future__ import annotations
 
-
-
 from localvault.hotkey import MAIN_WINDOW_SHORTCUTS, shortcut_cheat_sheet_rows
 
 

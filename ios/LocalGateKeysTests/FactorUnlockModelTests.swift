@@ -100,7 +100,7 @@ final class FactorUnlockModelTests: XCTestCase {
     override func setUp() async throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("factor-unlock-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defaults = UserDefaults(suiteName: "factors-\(UUID().uuidString)")!
+        defaults = scratchDefaults("factors")
         bio = FakeBiometric()
         store = AppPasswordStore(url: dir.appendingPathComponent(AppPasswordStore.fileName), biometric: bio, defaults: defaults,
                                  params: cheap, now: { 1_790_000_000 }, bootClock: FakeBoot())
@@ -136,7 +136,7 @@ final class FactorUnlockModelTests: XCTestCase {
     private func model(_ factors: FakeFactors) -> AppLockModel {
         let clock = TestClock(1_790_000_000)
         return AppLockModel(unlocker: StoreUnlocker(store), clock: clock, scheduler: ManualScheduler(clock: clock),
-                            settings: AppSettings(defaults: UserDefaults(suiteName: "fl-\(UUID().uuidString)")!),
+                            settings: AppSettings(defaults: scratchDefaults("fl")),
                             clipboard: nil, eraser: FakeEraser(), factors: factors)
     }
 
@@ -230,6 +230,18 @@ final class FactorUnlockModelTests: XCTestCase {
         XCTAssertEqual(try store.open(password: "a brand new app password"), localKey)
     }
 
+    /// 2026-11-28: the phrase as people write it (numbered as the setup screen shows it, with commas and line breaks)
+    /// opens the vault through the model like the plain spaced phrase.
+    func testRecoveryAcceptsANumberedCommaSeparatedPhrase() async throws {
+        let m = model(FakeFactors())
+        await m.unlock()
+        let written = phrase.split(separator: " ").enumerated()
+            .map { "\($0.offset + 1). \($0.element.capitalized)," }.joined(separator: "\n")
+        await m.recover(phrase: written, newPassword: "a brand new app password")
+        XCTAssertEqual(m.state, .unlocked)
+        XCTAssertEqual(try store.open(password: "a brand new app password"), localKey)
+    }
+
     func testAutoFillDefersToAppWhenFactorsSet() async throws {
         XCTAssertThrowsError(try store.autoFillGate(alwaysAsk: false)) { XCTAssertEqual($0 as? AppPasswordError, .openAppFirst) }
         try await addKeyFile()
@@ -249,7 +261,7 @@ final class FactorUnlockModelTests: XCTestCase {
         let factors = FakeFactors()
         factors.heldKey = key
         let controller = AppPasswordController(store: store, keychain: InMemoryKeychainVault(), factors: factors,
-                                               settings: AppSettings(defaults: UserDefaults(suiteName: "fc-\(UUID().uuidString)")!))
+                                               settings: AppSettings(defaults: scratchDefaults("fc")))
         try await controller.change(current: password, new: "another long app password")
         let after = try XCTUnwrap(store.factorSpecs.first)
         XCTAssertNotEqual(after.challenge, before, "renewed with the rewritten wrapper")
@@ -265,7 +277,7 @@ final class FactorUnlockModelTests: XCTestCase {
     }
 
     func testAlwaysAskNeedsAFactorAndRemovesFaceID() async throws {
-        let settings = AppSettings(defaults: UserDefaults(suiteName: "fa-\(UUID().uuidString)")!)
+        let settings = AppSettings(defaults: scratchDefaults("fa"))
         let controller = AppPasswordController(store: store, keychain: InMemoryKeychainVault(), factors: FakeFactors(), settings: settings)
         XCTAssertThrowsError(try controller.setAlwaysAsk(true))
         try await addKeyFile()
@@ -274,7 +286,7 @@ final class FactorUnlockModelTests: XCTestCase {
         XCTAssertTrue(settings.factorsAlwaysAsk)
         XCTAssertNil(bio.key)
         XCTAssertThrowsError(try controller.setFaceID(true)) {
-            XCTAssertEqual(($0 as? FactorMessageError)?.message, "Face ID is off while \u{201C}Always ask for the key file / YubiKey\u{201D} is on.")
+            XCTAssertEqual(($0 as? FactorMessageError)?.message, "Face ID unlock is off while \u{201C}Always ask for the key file / YubiKey\u{201D} is on.")
         }
     }
 
@@ -324,6 +336,80 @@ final class FactorUnlockModelTests: XCTestCase {
         let slot1 = FakeTransport([ok, response + ok])
         _ = try await YubiKeyNFC.respond(over: slot1, slot: 1, challenge: padded)
         XCTAssertEqual(slot1.sent[1].prefix(5), Self.unhex("0001300040"))
+    }
+
+    /// Settings › "Add key file…" while one is set replaces it (as Android): the old key file is needed once, then no
+    /// longer opens the vault; the new one does, and its location is remembered.
+    func testAddKeyFileReplacesTheCurrentOne() async throws {
+        try await addKeyFile()
+        let factors = FakeFactors()
+        let settings = AppSettings(defaults: scratchDefaults("fr"))
+        let controller = AppPasswordController(store: store, keychain: InMemoryKeychainVault(), factors: factors, settings: settings)
+        try await controller.addKeyFile(current: password, file: otherKeyFile, remember: settings.rememberKeyFile, keyFile: keyFile)
+        XCTAssertEqual(store.factorSpecs.filter { $0.kind == .keyFile }.count, 1)
+        let reopened = try await store.open(password: password, factors: FactorSecrets(keyFile: try Data(contentsOf: otherKeyFile)))
+        XCTAssertEqual(reopened, localKey)
+        do {
+            _ = try await store.open(password: password, factors: FactorSecrets(keyFile: try Data(contentsOf: keyFile)))
+            XCTFail("the replaced key file no longer opens the vault")
+        } catch {
+            // A wrong key file gives a wrong composite key: the same answer as a wrong password, not a read error.
+            XCTAssertEqual(error as? AppPasswordError, .wrongPassword)
+        }
+        XCTAssertEqual(factors.remembered?.url, otherKeyFile)
+    }
+
+    /// Settings › "Remember the key file location on this phone" (Android's switch, on by default): off forgets the
+    /// bookmark at once, and an unlock with a picked key file then remembers nothing.
+    func testRememberLocationOffForgetsAndRemembersNothing() async throws {
+        try await addKeyFile()
+        let factors = FakeFactors()
+        let settings = AppSettings(defaults: scratchDefaults("frl"))
+        XCTAssertTrue(settings.rememberKeyFile, "on by default")
+        XCTAssertEqual(PhoneFactors.rememberLocation, "Remember the key file location on this phone")
+        let controller = AppPasswordController(store: store, keychain: InMemoryKeychainVault(), factors: factors, settings: settings)
+        controller.setRememberKeyFile(false)
+        XCTAssertFalse(settings.rememberKeyFile)
+        XCTAssertEqual(factors.forgetCalls, 1)
+
+        let clock = TestClock(1_790_000_000)
+        let m = AppLockModel(unlocker: StoreUnlocker(store), clock: clock, scheduler: ManualScheduler(clock: clock),
+                             settings: settings, clipboard: nil, eraser: FakeEraser(), factors: factors)
+        await m.unlock()
+        m.chooseKeyFile(keyFile)
+        await m.unlock(password: password)
+        XCTAssertEqual(m.state, .unlocked)
+        XCTAssertEqual(factors.rememberCalls, [], "nothing remembered while the setting is off")
+        XCTAssertNil(factors.remembered)
+
+        controller.setRememberKeyFile(true)
+        XCTAssertTrue(settings.rememberKeyFile)
+    }
+
+    /// Settings › "Create key file…" (canonical layout 2026-12-02, as Android): a random KeePass XML 2.0 key file named
+    /// `LocalGateKeys.keyx`; the saved copy reads back through the bounded read and enrols like an added key file.
+    func testCreateKeyFileWritesAKeePassFileTheAddFlowAccepts() throws {
+        let a = try KeyFile.newKeepassXMLv2(random: SystemRandomSource())
+        let b = try KeyFile.newKeepassXMLv2(random: SystemRandomSource())
+        XCTAssertNotEqual(a, b)
+        XCTAssertTrue(String(decoding: a, as: UTF8.self).contains("<Version>2.0</Version>"))
+        XCTAssertEqual(try KeyFile.key(from: a).count, 32)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent(PhoneFactors.newKeyFileName)
+        try a.write(to: url)
+        let back = try PhoneFactors.readKeyFile(url)
+        XCTAssertEqual(back, a)
+        var enrolled = try CompositeKey.enrolKeyFile(back)
+        defer { for i in enrolled.secret.indices { enrolled.secret[i] = 0 } }
+        XCTAssertEqual(enrolled.spec.kind, .keyFile)
+        XCTAssertEqual(PhoneFactors.newKeyFileName, "LocalGateKeys.keyx")
+        XCTAssertEqual(PhoneFactors.createKeyFile, "Create key file…")
+        XCTAssertEqual(PhoneFactors.keyFileNone, "No key file")
+        XCTAssertEqual(PhoneFactors.yubiKeyNone, "No YubiKey")
+        XCTAssertEqual(PhoneFactors.slot, "Slot")
+        XCTAssertEqual(RestoreTestModel.testNow, "Test backup restore now")
     }
 
     func testNFCErrors() async throws {
@@ -394,7 +480,12 @@ final class FactorUnlockModelTests: XCTestCase {
         // A session end that belongs to a close is used up by it, so the next connect still succeeds.
         let respond = reader.responder(slot: 2)
         let first = Task { try await respond(padded) }
-        for _ in 0..<200 where driver.events.count < 6 { try await Task.sleep(nanoseconds: 5_000_000) }
+        for _ in 0..<1000 where driver.events.count < 6 { try await Task.sleep(nanoseconds: 5_000_000) }
+        guard driver.events.count >= 6 else {
+            first.cancel()
+            reader.cancel()
+            return XCTFail("the second exchange never reached the reader: \(driver.events)")
+        }
         driver.end(reader)
         let got = try await first.value
         XCTAssertEqual(got, response)
@@ -405,5 +496,14 @@ final class FactorUnlockModelTests: XCTestCase {
         reader.connected(ConnectionBox(transport: FakeTransport([])))
         XCTAssertEqual(driver.events.count, before + 1)
         XCTAssertEqual(driver.events.last, "stop")
+    }
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
     }
 }

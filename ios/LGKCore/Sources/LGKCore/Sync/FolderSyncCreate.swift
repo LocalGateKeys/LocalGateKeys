@@ -46,6 +46,16 @@ extension FolderSync {
                       clock: clock, derive: Keyring.productionKDF)
     }
 
+    /// Whether adding a cloud folder to `state`'s Wi-Fi-only group must use a fresh key (audit M9): a Wi-Fi peer
+    /// removed as lost (`lanRemoved`, desktop `lan_removed`) or unpaired without a removal record still holds the
+    /// key. A peer revoked by a plain removal record (removal v2) is no reason: the desktop sets `lan_removed` only
+    /// for a lost device or a Wi-Fi unpair, never in `apply_records`. Both apps ask before a fresh key with this.
+    public static func needsFreshKey(_ state: SyncGroupState) -> Bool {
+        if state.lanRemoved { return true }
+        let recorded = RemovalRecords.removedDeviceIDs(state)
+        return state.lanPeers.contains { $0.revoked && !recorded.contains($0.deviceID) }
+    }
+
     func addFolder(toGroup store: any ItemStore, password: String, deviceName: String, freshKey: Bool,
                    random: some RandomSource, clock: some UnixClock, derive: Keyring.KeyDerivation) throws -> RunReport {
         let existing: Bool = try Self.translate {
@@ -62,18 +72,26 @@ extension FolderSync {
                 }
                 return true
             }
-            if state.lanPeers.contains(where: \.revoked) && !freshKey {
+            if Self.needsFreshKey(state) && !freshKey {
                 throw FolderSyncError("lan-peer-removed", "a removed Wi-Fi device still holds this group's key")
             }
             var gk = try state.groupKey()
-            if freshKey { gk = try Keyring.groupKey(state.groupID, state.epoch + 1, try Keyring.draw(random, Keyring.keyLen)) }
+            var removedIDs: [String] = []
+            if freshKey {
+                gk = try Keyring.groupKey(state.groupID, state.epoch + 1, try Keyring.draw(random, Keyring.keyLen))
+                removedIDs = try Self.noteRemoved(state, dropped: [String](), kept: [state.deviceID])  // its ring: only this device
+            }
             let ring = try Keyring.createForExistingGroup(gk, password: password, identity: state.identity, name: deviceName,
                                                           random: random, now: clock, derive: derive)
+            // A new key: its rotation note before the key file (no Wi-Fi handover without it; fix wave R1).
+            let note = freshKey ? try writeNote(gk, removed: removedIDs, identity: state.identity) : nil
             let written = try CanonicalJSON.encode(ring, dialect: .utf8)
             try writeKeyring(written, expected: nil)
             var newState = gk.epoch != state.epoch ? Self.epochReset(state) : state
             newState.epoch = gk.epoch; newState.key = gk.key; newState.hasFolder = true
             newState.membersEpoch = gk.epoch; newState.members = [state.deviceID]; newState.keyring = written
+            newState.unackedMembers = []; newState.lanRemoved = false
+            if let note { newState.rotationNote = note; newState.noteBound = true }
             try commitOrUndo(store, snapshot, newState, written: written, previous: nil)
             return false
         }
@@ -93,6 +111,12 @@ extension FolderSync {
     /// `remove` to change the sync password. Each member in `remove` that is in the keyring gets a signed removal
     /// notice (`removed/<id>.lgkremoved`, `RemovalNotice`) after the keyring write; unconfirmed members dropped by
     /// `keep` get none (desktop `rotate_folder_group`).
+    ///
+    /// It runs once first, under the current key, so the files of the devices about to be dropped are merged before
+    /// they are deleted (its issues do not stop the rotation). When that run adopted another device's rotation (the
+    /// epoch moved), the member list the user confirmed is stale: `stale-trust`, and nothing is rotated, deleted or
+    /// noticed (what the run merged stays). The refusals the user can fix (`not-joined`, `rejoin-required`,
+    /// `not-member` for an invalid id, `cannot-remove-self`, `weak-password`) come before that run and change nothing.
     public func rotate(store: any ItemStore, newPassword: String, remove: [String] = [], keep: [String]? = nil,
                        random: some RandomSource, clock: some UnixClock) throws -> RunReport {
         try rotate(store: store, newPassword: newPassword, remove: remove, keep: keep, random: random, clock: clock,
@@ -101,16 +125,27 @@ extension FolderSync {
 
     func rotate(store: any ItemStore, newPassword: String, remove: [String], keep: [String]?, random: some RandomSource,
                 clock: some UnixClock, derive: Keyring.KeyDerivation) throws -> RunReport {
+        // Before any folder I/O, so a refusal the user can fix changes nothing.
+        let before: Int64 = try Self.translate {
+            let state = try rotationState(try store.load(), remove: remove, keep: keep)
+            if remove.contains(state.deviceID) { throw FolderSyncError("cannot-remove-self", "a device cannot remove itself") }
+            try Keyring.checkPassword(newPassword)
+            return state.epoch
+        }
+        // The dropped devices' last files are merged before they go (desktop `rotate_folder_group`).
+        _ = runOnce(store: store, random: random, clock: clock)
+        var voided: [SyncIssue] = []
+        var notKept: Set<String> = []
+        var selfID = ""
         try Self.translate {
             let snapshot = try store.load()
-            guard let state = snapshot.sync else { throw FolderSyncError("not-joined") }
-            guard state.installID == installID else {
-                throw FolderSyncError("rejoin-required", "this vault was joined on another installation")
+            let state = try rotationState(snapshot, remove: remove, keep: keep)
+            guard state.epoch == before else {
+                throw FolderSyncError("stale-trust", "adopt the current keyring before rotating")
             }
-            guard remove.allSatisfy(Identifier.isValid) else { throw FolderSyncError("not-member", "invalid device id") }
+            selfID = state.deviceID
             let kept: Set<String>
             if let keep {
-                guard keep.allSatisfy(Identifier.isValid) else { throw FolderSyncError("not-member", "invalid device id") }
                 kept = Set(keep)
             } else {
                 // Members added elsewhere and not yet confirmed never receive the new key (audit M10).
@@ -124,10 +159,15 @@ extension FolderSync {
             let notify = Set(remove.filter { ringIDs.contains($0) && $0 != state.deviceID }).sorted()
             var drop = remove
             var ringDrop = remove.filter { ringIDs.contains($0) || !lanIDs.contains($0) }
+            // Every device the user chose (members and Wi-Fi-only peers) gets a "lost" removal record, unless a record
+            // already removed it.
+            let chosen = Set(remove).subtracting([state.deviceID]).subtracting(RemovalRecords.removedDeviceIDs(state)).sorted()
             let unconfirmed = ringIDs.subtracting(kept).subtracting(remove).subtracting([state.deviceID]).sorted()
             ringDrop += unconfirmed; drop += unconfirmed
             let (newRing, gk) = try Keyring.rotate(ring, trusted: try state.groupKey(), identity: state.identity,
                                                    newPassword: newPassword, remove: ringDrop, random: random, derive: derive)
+            let removedIDs = try Self.noteRemoved(state, dropped: drop, kept: Self.memberIDs(newRing))  // still before any write
+            let note = try writeNote(gk, removed: removedIDs, identity: state.identity)  // before the key file: no handover without it (R1)
             let written = try CanonicalJSON.encode(newRing, dialect: .utf8)
             try writeKeyring(written, expected: raw)
             let gone = Set(drop)
@@ -136,20 +176,56 @@ extension FolderSync {
             newState.members = Self.memberIDs(newRing).sorted(); newState.keyring = written
             newState.lanPeers = state.lanPeers.filter { !gone.contains($0.deviceID) }
             newState.unackedMembers = []  // every member kept was confirmed
+            newState.lanRemoved = false
+            newState.rotationNote = note; newState.noteBound = true; newState.cloudLagSince = 0
+            let now = clock.now
+            var records: [(String, [UInt8])] = []
+            for dev in chosen {
+                records.append((dev, try RemovalRecords.make(identity: state.identity, kind: "lost", groupID: state.groupID,
+                                                             deviceID: dev, epoch: gk.epoch, issuedAt: now)))
+            }
+            // The own note came with the new key: it refuses the dropped devices' records and voids the known ones
+            // naming a device the new key file keeps in (re-review rounds 3 and 4).
+            let applied = RemovalRecords.apply(newState, incoming: records.map(\.1), selfID: state.deviceID,
+                                               note: try? RotationNote.verify(note, gk), members: Self.memberIDs(newRing),
+                                               paired: pairedHost)
+            newState = applied.state
+            newState.noteBound = applied.bound  // the own note: authority holds (re-review R6-M1)
+            voided = applied.issues.filter { $0.kind == "removal-voided" }
+            notKept = Set(chosen).subtracting(RemovalRecords.removedDeviceIDs(newState))
             try commitOrUndo(store, snapshot, newState, written: written, previous: raw)
             for dev in gone.sorted() {
                 if let path = FolderLayout.deviceFile(dev) { try? access.remove(path) }
                 if let path = FolderLayout.signatureFile(dev) { try? access.remove(path) }
                 if let path = FolderLayout.witnessFile(dev) { try? access.remove(path) }
                 if let path = FolderLayout.witnessSignatureFile(dev) { try? access.remove(path) }
+                FolderBlobs(access: access).removeV2Capabilities(dev)
             }
             // After the keyring and the state: one notice per removed member, signed for the new epoch.
-            let now = clock.now
             for dev in notify {
                 writeRemovalNotice(state.identity, groupID: state.groupID, deviceID: dev, epoch: gk.epoch, now: now)
             }
+            for (dev, record) in records where !notKept.contains(dev) { writeRemovalRecord(dev, record) }
         }
-        return runOnce(store: store, random: random, clock: clock)
+        var report = runOnce(store: store, random: random, clock: clock)
+        guard !notKept.isEmpty || !voided.isEmpty else { return report }
+        // A record this device could not keep (over a quota) is not written: reported like `RemovalRecords.apply`.
+        let full = notKept.sorted().map { SyncIssue("removal-records-full", "\(selfID): \($0)") }
+        report.issues = voided + report.issues + full
+        return report
+    }
+
+    /// The group state a rotation starts from: `not-joined`, `rejoin-required` (another installation), `not-member`
+    /// for an invalid id in `remove` or `keep`.
+    private func rotationState(_ snapshot: StoreSnapshot, remove: [String], keep: [String]?) throws -> SyncGroupState {
+        guard let state = snapshot.sync else { throw FolderSyncError("not-joined") }
+        guard state.installID == installID else {
+            throw FolderSyncError("rejoin-required", "this vault was joined on another installation")
+        }
+        guard remove.allSatisfy(Identifier.isValid), (keep ?? []).allSatisfy(Identifier.isValid) else {
+            throw FolderSyncError("not-member", "invalid device id")
+        }
+        return state
     }
 
     /// Members to confirm (desktop `_unacked_members`): unconfirmed ones still listed, plus members of `current`
@@ -159,6 +235,8 @@ extension FolderSync {
     static func unackedMembers(_ state: SyncGroupState, current: Set<String>) -> [String] {
         var out = Set(state.unackedMembers).intersection(current)
         if state.membersEpoch != 0 { out.formUnion(current.subtracting(state.members).subtracting([state.deviceID])) }
+        // A device named by a kept removal record is never reported (a key file not yet downloaded may still list it).
+        out.subtract(RemovalRecords.removedDeviceIDs(state))
         return Array(out.sorted().prefix(maxMembersSeen))
     }
 
@@ -176,7 +254,10 @@ extension FolderSync {
             let left = state.unackedMembers.filter { !chosen.contains($0) }
             let count = state.unackedMembers.count - left.count
             guard count > 0 else { return 0 }
+            let confirmed = Set(state.unackedMembers).subtracting(left)
             state.unackedMembers = left
+            // A confirmed member's current keyring key becomes its record-signing pin (fix wave R2).
+            state = RemovalRecords.repinSigners(state, confirmed)
             try store.commit(StoreChange(baseRevision: snapshot.revision, records: snapshot.records, meta: snapshot.meta,
                                          sync: state))
             return count

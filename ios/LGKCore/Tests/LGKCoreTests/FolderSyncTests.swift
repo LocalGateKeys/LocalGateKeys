@@ -336,6 +336,32 @@ final class FolderSyncTests: XCTestCase {
         XCTAssertEqual(r.issues, [SyncIssue("bad-name", EngineTests.B)])
     }
 
+    func test_rename_self_rewrites_only_own_name_and_others_accept_it() throws {
+        let (folder, store, fs, _) = try joined()
+        let gk = try Self.epoch1()
+        let me = try XCTUnwrap(store.snapshot.sync).deviceID
+        let before = try Keyring.parse(folder.files[Self.keyringPath]!)
+        XCTAssertFalse(fs.renameSelf(store: store, deviceName: "iPhone", random: DetRand("same")))   // unchanged name
+        XCTAssertTrue(fs.renameSelf(store: store, deviceName: "Sam's iPhone", random: DetRand("rn")))
+        let after = try Keyring.parse(folder.files[Self.keyringPath]!)
+        XCTAssertEqual(Keyring.memberNames(after, key: gk)[me], "Sam's iPhone")
+        // Every other field of every member, the wraps and prev_mac are kept.
+        func strip(_ r: JSONValue) -> JSONValue {
+            var o = Keyring.obj(r); o["mac"] = nil
+            o["members"] = .array(Keyring.arr(o["members"]).map { m in var e = Keyring.obj(m); e["name_ct"] = nil; return .object(e) })
+            return .object(o)
+        }
+        XCTAssertEqual(strip(after), strip(before))
+        for id in Keyring.arr(Keyring.obj(before)["members"]).compactMap({ Keyring.str(Keyring.obj($0)["device_id"]) }) where id != me {
+            XCTAssertEqual(Keyring.memberNames(after, key: gk)[id], Keyring.memberNames(before, key: gk)[id])
+        }
+        XCTAssertEqual(try Keyring.accept(after, trusted: gk, identity: KeyringTests.identity("A")), gk)
+        XCTAssertEqual(store.snapshot.sync?.keyring, folder.files[Self.keyringPath])
+        let r = fs.runOnce(store: store, random: DetRand("after-rename"), clock: FixedClock(now: Self.T0 + 1100))
+        XCTAssertEqual(r.issues, [])
+        XCTAssertFalse(fs.renameSelf(store: store, deviceName: "Sam's iPhone", random: DetRand("again")))
+    }
+
     // MARK: keyring signing keys (audit R-4)
 
     func test_keyring_keys_are_pinned_at_once_and_win_over_a_paired_key() throws {
@@ -517,14 +543,21 @@ final class FolderSyncTests: XCTestCase {
         XCTAssertEqual(phoneEdited, 3)
         XCTAssertEqual(Set(view.states.map(\.itemID)), Set(received.keys).union([Self.phoneLogin, Self.phonePasskey]))
 
+        // The committed vectors the desktop reads must be what this flow writes today: the device file byte for
+        // byte, the keyring up to the phone's hedged proof. Compared before any rewrite.
         if ProcessInfo.processInfo.environment["LGK_WRITE_FROM_IOS"] == "1" {
             let dir = Vectors.url("from_ios")
             let devices = dir.appendingPathComponent("devices", isDirectory: true)
             try FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
             try Data(out.keyring).write(to: dir.appendingPathComponent("keyring.lgkkeys"), options: .atomic)
             try Data(out.file).write(to: devices.appendingPathComponent("\(out.deviceID).lgksync"), options: .atomic)
-            XCTAssertEqual(Array(try Vectors.data("from_ios/keyring.lgkkeys")), out.keyring)
-            XCTAssertEqual(Array(try Vectors.data("from_ios/devices/\(out.deviceID).lgksync")), out.file)
+            XCTFail("from_ios vectors rewritten; run again without LGK_WRITE_FROM_IOS to check them")
+        } else {
+            let committedRing = Array(try Vectors.data("from_ios/keyring.lgkkeys"))
+            XCTAssertEqual(try Self.withoutProof(committedRing, of: out.deviceID), try Self.withoutProof(out.keyring, of: out.deviceID),
+                           "from_ios/keyring.lgkkeys is stale")
+            XCTAssertEqual(Array(try Vectors.data("from_ios/devices/\(out.deviceID).lgksync")), out.file,
+                           "from_ios/devices/\(out.deviceID).lgksync is stale")
         }
     }
 }

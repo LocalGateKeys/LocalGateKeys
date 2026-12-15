@@ -35,6 +35,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 # Browser image name -> Authenticode signer organisations accepted for it.
 BROWSER_SIGNERS: dict[str, frozenset[str]] = {
@@ -188,11 +189,13 @@ def process_image(pid: int) -> str:
     return info.image if info else ""
 
 
-def _authenticode_organisation(path: str) -> str | None:
-    """Organisation (O=, else CN=) of a file's valid Authenticode signer, or None.
+def _verified_signer(path: str, *, catalog: bool) -> str | None:
+    """Organisation (O=, else CN=) of the valid signer of ``path``, or None.
 
-    ``WinVerifyTrust`` with the generic verify policy, no UI and no network
-    revocation retrieval; the signer certificate comes from the verified state.
+    ``catalog=False``: the Authenticode signature embedded in the file. ``catalog=True``: the signature of the
+    Windows security catalog that lists the file's SHA-256 hash (how Windows signs most of its own programs).
+    ``WinVerifyTrust`` with the generic verify policy, no UI and no network revocation retrieval; the signer
+    certificate comes from the verified state.
     """
     import ctypes
     import ctypes.wintypes as wintypes
@@ -205,11 +208,21 @@ def _authenticode_organisation(path: str) -> str | None:
         _fields_ = [("cbStruct", wintypes.DWORD), ("pcwszFilePath", wintypes.LPCWSTR),
                     ("hFile", wintypes.HANDLE), ("pgKnownSubject", ctypes.POINTER(GUID))]
 
+    class WINTRUST_CATALOG_INFO(ctypes.Structure):
+        _fields_ = [("cbStruct", wintypes.DWORD), ("dwCatalogVersion", wintypes.DWORD),
+                    ("pcwszCatalogFilePath", wintypes.LPCWSTR), ("pcwszMemberTag", wintypes.LPCWSTR),
+                    ("pcwszMemberFilePath", wintypes.LPCWSTR), ("hMemberFile", wintypes.HANDLE),
+                    ("pbCalculatedFileHash", ctypes.c_void_p), ("cbCalculatedFileHash", wintypes.DWORD),
+                    ("pcCatalogContext", ctypes.c_void_p), ("hCatAdmin", ctypes.c_void_p)]
+
+    class CATALOG_INFO(ctypes.Structure):
+        _fields_ = [("cbStruct", wintypes.DWORD), ("wszCatalogFile", wintypes.WCHAR * 260)]
+
     class WINTRUST_DATA(ctypes.Structure):
         _fields_ = [("cbStruct", wintypes.DWORD), ("pPolicyCallbackData", ctypes.c_void_p),
                     ("pSIPClientData", ctypes.c_void_p), ("dwUIChoice", wintypes.DWORD),
                     ("fdwRevocationChecks", wintypes.DWORD), ("dwUnionChoice", wintypes.DWORD),
-                    ("pFile", ctypes.POINTER(WINTRUST_FILE_INFO)), ("dwStateAction", wintypes.DWORD),
+                    ("pInfo", ctypes.c_void_p), ("dwStateAction", wintypes.DWORD),
                     ("hWVTStateData", wintypes.HANDLE), ("pwszURLReference", wintypes.LPWSTR),
                     ("dwProvFlags", wintypes.DWORD), ("dwUIContext", wintypes.DWORD),
                     ("pSignatureSettings", ctypes.c_void_p)]
@@ -238,55 +251,130 @@ def _authenticode_organisation(path: str) -> str | None:
 
     # WINTRUST_ACTION_GENERIC_VERIFY_V2 {00AAC56B-CD44-11d0-8CC2-00C04FC295EE}
     action = GUID(0x00AAC56B, 0xCD44, 0x11D0, (ctypes.c_ubyte * 8)(0x8C, 0xC2, 0x00, 0xC0, 0x4F, 0xC2, 0x95, 0xEE))
-    file_info = WINTRUST_FILE_INFO(ctypes.sizeof(WINTRUST_FILE_INFO), path, None, None)
-    data = WINTRUST_DATA()
-    data.cbStruct = ctypes.sizeof(WINTRUST_DATA)
-    data.dwUIChoice = 2  # WTD_UI_NONE
-    data.fdwRevocationChecks = 0  # WTD_REVOKE_NONE
-    data.dwUnionChoice = 1  # WTD_CHOICE_FILE
-    data.pFile = ctypes.pointer(file_info)
-    data.dwStateAction = 1  # WTD_STATEACTION_VERIFY
-    data.dwProvFlags = 0x00001000 | 0x00000010  # WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE
-    status = verify(None, ctypes.byref(action), ctypes.byref(data))
+    admin = ctypes.c_void_p()
+    catalog_context = None
+    release_context = release_admin = None
     try:
-        if status != 0:
+        if catalog:
+            import msvcrt
+
+            acquire = wintrust.CryptCATAdminAcquireContext2
+            acquire.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(GUID), wintypes.LPCWSTR,
+                                ctypes.c_void_p, wintypes.DWORD]
+            acquire.restype = wintypes.BOOL
+            hash_fn = wintrust.CryptCATAdminCalcHashFromFileHandle2
+            hash_fn.argtypes = [ctypes.c_void_p, wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD),
+                                ctypes.c_void_p, wintypes.DWORD]
+            hash_fn.restype = wintypes.BOOL
+            enum_fn = wintrust.CryptCATAdminEnumCatalogFromHash
+            enum_fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+            enum_fn.restype = ctypes.c_void_p
+            info_fn = wintrust.CryptCATCatalogInfoFromContext
+            info_fn.argtypes = [ctypes.c_void_p, ctypes.POINTER(CATALOG_INFO), wintypes.DWORD]
+            info_fn.restype = wintypes.BOOL
+            release_context = wintrust.CryptCATAdminReleaseCatalogContext
+            release_context.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
+            release_context.restype = wintypes.BOOL
+            release_admin = wintrust.CryptCATAdminReleaseContext
+            release_admin.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+            release_admin.restype = wintypes.BOOL
+
+            # DRIVER_ACTION_VERIFY {F750E6C3-38EE-11d1-85E5-00C04FC295EE}: the catalog store of Windows itself.
+            # Only an administrator can add a catalog to it, and the catalog's own signature is verified below.
+            subsystem = GUID(0xF750E6C3, 0x38EE, 0x11D1,
+                             (ctypes.c_ubyte * 8)(0x85, 0xE5, 0x00, 0xC0, 0x4F, 0xC2, 0x95, 0xEE))
+            if not acquire(ctypes.byref(admin), ctypes.byref(subsystem), "SHA256", None, 0) or not admin:
+                return None
+            digest = (ctypes.c_ubyte * 64)()
+            size = wintypes.DWORD(ctypes.sizeof(digest))
+            with open(path, "rb") as handle:
+                if not hash_fn(admin, msvcrt.get_osfhandle(handle.fileno()), ctypes.byref(size), digest, 0):
+                    return None
+            if size.value != 32:
+                return None
+            catalog_context = enum_fn(admin, digest, size.value, 0, None)
+            if not catalog_context:
+                return None
+            catalog_file = CATALOG_INFO()
+            catalog_file.cbStruct = ctypes.sizeof(CATALOG_INFO)
+            if not info_fn(catalog_context, ctypes.byref(catalog_file), 0) or not catalog_file.wszCatalogFile:
+                return None
+            info: Any = WINTRUST_CATALOG_INFO()
+            info.cbStruct = ctypes.sizeof(WINTRUST_CATALOG_INFO)
+            info.pcwszCatalogFilePath = catalog_file.wszCatalogFile
+            info.pcwszMemberTag = bytes(digest[:size.value]).hex().upper()
+            info.pcwszMemberFilePath = path
+            info.pbCalculatedFileHash = ctypes.cast(digest, ctypes.c_void_p)
+            info.cbCalculatedFileHash = size.value
+            info.hCatAdmin = admin
+            union_choice = 2  # WTD_CHOICE_CATALOG
+        else:
+            info = WINTRUST_FILE_INFO(ctypes.sizeof(WINTRUST_FILE_INFO), path, None, None)
+            union_choice = 1  # WTD_CHOICE_FILE
+        data = WINTRUST_DATA()
+        data.cbStruct = ctypes.sizeof(WINTRUST_DATA)
+        data.dwUIChoice = 2  # WTD_UI_NONE
+        data.fdwRevocationChecks = 0  # WTD_REVOKE_NONE
+        data.dwUnionChoice = union_choice
+        data.pInfo = ctypes.cast(ctypes.pointer(info), ctypes.c_void_p)
+        data.dwStateAction = 1  # WTD_STATEACTION_VERIFY
+        data.dwProvFlags = 0x00001000 | 0x00000010  # WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE
+        status = verify(None, ctypes.byref(action), ctypes.byref(data))
+        try:
+            if status != 0:
+                return None
+            provider = from_state(data.hWVTStateData)
+            signer = signer_fn(provider, 0, False, 0) if provider else None
+            cert = cert_fn(signer, 0) if signer else None
+            if not cert or not cert.contents.pCert:
+                return None
+            for oid in (b"2.5.4.10", b"2.5.4.3"):  # organisationName, commonName
+                buffer = ctypes.create_unicode_buffer(512)
+                oid_buffer = ctypes.create_string_buffer(oid)
+                length = name_fn(cert.contents.pCert, 3, 0, ctypes.cast(oid_buffer, ctypes.c_void_p),
+                                 buffer, 512)  # CERT_NAME_ATTR_TYPE
+                if length > 1 and buffer.value:
+                    return buffer.value
             return None
-        provider = from_state(data.hWVTStateData)
-        signer = signer_fn(provider, 0, False, 0) if provider else None
-        cert = cert_fn(signer, 0) if signer else None
-        if not cert or not cert.contents.pCert:
-            return None
-        for oid in (b"2.5.4.10", b"2.5.4.3"):  # organisationName, commonName
-            buffer = ctypes.create_unicode_buffer(512)
-            oid_buffer = ctypes.create_string_buffer(oid)
-            length = name_fn(cert.contents.pCert, 3, 0, ctypes.cast(oid_buffer, ctypes.c_void_p),
-                             buffer, 512)  # CERT_NAME_ATTR_TYPE
-            if length > 1 and buffer.value:
-                return buffer.value
-        return None
+        finally:
+            data.dwStateAction = 2  # WTD_STATEACTION_CLOSE
+            verify(None, ctypes.byref(action), ctypes.byref(data))
     finally:
-        data.dwStateAction = 2  # WTD_STATEACTION_CLOSE
-        verify(None, ctypes.byref(action), ctypes.byref(data))
+        if catalog_context and release_context is not None:
+            release_context(admin, catalog_context, 0)
+        if admin and release_admin is not None:
+            release_admin(admin, 0)
 
 
-_SIGNER_CACHE: dict[tuple[str, int, int], str | None] = {}
+def _authenticode_organisation(path: str) -> str | None:
+    """Organisation of the valid Authenticode signer embedded in the file, or None."""
+    return _verified_signer(path, catalog=False)
+
+
+def _catalog_organisation(path: str) -> str | None:
+    """Organisation of the valid signer of the Windows catalog that lists the file, or None."""
+    return _verified_signer(path, catalog=True)
+
+
+_SIGNER_CACHE: dict[tuple[str, str, int, int], str | None] = {}
 _SIGNER_LOCK = threading.Lock()
 
 
-def authenticode_organisation(path: str) -> str | None:
-    """Cached by (path, size, mtime): the agent checks on every pipe connection."""
+def _cached_signer(kind: str, path: str) -> str | None:
+    """Cached by (kind, path, size, mtime): the agent checks on every pipe connection."""
     if os.name != "nt":
         return None
     try:
         stat = os.stat(path)
-        key = (_norm(path), int(stat.st_size), int(stat.st_mtime_ns))
+        key = (kind, _norm(path), int(stat.st_size), int(stat.st_mtime_ns))
     except OSError:
         return None
     with _SIGNER_LOCK:
         if key in _SIGNER_CACHE:
             return _SIGNER_CACHE[key]
     try:
-        organisation = _authenticode_organisation(path)
+        # Looked up by name at call time, so a test can replace either lookup.
+        organisation = (_catalog_organisation if kind == "catalog" else _authenticode_organisation)(path)
     except Exception:
         organisation = None
     with _SIGNER_LOCK:
@@ -294,6 +382,20 @@ def authenticode_organisation(path: str) -> str | None:
             _SIGNER_CACHE.clear()
         _SIGNER_CACHE[key] = organisation
     return organisation
+
+
+def authenticode_organisation(path: str) -> str | None:
+    """Signer of the signature embedded in the file. The browser check uses this one only."""
+    return _cached_signer("embedded", path)
+
+
+def signer_organisation(path: str) -> str | None:
+    """Signer of the file: its embedded signature, else the Windows catalog that lists it.
+
+    For naming a local client (``local_clients``). Windows signs its own programs (``ssh.exe``, ``cmd.exe``,
+    PowerShell) through a catalog and not inside the file, so the embedded check alone calls them unsigned.
+    """
+    return authenticode_organisation(path) or _cached_signer("catalog", path)
 
 
 # ---------------------------------------------------------------------------
@@ -359,6 +461,7 @@ __all__ = [
     "BROWSER_UNVERIFIED_MESSAGE",
     "ProcessInfo",
     "authenticode_organisation",
+    "signer_organisation",
     "process_image",
     "verify_browser_ancestry",
     "windows_process_lookup",

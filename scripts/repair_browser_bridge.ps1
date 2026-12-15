@@ -24,8 +24,13 @@ if (!(Test-Path -LiteralPath $Python) -and (Split-Path $Root -Leaf) -eq 'app') {
 if (!(Test-Path -LiteralPath $Python) -or !(Test-Path -LiteralPath $HostExe)) {
     throw 'Repository virtual environment/launcher missing. Run .\.venv\Scripts\python.exe -m pip install -e . first.'
 }
-$DataDir = Join-Path $env:LOCALAPPDATA 'LocalGateKeys'
+$DefaultDataDir = Join-Path $env:LOCALAPPDATA 'LocalGateKeys'
+$DataDir = $DefaultDataDir
 if ($env:LOCALGATEKEYS_DATA_DIR) { $DataDir = $env:LOCALGATEKEYS_DATA_DIR }
+# Only the default per-user data folder has its permissions restricted here. A folder set
+# by LOCALGATEKEYS_DATA_DIR (tests and dev setups point it into the repository or at
+# C:\lgk-* folders) keeps its permissions: locking those breaks other tools and accounts.
+$RestrictAcl = [IO.Path]::GetFullPath($DataDir).TrimEnd('\') -ieq [IO.Path]::GetFullPath($DefaultDataDir).TrimEnd('\')
 $HostName = 'com.localgatekeys.app'
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 # Restrict the data directory to the current Windows user without requiring
@@ -38,13 +43,17 @@ $SidValue = $Identity.User.Value
 # Grant this SID first, so removing inherited ACEs cannot temporarily remove
 # our own access. These are DACL-only edits, not owner/SACL updates.
 $Grant = "*$SidValue`:(OI)(CI)F"
-& icacls.exe $DataDir /grant:r $Grant | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not apply current-user permissions to LocalGateKeys data directory."
-}
-& icacls.exe $DataDir /inheritance:r | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    throw "Could not disable inherited permissions on LocalGateKeys data directory."
+if ($RestrictAcl) {
+    & icacls.exe $DataDir /grant:r $Grant | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not apply current-user permissions to LocalGateKeys data directory."
+    }
+    & icacls.exe $DataDir /inheritance:r | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not disable inherited permissions on LocalGateKeys data directory."
+    }
+} else {
+    Write-Host "LOCALGATEKEYS_DATA_DIR is set ($DataDir): its permissions were left unchanged."
 }
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $Origin = "chrome-extension://$ExtensionId/"

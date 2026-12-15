@@ -3,7 +3,7 @@
 <resources>
     <string name="collections_title">Collections</string>
     <string name="collections_none">No collections yet.</string>
-    <string name="collections_footer">Notes, cards and other typed items can be added to collections. Logins can\'t.</string>
+    <string name="collections_footer">Any item can be added to a collection. In a shared collection, logins and documents stay on your devices and are not shared.</string>
     <string name="collections_add_starters">Add starter collections</string>
     <string name="collections_new">New collection</string>
     <string name="collections_name">Name</string>
@@ -23,7 +23,6 @@
     <string name="collections_read_only">This collection is shared with you as view only, so it can\'t be changed on this device.</string>
     <string name="collections_shared_delete">A shared collection can\'t be deleted. Stop sharing it or leave it first.</string>
     <string name="collections_limit">You can have at most 500 collections.</string>
-    <string name="collections_not_member">Logins and documents can\'t be added to a collection.</string>
     <string name="collections_bad_name">This name can\'t be used.</string>
     <string name="collections_gone">That collection no longer exists.</string>
     <string name="collections_failed">The collection could not be changed.</string>

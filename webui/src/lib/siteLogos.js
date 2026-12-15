@@ -55,3 +55,26 @@ export function glyphFor(kind) {
   const [name, tint] = KIND[kind] ?? ['doc', 'link'];
   return { path: G[name], tint };
 }
+
+/** A bundled logo by slug ({ slug, title, hex, path, light }, like logoFor) or null. */
+export function logoBySlug(slug, set = data) {
+  const logo = typeof slug === 'string' && Object.hasOwn(set.logos, slug) ? set.logos[slug] : null;
+  return logo ? { slug, ...logo, light: isLight(logo.hex) } : null;
+}
+
+let sorted = null;
+/** Every bundled logo, sorted by title. */
+export function allLogos(set = data) {
+  const list = () => Object.keys(set.logos).map((slug) => logoBySlug(slug, set))
+    .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+  if (set !== data) return list();
+  return (sorted ??= list());
+}
+
+/** The built-in glyph names a user may pick as an item's icon. */
+export const GLYPH_NAMES = Object.freeze(Object.keys(G));
+
+/** The path of a built-in glyph by name, or null. */
+export function glyphPath(name) {
+  return typeof name === 'string' && Object.hasOwn(G, name) ? G[name] : null;
+}

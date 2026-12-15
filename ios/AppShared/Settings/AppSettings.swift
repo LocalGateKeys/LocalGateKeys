@@ -112,7 +112,7 @@ public final class AppSettings: @unchecked Sendable {
         public static let touchIDUnlock = "settings.touchIDUnlock"
         /// Mac only: "Always ask for the key file / YubiKey" (Touch ID is deleted while a factor is set); off by default.
         public static let factorsAlwaysAsk = "settings.unlockFactorsAlwaysAsk"
-        /// Mac only: remember the key file picked at unlock (a bookmark in the app-only Keychain group); on by default.
+        /// Mac, iPhone and iPad: remember the key file picked at unlock (a bookmark in the app-only Keychain group); on by default.
         public static let rememberKeyFile = "settings.unlockRememberKeyFile"
         /// Mac only: breach checks may be started (each one still asks first); off by default.
         public static let breachCheckEnabled = "settings.breachCheckEnabled"
@@ -141,17 +141,27 @@ public final class AppSettings: @unchecked Sendable {
         public static let syncRemovalErasedAt = "settings.syncRemovalErasedAt"
         /// iPhone and iPad: "Sync automatically" (default on).
         public static let autoSync = "settings.autoSync"
+        /// iPhone and iPad: the name other devices show for this one (empty: "iPhone" / "iPad").
+        public static let deviceName = "settings.deviceName"
+        /// Nicknames for the other synced devices (`[device id: nickname]`, `DeviceNicknames`); local only, never synced.
+        public static let deviceNicknames = "settings.deviceNicknames"
         /// Mac: where the erase moved the vault's scheduled backups (one path per line; absent once the notice was read).
         public static let syncRemovalKeptBackups = "settings.syncRemovalKeptBackups"
         /// iPhone: the erase in progress (or waiting for its retry) is one after a removal from sync, so its notice is
         /// shown once it succeeds.
         public static let syncRemovalErasePending = "settings.syncRemovalErasePending"
-        public static let all = [autoLockDelay, idleLock, clipboardExpiry, concealSecretsInDetail, showCodesRow, showWebsiteIcons,
+        /// The App Store rating prompt (`ReviewPrompt`, this device for all profiles): when the app was first used
+        /// (seconds since 1970), successes since, AutoFill fills not yet counted as one, and the version last asked in.
+        public static let reviewFirstUse = "settings.reviewAsk.firstUse"
+        public static let reviewWins = "settings.reviewAsk.wins"
+        public static let reviewFills = "settings.reviewAsk.fills"
+        public static let reviewAskedVersion = "settings.reviewAsk.version"
+        public static let all = [reviewFirstUse, reviewWins, reviewFills, reviewAskedVersion,autoLockDelay, idleLock, clipboardExpiry, concealSecretsInDetail, showCodesRow, showWebsiteIcons,
                                  copyCodeOnFill, showInQuickType, quickTypeExactSites, offerPasskeys, appearance, generatorOptions, erasePending, identityRemovalPending, initials,
                                  planFullRevision, maxSessionSeconds, lockOnScreenLock, lockOnSleep, touchIDUnlock, factorsAlwaysAsk, rememberKeyFile,
                                  breachCheckEnabled, strictOfflineMode, showItemNamesInReminders, wifiSyncOn, wifiSyncEndpoint, importCardDismissed,
                                  phoneReminderNames, setupDone, setupSeen, setupCardHidden, eraseOnSyncRemoval, syncRemovalErasedAt,
-                                 syncRemovalErasePending, syncRemovalKeptBackups, autoSync]
+                                 syncRemovalErasePending, syncRemovalKeptBackups, autoSync, deviceName, deviceNicknames]
     }
 
     /// The app group's defaults (standard defaults when the group is unavailable, e.g. unsigned builds, and in the
@@ -215,6 +225,24 @@ public final class AppSettings: @unchecked Sendable {
     public var whatsNewSeen: String {
         get { access(keyPath: \.whatsNewSeen); return defaults.string(forKey: ProfileScope.key(Key.whatsNewSeen)) ?? "" }
         set { withMutation(keyPath: \.whatsNewSeen) { defaults.set(newValue, forKey: ProfileScope.key(Key.whatsNewSeen)) } }
+    }
+
+    /// The rating prompt's bookkeeping (`ReviewPrompt`); app-wide, never shown, so not observed.
+    public var reviewFirstUse: Double {
+        get { defaults.double(forKey: Key.reviewFirstUse) }
+        set { defaults.set(newValue, forKey: Key.reviewFirstUse) }
+    }
+    public var reviewWins: Int {
+        get { defaults.integer(forKey: Key.reviewWins) }
+        set { defaults.set(newValue, forKey: Key.reviewWins) }
+    }
+    public var reviewFills: Int {
+        get { defaults.integer(forKey: Key.reviewFills) }
+        set { defaults.set(newValue, forKey: Key.reviewFills) }
+    }
+    public var reviewAskedVersion: String {
+        get { defaults.string(forKey: Key.reviewAskedVersion) ?? "" }
+        set { defaults.set(newValue, forKey: Key.reviewAskedVersion) }
     }
 
     /// The Vault tab's pinned Codes row.
@@ -322,7 +350,8 @@ public final class AppSettings: @unchecked Sendable {
         set { withMutation(keyPath: \.factorsAlwaysAsk) { defaults.set(newValue, forKey: Key.factorsAlwaysAsk) } }
     }
 
-    /// Mac only: the key file picked at unlock is remembered (off: "Don't remember", asked for every time).
+    /// Mac, iPhone and iPad (Android `factors_remember`): the key file picked at unlock is remembered (off: asked for
+    /// every time).
     public var rememberKeyFile: Bool {
         get { access(keyPath: \.rememberKeyFile); return bool(Key.rememberKeyFile, true) }
         set { withMutation(keyPath: \.rememberKeyFile) { defaults.set(newValue, forKey: Key.rememberKeyFile) } }
@@ -387,6 +416,43 @@ public final class AppSettings: @unchecked Sendable {
     public var autoSync: Bool {
         get { access(keyPath: \.autoSync); return bool(ProfileScope.key(Key.autoSync), true) }
         set { withMutation(keyPath: \.autoSync) { defaults.set(newValue, forKey: ProfileScope.key(Key.autoSync)) } }
+    }
+
+    /// The name other devices show for this iPhone or iPad (sync keyring and Wi-Fi `name` message); "" when not set.
+    /// iOS does not let the app read the phone's own name, so the person types it.
+    public var deviceName: String {
+        get { access(keyPath: \.deviceName); return defaults.string(forKey: ProfileScope.key(Key.deviceName)) ?? "" }
+        set { withMutation(keyPath: \.deviceName) { defaults.set(newValue, forKey: ProfileScope.key(Key.deviceName)) } }
+    }
+
+    /// Nicknames this device gives the other synced devices (`[device id: nickname]`). Kept on this device only:
+    /// never synced, never in the cloud folder, never sent over Wi-Fi. A nickname wins over the name the device sends.
+    public var deviceNicknames: [String: String] {
+        get {
+            access(keyPath: \.deviceNicknames)
+            return (defaults.dictionary(forKey: ProfileScope.key(Key.deviceNicknames)) as? [String: String]) ?? [:]
+        }
+        set {
+            withMutation(keyPath: \.deviceNicknames) {
+                if newValue.isEmpty { defaults.removeObject(forKey: ProfileScope.key(Key.deviceNicknames)) }
+                else { defaults.set(newValue, forKey: ProfileScope.key(Key.deviceNicknames)) }
+            }
+        }
+    }
+
+    /// Sets (or, when blank, clears) the nickname of device `id`; false (nothing stored) when `raw` breaks the name rules.
+    @discardableResult
+    public func setDeviceNickname(_ raw: String, for id: String) -> Bool {
+        guard let map = DeviceNicknames.applying(raw, for: id, to: deviceNicknames) else { return false }
+        deviceNicknames = map
+        return true
+    }
+
+    /// Drops the nicknames of removed devices.
+    public func dropDeviceNicknames(_ ids: [String]) {
+        let map = deviceNicknames
+        guard ids.contains(where: { map[$0] != nil }) else { return }
+        deviceNicknames = map.filter { !ids.contains($0.key) }
     }
 
     /// "Erase this device if it is removed from sync" (default on): a signed removal notice from another member of the

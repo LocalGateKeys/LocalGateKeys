@@ -3,20 +3,18 @@ trash purge lease, scheduled backup spawn failure, Fill & sign in rollback, webs
 from __future__ import annotations
 
 import json
-import shutil
 import threading
-import uuid
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from localvault.i18n import t
 from localvault.api.result import ApiError
 from localvault.app.icons import IconProvider
 from localvault.app.qr_import import QrImportService
 from localvault.app.schedule import FAILED, ScheduleRunner
+from localvault.i18n import t
 from localvault.settings import AppSettings
 from localvault.transfer import export_transfer, import_transfer, preview_transfer
 from localvault.vault import create_vault
@@ -151,13 +149,10 @@ def test_qr_lock_hook_during_scan_still_cancels():
 
 # ------------------------------------------------------------ transfer ids in trash
 @pytest.fixture
-def case_dir() -> Path:
-    root = Path(__file__).parents[1] / ".m3-focused" / f"audit-lows-{uuid.uuid4().hex}"
-    root.mkdir(parents=True)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def case_dir(tmp_path: Path) -> Path:
+    root = tmp_path / "audit-lows-case"
+    root.mkdir()
+    return root
 
 
 def _vault(case_dir: Path, name: str):
@@ -464,19 +459,15 @@ def test_icon_provider_own_website_icons_gate():
 @pytest.mark.parametrize("website_icons", [False, True])
 def test_website_icons_never_load_in_strict_offline_mode(website_icons):
     """Strict offline mode blocks favicon downloads too; the app wires the provider to that setting."""
-    import inspect
-
     from localvault.app.home import HomeService
-    from localvault.web import main as web_main
+    from localvault.web.main import build_icon_provider
 
-    source = inspect.getsource(web_main)
-    assert "offline=lambda: False" not in source
-    assert 'offline=lambda: getattr(controller.settings, "strict_offline_mode", True) is not False' in source
     fetched = []
     settings = AppSettings(website_icons=website_icons)
     assert settings.strict_offline_mode is True and AppSettings().website_icons is False
-    provider = IconProvider(offline=lambda: settings.strict_offline_mode, on_ready=lambda: None,
-                            fetch=fetched.append, website_icons=lambda: settings.website_icons)
+    # Built through the factory the window uses (t-py-a-22), with only the download replaced.
+    provider = build_icon_provider(SimpleNamespace(settings=settings, on_lock=[]), SimpleNamespace(emit=lambda *a: None),
+                                   factory=lambda **kwargs: IconProvider(fetch=fetched.append, **kwargs))
     home = HomeService(SimpleNamespace(settings=settings), icons=provider)
     summary = SimpleNamespace(kind="web", id="a1", title="Alpha", label="Alpha", username="ann",
                               scope={"origin": "https://alpha.test"}, favorite=False, tags=[], collection_ids=[])

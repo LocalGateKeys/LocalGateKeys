@@ -7,8 +7,8 @@ import app.localgatekeys.core.records.PyStrip
 
 /**
  * Travel mode (feature pack contract 2026-11-15 §2): per device, never synced. Hidden items are hidden, not removed:
- * they stay in the vault, keep syncing both ways and are in encrypted backups. Logins never belong to collections, so
- * they are hidden by tag only.
+ * they stay in the vault, keep syncing both ways and are in encrypted backups. Items of every kind (logins included) are
+ * hidden by collection or by tag.
  */
 object TravelMode {
     const val MAX_COLLECTIONS = 20
@@ -65,10 +65,8 @@ object TravelMode {
 
     fun fold(s: String): String = Casefold.fold(PyStrip.strip(s))
 
-    /** One item as the rule reads it. [collections] are ignored for logins (`web`, `desktop`). */
+    /** One item as the rule reads it (any kind). */
     data class Item(val id: String, val kind: String, val tags: List<String>, val collections: List<String>)
-
-    fun isLogin(kind: String): Boolean = kind == "web" || kind == "desktop"
 
     /** `hidden(record)` for each item: the ids hidden by [setting]. */
     fun hiddenIds(items: List<Item>, setting: Setting): Set<String> {
@@ -77,7 +75,7 @@ object TravelMode {
         val tags = setting.tags.map(::fold).toSet()
         val out = LinkedHashSet<String>()
         for (it in items) {
-            val byCollection = !isLogin(it.kind) && it.collections.any { c -> c.lowercase() in cols }
+            val byCollection = it.collections.any { c -> c.lowercase() in cols }
             val byTag = it.tags.any { t -> fold(t) in tags }
             if (byCollection || byTag) out.add(it.id)
         }
@@ -92,7 +90,7 @@ object TravelMode {
             val r = ((wrapper as? JsonValue.Obj)?.fields?.get("record") as? JsonValue.Obj)?.fields ?: continue
             val kind = (r["kind"] as? JsonValue.Str)?.v ?: continue
             val tags = (r["tags"] as? JsonValue.Arr)?.items?.mapNotNull { (it as? JsonValue.Str)?.v } ?: emptyList()
-            out.add(Item(id, kind, tags, if (isLogin(kind)) emptyList() else CollectionCatalog.memberships(id, snapshot)))
+            out.add(Item(id, kind, tags, CollectionCatalog.memberships(id, snapshot)))
         }
         return out
     }

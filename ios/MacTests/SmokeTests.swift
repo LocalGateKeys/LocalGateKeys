@@ -21,7 +21,10 @@ final class SmokeTests: XCTestCase {
     }
 
     func testPaletteResolvesOnMac() {
-        for token in Palette.Token.allCases { _ = Palette.nsColor(token) }
+        for token in Palette.Token.allCases {
+            let c = Palette.nsColor(token)
+            XCTAssertNotNil(c.usingColorSpace(.sRGB), "\(token.rawValue) resolves to a drawable colour")
+        }
     }
 
     func testAppTargetSourcesCompileIntoTests() {

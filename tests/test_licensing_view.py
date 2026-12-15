@@ -1,10 +1,10 @@
 import datetime as dt
 
 from localvault import licensing
-from localvault.licensing import License, LicenseStatus
 from localvault.app.licence_view import PURCHASE_URL, licence_view
-from localvault.shell.nav import TOOLS_ENTRIES
 from localvault.app.presentation import licence_warning_text
+from localvault.licensing import License, LicenseStatus
+from localvault.shell.nav import TOOLS_ENTRIES
 
 LIC = License("LGK-1", "pro", "Ada Lovelace", "ada@example.com",
               dt.date(2026, 1, 1), dt.date(2027, 1, 1))
@@ -147,7 +147,7 @@ def test_no_feature_specific_pro_texts_remain():
 
 def test_install_result_text_reflects_status():
     from localvault.app.licence_view import install_result_text
-    assert install_result_text(_st("pro", LIC), LIC) == f"Licence installed for {LIC.name}."
+    assert install_result_text(_st("pro", LIC), LIC) == f"License installed for {LIC.name}."
     text = install_result_text(_st("expired_for_this_build", LIC, "Covers until 2027-01-01."), LIC)
     assert "not active" in text and "Covers until 2027-01-01." in text
     assert install_result_text(_st("revoked", LIC, "This licence has been revoked."), LIC).endswith(

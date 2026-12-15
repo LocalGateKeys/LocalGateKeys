@@ -102,12 +102,16 @@ final class FeaturePackTests: XCTestCase {
         let col = "0b6c0a8e-3c1d-4c7e-9a43-6b2b9a1f0001"
         let subjects = [
             TravelMode.Subject(id: "login", kind: "web", tags: [" bank "], collections: []),
-            TravelMode.Subject(id: "oldLogin", kind: "web", tags: [], collections: [col]),
+            // Every kind is hidden by collection, logins and documents included.
+            TravelMode.Subject(id: "collectedLogin", kind: "web", tags: [], collections: [col]),
+            TravelMode.Subject(id: "collectedApp", kind: "desktop", tags: [], collections: [col]),
+            TravelMode.Subject(id: "document", kind: "document", tags: [], collections: [col]),
             TravelMode.Subject(id: "card", kind: "card", tags: [], collections: [col.uppercased()]),
             TravelMode.Subject(id: "note", kind: "note", tags: ["Other"], collections: []),
+            TravelMode.Subject(id: "otherLogin", kind: "web", tags: [], collections: ["0b6c0a8e-3c1d-4c7e-9a43-6b2b9a1f0002"]),
         ]
         let on = TravelMode(on: true, collections: [col], tags: ["BANK"], since: 1)
-        XCTAssertEqual(on.hiddenIDs(subjects), ["login", "card"])
+        XCTAssertEqual(on.hiddenIDs(subjects), ["login", "collectedLogin", "collectedApp", "document", "card"])
         XCTAssertEqual(TravelMode(on: false, collections: [col], tags: ["BANK"]).hiddenIDs(subjects), [])
         XCTAssertFalse(on.changeNeedsPro(to: .off))
         XCTAssertTrue(TravelMode.off.changeNeedsPro(to: on))

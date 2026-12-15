@@ -17,7 +17,8 @@ public enum CXFExport {
     public struct Diagnostic: Sendable, Equatable {
         /// `passkeyUnreadable`: a passkey whose stored credential id does not decode; it is skipped, never written
         /// with an empty id (the importer would drop it).
-        public enum Kind: Sendable, Equatable { case fieldsLeftOut, kindSkipped, passkeyNotesLeftOut, passkeyUnreadable }
+        /// `totpLocked`: the login's 2FA secret is sealed and the 2FA codes are locked, so it was left out (2FA lock).
+        public enum Kind: Sendable, Equatable { case fieldsLeftOut, kindSkipped, passkeyNotesLeftOut, passkeyUnreadable, totpLocked }
         public let kind: Kind
         public let title: String
         public init(kind: Kind, title: String) { self.kind = kind; self.title = title }
@@ -187,7 +188,8 @@ public enum CXFExport {
 
     /// The login as a candidate, and whether it held data CXF has no place for (custom fields, recovery codes,
     /// a desktop program's path or window).
-    private static func login(_ r: [String: JSONValue], includeTOTP: Bool) -> (candidate: ImportCandidate, dropped: Bool) {
+    private static func login(_ r: [String: JSONValue], includeTOTP: Bool,
+                              totpKeys: TOTPLockKeys?) -> (candidate: ImportCandidate, dropped: Bool, totpLocked: Bool) {
         let web = r["kind"] == .string("web")
         let scope = obj(r["scope"])
         let origin = str(scope["origin"])
@@ -195,7 +197,12 @@ public enum CXFExport {
         let label = str(r["label"])
         var otpauth: String?
         let t = obj(r["totp"])
-        if includeTOTP, let secret = try? TOTP.normalizeSecret(str(t["secret"])), !secret.isEmpty {
+        // A sealed secret (2FA lock) is opened only with the unlocked 2FA key; locked, it is left out and reported.
+        var plain = str(t["secret"]), totpLocked = false
+        if includeTOTP, TOTPLock.isSealed(t) {
+            do { plain = try TOTPLock.secretOf(t, keys: totpKeys) ?? "" } catch { plain = ""; totpLocked = true }
+        }
+        if includeTOTP, let secret = try? TOTP.normalizeSecret(plain), !secret.isEmpty {
             var digits = 6, period = 30
             if case .int(let n)? = t["digits"], n != 0 { digits = Int(n) }
             if case .int(let n)? = t["period"], n != 0 { period = Int(n) }
@@ -212,7 +219,7 @@ public enum CXFExport {
                                  notes: str(r["notes"]), otpauth: otpauth)
         let candidate = ImportCandidate(title: title, kind: .login(fields), urls: urls,
                                         created: stamp(r["created_at"]), modified: stamp(r["updated_at"]))
-        return (candidate, dropped)
+        return (candidate, dropped, totpLocked)
     }
 
     /// The passkey without its private key (added by `finish` once released), and whether its credential id
@@ -233,7 +240,9 @@ public enum CXFExport {
 
     /// Collects the selected items (`ids`, in order, repeats dropped); throws `Failure.chooseItems` for none.
     /// Reads no private key.
-    public static func plan(snapshot: StoreSnapshot, ids: [String], includeTOTP: Bool = true) throws -> Plan {
+    /// `totpKeys`: the unlocked 2FA key (2FA lock); nil while locked, so sealed secrets are left out (`totpLocked`).
+    public static func plan(snapshot: StoreSnapshot, ids: [String], includeTOTP: Bool = true,
+                            totpKeys: TOTPLockKeys? = nil) throws -> Plan {
         var seen = Set<String>()
         let wanted = ids.filter { seen.insert($0).inserted }
         guard !wanted.isEmpty else { throw Failure.chooseItems }
@@ -249,9 +258,10 @@ public enum CXFExport {
             let (ns, r) = found
             let kind = str(r["kind"])
             if ns == Namespace.entry.rawValue, kind == "web" || kind == "desktop" {
-                let made = login(r, includeTOTP: includeTOTP)
+                let made = login(r, includeTOTP: includeTOTP, totpKeys: totpKeys)
                 entries.append(Plan.Entry(id: id, candidate: made.candidate))
                 if made.dropped { diagnostics.append(Diagnostic(kind: .fieldsLeftOut, title: made.candidate.title)) }
+                if made.totpLocked { diagnostics.append(Diagnostic(kind: .totpLocked, title: made.candidate.title)) }
             } else if ns == Namespace.item.rawValue, kind == "passkey" {
                 let (candidate, readable) = passkey(r)
                 guard readable else {
@@ -327,8 +337,8 @@ public enum CXFExport {
     /// anything it throws (the person declined) propagates with nothing made.
     public static func export(snapshot: StoreSnapshot, ids: [String], release: ([String]) throws -> [String: String],
                               now: Date, random: any RandomSource = SystemRandomSource(),
-                              includeTOTP: Bool = true) throws -> Result {
-        let selected = try plan(snapshot: snapshot, ids: ids, includeTOTP: includeTOTP)
+                              includeTOTP: Bool = true, totpKeys: TOTPLockKeys? = nil) throws -> Result {
+        let selected = try plan(snapshot: snapshot, ids: ids, includeTOTP: includeTOTP, totpKeys: totpKeys)
         var released = try (selected.passkeyIDs.isEmpty ? [:] : release(selected.passkeyIDs))
         defer { released.removeAll() }   // written, refused or failed: the keys are not kept
         return try finish(selected, released: released, now: now, random: random)

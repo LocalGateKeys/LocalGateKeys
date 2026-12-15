@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import io
 import json
+import os
 import re
-import shutil
 import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .config import atomic_write_json, data_dir, read_json
 from .i18n import t
@@ -341,7 +342,7 @@ class ProfileManager:
         if remove_photo or source is None:
             photo_value = None
         elif source is not _PHOTO_UNSET:
-            photo_value = _normalize_profile_photo(source)
+            photo_value = _normalize_profile_photo(cast("bytes | bytearray | memoryview | str | Path", source))
 
         raw = self._read_index()
         rows = [row for row in raw["profiles"] if isinstance(row, dict)]
@@ -397,6 +398,7 @@ class ProfileManager:
         # Archive rather than irreversible deletion. The archive is still local and
         # contains only already-encrypted vault data plus profile settings.
         source = self.profile_dir(profile_id)
+        destination: Path | None = None
         if source.exists():
             # The camera-unlock sidecar opens the vault with nothing more than
             # this Windows account (DPAPI).  Removing it alone would leave any
@@ -409,12 +411,24 @@ class ProfileManager:
             archive_root = self.root / "DeletedProfiles"
             archive_root.mkdir(parents=True, exist_ok=True)
             destination = archive_root / f"{int(time.time())}-{profile_id}"
-            shutil.move(str(source), str(destination))
+            # One rename on the same volume, never a copy-and-delete fallback: when a file in the profile is
+            # held open the rename fails and the profile is left whole and listed (scan 2026-11-19).
+            try:
+                os.replace(source, destination)
+            except OSError as exc:
+                raise ProfileError(t("profiles.theProfileCouldNotBe")) from exc
         raw["profiles"] = [item for item in rows if str(item.get("id")) != profile_id]
         if raw.get("active_profile_id") == profile_id:
             replacement = str(raw["profiles"][0]["id"])
             raw["active_profile_id"] = replacement
-        self._write_index(raw)
+        try:
+            self._write_index(raw)
+        except BaseException:
+            if destination is not None:
+                # The index still lists it: put the folder back (if that fails too, the archive copy is kept).
+                with contextlib.suppress(OSError):
+                    os.replace(destination, source)
+            raise
 
     def forget_erased_profile(self, profile_id: str) -> None:
         """Drop the row of a profile whose folder ``device_erase`` removed (it may be the only one).

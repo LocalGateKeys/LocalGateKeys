@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_cat_http">Inte HTTPS</string>
+    <string name="security_expl_http">De här inloggningarna använder en okrypterad adress. Kontrollera den och byt till https:// om webbplatsen stöder det.</string>
+    <string name="security_cat_passkey">Inloggningsnyckel tillgänglig</string>
+    <string name="security_expl_passkey">De här webbplatserna stöder inloggningsnycklar, ett säkrare sätt att logga in. Spara en för varje.</string>
+</resources>

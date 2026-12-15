@@ -45,11 +45,14 @@ class SafFolderOpener(context: Context, private val keepAlso: () -> Set<String> 
 
     override fun keepOnly(uri: String?) = keepOnlyAll(setOfNotNull(uri))
 
-    /** Releases every persisted folder permission but [uris]' and the emergency access folders' ([keepAlso]). */
+    /**
+     * Releases every persisted folder permission but [uris]' and the emergency access folders' ([keepAlso]). Read-only
+     * grants are never folders this opener kept ([persist] takes read and write) and stay, such as the remembered
+     * unlock key file's.
+     */
     override fun keepOnlyAll(uris: Set<String>) {
-        val keep = uris.map { Uri.parse(it) }.toSet()
         val also = try {
-            keepAlso().map { Uri.parse(it) }.toSet()
+            keepAlso()
         } catch (e: Exception) {
             emptySet()
         }
@@ -59,7 +62,7 @@ class SafFolderOpener(context: Context, private val keepAlso: () -> Set<String> 
             return
         }
         for (p in held) {
-            if (p.uri in keep || p.uri in also) continue
+            if (!releases(p.uri.toString(), p.isReadPermission, p.isWritePermission, uris, also)) continue
             try {
                 resolver.releasePersistableUriPermission(p.uri, FLAGS)
             } catch (e: SecurityException) {
@@ -87,5 +90,9 @@ class SafFolderOpener(context: Context, private val keepAlso: () -> Set<String> 
     companion object {
         const val FLAGS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         const val UNAVAILABLE = "the chosen folder is no longer available"
+
+        /** [keepOnlyAll]'s rule for one held grant: only a read and write one that is neither kept nor in [also]. */
+        internal fun releases(uri: String, read: Boolean, write: Boolean, keep: Set<String>, also: Set<String>): Boolean =
+            read && write && uri !in keep && uri !in also
     }
 }

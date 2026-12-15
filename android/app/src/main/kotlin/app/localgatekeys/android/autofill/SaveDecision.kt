@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import app.localgatekeys.android.editor.EditorModel
 import app.localgatekeys.android.editor.WebsiteInput
 import app.localgatekeys.android.pro.ItemLimit
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.primitives.Casefold
 import app.localgatekeys.core.primitives.RandomSource
@@ -38,15 +39,34 @@ sealed interface SaveDecision {
 
         private fun sameUser(a: String, b: String): Boolean = Casefold.fold(PyStrip.strip(a)) == Casefold.fold(PyStrip.strip(b))
 
-        private fun live(s: StoreSnapshot): List<Pair<String, Map<String, JsonValue>>> = s.itemRecords.entries.mapNotNull { (id, w) ->
+        private fun live(s: StoreSnapshot, appLogins: Boolean = false): List<Pair<String, Map<String, JsonValue>>> = s.itemRecords.entries.mapNotNull { (id, w) ->
             if (s.meta[id]?.deleted == true) return@mapNotNull null
             val f = (w as? JsonValue.Obj)?.fields ?: return@mapNotNull null
-            if (f["ns"] != JsonValue.Str(Namespace.ENTRY.wire)) return@mapNotNull null
             val r = (f["record"] as? JsonValue.Obj)?.fields ?: return@mapNotNull null
-            if (r["kind"] != JsonValue.Str("web")) null else id to r
+            when {
+                f["ns"] == JsonValue.Str(Namespace.ENTRY.wire) && r["kind"] == JsonValue.Str("web") -> id to r
+                appLogins && f["ns"] == JsonValue.Str(Namespace.ITEM.wire) && r["kind"] == JsonValue.Str("app_login") -> id to r
+                else -> null
+            }
         }
 
-        /** Existing login for [target] and [username] (web: URL match; app: the local pairings), then the limit. */
+        private fun payload(r: Map<String, JsonValue>): Map<String, JsonValue> = (r["payload"] as? JsonValue.Obj)?.fields ?: emptyMap()
+
+        private fun isAppLogin(r: Map<String, JsonValue>): Boolean = r["kind"] == JsonValue.Str("app_login")
+
+        /** (username, password) a fill writes: top level for a web login, the payload for an app login. */
+        fun credentials(r: Map<String, JsonValue>): Pair<String, String> =
+            if (isAppLogin(r)) text(payload(r)["username"]) to text(payload(r)["password"]) else text(r["username"]) to text(r["password"])
+
+        /** The row title of a fillable record. */
+        fun titleOf(r: Map<String, JsonValue>): String = text(if (isAppLogin(r)) r["title"] else r["label"]).ifEmpty { credentials(r).first }
+
+        /**
+         * Existing login for [target] and [username] (web: URL match; app: the local pairings), then the limit. Logins
+         * in [hidden] (travel mode, contract section 2.3) count as absent: the sheet neither reveals nor updates them.
+         * So do logins [waiting] for Pro (contract 2026-12-01 L4): never a match, never overwritten; the save is a new
+         * login under the normal limit.
+         */
         fun decide(
             s: StoreSnapshot,
             target: FillTarget,
@@ -55,13 +75,17 @@ sealed interface SaveDecision {
             isPro: Boolean,
             matcher: FillMatcher,
             index: FillIndex,
+            hidden: Set<String> = emptySet(),
+            waiting: (String) -> Boolean = WaitingItems::isWaiting,
         ): SaveDecision {
-            val existing = live(s).filter { (id, r) -> matcher.recordMatches(r, id, target, index) && sameUser(text(r["username"]), username) }
+            val existing = live(s, appLogins = target is FillTarget.App).filter { (id, r) ->
+                id !in hidden && !waiting(id) && matcher.recordMatches(r, id, target, index) && sameUser(credentials(r).first, username)
+            }
                 .sortedByDescending { (_, r) -> (r["updated_at"] as? JsonValue.Int)?.v ?: 0L }
                 .firstOrNull()
             if (existing != null) {
                 val (id, r) = existing
-                return if (text(r["password"]) == password) Unchanged(id) else Update(id)
+                return if (credentials(r).second == password) Unchanged(id) else Update(id)
             }
             return if (ItemLimit.allows(ItemLimit.Action.CREATE, s, isPro)) New else NeedsPro
         }
@@ -85,8 +109,29 @@ sealed interface SaveDecision {
             return Normalise.normalForm(Namespace.ENTRY, JsonValue.Obj(r))
         }
 
-        /** [record] with [password] and the old one in its history. */
+        /**
+         * A new app login (`app_login`) for an app with no website: titled [appName], offered to [packageName] only.
+         */
+        fun newAppRecord(packageName: String, appName: String, username: String, password: String, now: Long, random: RandomSource): JsonValue {
+            val r = LinkedHashMap(EditorModel.newRecord(app.localgatekeys.android.editor.EditorKind.APP_LOGIN, now, random))
+            r["title"] = JsonValue.Str(appName.ifBlank { packageName })
+            r["payload"] = JsonValue.Obj(
+                linkedMapOf(
+                    "app" to JsonValue.Str(appName), "username" to JsonValue.Str(username), "password" to JsonValue.Str(password),
+                    "android_package" to JsonValue.Str(packageName),
+                ),
+            )
+            return Normalise.normalForm(Namespace.ITEM, JsonValue.Obj(r))
+        }
+
+        /** [record] with [password] and the old one in its history (an app login: the payload password is replaced). */
         fun updatedRecord(record: Map<String, JsonValue>, password: String, now: Long): JsonValue {
+            if (isAppLogin(record)) {
+                val r = LinkedHashMap(record)
+                r["payload"] = JsonValue.Obj(LinkedHashMap(payload(record)).apply { put("password", JsonValue.Str(password)) })
+                r["updated_at"] = JsonValue.Int(now)
+                return Normalise.normalForm(Namespace.ITEM, JsonValue.Obj(r))
+            }
             val old = text(record["password"])
             val r = LinkedHashMap(record)
             r["password"] = JsonValue.Str(password)
@@ -98,10 +143,14 @@ sealed interface SaveDecision {
         fun change(s: StoreSnapshot, record: JsonValue): StoreChange {
             val id = ((record as JsonValue.Obj).fields["id"] as JsonValue.Str).v
             val records = LinkedHashMap(s.records)
-            records[id] = Wrapper.make(Namespace.ENTRY, record)
+            val ns = if (isAppLogin(record.fields)) Namespace.ITEM else Namespace.ENTRY
+            records[id] = Wrapper.make(ns, record)
             return StoreChange(s.revision, records, s.meta, s.sync)
         }
 
         fun recordOf(s: StoreSnapshot, id: String): Map<String, JsonValue>? = live(s).firstOrNull { it.first == id }?.second
+
+        /** A web login or an app login: what the fill sheet and the save sheet's update may use. */
+        fun fillRecordOf(s: StoreSnapshot, id: String): Map<String, JsonValue>? = live(s, appLogins = true).firstOrNull { it.first == id }?.second
     }
 }

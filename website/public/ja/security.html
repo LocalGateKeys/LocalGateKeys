@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/security">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/security">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/security">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/security">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/security">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/security">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone 用のパスワード管理アプリ。">
+  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone・Android 用のパスワード管理アプリ。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys のセキュリティ">
   <meta name="twitter:description" content="Argon2id と AES-256-GCM による保護、アカウントもサーバーもない理由、設計上守れないもの。">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../brand/icon-256.png">
-  <link rel="stylesheet" href="../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
 </head>
 <body class="page">
   <a class="skip" href="#main">コンテンツへスキップ</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>言語</span></summary>
-        <ul class="lang-menu-list"><li><a href="../security" hreflang="en" lang="en">English</a></li><li><a href="../es/security" hreflang="es" lang="es">Español</a></li><li><a href="../it/security" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/security" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/security" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/security" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../de/security" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/security" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/security" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/security" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/security" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../security" hreflang="en" lang="en">English</a></li><li><a href="../es/security" hreflang="es" lang="es">Español</a></li><li><a href="../it/security" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/security" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/security" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/security" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../de/security" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/security" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/security" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/security" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/security" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/security" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/security" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -157,7 +160,7 @@
       <li><strong>確認済みサイト。</strong>そっくりなアドレスの検出はお使いのデバイス上で行われます。保存したサイトがアプリの外に出ることはなく、サーバーには何も送信されません。</li>
     </ul>
     <p>Windowsアプリでは、セキュリティセンター › ネットワークアクティビティに、これらの接続が時刻、ホスト、結果とともに一覧表示されます。保存したWebサイトの名前はアプリの実行中にだけ表示され、ディスクに書き込まれることはありません。自宅のネットワーク上のデバイスは「ローカルネットワーク」と表示されます。</p>
-    <p>厳格オフラインモードは既定でオンです。バックグラウンドでのインターネット通信、Webサイトのアイコン、漏えいチェックをブロックし、アップデートの確認では事前にお尋ねします。アップデートを確認したときに当社のサーバーが目にする情報は、<a href="../legal/privacy">プライバシーポリシー</a>に正確に記載しています。</p>
+    <p>厳格オフラインモードは既定でオンです。Webサイトのアイコンと漏えいチェックをブロックし、アップデートの確認では事前にお尋ねします。上記の一度だけのProライセンスの取得はブロックされません。アップデートを確認したときに当社のサーバーが目にする情報は、<a href="../legal/privacy">プライバシーポリシー</a>に正確に記載しています。</p>
 
     <h2>既知の制限事項</h2>
     <ul>
@@ -184,8 +187,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone向けのパスワードマネージャーです。</p>
-        <p class="quiet">本サイトはCookieを使わないCloudflare Web Analyticsでページの閲覧数を計測しています。広告トラッカーは使用せず、Cookieも設定しません。</p>
+        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone、Android向けのパスワードマネージャーです。</p>
       </div>
       <nav aria-label="製品">
         <h2>製品</h2>
@@ -224,7 +226,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas。お問い合わせ: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windowsは Microsoft グループ企業の商標です。Chromeは Google LLC の商標です。Apple、iPhone、Apple Watch、Face ID、Touch ID、Safariは、米国およびその他の国で登録されたApple Inc.の商標です。</p>
-      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../security" hreflang="en" lang="en">English</a></li><li><a href="../es/security" hreflang="es" lang="es">Español</a></li><li><a href="../it/security" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/security" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/security" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/security" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../de/security" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/security" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/security" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/security" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/security" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../security" hreflang="en" lang="en">English</a></li><li><a href="../es/security" hreflang="es" lang="es">Español</a></li><li><a href="../it/security" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/security" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/security" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/security" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../de/security" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/security" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/security" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/security" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/security" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/security" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/security" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

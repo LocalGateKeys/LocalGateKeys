@@ -44,7 +44,7 @@ final class MacEditorSession {
     var tagsText = ""
     /// Under the Tags field when the tags can't be saved.
     private(set) var tagsError: String?
-    /// The collections a typed item is in (the picker): `EditorModel.memberships`, saved in the same commit as the
+    /// The collections the item is in (the picker): `EditorModel.memberships`, saved in the same commit as the
     /// record (sub-plan 07), so an item is never saved without the collections that were picked with it.
     var chosenCollections: Set<String> {
         get { model?.memberships ?? [] }
@@ -73,11 +73,11 @@ final class MacEditorSession {
     var isDirty: Bool {
         guard let model else { return false }
         return Self.nonEmpty(model.values) != Self.nonEmpty(baseline) || tagsText != tagsBaseline
-            || chosenCollections != collectionsBaseline
+            || chosenCollections != collectionsBaseline || model.customFieldsChanged
     }
 
-    /// Typed items get the collections picker (Windows: logins and documents have no `collection_ids`).
-    var showsCollections: Bool { collections != nil && (model?.offersCollections ?? false) }
+    /// Every item the editor opens gets the collections picker, logins too.
+    var showsCollections: Bool { collections != nil && model != nil }
 
     /// The item is in a collection shared with this vault as view only: the form opens read-only and Save is refused.
     var isReadOnly: Bool { model?.isReadOnly ?? false }
@@ -194,6 +194,8 @@ struct MacEditorView: View {
     @State private var generatorFor: String?
     /// The 2FA field's Scan QR code sheet.
     @State private var scanning: TwoFactorScanModel?
+    /// Custom field rows shown in clear while editing (by row id); hidden rows start masked.
+    @State private var revealedFields: Set<UUID> = []
     @Environment(\.macTheme) private var theme
 
     var body: some View {
@@ -210,6 +212,7 @@ struct MacEditorView: View {
                 }
                 Group {
                     sections
+                    customFieldsGroup
                     organise
                 }
                 .disabled(model.isReadOnly)
@@ -221,6 +224,14 @@ struct MacEditorView: View {
         .softBottomEdge()
         .foregroundStyle(theme.text)
         .font(.system(size: 14))
+        // 2FA lock: a new 2FA secret is sealed at save, which needs the codes unlocked; unlocked, it saves again.
+        .sheet(isPresented: Binding(get: { model.needsTOTPUnlock }, set: { if !$0 { model.clearTOTPUnlock() } })) {
+            TwoFactorUnlockSheet(store: model.lockStore) { unlocked in
+                model.clearTOTPUnlock()
+                if unlocked { save() }
+            }
+            .frame(width: 380)
+        }
     }
 
     // MARK: header
@@ -261,10 +272,79 @@ struct MacEditorView: View {
             group(String(localized: "Details"), fields.filter { ["label", "origin"].contains($0.key) })
             group(String(localized: "Sign-in"), fields.filter { ["username", "password", "totp"].contains($0.key) })
             group(String(localized: "Notes"), fields.filter { $0.key == "notes" }, labelled: false)
+        } else if model.kind == .appLogin {
+            let signIn = ["username", "password", "totp"]
+            group(String(localized: "Details"), fields.filter { !signIn.contains($0.key) && $0.key != "notes" })
+            group(String(localized: "Sign-in"), fields.filter { signIn.contains($0.key) })
+            group(String(localized: "Notes"), fields.filter { $0.key == "notes" }, labelled: false)
         } else {
             let notes = fields.filter { $0.key == "notes" || ($0.key == "body" && model.kind == .note) }
             group(String(localized: "Details"), fields.filter { f in !notes.contains { $0.key == f.key } })
             if !notes.isEmpty { group(model.kind == .note ? String(localized: "Note") : String(localized: "Notes"), notes, labelled: false) }
+        }
+    }
+
+    /// Custom fields (contract 2026-11-18 F4/F5b) on every kind, logins included: the one place a Mac edits a web
+    /// login's `custom_fields` (the detail pane's Custom fields section only shows, reveals and copies them).
+    private var customFieldsGroup: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Custom fields").font(.system(size: 12)).foregroundStyle(theme.textFaint)
+                .padding(.top, 14).padding(.bottom, 6)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(model.customFields) { field in customFieldRow(field) }
+                if let sectionError = model.customFieldsError {
+                    Text(sectionError).font(.system(size: 12)).foregroundStyle(theme.danger)
+                }
+                HStack(spacing: 12) {
+                    Text(EditorModel.customFieldsHelp).font(.system(size: 12)).foregroundStyle(theme.textFaint)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Add field") { model.addCustomField() }
+                        .buttonStyle(.plain).foregroundStyle(theme.link)
+                        .disabled(!model.canAddCustomField)
+                }
+            }
+            .padding(12)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: MacTheme.radiusGroup, style: .continuous))
+        }
+    }
+
+    private func customFieldRow(_ field: EditorCustomField) -> some View {
+        let id = field.id
+        let name = Binding(get: { model.customField(id)?.name ?? "" }, set: { v in model.updateCustomField(id) { $0.name = v } })
+        let value = Binding(get: { model.customField(id)?.value ?? "" }, set: { v in model.updateCustomField(id) { $0.value = v } })
+        let hidden = Binding(get: { model.customField(id)?.hidden ?? true }, set: { v in model.updateCustomField(id) { $0.hidden = v } })
+        let masked = field.hidden && !revealedFields.contains(id)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField(String(localized: "Name"), text: name).glassField().frame(width: 150)
+                    .accessibilityLabel(String(localized: "Name"))
+                Group {
+                    if masked {
+                        SecureField(String(localized: "Value"), text: value)
+                    } else {
+                        TextField(String(localized: "Value"), text: value)
+                            .font(.system(size: 14, design: field.hidden ? .monospaced : .default))
+                    }
+                }
+                .glassField()
+                .accessibilityLabel(String(localized: "Value"))
+                if field.hidden {
+                    Button(masked ? String(localized: "Show") : String(localized: "Hide")) {
+                        if masked { revealedFields.insert(id) } else { revealedFields.remove(id) }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(theme.link)
+                }
+                Toggle(String(localized: "Hidden"), isOn: hidden).toggleStyle(.checkbox)
+                Button { model.removeCustomField(id); revealedFields.remove(id) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.plain).foregroundStyle(theme.textMuted)
+                    .help(String(localized: "Remove this field"))
+                    .accessibilityLabel(String(localized: "Remove this field"))
+            }
+            if let rowError = model.customFieldErrors[id] {
+                Text(rowError).font(.system(size: 12)).foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -363,6 +443,17 @@ struct MacEditorView: View {
                     textField(f)
                 }
             }
+            if f.key == "totp" && model.hasSealedTOTP && model.value("totp").isEmpty {
+                // 2FA lock: the sealed secret is never shown; it is kept unless replaced or removed.
+                HStack(spacing: 8) {
+                    Label { Text(verbatim: TwoFactorLock.sealedEditorLabel) } icon: { Image(systemName: "lock.fill") }
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.textMuted)
+                    Button { model.removeSealedTOTP() } label: { Text(verbatim: TwoFactorLockText.removeSealed) }
+                        .buttonStyle(.plain).foregroundStyle(theme.danger).font(.system(size: 12))
+                }
+                Text(verbatim: TwoFactorLockText.sealedEditorHint).font(.system(size: 12)).foregroundStyle(theme.textFaint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let line = errorLine(f) {
                 Text(line).font(.system(size: 12)).foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
             } else if let hint = hintLine(f) {
@@ -398,7 +489,8 @@ struct MacEditorView: View {
                 .help("Generate a password")
                 .accessibilityLabel("Generate a password")
                 .popover(isPresented: Binding(get: { generatorFor == f.key }, set: { if !$0 { generatorFor = nil } }), arrowEdge: .bottom) {
-                    GeneratorPopover(onUse: { value in model.set(f.key, value) }, onClose: { generatorFor = nil })
+                    GeneratorPopover(onUse: { value in model.set(f.key, value) }, onClose: { generatorFor = nil },
+                                     historyOrigin: model.value("origin"), historyLabel: model.value(model.titleKey))
                 }
             }
             if f.key == "totp" {
@@ -432,7 +524,7 @@ struct MacEditorView: View {
     }
 
     private func hintLine(_ f: EditorKind.Field) -> String? {
-        if f.key == "totp" && model.totpNeedsPro && model.value("totp").isEmpty { return String(localized: "Two-factor codes need LocalGateKeys Pro.") }
+        if f.key == "totp" && model.totpNeedsPro && model.value("totp").isEmpty { return String(localized: "2FA codes need LocalGateKeys Pro.") }
         return f.hint
     }
 

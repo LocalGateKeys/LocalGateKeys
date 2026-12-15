@@ -230,6 +230,7 @@ test("content: a submit on a page the user never interacted with is not captured
   assert.equal(state.captures || 0, 0);
   p.window.navigator.userActivation.hasBeenActive = true;
   p.document.getElementById("pw").value = "real";
+  p.trusted(p.document.getElementById("pw"), "input");
   p.trusted(p.document.getElementById("login"), "submit", {}, p.impls.SubmitEventImpl);
   await p.tick(4);
   assert.equal(state.captures, 1);
@@ -243,11 +244,19 @@ test("login-safety: card hints run on at most 256 characters per attribute", asy
   p.load();
   await p.tick();
   const S = p.S();
-  const started = Date.now();
-  const token = S.cardToken(p.document.getElementById("x"), true);
-  assert.ok(Date.now() - started < 500, "no quadratic backtracking on page-sized attributes");
-  assert.equal(token, "cc-exp", "the hint at the start still counts");
+  assert.equal(S.cardToken(p.document.getElementById("x"), true), "cc-exp", "the hint at the start still counts");
   assert.equal(S.cardToken(p.document.getElementById("n"), true), "cc-number");
+  // The cap itself (not a timing): a hint that starts after 256 characters is never read.
+  const late = "q".repeat(256) + " cc-exp";
+  const q = createPage({ html: `<form><input id="n" name="cardnumber"><input id="y" name="${late}" placeholder="${late}" aria-label="${late}"></form>` });
+  q.load();
+  await q.tick();
+  assert.notEqual(q.S().cardToken(q.document.getElementById("y"), true), "cc-exp");
+  const early = "q".repeat(240) + " cc-exp";
+  const r = createPage({ html: `<form><input id="n" name="cardnumber"><input id="y" name="${early}"></form>` });
+  r.load();
+  await r.tick();
+  assert.equal(r.S().cardToken(r.document.getElementById("y"), true), "cc-exp", "within the cap the hint counts");
 });
 
 // ---- passkeys (L-17) ----------------------------------------------------------
@@ -332,10 +341,11 @@ function firefoxWorker() {
 
 test("background (Firefox): the per-document key from content.js is part of the context", async () => {
   const h = firefoxWorker();
+  await h.send({ type: "capture_browser", username: "alice", password: "pw", document_key: KEY_A });
   await h.send({ type: "pending_browser", document_key: KEY_A });
   await h.send({ type: "pending_browser", document_key: KEY_B });
   await h.send({ type: "pending_browser", document_key: "not-a-key" });
-  assert.deepEqual(h.calls.map(c => JSON.parse(c.context)[1]), [`frame:0:${KEY_A}`, `frame:0:${KEY_B}`, "frame:0"]);
+  assert.deepEqual(h.calls.map(c => JSON.parse(c.context)[1]), [`frame:0:${KEY_A}`, `frame:0:${KEY_A}`, `frame:0:${KEY_B}`, "frame:0"]);
 });
 
 test("background: passkey requests forward user_activation only when it is exactly true", async () => {
@@ -380,6 +390,6 @@ test("Safari: classify answers new/exists/full/unavailable only; exists prompts,
 
 test("content: an exists prompt is a neutral save-or-update, never 'update saved password'", async () => {
   const { p } = await pageWithPrompt(() => ({ ok: true, pending: true, pending_token: "tok-1", username: "alice", status: "exists", age_ms: 0 }));
-  assert.match(p.panelText(), /Save \/ update in LocalGateKeys\?/);
+  assert.match(p.panelText(), /Update saved login\?/);
   assert.doesNotMatch(p.panelText(), /Update saved password/);
 });

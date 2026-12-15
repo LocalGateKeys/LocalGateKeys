@@ -1,6 +1,7 @@
 """Named collection and cross-item metadata operations."""
 from __future__ import annotations
 
+import builtins
 import copy
 import time
 import uuid
@@ -11,6 +12,7 @@ from .item_schema import MAX_COLLECTIONS, ItemSchemaError, validate_collections
 from .vault import VaultError, VaultLockedError
 
 STARTER_COLLECTIONS = ("Personal", "Work", "Travel", "Emergency")
+_LOGIN_KINDS = frozenset({"web", "desktop"})
 
 
 def display_name(name: str) -> str:
@@ -96,7 +98,7 @@ class CollectionService:
             # collection unusable on older or minimal session objects.
             pass
 
-    def ensure_starters(self) -> list[str]:
+    def ensure_starters(self) -> builtins.list[str]:
         existing = {row["name"].casefold(): row["id"] for row in self.list()}
         result = []
         for name in STARTER_COLLECTIONS:
@@ -147,12 +149,21 @@ class CollectionService:
         # items. Clean retained typed trash as well so validation cannot keep
         # a reference to a deleted collection.
         item_rows = list(payload.get("items", []))
+        item_rows.extend(payload.get("entries", []))
         item_rows.extend(
             record.get("entry") for record in payload.get("trash", [])
             if isinstance(record, dict) and isinstance(record.get("entry"), dict)
         )
         for item in item_rows:
             if not isinstance(item, dict):
+                continue
+            if item.get("kind") in _LOGIN_KINDS:
+                # A login holds ``collection_ids`` only while it is in a collection.
+                ids = [value for value in item.get("collection_ids") or [] if value != collection_id]
+                if ids:
+                    item["collection_ids"] = ids
+                else:
+                    item.pop("collection_ids", None)
                 continue
             item["collection_ids"] = [value for value in item.get("collection_ids", []) if value != collection_id]
         payload["updated_at"] = int(time.time())
@@ -201,8 +212,8 @@ class CollectionService:
 
     archive_collection = archive
 
-    def members(self, collection_id: str) -> list[Any]:
-        """Return metadata-only typed-item summaries for a collection."""
+    def members(self, collection_id: str) -> builtins.list[Any]:
+        """Return metadata-only summaries of every item in a collection: logins first, then typed items."""
         self._payload()
         if not any(row.get("id") == collection_id for row in self.list()):
             return []
@@ -210,16 +221,36 @@ class CollectionService:
 
         if str(collection_id).strip().lower() in hidden_collection_ids(self.session):
             return []
-        return self.session.items.metadata_summaries(collection_id=collection_id)
+        return [summary for summary in self.session.items.all_metadata_summaries()
+                if collection_id in summary.collection_ids]
 
-    def set_membership(self, item_id: str, collection_ids: list[str], *,
+    def set_membership(self, item_id: str, collection_ids: builtins.list[str], *,
                        expected_revision: int | None = None) -> bool:
-        """Edit membership through the schema-validating item service."""
+        """Edit membership of any item: a typed item (documents included) or a login."""
         payload = self._payload()
-        current = next((row for row in payload.get("items", [])
-                        if isinstance(row, dict) and str(row.get("id")) == str(item_id)), None)
-        before = set(current.get("collection_ids") or []) if isinstance(current, dict) else set()
+        from .row_index import find_by_id
+
+        current = find_by_id(self.session, payload.get("items", []), str(item_id))
+        entry = None
+        if current is None:
+            entry = find_by_id(self.session, payload.get("entries", []), str(item_id))
+        record = current if current is not None else entry
+        before = set(record.get("collection_ids") or []) if isinstance(record, dict) else set()
         self._refuse_travel_hidden(before ^ set(collection_ids or []))
-        return self.session.items.update_item(
+        added = set(collection_ids or []) - before
+        if added:
+            from . import waiting_items
+
+            if waiting_items.is_waiting(self.session, item_id) and any(
+                    _shared_here(self.session, payload, row)
+                    for row in payload.get("collections", []) if row.get("id") in added):
+                # An item waiting for Pro may move between personal collections, never into a shared one (L4).
+                from .vault_errors import ItemLocked
+
+                raise ItemLocked(str(item_id))
+        if entry is not None:
+            return self.session.items.set_entry_collections(
+                str(entry["id"]), list(collection_ids or []), expected_revision=expected_revision)
+        return self.session.items.update_typed_item(
             item_id, collection_ids=collection_ids, expected_revision=expected_revision,
         )

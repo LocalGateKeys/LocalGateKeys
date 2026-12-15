@@ -1,7 +1,6 @@
 package app.localgatekeys.android.ui.sync
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +13,14 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -62,63 +59,56 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** "I lost a device": the checklist's strings, in the order the desktop shows them. */
-private val LOST_CHECKLIST = intArrayOf(
-    R.string.sync_lost_checklist_passwords,
-    R.string.sync_lost_checklist_encrypted,
-    R.string.sync_lost_checklist_erase_folder,
-    R.string.sync_lost_checklist_erase_wifi,
-    R.string.sync_lost_checklist_cloud_sign_out,
-    R.string.sync_lost_checklist_find_device,
-)
-
 /**
- * "Remove a device" ([lost] false: any number of the other members, [initial] preselected) or "I lost a device"
- * ([lost] true: one member, the checklist first). Both ask for a NEW sync password twice (the desktop rule, checked with
- * [BackupPasswordCheck]) and name who keeps the new key. [onRemove] runs the removal and answers whether it worked; the
- * sheet then closes through [onClose]. A refusal stays in [error] (the coordinator's `actionError`). The passwords live
- * in this composable only and are gone with it. [busy]: a sync action is running.
+ * "Remove…" on one device (spec 2026-11-26, the desktop's still-have dialog): first "Do you still have [deviceId]?".
+ * Yes: plain removal, no new password (the device keeps what it has; a cloud-folder group gets the hint to choose lost
+ * or stolen instead). No: in a cloud-folder group a NEW sync password twice (the desktop rule, checked with
+ * [BackupPasswordCheck]) and who keeps the new key; in a Wi-Fi-only group the same plain removal. After the lost path
+ * the checklist follows. [onRemove] gets (lost, keep ids, password) and answers whether it worked. A refusal stays in
+ * [error] (the coordinator's `actionError`). The passwords live in this composable only and are gone with it.
+ * [busy]: a sync action is running.
  */
 @Composable
 fun RemoveDeviceSheet(
     membership: SyncCoordinator.Membership,
-    lost: Boolean,
-    initial: String?,
+    deviceId: String,
     busy: Boolean,
     error: String?,
     onCancel: () -> Unit,
-    onRemove: suspend (List<String>, List<String>, String) -> Boolean,
+    onRemove: suspend (Boolean, List<String>, String) -> Boolean,
     onClose: () -> Unit,
 ) {
     val txt = rememberTxt()
     val c = LgkTheme.colors
     val words = remember(txt) { SyncWording(txt) }
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf(setOfNotNull(initial)) }
+    var step by remember { mutableStateOf(RemovalText.FIRST_STEP) }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
-    val name: (String) -> String = { RemovalText.displayName(it, membership, words) }
-    val chosen = membership.members.filter { it in selected } // list order, stable
-    val title = when {
-        lost -> txt.s(R.string.sync_lost_title)
-        chosen.size > 1 -> txt.s(R.string.sync_remove_devices_title)
-        else -> txt.s(R.string.sync_remove_title)
-    }
-    val canRemove = chosen.isNotEmpty() && password.isNotEmpty() && confirm.isNotEmpty() && !busy && !working
+    val folder = membership.hasFolder
+    // Nicknames win (design 2026-11-27 B).
+    val name: (String) -> String = { words.deviceLabel(it, membership.allNames()) }
+    val shown = name(deviceId)
+    val unconfirmed = membership.unconfirmed.toSet()
+    val needsPassword = RemovalText.needsPassword(step, folder)
+    val submits = step == RemoveStep.PLAIN || step == RemoveStep.LOST
+    val canRemove = submits && !busy && !working && (!needsPassword || (password.isNotEmpty() && confirm.isNotEmpty()))
     val remove: () -> Unit = {
         if (canRemove) {
             scope.launch {
                 working = true
                 try {
                     // The strength estimate can take a moment: never on Main.
-                    val bad = withContext(Dispatchers.Default) { BackupPasswordCheck.problem(password, confirm, txt) }
+                    val bad = if (!needsPassword) null else withContext(Dispatchers.Default) { BackupPasswordCheck.problem(password, confirm, txt) }
                     problem = bad
-                    if (bad == null && onRemove(chosen, RemovalText.keeperIds(membership.members, chosen.toSet(), membership.unconfirmed.toSet()), password)) {
+                    val keep = RemovalText.keeperIds(membership.members, setOf(deviceId), unconfirmed)
+                    if (bad == null && onRemove(step == RemoveStep.LOST, keep, if (needsPassword) password else "")) {
                         password = ""
                         confirm = ""
-                        onClose()
+                        val next = RemovalText.afterRemove(step)
+                        if (next == null) onClose() else step = next
                     }
                 } finally {
                     working = false
@@ -126,77 +116,86 @@ fun RemoveDeviceSheet(
             }
         }
     }
-    BackHandler(onBack = { if (!working) onCancel() })
+    val checklist = step == RemoveStep.CHECKLIST
+    BackHandler(onBack = { if (!working) (if (checklist) onClose else onCancel)() })
     Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }.testTag("remove-device")) {
         GlassBackdropHost(Modifier.fillMaxSize()) { AuroraBackground() }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onCancel, enabled = !working) { Text(txt.s(R.string.common_cancel), color = c.accentText) }
+                if (checklist) {
+                    Box(Modifier.width(88.dp))
+                } else {
+                    TextButton(onCancel, enabled = !working) { Text(txt.s(R.string.common_cancel), color = c.accentText) }
+                }
                 Text(
-                    title, color = c.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() },
+                    RemovalText.title(step, shown, folder, txt), color = c.text, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                Button(
-                    remove,
-                    enabled = canRemove,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
-                    modifier = Modifier.padding(end = 4.dp).testTag("remove-device-confirm"),
-                ) { Text(if (working) txt.s(R.string.sync_removing) else txt.s(R.string.sync_remove_button), fontWeight = FontWeight.SemiBold) }
+                when {
+                    checklist -> TextButton(onClose, modifier = Modifier.testTag("remove-device-done")) {
+                        Text(txt.s(R.string.common_done), color = c.accentText, fontWeight = FontWeight.SemiBold)
+                    }
+                    submits -> Button(
+                        remove,
+                        enabled = canRemove,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                        modifier = Modifier.padding(end = 4.dp).testTag("remove-device-confirm"),
+                    ) {
+                        Text(
+                            if (working) txt.s(R.string.sync_removing) else RemovalText.submitLabel(step, folder, txt),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    else -> Box(Modifier.width(88.dp))
+                }
             }
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (lost) Body(txt.s(R.string.sync_lost_intro_folder))
-                Column(Modifier.fillMaxWidth().lgkGroupSurface().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    for (id in membership.members) {
-                        val on = id in selected
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = if (lost) Role.RadioButton else Role.Checkbox) {
-                                selected = if (lost) setOf(id) else if (on) selected - id else selected + id
-                            }.testTag("remove-device-$id"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (lost) RadioButton(on, onClick = null) else Checkbox(on, onCheckedChange = null)
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(name(id), color = c.text, style = MaterialTheme.typography.bodyLarge)
-                                if (id in membership.unconfirmed) {
-                                    Text(txt.s(R.string.sync_unconfirmed_detail), color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
-                                }
+                when (step) {
+                    RemoveStep.STILL -> {
+                        if (deviceId in unconfirmed) Body(txt.s(R.string.sync_unconfirmed_detail))
+                        Button(
+                            { step = RemovalText.afterAnswer(stillHave = true) }, enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remove-device-still-have"),
+                        ) { Text(txt.s(R.string.sync_still_have_yes)) }
+                        Button(
+                            { step = RemovalText.afterAnswer(stillHave = false) }, enabled = !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remove-device-lost"),
+                        ) { Text(txt.s(R.string.sync_still_have_no_lost)) }
+                    }
+                    RemoveStep.PLAIN, RemoveStep.LOST -> {
+                        RemovalText.text(step, shown, folder, txt)?.let { Body(it) }
+                        RemovalText.hint(step, shown, folder, txt)?.let {
+                            Text(it, color = c.secondaryText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
+                        }
+                        if (needsPassword) {
+                            Body(txt.s(R.string.sync_enter_new_sync_password))
+                            Column(Modifier.fillMaxWidth().lgkGroupSurface().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SecretField(password, { password = it; problem = null }, txt.s(R.string.folder_sync_password), "remove-device-password", ImeAction.Next)
+                                SecretField(confirm, { confirm = it; problem = null }, txt.s(R.string.backup_confirm), "remove-device-confirm-field", ImeAction.Done)
                             }
+                            // Wi-Fi-only peers that stay take the new key over Wi-Fi (desktop `rotation_plan`).
+                            val wifi = membership.lanPeers.filter { !it.revoked && it.deviceId != deviceId && it.deviceId !in membership.members }
+                                .map { name(it.deviceId) }
+                            Body(RemovalText.keepText(membership.members, setOf(deviceId), unconfirmed, txt.s(R.string.sync_this_device), txt, name, wifi))
                         }
                     }
-                }
-                if (lost) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (id in LOST_CHECKLIST) {
+                    RemoveStep.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("remove-device-checklist")) {
+                        for (id in RemovalText.checklist(folder)) {
                             Row {
                                 Text("•", color = c.secondaryText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
-                                Text(txt.s(id), color = c.secondaryText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text(txt.s(id), color = c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             }
                         }
                     }
-                } else if (chosen.isNotEmpty()) {
-                    Body(
-                        if (chosen.size == 1) txt.s(R.string.sync_remove_device_text, name(chosen[0]))
-                        else txt.s(R.string.sync_remove_list_text, chosen.joinToString(", ") { name(it) }),
-                    )
                 }
-                Body(txt.s(R.string.sync_remove_needs_password), strong = true)
-                Body(txt.s(R.string.sync_enter_new_sync_password))
-                Column(Modifier.fillMaxWidth().lgkGroupSurface().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SecretField(password, { password = it; problem = null }, txt.s(R.string.folder_sync_password), "remove-device-password", ImeAction.Next)
-                    SecretField(confirm, { confirm = it; problem = null }, txt.s(R.string.backup_confirm), "remove-device-confirm-field", ImeAction.Done)
-                }
-                if (chosen.isNotEmpty()) {
-                    Body(
-                        RemovalText.keepText(
-                            membership.members, chosen.toSet(), membership.unconfirmed.toSet(), txt.s(R.string.sync_this_device), txt, name,
-                        ),
-                    )
-                }
-                (problem ?: error)?.let {
-                    Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("remove-device-error"))
+                if (!checklist) {
+                    (problem ?: error)?.let {
+                        Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("remove-device-error"))
+                    }
                 }
             }
         }

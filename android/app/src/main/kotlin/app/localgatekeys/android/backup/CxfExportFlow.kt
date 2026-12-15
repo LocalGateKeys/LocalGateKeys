@@ -38,6 +38,11 @@ class CxfExportFlow(
     private val t: Txt,
     /** Travel mode's hidden ids on this phone (contract section 2.3): left out of the file, with a count. */
     private val hidden: () -> Set<String> = { emptySet() },
+    /**
+     * The vault's selection mode: only these ids are listed, all ticked at first (null: every item, none ticked). The
+     * owner check, travel mode and the view-only rule apply exactly as for the Settings export.
+     */
+    private val only: Set<String>? = null,
 ) {
     enum class Kind { LOGIN, NOTE, PASSKEY }
 
@@ -73,13 +78,14 @@ class CxfExportFlow(
     suspend fun load() {
         val (choices, counts) = withContext(io) {
             val snap = store().load()
-            val all = choices(snap).size
+            val scoped: (List<Choice>) -> List<Choice> = { list -> only?.let { ids -> list.filter { it.id in ids } } ?: list }
+            val all = scoped(choices(snap)).size
             val hiddenIds = hidden()
-            val noTravel = choices(snap, emptySet()).size
-            val kept = choices(snap, hiddenIds)
+            val noTravel = scoped(choices(snap, emptySet())).size
+            val kept = scoped(choices(snap, hiddenIds))
             kept to Pair(all - noTravel, noTravel - kept.size)
         }
-        _state.update { it.copy(choices = choices, leftOut = counts.first, travelLeftOut = counts.second, selected = it.selected.filter { id -> choices.any { c -> c.id == id } }.toSet(), loaded = true) }
+        _state.update { it.copy(choices = choices, leftOut = counts.first, travelLeftOut = counts.second, selected = (if (!it.loaded && only != null) choices.map { c -> c.id } else it.selected.filter { id -> choices.any { c -> c.id == id } }).toSet(), loaded = true) }
     }
 
     fun toggle(id: String) = _state.update {
@@ -123,9 +129,19 @@ class CxfExportFlow(
             }
             val result = withContext(io) {
                 val snapshot = store().load()
-                val plan = CxfExport.plan(snapshot, ids)
+                // Travel mode and view-only on phones again, on the vault as it is now: either may have changed (by a
+                // setting or a sync) while the list was open, and a newly hidden item never goes into the file.
+                val allowed = choices(snapshot, hidden()).mapTo(HashSet()) { it.id }
+                val kept = ids.filter { it in allowed }
+                if (kept.isEmpty()) return@withContext null
+                // A 2FA-locked secret is opened only while 2FA codes are unlocked; otherwise it is left out and named.
+                val plan = CxfExport.plan(snapshot, kept, unseal = { app.localgatekeys.android.vault.TotpState.secretOf(it) })
                 val released = if (plan.passkeys.isEmpty()) emptyMap() else CxfExport.privateKeys(snapshot, plan.passkeys.keys)
                 CxfExport.finish(plan, released, clock.now, random)
+            }
+            if (result == null) {
+                _state.update { it.copy(message = t.s(R.string.cxf_export_choose)) }
+                return null
             }
             clear()
             pending = result.bytes
@@ -215,6 +231,7 @@ class CxfExportFlow(
                 CxfDiagnostic.Kind.FIELDS_LEFT_OUT -> R.string.cxf_export_fields_left_out
                 CxfDiagnostic.Kind.KIND_SKIPPED -> R.string.cxf_export_kind_skipped
                 CxfDiagnostic.Kind.PASSKEY_NOTES_LEFT_OUT -> R.string.cxf_export_passkey_notes_left_out
+                CxfDiagnostic.Kind.TOTP_LEFT_OUT -> R.string.cxf_export_totp_left_out
             },
             d.title,
         )

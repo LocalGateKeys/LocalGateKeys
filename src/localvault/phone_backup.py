@@ -54,7 +54,9 @@ VERSIONS = frozenset({VERSION, FILES_VERSION})
 KDF = {"name": "argon2id", "time_cost": 4, "memory_cost_kib": 131072, "parallelism": 4}
 MAX_FILE_BYTES = 256 * 1024 * 1024
 #: Writers include document files until their sealed blobs add up to this; the rest are left out.
-MAX_BACKUP_FILES_BYTES = 160 * 1024 * 1024
+#: Files are base64-encoded in the payload and the ciphertext again in the file, so this stays well
+#: under MAX_FILE_BYTES (the read cap); a writer refuses a container that would exceed it.
+MAX_BACKUP_FILES_BYTES = 128 * 1024 * 1024
 MAX_FILES = 500
 PLATFORMS = frozenset({"android", "ios"})
 WRONG_PASSWORD = "Wrong password, or the file is damaged."
@@ -357,6 +359,14 @@ def write_phone_backup(
     }
     if files:
         payload["files"] = [{"blob": b, "data": base64.b64encode(files[b]).decode("ascii")} for b in sorted(files)]
+    plain = canonical_json(payload)
+    # The finished file is the envelope around b64(plain || 16-byte tag); refuse it before any KDF work
+    # when it would be larger than readers accept.
+    if len(canonical_json({"ciphertext": "", "header": header})) + 4 * ((len(plain) + 16 + 2) // 3) > MAX_FILE_BYTES:
+        raise PhoneBackupError("too-large")
     key = _derive(password, salt, kdf_used)
-    ct = AESGCM(key).encrypt(nonce, canonical_json(payload), canonical_json(header))
-    return canonical_json({"ciphertext": base64.b64encode(ct).decode("ascii"), "header": header})
+    ct = AESGCM(key).encrypt(nonce, plain, canonical_json(header))
+    out = canonical_json({"ciphertext": base64.b64encode(ct).decode("ascii"), "header": header})
+    if len(out) > MAX_FILE_BYTES:
+        raise PhoneBackupError("too-large")
+    return out

@@ -355,7 +355,7 @@ def test_removal_notice_trashes_the_shared_items_and_nothing_else(tmp_path):
         sg.apply_share_removal(p.owner, p.gid, notice, ring)
     assert a in items(p.owner)
     moved = sg.apply_share_removal(p.member, p.gid, notice, ring)
-    assert moved == 1
+    assert moved.moved == 1 and not moved.kept
     assert a in trash_ids(p.member)
     assert set(items(p.member)) == {personal, work}
     assert sg.list_share_groups(p.member) == []
@@ -435,21 +435,32 @@ def _removal(p):
     return notice, sg.share_keyring(p.owner, p.gid)
 
 
-def test_removal_keeps_a_shared_document_that_a_personal_item_links(tmp_path):
+def test_removal_keeps_the_members_own_documents_and_logins_without_the_collection(tmp_path):
+    # Documents and logins never arrive through a share, so the ones in the shared collection are this
+    # device's own: they stay live and only lose the collection (contract 2026-11-18, C3).
     p = Pair(tmp_path)
     m = p.member
+    from localvault.collections import CollectionService
+
+    mine = CollectionService(m).create("Mine")
     aid = AttachmentStore(m).add_bytes("scan.txt", b"scan", mime_type="text/plain")
     doc = ItemService(m)._append(new_item("document", "Scan", {"attachment_id": aid, "description": ""},
-                                          collection_ids=[p.cid]))
+                                          collection_ids=[p.cid, mine]))
     linking_shared = ItemService(m).create_purchase("Shared receipt", document_ids=[doc], collection_ids=[p.cid])
     personal = ItemService(m).create_purchase("My receipt", document_ids=[doc])
     other_doc = ItemService(m)._append(new_item("document", "Other", {"attachment_id": aid, "description": ""},
                                                 collection_ids=[p.cid]))
+    login = m.upsert_web(origin="https://bank.example", username="me", password="bank-password-1")
+    CollectionService(m).set_membership(login, [p.cid])
     notice, ring = _removal(p)
     moved = sg.apply_share_removal(m, p.gid, notice, ring)
-    assert moved == 2
-    assert {linking_shared, other_doc} <= trash_ids(m)
-    assert {doc, personal} <= set(items(m))
+    assert moved.moved == 1 and not moved.kept
+    assert trash_ids(m) == {linking_shared}
+    live = items(m)
+    assert {doc, other_doc, personal} <= set(live)
+    assert live[doc]["collection_ids"] == [mine] and live[other_doc]["collection_ids"] == []
+    entry = next(e for e in m._payload["entries"] if e["id"] == login)
+    assert "collection_ids" not in entry
     assert sg.list_share_groups(m) == []
 
 
@@ -466,7 +477,7 @@ def test_removal_with_a_full_trash_changes_nothing_and_says_so(tmp_path, monkeyp
             sg.apply_share_removal(p.member, p.gid, notice, ring)
     assert err.value.reason == "trash-full"
     assert a in items(p.member) and [g.group_id for g in sg.list_share_groups(p.member)] == [p.gid]
-    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == 1
+    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == sg.ShareRemoval(1, False)
 
 
 def test_removal_reports_other_item_errors_as_they_are_not_as_a_full_trash(tmp_path, monkeypatch):
@@ -486,4 +497,82 @@ def test_removal_reports_other_item_errors_as_they_are_not_as_a_full_trash(tmp_p
                 sg.apply_share_removal(p.member, p.gid, notice, ring)
         assert err.value.reason == "item-error"
         assert a in items(p.member)
-    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == 1
+    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == sg.ShareRemoval(1, False)
+
+
+# --- Rule A (owner decisions 2026-11-19): another own device may still hold the share -----------------------
+
+def _personal_group(session, *, members=(), lan_peers=()):
+    """Give *session* a personal sync group: this device plus *members* (keyring ids) and *lan_peers*."""
+    from localvault.sync.vault_bridge import SyncGroupState, save_sync_state
+
+    me = DeviceIdentity.generate()
+    save_sync_state(session, SyncGroupState("personal-group-1", 1, b"\x01" * 32, me.protected_dict(),
+                                            install_id="install-member", members_epoch=1,
+                                            members=(me.device_id, *members), lan_peers=tuple(lan_peers)))
+
+
+def _shared_note_and_login(p):
+    a = note(p.owner, "A", "shared", [p.cid])
+    p.pull(p.member, p.owner)
+    login = p.member.upsert_web(origin="https://bank.example", username="me", password="bank-password-1")
+    CollectionService(p.member).set_membership(login, [p.cid])
+    return a, login
+
+
+def test_removal_keeps_items_when_another_own_device_exists(tmp_path):
+    p = Pair(tmp_path)
+    a, login = _shared_note_and_login(p)
+    _personal_group(p.member, members=[DeviceIdentity.generate().device_id])
+    notice, ring = _removal(p)
+    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == sg.ShareRemoval(0, True)
+    assert a in items(p.member) and items(p.member)[a]["collection_ids"] == [p.cid]
+    assert a not in trash_ids(p.member)
+    entry = next(e for e in p.member._payload["entries"] if e["id"] == login)
+    assert entry["collection_ids"] == [p.cid]
+    assert sg.list_share_groups(p.member) == []
+    assert p.cid not in p.member._payload.get("share_sync_meta", {})
+    assert p.cid not in p.member._payload.get("collection_links", {})
+
+
+def test_removal_keeps_items_for_an_unrevoked_lan_peer_and_trashes_for_a_revoked_one(tmp_path):
+    for revoked, kept in ((False, True), (True, False)):
+        p = Pair(tmp_path / str(revoked))
+        a, _login = _shared_note_and_login(p)
+        _personal_group(p.member, lan_peers=[{"device_id": DeviceIdentity.generate().device_id,
+                                              "revoked": revoked}])
+        notice, ring = _removal(p)
+        result = sg.apply_share_removal(p.member, p.gid, notice, ring)
+        assert result == (sg.ShareRemoval(0, True) if kept else sg.ShareRemoval(1, False))
+        assert (a in items(p.member)) is kept and (a in trash_ids(p.member)) is not kept
+        assert sg.list_share_groups(p.member) == []
+
+
+def test_removal_with_a_personal_group_of_this_device_alone_trashes(tmp_path):
+    p = Pair(tmp_path)
+    a, _login = _shared_note_and_login(p)
+    _personal_group(p.member)
+    notice, ring = _removal(p)
+    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == sg.ShareRemoval(1, False)
+    assert a in trash_ids(p.member)
+
+
+def test_removal_with_an_unreadable_personal_group_keeps_the_items(tmp_path):
+    p = Pair(tmp_path)
+    a, _login = _shared_note_and_login(p)
+    p.member._payload["sync_group"] = {"group_id": "personal-group-1", "epoch": "not a number"}
+    notice, ring = _removal(p)
+    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == sg.ShareRemoval(0, True)
+    assert a in items(p.member)
+
+
+def test_removal_with_a_full_trash_and_another_own_device_keeps_without_refusing(tmp_path, monkeypatch):
+    from localvault import item_service as item_service_module
+
+    p = Pair(tmp_path)
+    a, _login = _shared_note_and_login(p)
+    _personal_group(p.member, members=[DeviceIdentity.generate().device_id])
+    notice, ring = _removal(p)
+    monkeypatch.setattr(item_service_module, "MAX_ITEMS", 0)
+    assert sg.apply_share_removal(p.member, p.gid, notice, ring) == sg.ShareRemoval(0, True)
+    assert a in items(p.member) and sg.list_share_groups(p.member) == []

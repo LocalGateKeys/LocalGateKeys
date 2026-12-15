@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App password key file and YubiKey (KeePass unlocking Task 9). -->
+<resources>
+    <string name="factors_required_keyfile">Det här valvet kräver också sin nyckelfil.</string>
+    <string name="factors_required_yubikey">Det här valvet kräver också sin YubiKey.</string>
+    <string name="factors_required_both">Det här valvet kräver också sin nyckelfil och YubiKey.</string>
+    <string name="factors_keyfile_mismatch">Det här är inte nyckelfilen som används för det här valvet.</string>
+    <string name="factors_yubikey_mismatch">Det här är inte den YubiKey som används för det här valvet.</string>
+    <string name="factors_keyfile_invalid">Den här filen kan inte användas som nyckelfil.</string>
+    <string name="factors_yubikey_bad_answer">YubiKey svarade inte rätt. Kontrollera att plats %1$d är inställd på HMAC-SHA1 challenge-response.</string>
+    <string name="factors_yubikey_removed">Tryck på din YubiKey igen.</string>
+    <string name="factors_yubikey_timeout">Ingen beröring upptäcktes. Tryck på din YubiKey när den blinkar.</string>
+    <string name="factors_yubikey_slot_not_configured">Plats %1$d på den här YubiKey är inte inställd för challenge-response. I Yubico Authenticator väljer du Slots och ställer sedan in plats %1$d på Challenge-response (HMAC-SHA1).</string>
+    <string name="factors_keyfile_unreadable">Kunde inte läsa nyckelfilen %1$s. Välj den igen.</string>
+    <string name="factors_keyfile_too_large">Den filen är för stor för att vara en nyckelfil.</string>
+    <string name="factors_removed_by_phrase">Nyckelfil / YubiKey borttagen; lägg till dem igen.</string>
+    <string name="factors_prompt_no_keyfile">Ingen nyckelfil vald</string>
+    <string name="factors_prompt_keyfile">Nyckelfil: %1$s</string>
+    <string name="factors_prompt_choose">Välj nyckelfil…</string>
+    <string name="factors_touch_title">Tryck på din YubiKey</string>
+    <string name="factors_section">Nyckelfil och YubiKey</string>
+    <string name="factors_keyfile">Nyckelfil</string>
+    <string name="factors_yubikey">YubiKey</string>
+    <string name="factors_keyfile_set">Nyckelfil inställd</string>
+    <string name="factors_keyfile_none">Ingen nyckelfil</string>
+    <string name="factors_yubikey_set">YubiKey inställd (plats %1$d)</string>
+    <string name="factors_yubikey_none">Ingen YubiKey</string>
+    <string name="factors_add_keyfile">Lägg till nyckelfil…</string>
+    <string name="factors_create_keyfile">Skapa nyckelfil…</string>
+    <string name="factors_add_yubikey">Lägg till YubiKey</string>
+    <string name="factors_slot">Plats</string>
+    <string name="factors_remove_keyfile">Ta bort nyckelfilen</string>
+    <string name="factors_remove_yubikey">Ta bort YubiKey</string>
+    <string name="factors_remove_confirm">Efter detta behöver valvet inte längre den här faktorn för att låsas upp.</string>
+    <string name="factors_keyfile_added">Nyckelfilen %1$s har lagts till.</string>
+    <string name="factors_keyfile_created">Nyckelfilen %1$s har skapats och lagts till. Spara en kopia på ett säkert ställe.</string>
+    <string name="factors_yubikey_added">YubiKey har lagts till (plats %1$d).</string>
+    <string name="factors_keyfile_removed">Nyckelfilen har tagits bort.</string>
+    <string name="factors_yubikey_removed_done">YubiKey har tagits bort.</string>
+    <string name="factors_yubikey_setup">LocalGateKeys programmerar aldrig din YubiKey. Ställ in den i Yubico Authenticator: Slots, Challenge-response, HMAC-SHA1, plats 2 (eller plats 1). En reserv-YubiKey behöver samma hemlighet.</string>
+    <string name="factors_always_ask">Fråga alltid efter nyckelfil / YubiKey</string>
+    <string name="factors_always_ask_needs_factor">Lägg först till en nyckelfil eller YubiKey.</string>
+    <string name="factors_shortcuts_off">Stäng först av ”Fråga alltid efter nyckelfil / YubiKey”.</string>
+    <string name="factors_failed">Nyckelfilen eller YubiKey kunde inte ändras.</string>
+    <string name="factors_yubikey_no_transport">Slå på NFC för att hålla din YubiKey mot telefonen, eller anslut den.</string>
+    <string name="factors_prompt_remember">Kom ihåg den här nyckelfilen på den här telefonen</string>
+    <string name="factors_prompt_yubikey">Håll din YubiKey mot telefonens baksida, eller anslut den och tryck på den (plats %1$d).</string>
+    <string name="factors_sheet_title">Öppna LocalGateKeys för att låsa upp</string>
+    <string name="factors_sheet_text">Huvudlösenordet kräver sin nyckelfil eller YubiKey, som bara appen kan fråga efter.</string>
+    <string name="factors_sheet_open">Öppna LocalGateKeys</string>
+    <string name="factors_needs_app_password">Slå på huvudlösenordet för att lägga till en nyckelfil eller YubiKey</string>
+    <string name="factors_footer">En nyckelfil eller YubiKey behövs då tillsammans med huvudlösenordet. Återställningsfrasen låser fortfarande upp utan dem.</string>
+    <string name="factors_always_ask_note">Stänger av upplåsning med fingeravtryck eller ansikte medan en nyckelfil eller YubiKey är inställd.</string>
+    <string name="factors_remember">Kom ihåg nyckelfilens plats på den här telefonen</string>
+    <string name="factors_password_text">Ange huvudlösenordet. En nyckelfil eller YubiKey som redan är inställd efterfrågas också.</string>
+    <string name="factors_add_confirm">Från och med nu behövs huvudlösenordet och den här faktorn för att låsa upp. Återställningsfrasen låser fortfarande upp utan den.</string>
+</resources>

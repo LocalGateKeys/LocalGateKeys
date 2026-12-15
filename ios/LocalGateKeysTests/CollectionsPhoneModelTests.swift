@@ -56,6 +56,22 @@ final class CollectionsPhoneModelTests: XCTestCase {
         try XCTUnwrap(VaultItem.items(from: store.snapshot).first { $0.id == id })
     }
 
+    // MARK: - Select mode: move to collection
+
+    func testSelectModeMovesItemsIntoOneCollectionInOneCommitAndLeavesViewOnlyItems() throws {
+        let store = MemoryStore(Self.viewOnlyFamily())
+        let home = try XCTUnwrap(model(store).create(name: "Home"))
+        let commits = store.commits
+        let r = VaultListModel.moveToCollection([(Self.noteID, "note"), (Self.cardID, "card")], collection: home,
+                                                store: store, background: FakeBackgroundTasks())
+        XCTAssertEqual(r.moved, 1)
+        XCTAssertEqual(r.refused, 1, "the view-only note is not moved out of Family")
+        XCTAssertFalse(r.failed)
+        XCTAssertEqual(store.commits, commits + 1)
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.cardID, in: store.snapshot), [home])
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.noteID, in: store.snapshot), [Self.family])
+    }
+
     // MARK: - create, rename, delete, filter, membership
 
     func testCreatesRenamesSetsMembershipFiltersAndDeletesKeepingTheItems() throws {
@@ -151,7 +167,6 @@ final class CollectionsPhoneModelTests: XCTestCase {
         // The editor of a free phone moves an existing note into a collection.
         let e = editor(store, item: try item(store, Self.noteID), kind: .note)
         e.loadCollections()
-        XCTAssertTrue(e.offersCollections)
         XCTAssertEqual(e.memberships, [id])
         e.memberships = []
         XCTAssertEqual(e.save(), .saved)
@@ -186,21 +201,30 @@ final class CollectionsPhoneModelTests: XCTestCase {
 
     // MARK: - logins
 
-    func testLoginsHaveNoPicker() throws {
-        XCTAssertFalse(CollectionsModel.offersPicker(kind: "web"))
-        XCTAssertFalse(CollectionsModel.offersPicker(kind: "desktop"))
-        XCTAssertFalse(CollectionsModel.offersPicker(kind: "document"))
-        XCTAssertTrue(CollectionsModel.offersPicker(kind: "note"))
-        XCTAssertTrue(CollectionsModel.offersPicker(kind: "card"))
-
+    func testALoginIsAddedToACollectionAndTheEditorOffersItsCollections() throws {
         let store = MemoryStore(snapshot([Self.loginRecord]))
         let m = model(store)
         let id = try XCTUnwrap(m.create(name: "Family"))
+        XCTAssertTrue(m.setMemberships(itemID: Self.loginID, kind: "web", to: [id]))
+        XCTAssertNil(m.message)
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.loginID, in: store.snapshot), [id])
+        XCTAssertEqual(m.rows.first?.count, 1, "a login counts in its collection")
+
+        // The login's editor offers the picker: it shows the collection and saves a change to it.
         let e = editor(store, item: try item(store, Self.loginID), kind: .web)
-        XCTAssertFalse(e.offersCollections)
-        XCTAssertFalse(m.setMemberships(itemID: Self.loginID, kind: "web", to: [id]))
-        XCTAssertEqual(m.message, EditorModel.notMemberText)
+        e.loadCollections()
+        XCTAssertEqual(e.collections.map(\.id), [id])
+        XCTAssertEqual(e.memberships, [id])
+        XCTAssertEqual(e.membershipSummary, "Family")
+        e.memberships = []
+        XCTAssertEqual(e.save(), .saved)
         XCTAssertTrue(CollectionCatalog.memberships(of: Self.loginID, in: store.snapshot).isEmpty)
+
+        let again = editor(store, item: try item(store, Self.loginID), kind: .web)
+        again.loadCollections()
+        again.memberships = [id]
+        XCTAssertEqual(again.save(), .saved)
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.loginID, in: store.snapshot), [id])
     }
 
     // MARK: - view-only shared items

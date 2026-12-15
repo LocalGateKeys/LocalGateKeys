@@ -23,7 +23,7 @@ final class ItemDetailModelTests: XCTestCase {
 
     func test_clipboard_is_local_only_and_expires_in_60s() {
         let pb = FakePasteboard(); let clock = TestClock(1_790_000_000)
-        let settings = AppSettings(defaults: UserDefaults(suiteName: "clip-\(UUID().uuidString)")!)
+        let settings = AppSettings(defaults: scratchDefaults("clip"))
         SecretClipboard(pasteboard: pb, clock: clock, settings: settings).copy("s3cret")
         XCTAssertEqual(pb.items.first?[UTType.utf8PlainText.identifier] as? String, "s3cret")
         XCTAssertEqual(pb.options[.localOnly] as? Bool, true)
@@ -71,7 +71,9 @@ final class ItemDetailModelTests: XCTestCase {
         XCTAssertFalse(monitor.isCaptured)
         captured = true
         center.post(name: UIScreen.capturedDidChangeNotification, object: nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))   // the observer runs on the main queue
+        // The observer runs on the main queue: spin the run loop until it has, with a generous deadline.
+        let deadline = Date().addingTimeInterval(5)
+        while !monitor.isCaptured, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         XCTAssertTrue(monitor.isCaptured)
         captured = false
         monitor.refresh()
@@ -237,5 +239,14 @@ final class ItemDetailModelTests: XCTestCase {
         let withExpiry = ItemDetailModel(item: apiKeyItem(key: jwt, expires: "2030-01-01"),
                                          clipboard: SecretClipboard(pasteboard: FakePasteboard(), clock: TestClock(0)), clock: TestClock(0))
         XCTAssertFalse(withExpiry.canSetExpiry(from: info), "the item already has an expiry")
+    }
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
     }
 }

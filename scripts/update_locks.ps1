@@ -55,7 +55,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $Root $lock), $text.Replace(" --no-index", ""), [Text.UTF8Encoding]::new($false))
     }
 
-    # The build backend lock for install_windows.ps1 (--no-build-isolation): the
+    # The build backend lock for --no-build-isolation installs: the
     # setuptools and wheel entries of the dev lock, pins and hashes unchanged.
     $devLines = [IO.File]::ReadAllText((Join-Path $Root "requirements-dev.lock.txt")).Replace("`r`n", "`n").Split("`n")
     $build = [Collections.Generic.List[string]]::new()

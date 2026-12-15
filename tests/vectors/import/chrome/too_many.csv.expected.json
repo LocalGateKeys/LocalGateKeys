@@ -1,6 +1,6 @@
 {
   "error": {
-    "message": "At most 5,000 records per import",
+    "message": "At most 20,000 records per import",
     "type": "format"
   },
   "format": "chrome",

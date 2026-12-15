@@ -4,8 +4,6 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from localvault.i18n import t
-from localvault.export import EXPORT_FORMATS, KDBX_MIN_PASSWORD, ExportWarning
 from localvault.app.import_export import (
     EXPORT_MIN_PASSWORD,
     export_request_issue,
@@ -14,6 +12,8 @@ from localvault.app.import_export import (
     import_mapping_defaults,
     import_summary_text,
 )
+from localvault.export import EXPORT_FORMATS, KDBX_MIN_PASSWORD, ExportWarning
+from localvault.i18n import t
 from localvault.import_workflow import SourceInspection
 from localvault.importers.chrome import MAPPING_TARGETS
 
@@ -53,7 +53,9 @@ def test_import_summary_text_counts_decisions_and_diagnostics() -> None:
     plan = SimpleNamespace(summary=lambda: {"total": 4, "skip": 1, "add": 2, "replace": 1, "merge": 0, "skipped_rows": 1},
                            diagnostics=("Row 9 skipped.",))
     text = import_summary_text(plan, 3)
-    assert "3" in text and "added 2" in text.casefold() and "replaced 1" in text.casefold()
+    assert text.startswith("3 records written.")
+    assert "added 2" in text.casefold() and "replaced 1" in text.casefold() and "skipped 1 of 4 rows" in text
+    assert "1 source row could not be read." in text
     assert "Row 9 skipped." in text
 
 
@@ -74,6 +76,8 @@ def test_export_summary_text_mentions_counts_and_permission_warning(tmp_path) ->
     summary = SimpleNamespace(path=tmp_path / "out.csv", format="csv", count=3, skipped=1, warnings=(t(ExportWarning.PERMISSIONS),),
                               permissions_restricted=False, encrypted=False, label=t(EXPORT_FORMATS["csv"]))
     text = export_summary_text(summary)
-    assert "3" in text and "out.csv" in text and t(ExportWarning.PERMISSIONS) in text and "1" in text
+    assert text.startswith(f"3 records written to {summary.path}.")
+    assert "1 record was skipped as not exportable." in text
+    assert t(ExportWarning.PERMISSIONS) in text
 
 

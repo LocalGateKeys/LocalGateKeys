@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localgatekeys.android.R
+import androidx.compose.ui.res.pluralStringResource
 import app.localgatekeys.android.i18n.rememberTxt
 import app.localgatekeys.android.security.BreachStatus
 import app.localgatekeys.android.security.SecurityCategory
@@ -153,6 +154,13 @@ private fun Overview(model: SecurityCheckModel, state: SecurityState, onOpen: (S
                 color = c.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("security-band"),
             )
+            if (state.notChecked > 0) {
+                Text(
+                    pluralStringResource(R.plurals.locked_not_checked, state.notChecked, state.notChecked),
+                    color = c.secondaryText, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("security-not-checked"),
+                )
+            }
         }
         SectionTitle(stringResource(R.string.security_checks_header))
         Column(Modifier.fillMaxWidth().lgkGroupSurface()) {

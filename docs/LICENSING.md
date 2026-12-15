@@ -127,8 +127,11 @@ marker.
 Use an offline machine with Python 3.11+ and the `cryptography` package.
 
 ```powershell
-python scripts/issue_license.py keygen --out .\license-signing-key.pem
+python scripts/issue_license.py keygen --out $env:USERPROFILE\lgk-keys\license-signing-key.pem
 ```
+
+Write it outside the checkout (the script creates the folder), so the key can never be
+committed or copied with the repository.
 
 You are prompted for a password (or pass `--password-env NAME`). The PEM is
 encrypted PKCS#8 with owner-only permissions; the script refuses to overwrite an
@@ -183,7 +186,7 @@ Summary:
    key id, piping straight into `wrangler secret put` so the key never shows):
 
 ```
-openssl pkey -in license-signing-key.pem -outform DER | base64 -w0
+openssl pkey -in ~/lgk-keys/license-signing-key.pem -outform DER | base64 -w0
 npx wrangler secret put LICENSE_PRIVATE_KEY   # the base64 above
 npx wrangler secret put WEBHOOK_SECRET        # from the payment provider
 npx wrangler secret put PADDLE_API_KEY        # Paddle only
@@ -243,7 +246,7 @@ Mac app handles). The app checks the signature and asks before installing.
 For a lost licence, a buyer who closed the page, or a gift:
 
 ```powershell
-python scripts/issue_license.py issue --key .\license-signing-key.pem `
+python scripts/issue_license.py issue --key $env:USERPROFILE\lgk-keys\license-signing-key.pem `
   --name "Buyer Name" --email buyer@example.com --out .\buyer.lgklicense
 ```
 
@@ -266,7 +269,9 @@ record; the weekly routine in
 [cloudflare/license-issuer/README.md](../cloudflare/license-issuer/README.md)
 ("Refunds and revocation") lists them and runs
 `.\scripts\publish_revocations.ps1 -IdsFile <ids> -Key <release key PEM>`,
-which signs (steps 3-4 below) and uploads in one go. By hand:
+which signs (steps 3-4 below) and uploads in one go. An empty list lifts every
+revocation, so the script refuses one unless you pass `-Empty` (instead of
+`-IdsFile`). By hand:
 
 1. Find the `license_id` (`lgk_...`) of the refunded order. The Worker stores
    licences in the `LICENSES` KV namespace; for a manual licence use your
@@ -287,7 +292,7 @@ npx wrangler kv key get --binding LICENSES "license:<token>" --remote
 3. Sign it:
 
 ```powershell
-python scripts/sign_release_manifest.py revocations --key .\release-signing-key.pem `
+python scripts/sign_release_manifest.py revocations --key $env:USERPROFILE\lgk-keys\release-signing-key.pem `
   --ids-file .\revoked.txt --out .\revocations.json
 ```
 

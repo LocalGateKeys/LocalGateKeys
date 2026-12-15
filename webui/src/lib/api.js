@@ -20,11 +20,16 @@ function bridge() {
 // Texts Python marked with ``error_log: true`` (they send the user to the error log). The wording is
 // translated, so the page never guesses from the text: it asks whether Python flagged this very text.
 const errorLogTexts = new Set();
+const MAX_ERROR_LOG_TEXTS = 50;
 
 /** Remember a message Python flagged as pointing at the error log. */
 export function markErrorLog(text) {
   const value = String(text ?? '').trim();
-  if (value) errorLogTexts.add(value);
+  if (!value) return;
+  errorLogTexts.delete(value);
+  errorLogTexts.add(value);
+  // Keep only the most recent flagged texts: a long-lived window must not grow this without bound.
+  while (errorLogTexts.size > MAX_ERROR_LOG_TEXTS) errorLogTexts.delete(errorLogTexts.values().next().value);
 }
 
 /** Was this text (or a text containing one) flagged by Python as pointing at the error log? */

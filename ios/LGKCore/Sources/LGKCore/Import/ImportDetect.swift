@@ -63,6 +63,8 @@ public enum ImportDetect {
             if !(doc["passwordProtected"]?.truthy ?? false) { return nil }
             if doc.has("data") { return .bitwardenEncrypted }
         }
+        if doc["records"]?.isList == true { return .keeper }
+        if EnpassJSON.isDocument(doc) { return .enpass }
         if doc["items"]?.isList == true { return .bitwarden }
         if doc["accounts"]?.isList == true { return .onePassword1PUX }
         return nil
@@ -73,6 +75,8 @@ public enum ImportDetect {
         let keys = Set(header.map(CSVTable.normalizeHeader))
         func has(_ s: Set<String>) -> Bool { s.isSubset(of: keys) }
         if has(["type", "name", "url", "username", "password", "note", "totp", "vault"]) { return .protonPass }
+        if has(NordPassCSV.keys) { return .nordPass }
+        if has(["name", "url", "login", "pwd"]) { return .roboForm }
         if has(["login uri", "login username", "login password"]) { return .bitwarden }
         if has(["url", "username", "password", "extra", "grouping"]) { return .lastPass }
         if has(["title", "password"]), !keys.isDisjoint(with: ["username2", "otpsecret"])
@@ -87,6 +91,7 @@ public enum ImportDetect {
         if has(["account", "login name", "password"]) || has(["group", "title", "username", "password", "url"]) { return .keePassCSV }
         if has(["name", "url", "username", "password"]) { return .chrome }
         if has(["title", "url", "username", "password", "note"]) { return .dashlane }
+        if KeeperImport.looksLikeCSV(text) { return .keeper }
         return .generic
     }
 

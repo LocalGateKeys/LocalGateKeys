@@ -2,8 +2,8 @@ import SwiftUI
 import LGKCore
 import AppSharedMac
 
-/// Security centre › "Last backup restore test" with "Test now", the weekly switch and "Print vault health report"
-/// (sub-plan 12). "Test now" asks for the backup password, restores the newest scheduled backup into
+/// Security centre › "Last backup restore test" with "Test backup restore now", the weekly switch and "Print vault health report"
+/// (sub-plan 12). "Test backup restore now" asks for the backup password, restores the newest scheduled backup into
 /// `<vault folder>/restore-test/<uuid>` (removed again at once) and forgets the password.
 struct RestoreTestPanel: View {
     let settings: AppSettings

@@ -86,6 +86,11 @@ public struct SystemBootClock: AppPasswordBootClock {
 
 /// Whether the app password is on, read from disk (no global state). Used by `VaultSlot.accessFlags`.
 public enum AppPasswordMode {
+    /// A new install held for its first master password (`SystemUnlocker`): the local key is in memory only, and the
+    /// sync slots written meanwhile get no `.userPresence`, as in password mode, so setting the password never asks
+    /// for Face ID or the passcode. Main app process only; cleared at lock.
+    nonisolated(unsafe) public static var newInstallSetup = false
+
     public static var isOn: Bool {
         guard let url = AppPasswordStore.defaultURL else { return false }
         return FileManager.default.fileExists(atPath: url.path)
@@ -255,6 +260,52 @@ public final class AppPasswordStore: @unchecked Sendable {
         let enc = JSONEncoder()
         enc.outputFormatting = .sortedKeys
         try enc.encode(file).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// Where a new master password's file waits while it is checked (`writeVerified`); never read by an unlock.
+    public var stagingURL: URL { url.appendingPathExtension("pending") }
+
+    /// Turning on, step 2 (UX 2026-11, the master password every install gets): the file is written beside the live
+    /// one, read back from disk and opened with `password` and with `phrase`; only when both give `localKey` does
+    /// `beforeLive` run (the Keychain journal's mark) and the file move into place, which is the moment password mode
+    /// starts. Until that move nothing about the passcode unlock has changed: an error or a kill leaves at most the
+    /// staging file, which the next try replaces. Never replaces a live file (`moveItem` refuses one). Argon2id runs
+    /// once on the calling thread (call it detached). A check that fails throws `sealCheckFailed`.
+    public func writeVerified(_ file: MasterKeyFile, localKey: [UInt8], password: String, phrase: String,
+                              beforeLive: () throws -> Void) throws {
+        guard !isOn else { throw AppPasswordError.alreadyOn }
+        let fm = FileManager.default
+        try? fm.removeItem(at: stagingURL)
+        let enc = JSONEncoder()
+        enc.outputFormatting = .sortedKeys
+        try enc.encode(file).write(to: stagingURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            guard let data = fm.contents(atPath: stagingURL.path),
+                  let back = try? JSONDecoder().decode(MasterKeyFile.self, from: data),
+                  let wrapper = back.recovery else { throw Self.sealCheckFailed }
+            var byPassword: [UInt8]
+            do { byPassword = try back.open(password: password) } catch { throw Self.sealCheckFailed }
+            defer { for i in byPassword.indices { byPassword[i] = 0 } }
+            var entropy: Data
+            do { entropy = try BIP39.entropy(from: phrase) } catch { throw Self.sealCheckFailed }
+            defer { entropy.resetBytes(in: 0..<entropy.count) }
+            var byPhrase: [UInt8]
+            do { byPhrase = try RecoveryWrapper.open(wrapper, entropy: entropy) } catch { throw Self.sealCheckFailed }
+            defer { for i in byPhrase.indices { byPhrase[i] = 0 } }
+            guard Self.same(byPassword, localKey), Self.same(byPhrase, localKey) else { throw Self.sealCheckFailed }
+            try beforeLive()
+            try fm.moveItem(at: stagingURL, to: url)
+        } catch {
+            try? fm.removeItem(at: stagingURL)
+            throw error
+        }
+    }
+
+    /// Constant-time comparison of two keys.
+    static func same(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        var diff: UInt8 = a.count == b.count ? 0 : 1
+        for (x, y) in zip(a, b) { diff |= x ^ y }
+        return diff == 0 && !a.isEmpty
     }
 
     public func waitSeconds() -> Int64 {
@@ -463,10 +514,69 @@ public final class AppPasswordStore: @unchecked Sendable {
         guard biometricOn else { throw factored ? AppPasswordError.openAppForFactors : AppPasswordError.openAppFirst }
     }
 
-    /// Erase and turn-off: the shortcut, then the file. True when both are gone.
+    // MARK: Recovery words kept for Settings (owner decision 2026-11-27, Android `AppPasswordLock.writeWords`)
+
+    public static let wordsFileName = "recovery-words.bin"
+
+    /// This device's recovery words, sealed with the local key (LGKCore `RecoveryWords`), beside the password file.
+    /// Device-local: excluded from backups and never synced.
+    public var wordsURL: URL { url.deletingLastPathComponent().appendingPathComponent(Self.wordsFileName) }
+
+    /// Keeps `phrase` (sealed with `localKey`) so Settings can show it again. Written only while the device is
+    /// unlocked (Settings or setup, in the foreground), so it gets complete file protection.
+    public func writeWords(localKey: [UInt8], phrase: String, random: any RandomSource) throws {
+        let sealed = try RecoveryWords.seal(localKey: localKey, phrase: phrase, random: random)
+        try Data(sealed).write(to: wordsURL, options: [.atomic, .completeFileProtection])
+        var target = wordsURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? target.setResourceValues(values)
+    }
+
+    /// The kept words, or nil when none are kept (a setup from before 2026-11-27), the file is damaged or sealed with
+    /// another key, or they no longer open this file's recovery wrapper to `localKey` (an interrupted change): then
+    /// Settings offers new words instead.
+    public func readWords(localKey: [UInt8]) -> String? {
+        guard let data = FileManager.default.contents(atPath: wordsURL.path),
+              let phrase = RecoveryWords.open(localKey: localKey, bytes: Array(data)),
+              let file = try? readFile(), let wrapper = file.recovery,
+              var entropy = try? BIP39.entropy(from: phrase) else { return nil }
+        defer { entropy.resetBytes(in: 0..<entropy.count) }
+        guard var opened = try? RecoveryWrapper.open(wrapper, entropy: entropy) else { return nil }
+        defer { for i in opened.indices { opened[i] = 0 } }
+        return Self.same(opened, localKey) ? phrase : nil
+    }
+
+    /// A new recovery wrapper (the password wrapper and factors unchanged), written, read back from disk and checked
+    /// (same password wrapper, the new phrase opens it to `localKey`), then the words are kept. The old phrase stops
+    /// working. Returns the new phrase. A failed check throws `sealCheckFailed`. Call it off the main actor.
+    public func renewWords(localKey: [UInt8], random: any RandomSource) throws -> String {
+        let file = try readFile()
+        // Never wrap another key: the old wrapper's `vault_key` opens only with this file's local key.
+        if let old = file.recovery {
+            guard var derived = try? RecoveryWrapper.vaultKey(for: old, localKey: localKey) else { throw Self.sealCheckFailed }
+            derived.wipe()
+        }
+        let created = try file.withNewPhrase(localKey: localKey, random: random)
+        try write(created.file)
+        guard let back = try? readFile(), back == created.file, back.samePasswordWrapper(as: file),
+              let wrapper = back.recovery, var entropy = try? BIP39.entropy(from: created.phrase) else { throw Self.sealCheckFailed }
+        defer { entropy.resetBytes(in: 0..<entropy.count) }
+        guard var opened = try? RecoveryWrapper.open(wrapper, entropy: entropy) else { throw Self.sealCheckFailed }
+        defer { for i in opened.indices { opened[i] = 0 } }
+        guard Self.same(opened, localKey) else { throw Self.sealCheckFailed }
+        try writeWords(localKey: localKey, phrase: created.phrase, random: random)
+        return created.phrase
+    }
+
+    /// Erase and turn-off: the shortcut, then the words and the file. True when everything is gone.
     @discardableResult
     public func removeAll() -> Bool {
         var ok = true
+        try? FileManager.default.removeItem(at: stagingURL)   // a setup that never went live
+        if FileManager.default.fileExists(atPath: wordsURL.path) {
+            do { try FileManager.default.removeItem(at: wordsURL) } catch { ok = false }
+        }
         do { try biometric.remove() } catch { ok = false }
         if isOn { do { try FileManager.default.removeItem(at: url) } catch { ok = false } }
         return ok

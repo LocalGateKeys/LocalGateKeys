@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import uuid
 from pathlib import Path
 
 import pytest
@@ -27,16 +26,16 @@ FAST_ARGON = {"memory": 8 * 1024 * 1024, "iterations": 1, "parallelism": 1}
 
 
 @pytest.fixture
-def session():
-    directory = Path(".n08-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
+def session(tmp_path: Path):
+    directory = tmp_path / "vault"
+    directory.mkdir()
     return create_vault(directory / "vault.json", MASTER, kdf_overrides=KDF)
 
 
 @pytest.fixture
-def source_dir():
-    directory = Path(".n08-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
+def source_dir(tmp_path: Path):
+    directory = tmp_path / "source"
+    directory.mkdir()
     return directory
 
 
@@ -106,7 +105,7 @@ def test_plan_records_classifies_and_applies_every_kind(session):
     assert plan.preview[0]["password"] == "********"
     assert "pw-alice" not in repr(plan) and "pw-carol" not in repr(plan) and "card-no-4111" not in repr(plan)
     # Row 3 repeats row 2: it is a plan row (Skip), not a source row the file could not provide.
-    assert plan.summary() == {"total": 8, "add": 7, "replace": 0, "merge": 0, "keep_both": 0, "skip": 1,
+    assert plan.summary() == {"total": 8, "add": 7, "replace": 0, "merge": 0, "keep_both": 0, "pick": 0, "skip": 1,
                               "limited": 0, "skipped_rows": 0}
 
     plan.review()

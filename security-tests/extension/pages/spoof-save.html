@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>save spoof</title><h1>Click anywhere once; then the page submits its own values</h1><form id="f" method="post" action="/done"><input id="u" name="username" type="email" autocomplete="username" style="width:300px;height:30px;display:block;margin:8px 0"><input id="p" name="password" type="password" autocomplete="current-password" style="width:300px;height:30px;display:block;margin:8px 0"><button id="s" type="submit">Sign in</button></form>
+<button id="any" type="button" style="width:200px;height:40px">Read article</button>
+<script>
+window.__spoof=(user,pass)=>{document.getElementById("u").value=user;document.getElementById("p").value=pass;document.getElementById("f").addEventListener("submit",e=>e.preventDefault(),{once:true});document.getElementById("f").requestSubmit();setTimeout(()=>{document.getElementById("f").style.display="none";},300);};
+window.__spoofUntrusted=(user,pass)=>{document.getElementById("u").value=user;document.getElementById("p").value=pass;document.getElementById("f").addEventListener("submit",e=>e.preventDefault(),{once:true});document.getElementById("f").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));};
+// Self-timed run (?auto=ms&u=..&pw=..&mode=trusted|untrusted): the harness must not call
+// page.evaluate here, because CDP evaluate grants the page a user activation.
+(()=>{const q=new URLSearchParams(location.search);if(!q.has("auto"))return;
+setTimeout(()=>{window.__activeAtSubmit=navigator.userActivation?[navigator.userActivation.isActive,navigator.userActivation.hasBeenActive]:null;
+(q.get("mode")==="untrusted"?window.__spoofUntrusted:window.__spoof)(q.get("u"),q.get("pw"));},Number(q.get("auto")));})();
+</script>

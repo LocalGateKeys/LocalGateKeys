@@ -32,17 +32,22 @@ final class MacIdentityPublisherTests: XCTestCase {
     private var store: LocalStore!
     private var settings: AppSettings!
     private var ids: RecordingIdentityStore!
+    private var defaultsSuite: String?
 
     override func setUp() async throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("lgk-ids-\(UUID().uuidString)", isDirectory: true)
         store = try LocalStore.bootstrap(directory: dir, vault: InMemoryKeychainVault())
         store.limitHints = nil
-        let defaults = UserDefaults(suiteName: "lgk-ids-\(UUID().uuidString)")!
+        defaultsSuite = "lgk-ids-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: defaultsSuite)!
         settings = AppSettings(defaults: defaults)
         ids = RecordingIdentityStore()
     }
 
-    override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: dir)
+        if let defaultsSuite { UserDefaults().removePersistentDomain(forName: defaultsSuite) }
+    }
 
     private func publisher() -> MacIdentityPublisher { MacIdentityPublisher(store: ids, settings: settings) }
 

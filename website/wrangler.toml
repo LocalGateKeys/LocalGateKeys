@@ -1,0 +1,11 @@
+# Cloudflare Pages project for localgatekeys.app. Deploy from this folder:
+#   npx wrangler pages deploy --branch main
+# functions/ holds the download-click counter (api/dl) and its stats page (api/stats).
+name = "localgatekeys-site"
+compatibility_date = "2026-10-15"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "CLICKS"
+database_name = "lgk-clicks"
+database_id = "6f46d3d7-be3e-409d-a53c-798baa3510bd"

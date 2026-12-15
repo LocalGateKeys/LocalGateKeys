@@ -55,6 +55,11 @@
     "python_format": "chrome-csv"
   },
   {
+    "format": "enpass",
+    "input": "tests/fixtures/imports/enpass.json",
+    "python_format": "enpass-json"
+  },
+  {
     "format": "firefox",
     "input": "tests/fixtures/imports/firefox.csv",
     "python_format": "firefox-csv"
@@ -75,9 +80,24 @@
     "python_format": "keepass-csv"
   },
   {
+    "format": "keeper",
+    "input": "tests/fixtures/imports/keeper.csv",
+    "python_format": "keeper-csv"
+  },
+  {
+    "format": "keeper",
+    "input": "tests/fixtures/imports/keeper.json",
+    "python_format": "keeper-json"
+  },
+  {
     "format": "lastPass",
     "input": "tests/fixtures/imports/lastpass.csv",
     "python_format": "lastpass-csv"
+  },
+  {
+    "format": "nordPass",
+    "input": "tests/fixtures/imports/nordpass.csv",
+    "python_format": "nordpass-csv"
   },
   {
     "format": "onePassword1PUX",
@@ -98,6 +118,11 @@
     "format": "protonPass",
     "input": "tests/fixtures/imports/protonpass.csv",
     "python_format": "protonpass-csv"
+  },
+  {
+    "format": "roboForm",
+    "input": "tests/fixtures/imports/roboform.csv",
+    "python_format": "roboform-csv"
   },
   {
     "format": "appleCSV",
@@ -420,9 +445,9 @@
     "python_format": "chrome-csv"
   },
   {
-    "format": "chrome",
+    "format": null,
     "input": "tests/vectors/import/_inputs/too_many.csv",
-    "python_format": "chrome-csv"
+    "python_format": null
   },
   {
     "format": "chrome",

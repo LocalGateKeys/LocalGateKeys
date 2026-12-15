@@ -67,10 +67,25 @@ public struct HeirRequest: Sendable, Identifiable, CustomStringConvertible {
     public var description: String { "HeirRequest(\(requestID))" }
 }
 
-/// The owner's open requests (newest first), plus `flooded`: too many request files to read them all.
+/// The owner's first sight of one request (Unix seconds of the owner device's clock).
+public struct HeirSeen: Equatable, Sendable {
+    public let requestID: String
+    public let firstSeen: Int64
+    public init(requestID: String, firstSeen: Int64) { self.requestID = requestID; self.firstSeen = firstSeen }
+}
+
+/// The owner's open requests (newest first), plus `flooded`: too many request files to read them all. `seen` is the
+/// owner's first sight of each request to remember now (oldest entry first; desktop `heir.remember_seen`), which the
+/// caller keeps when `seenChanged`.
 public struct HeirPending: Sendable {
     public let requests: [HeirRequest]
     public let flooded: Bool
+    public let seen: [HeirSeen]
+    public let seenChanged: Bool
+
+    init(requests: [HeirRequest], flooded: Bool, seen: [HeirSeen] = [], seenChanged: Bool = false) {
+        self.requests = requests; self.flooded = flooded; self.seen = seen; self.seenChanged = seenChanged
+    }
 }
 
 /// What the requester's screen says: `none` (ask first), `denied`, `need-more` (`missing`), `waiting` (`daysLeft`),
@@ -103,6 +118,14 @@ public struct HeirFolder: Sendable {
 /// with the typed phrase) and as a holder (ask for access, follow the status, then recover and check the owner's
 /// recovery phrase). The owner's backups in the folder are written and restored by the computer; this device only
 /// reads their signed descriptors. Times are integer Unix seconds from the caller.
+///
+/// `seen-<id>.lgkheirseen` (`heir-seen`: `plan_id`, `request_id`, `first_seen`), signed by the plan key, says when the
+/// owner's app first saw a request (the owner device's clock). The waiting period counts from the later of the
+/// request's own time and that sight once the owner's app has seen the request; a request the owner's app never saw
+/// counts from its own time. The requester's device clock still decides when the waiting period is over, and anyone
+/// with write access to the folder can delete files (a deleted request or grant only delays; a deleted deny or seen
+/// file is written again by the owner's app on its next look, and until then a requester's app counts from the
+/// request's own time). Honest apps only, as for the rest of this flow.
 public enum HeirFlow {
     public static let folderName = "LocalGateKeys Emergency"
     public static let day: Int64 = 86_400
@@ -111,11 +134,13 @@ public enum HeirFlow {
     public static let grantSuffix = ".lgkheirgrant"
     public static let descriptorSuffix = ".lgkheirbackup"
     public static let backupSuffix = ".lgk"
-    static let heirSuffixes = [".lgkheir", requestSuffix, denySuffix, grantSuffix, descriptorSuffix]
+    public static let seenSuffix = ".lgkheirseen"
+    static let heirSuffixes = [".lgkheir", requestSuffix, denySuffix, grantSuffix, descriptorSuffix, seenSuffix]
     public static let requestKind = "heir-request"
     public static let denyKind = "heir-deny"
     public static let grantKind = "heir-grant"
     public static let backupKind = "heir-backup"
+    public static let seenKind = "heir-seen"
     public static let maxFile = 8192
     public static let maxScan = 512
     public static let maxRequestScan = 4096
@@ -125,6 +150,7 @@ public enum HeirFlow {
     static let denyFields: Set<String> = ["kind", "plan_id", "request_id", "created"]
     static let grantFields: Set<String> = ["kind", "plan_id", "request_id", "box_public", "ephemeral", "wrapped", "created"]
     static let backupFields: Set<String> = ["kind", "plan_id", "file", "size", "sha256", "written_at", "backup_public"]
+    static let seenFields: Set<String> = ["kind", "plan_id", "request_id", "first_seen"]
     static let maxTime: Int64 = (1 << 53) - 1
 
     // MARK: file names (the Kotlin regexes, spelled out)
@@ -163,6 +189,7 @@ public enum HeirFlow {
 
     static func isDenyName(_ name: String) -> Bool { isTaggedName(name, prefix: "deny-", suffix: denySuffix) }
     static func isGrantName(_ name: String) -> Bool { isTaggedName(name, prefix: "grant-", suffix: grantSuffix) }
+    static func isSeenName(_ name: String) -> Bool { isTaggedName(name, prefix: "seen-", suffix: seenSuffix) }
     static func isDescriptorName(_ name: String) -> Bool {
         name.hasSuffix(descriptorSuffix) && isBackupStem(String(name.dropLast(descriptorSuffix.count)))
     }
@@ -405,6 +432,99 @@ public enum HeirFlow {
         return try signed(payload, seed: plan.signingSeed(), packageID: packageID, sign: sign)
     }
 
+    // MARK: seen files
+
+    /// The seen file for `requestID` (the owner's first sight `firstSeen`), signed by the plan key.
+    public static func seenBytes(plan: HeirPlan, requestID: String, firstSeen: Int64, packageID: String,
+                                 sign: Envelope.Signer? = nil) throws -> [UInt8] {
+        let payload: [String: JSONValue] = [
+            "kind": .string(seenKind), "plan_id": .string(plan.planID), "request_id": .string(requestID),
+            "first_seen": .int(firstSeen),
+        ]
+        var seed = plan.signingSeed()
+        defer { for i in seed.indices { seed[i] = 0 } }
+        return try signed(payload, seed: seed, packageID: packageID, sign: sign)
+    }
+
+    /// The request id and `first_seen` of a seen file's bytes when it is a seen file of `planID` by `signer`, else nil.
+    public static func readSeen(_ data: [UInt8]?, signer: [UInt8], planID: String) -> HeirSeen? {
+        guard let data, data.count <= maxFile, let opened = open(data, kind: seenKind, fields: seenFields),
+              Envelope.same(opened.signer, signer), opened.payload["plan_id"] == .string(planID),
+              case .string(let rid)? = opened.payload["request_id"], isTime(opened.payload["first_seen"]),
+              case .int(let at)? = opened.payload["first_seen"] else { return nil }
+        return HeirSeen(requestID: rid, firstSeen: at)
+    }
+
+    static func validSeen(_ folder: HeirFolder, _ path: String, signer: [UInt8], planID: String) -> HeirSeen? {
+        readSeen(readSmall(folder, path), signer: signer, planID: planID)
+    }
+
+    /// Request id to the earliest `first_seen` of the valid seen files in the folder (one read of each).
+    static func seenIndex(_ folder: HeirFolder, _ dir: String, signer: [UInt8], planID: String) -> [String: Int64] {
+        var out: [String: Int64] = [:]
+        for path in entries(folder, dir, isSeenName) {
+            guard let found = validSeen(folder, path, signer: signer, planID: planID) else { continue }
+            out[found.requestID] = min(found.firstSeen, out[found.requestID] ?? found.firstSeen)
+        }
+        return out
+    }
+
+    /// `first_seen` of the seen file under the request's own name, when it is a valid one for this request.
+    static func ownSeen(_ folder: HeirFolder, _ dir: String, signer: [UInt8], planID: String, requestID: String) -> Int64? {
+        guard let found = validSeen(folder, join(dir, "seen-\(requestID)\(seenSuffix)"), signer: signer, planID: planID),
+              found.requestID == requestID else { return nil }
+        return found.firstSeen
+    }
+
+    /// The earliest valid `first_seen` for a request, nil without one. The file under its own name is read first, so
+    /// junk names in the folder cannot push it out of the scan cap.
+    static func firstSeen(_ folder: HeirFolder, _ dir: String, signer: [UInt8], planID: String, requestID: String) -> Int64? {
+        let own = ownSeen(folder, dir, signer: signer, planID: planID, requestID: requestID)
+        let scanned = seenIndex(folder, dir, signer: signer, planID: planID)[requestID]
+        return [own, scanned].compactMap { $0 }.min()
+    }
+
+    /// When a request's waiting period starts: its own time, or the owner's first sight when that is later.
+    public static func waitStart(_ created: Int64, _ firstSeen: Int64?) -> Int64 {
+        guard let firstSeen else { return created }
+        return max(created, firstSeen)
+    }
+
+    /// Keeps `at` for `requestID` in `list` (the earlier of it and a time already there, in that entry's place; a new
+    /// id goes last), as a Python dict or Kotlin `LinkedHashMap` keeps its order.
+    static func keepEarliest(_ list: inout [HeirSeen], _ requestID: String, _ at: Int64) {
+        if let i = list.firstIndex(where: { $0.requestID == requestID }) {
+            list[i] = HeirSeen(requestID: requestID, firstSeen: min(at, list[i].firstSeen))
+        } else {
+            list.append(HeirSeen(requestID: requestID, firstSeen: at))
+        }
+    }
+
+    /// The owner's first sight of a verified request, kept in `seen`: the remembered time (never a later one), or an
+    /// earlier valid seen file's (another of the owner's devices saw it first), else `now`. The seen file under the
+    /// request's own name is written when it is missing or says something else (best effort).
+    static func noteSeen(_ folder: HeirFolder, _ dir: String, plan: HeirPlan, requestID: String, seen: inout [HeirSeen],
+                         index: [String: Int64], now: Int64, random: any RandomSource) -> Int64 {
+        let own = ownSeen(folder, dir, signer: plan.signer, planID: plan.planID, requestID: requestID)
+        let known = seen.first(where: { $0.requestID == requestID })?.firstSeen ?? now
+        let first = [own, index[requestID]].compactMap { $0 }.reduce(known) { Swift.min($0, $1) }
+        keepEarliest(&seen, requestID, first)
+        if own != first {
+            // Read-only or gone: the next look tries again.
+            _ = try? write(folder, join(dir, "seen-\(requestID)\(seenSuffix)"),
+                           try seenBytes(plan: plan, requestID: requestID, firstSeen: first, packageID: try uuid4(random)))
+        }
+        return first
+    }
+
+    /// The sights still worth keeping: those whose request file is still in the folder (all of them when the folder
+    /// cannot be listed), the newest `Heir.seenLimit`.
+    static func keptSeen(_ folder: HeirFolder, _ dir: String, _ seen: [HeirSeen]) -> [HeirSeen] {
+        guard (try? folder.access.list(dir)) != nil else { return Array(seen.suffix(Heir.seenLimit)) }
+        let kept = seen.filter { folder.access.exists(join(dir, "request-\($0.requestID)\(requestSuffix)")) }
+        return Array(kept.suffix(Heir.seenLimit))
+    }
+
     // MARK: the owner's side
 
     static func verified(_ request: HeirRequest, _ plan: HeirPlan) -> Bool {
@@ -425,25 +545,39 @@ public enum HeirFlow {
 
     /// The owner's open requests: only those that prove a shard of this plan and are not denied. A request the owner
     /// refused (`HeirPlan.denied`) whose deny file is missing gets it written again (best effort).
-    public static func pending(plan: HeirPlan, folder: HeirFolder, now: Int64, random: any RandomSource) throws -> HeirPending {
+    ///
+    /// `seen` is the remembered first sights (`Heir.parseSeen`); each verified request's first sight is noted (an
+    /// earlier valid seen file is adopted, a missing seen file written again) and days left count from it when it is
+    /// later than the request's own time. The caller keeps `HeirPending.seen` when `seenChanged` (desktop
+    /// `pending_requests`).
+    public static func pending(plan: HeirPlan, folder: HeirFolder, now: Int64, random: any RandomSource,
+                               seen: [HeirSeen] = []) throws -> HeirPending {
         let dir = try planDir(folder, planID: plan.planID)
         if plan.stale { purgeBackups(folder, dir) } // the replaced phrase's backups: old shards must find nothing to open
         let denied = denials(folder, dir, signer: plan.signer, planID: plan.planID)
         let grants = grantIndex(folder, dir, signer: plan.signer, planID: plan.planID)
+        let index = seenIndex(folder, dir, signer: plan.signer, planID: plan.planID)
+        var known: [HeirSeen] = []
+        for s in seen { keepEarliest(&known, s.requestID, s.firstSeen) }
+        var remembered = known
         var out: [HeirRequest] = []
         for request in requests(folder, dir, planID: plan.planID) {
-            guard verified(request, plan), !denied.contains(request.requestID) else { continue }
+            guard verified(request, plan) else { continue }
+            let first = noteSeen(folder, dir, plan: plan, requestID: request.requestID, seen: &remembered, index: index,
+                                 now: now, random: random)
+            if denied.contains(request.requestID) { continue }
             if plan.denied.contains(request.requestID) {
                 _ = try? writeDeny(folder, dir, plan: plan, requestID: request.requestID, now: now, random: random)
                 continue
             }
             var listed = request
             listed.holder = plan.holders[request.holderIndex - 1]
-            listed.daysLeft = daysLeft(request.created + Int64(plan.waitDays) * day, now)
+            listed.daysLeft = daysLeft(waitStart(request.created, first) + Int64(plan.waitDays) * day, now)
             listed.granted = grants[GrantKey(requestID: request.requestID, box: Envelope.b64e(request.boxPublic))] != nil
             out.append(listed)
         }
-        return HeirPending(requests: out, flooded: flooded(folder, dir))
+        let kept = keptSeen(folder, dir, remembered)
+        return HeirPending(requests: out, flooded: flooded(folder, dir), seen: kept, seenChanged: kept != known)
     }
 
     /// Deletes every backup file and descriptor in a plan's folder (best effort; the number deleted). Run on each look
@@ -573,7 +707,9 @@ public enum HeirFlow {
                 return Evaluation(status: status("need-more", rid, missing: base.k - shards.count), shards: shards, dir: dir,
                                   request: request, grant: nil)
             }
-            let left = daysLeft(request.created + Int64(base.waitDays) * day, now)
+            // From the owner's first sight when the owner's app signed a later one than the request's own time.
+            let start = waitStart(request.created, firstSeen(folder, dir, signer: base.signer, planID: base.planID, requestID: rid))
+            let left = daysLeft(start + Int64(base.waitDays) * day, now)
             if left > 0 {
                 return Evaluation(status: status("waiting", rid, daysLeft: left), shards: shards, dir: dir, request: request, grant: nil)
             }

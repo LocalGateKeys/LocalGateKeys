@@ -9,8 +9,8 @@ from localvault.app import recovery_center
 
 
 def test_recovery_center_preview_drops_forwarded_confirm_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from localvault.recovery import sha256_file
     from localvault.app.recovery_center import RecoveryCenter
+    from localvault.recovery import sha256_file
 
     source = tmp_path / "full.lgk"
     source.write_bytes(b"PK\x03\x04synthetic full backup")
@@ -53,8 +53,8 @@ def test_recovery_center_requires_current_backup_fingerprint_before_mutation(tmp
 def test_recovery_center_catalog_trial_restores_snapshot_only_after_current_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from localvault.recovery import sha256_file
     from localvault.app.recovery_center import RecoveryCenter
+    from localvault.recovery import sha256_file
 
     source = tmp_path / "catalog.lgk"
     source.write_text('{"format":"synthetic"}', encoding="utf-8")
@@ -87,8 +87,8 @@ def test_recovery_center_catalog_trial_restores_snapshot_only_after_current_chec
 
 
 def test_recovery_center_stale_stamp_stops_before_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from localvault.recovery import sha256_file
     from localvault.app.recovery_center import RecoveryCenter
+    from localvault.recovery import sha256_file
 
     source = tmp_path / "catalog.lgk"
     source.write_text("{}", encoding="utf-8")

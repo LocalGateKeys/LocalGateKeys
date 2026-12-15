@@ -17,8 +17,9 @@ android {
         applicationId = "app.localgatekeys.android"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        // Play needs a versionCode no phone build uses; the watch build sits above them.
+        versionCode = 1_000_003
+        versionName = "1.6"
     }
 
     buildTypes {

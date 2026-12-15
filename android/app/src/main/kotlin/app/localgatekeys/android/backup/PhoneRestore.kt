@@ -2,13 +2,16 @@ package app.localgatekeys.android.backup
 
 import app.localgatekeys.android.pro.ItemLimit
 import app.localgatekeys.android.pro.LicenseKeys
+import app.localgatekeys.android.pro.WaitingItems
+import app.localgatekeys.android.pro.WaitingList
 import app.localgatekeys.android.sync.SyncActionException
 import app.localgatekeys.android.vault.LocalStoreException
 import app.localgatekeys.core.backup.PhoneBackup
+import app.localgatekeys.core.backup.blobSubset
 import app.localgatekeys.core.engine.ConflictCopy
-import app.localgatekeys.core.engine.Engine
 import app.localgatekeys.core.engine.ItemState
 import app.localgatekeys.core.engine.PeerView
+import app.localgatekeys.core.engine.VersionVector
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.primitives.UnixClock
 import app.localgatekeys.core.records.SyncMeta
@@ -18,23 +21,31 @@ import app.localgatekeys.core.sync.StoreChange
 import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.core.sync.SyncRunner
 import app.localgatekeys.core.sync.AttachmentVault
+import app.localgatekeys.core.sync.CollectionStates
+import app.localgatekeys.core.sync.IconStates
+import app.localgatekeys.core.sync.itemRecords
 import app.localgatekeys.core.sync.Documents
 
-/** The backup cannot be restored here. [reason] is [SAME_DEVICE], [UNREADABLE] or [LOCKED]. */
+/** The backup cannot be restored here. [reason] is [UNREADABLE] or [LOCKED]. */
 class PhoneRestoreException(val reason: String) : Exception(messageFor(reason)) {
     companion object {
-        const val SAME_DEVICE = "same-device"
         const val UNREADABLE = "unreadable"
         const val LOCKED = "locked"
 
         private fun messageFor(reason: String): String = when (reason) {
-            // Desktop "This backup was made on this computer, so there is nothing to restore." with the platform word.
-            SAME_DEVICE -> "This backup was made on this phone, so there is nothing to restore."
             UNREADABLE -> "The vault could not be read for the restore."
             else -> "The vault is locked."
         }
     }
 }
+
+/** A backup this phone made, restored into a vault that has data (add-only, iPhone `OwnBackupCounts`): what it leaves alone. */
+data class OwnBackupCounts(
+    /** Live in the backup and live here with the same content. */
+    val alreadyHere: Int = 0,
+    /** Live in the backup and live here with different content: this phone's copy is kept, never overwritten. */
+    val keptLocal: Int = 0,
+)
 
 /**
  * What a restore would do (desktop `RestorePlan`). The counts come from merging the final view (after the free-plan
@@ -52,6 +63,12 @@ class RestorePlan internal constructor(
     internal val files: Map<String, ByteArray> = emptyMap(),
     /** Live documents left out: their file is neither in the backup nor on this phone. */
     val filesMissing: Int = 0,
+    /** Not null for this phone's own backup restored into a vault that has data (only missing items are added). */
+    val own: OwnBackupCounts? = null,
+    /** New items (and conflict copies) past the free places that arrive waiting for Pro (contract 2026-12-01 L7). */
+    val waiting: Int = 0,
+    /** The new ids planned to take free places, in rank order (the rest of what arrives waits). */
+    internal val usableNew: List<String> = emptyList(),
 ) {
     /** How many document files come from the backup. */
     val filesFromBackup: Int get() = files.size
@@ -59,7 +76,7 @@ class RestorePlan internal constructor(
     /** Counts only: the states hold plaintext secrets. */
     override fun toString(): String =
         "RestorePlan(new=$new, updated=$updated, unchanged=$unchanged, heldBack=$heldBack, skipped=$skipped, deleted=$deleted, " +
-            "files=${files.size}, filesMissing=$filesMissing)"
+            "files=${files.size}, filesMissing=$filesMissing, own=$own, waiting=$waiting)"
 }
 
 /**
@@ -81,6 +98,10 @@ data class RestoreReport(
     val filesRefused: Int = 0,
     /** Documents not restored because their file is neither in the backup nor on this phone. */
     val filesMissing: Int = 0,
+    /** This phone's own backup restored into a vault that has data ([RestorePlan.own]). */
+    val own: OwnBackupCounts? = null,
+    /** New items that arrived waiting for Pro (counted in [new] too). */
+    val waiting: Int = 0,
 )
 
 /**
@@ -89,13 +110,19 @@ data class RestoreReport(
  *
  * - The backup's states enter as ONE remote view, so a backup never overwrites a newer (or equal) version, a tombstone
  *   deletes only what it dominates, and a failed apply writes nothing.
- * - A backup made under this phone's own device id ([BackupDevice]) is refused.
+ * - A backup made under this phone's own device id ([BackupDevice]) is restored under a stable id derived from it
+ *   ([BackupDevice.restoredId]), so it reads as another device (iPhone and Mac `OwnBackupRestore`): into an empty vault
+ *   all of it; into a vault that has data only what is missing here (add-only): its live items that are not live here,
+ *   each with a vector that wins over this phone's deletion of it. Its deletions never come back, and an item live
+ *   here is never touched, even when the backup's copy differs ([RestorePlan.own] counts both).
  * - States the merge would refuse (`SyncRunner.check`: malformed, or a newer wrapper schema) are left out first and
  *   counted as skipped, so they never take a free slot; so are states whose version vector is implausible next to this
  *   phone's ([Plausibility.implausibleVv], audit M-6: a crafted backup must not make the next local edit overflow).
- * - Free plan: new live items beyond the free slots are held back, newest `updated_at` first (ties by id); a state
- *   whose merge makes a conflict copy counts as a new item, ranked after the plain new ones, and is held back when its
- *   copy does not fit (this phone keeps its own version). Updates of items already here are never capped.
+ * - Free plan: new live items take the free places newest `updated_at` first (ties by id); a state whose merge makes a
+ *   conflict copy counts as a new item, ranked after the plain new ones. With a [waitingList] (contract 2026-12-01 L7)
+ *   the rest are restored too and wait for Pro: their ids are stored before the merge is committed, and only ids new in
+ *   that same commit (I1). Without one they are held back as before (this phone keeps its own version). Updates of
+ *   items already here are never capped, and an item already here never becomes waiting.
  * - Ruling B: two-factor keys are restored as they are (restoring your own data is not adding a code).
  * - Documents (format 2, desktop `_document_files`): with [attachments], a live document is restored only with its
  *   file, from the backup or already stored here (same attachment id and blob); otherwise it is left out and counted
@@ -121,16 +148,18 @@ class PhoneRestore(
      * notice can never erase the restored vault. The next folder run writes a fresh watch.
      */
     private val onRestored: () -> Unit = {},
+    /** Where new items past the free places wait for Pro; null: they are held back. */
+    private val waitingList: WaitingList? = null,
 ) {
     private val present: ((app.localgatekeys.core.sync.AttachmentRef) -> Boolean)? =
         attachments?.let { v -> { ref -> v.has(ref) } }
 
-    fun plan(backup: PhoneBackup): RestorePlan {
+    fun plan(original: PhoneBackup): RestorePlan {
         val snap = load()
         val now = clock.now
         val device = BackupDevice.id(snap, installId)
-        if (backup.deviceId == device) throw PhoneRestoreException(PhoneRestoreException.SAME_DEVICE)
         val local = localStates(snap, device, now)
+        val (backup, own) = restorable(original, snap, local, device)
         val byId = LinkedHashMap<String, ItemState>()
         for (s in backup.states) byId[s.itemId] = s
         // Records the merge would refuse never reach it, so they take no free slot; nor do states with an implausible
@@ -142,7 +171,8 @@ class PhoneRestore(
             SyncRunner.check(it, licenseKeys, anyFile) != null || Plausibility.implausibleVv(it.vv, local[it.itemId]?.vv, known) != null
         }.map { it.itemId }.toSet()
         byId.keys.removeAll(unreadable)
-        val needed = HashMap<String, ByteArray>()
+        // Blob ids only: a streamed backup's blobs stay on disk until the restore stores them, one at a time.
+        val needed = HashSet<String>()
         val noFile = HashSet<String>()
         val vault = attachments
         if (vault != null) {
@@ -150,16 +180,15 @@ class PhoneRestore(
                 if (!Documents.isDocumentState(s)) continue
                 val ref = Documents.refOf(s.item) ?: continue
                 if (vault.has(ref)) continue
-                val blob = backup.files[ref.blob]
-                if (blob == null) noFile.add(id) else needed[ref.blob] = blob
+                if (!backup.files.containsKey(ref.blob)) noFile.add(id) else needed.add(ref.blob)
             }
             byId.keys.removeAll(noFile)
         }
 
         val held = HashSet<String>()
-        val slots = if (isPro()) null else maxOf(0, ItemLimit.FREE_ITEMS - ItemLimit.liveCount(snap))
+        val slots = if (isPro()) null else maxOf(0, ItemLimit.FREE_ITEMS - ItemLimit.usableCount(snap, waitingList?.ids ?: WaitingItems.stored))
         if (slots != null) {
-            val t = tally(local, byId.values.toList())
+            val t = tally(snap, device, local, byId.values.toList())
             val order = compareBy<String>({ -rank(byId.getValue(it)) }, { it })
             val rankedNew = t.new.sortedWith(order)
             held.addAll(rankedNew.drop(slots))
@@ -169,21 +198,73 @@ class PhoneRestore(
                 if (n <= remaining) remaining -= n else held.add(id)
             }
         }
+        // With a waiting list what does not fit arrives waiting for Pro, except documents: no waiting document may
+        // exist, so a document past the free places stays held back (desktop plan_restore, Apple PhoneBackup).
+        val waits = if (waitingList != null) {
+            held.filter { id -> byId[id]?.let { Documents.isDocumentState(it) } != true }.toHashSet().also { held.removeAll(it) }
+        } else emptySet<String>()
         val final = byId.values.filter { it.itemId !in held }
-        val t = tally(local, final)
+        val t = tally(snap, device, local, final)
         val touched = t.new + t.updated + t.copies.keys
         val content = final.count { isContent(it) }
+        val order = compareBy<String>({ byId[it]?.let { s -> -rank(s) } ?: 0L }, { it })
+        val usableNew = t.new.filter { it !in waits }.sortedWith(order) +
+            t.copyIds.keys.filter { it !in waits }.sortedWith(order).flatMap { t.copyIds.getValue(it) }
         return RestorePlan(
             new = t.new.size + t.copies.values.sum(),
             updated = t.updated.size,
             unchanged = content - touched.size,
             heldBack = held.size,
+            waiting = t.new.count { it in waits } + t.copies.filterKeys { it in waits }.values.sum(),
+            usableNew = usableNew,
             skipped = unreadable.size,
             deleted = t.deleted.size,
             view = PeerView(backup.deviceId, final),
-            files = needed.filterKeys { b -> final.any { s -> Documents.isDocumentState(s) && Documents.refOf(s.item)?.blob == b } },
+            files = backup.files.blobSubset(
+                needed.filter { b -> final.any { s -> Documents.isDocumentState(s) && Documents.refOf(s.item)?.blob == b } }.toSet(),
+            ),
             filesMissing = noFile.size,
+            own = own,
         )
+    }
+
+    /**
+     * The backup as it is merged here (iPhone and Mac `OwnBackupRestore.restorable`). Another device's backup is
+     * merged as it is. This phone's own backup gets the derived device id; into a vault with data it keeps only the
+     * live items not live here, a tombstoned one with one edit by the derived id over both vectors (so it wins
+     * instead of becoming a conflict copy or losing to the deletion).
+     */
+    private fun restorable(
+        backup: PhoneBackup, snap: StoreSnapshot, local: Map<String, ItemState>, device: String,
+    ): Pair<PhoneBackup, OwnBackupCounts?> {
+        if (backup.deviceId != device) return backup to null
+        val restoredId = BackupDevice.restoredId(backup.deviceId)
+        // Empty: no item and no licence (collection states alone don't count).
+        if (snap.itemRecords.isEmpty()) return backup.copy(deviceId = restoredId) to null
+        var alreadyHere = 0
+        var keptLocal = 0
+        val states = ArrayList<ItemState>()
+        for (s in backup.states) {
+            if (s.deleted || CollectionStates.isStateId(s.itemId) || IconStates.isStateId(s.itemId)) continue
+            val item = s.item ?: continue
+            val here = local[s.itemId]
+            val current = here?.item
+            if (here != null && !here.deleted && current != null) {
+                if (sameContent(current, item)) alreadyHere++ else keptLocal++
+                continue
+            }
+            if (here == null) {
+                states.add(s)
+                continue
+            }
+            val vv = try {
+                VersionVector.bump(VersionVector.max(here.vv, s.vv), restoredId)
+            } catch (e: Exception) {
+                continue
+            }
+            states.add(ItemState(s.itemId, vv, false, null, item))
+        }
+        return backup.copy(deviceId = restoredId, states = states) to OwnBackupCounts(alreadyHere, keptLocal)
     }
 
     /** Merges the planned view in one run and commits it; the counts are what was applied. */
@@ -215,12 +296,33 @@ class PhoneRestore(
             )
         }
         val after = StoreSnapshot(records, meta, snap.sync, snap.revision)
-        if (records != snap.records || meta != snap.meta) {
+        // Contract 2026-12-01 L7: the new items that do not take a free place wait for Pro; the list is written before
+        // the merge, and holds only ids this merge creates.
+        val arriving = waitingArrivals(plan, snap, contentIds(after) - before)
+        if (arriving.isNotEmpty()) {
             try {
-                store.commit(StoreChange(snap.revision, records, meta, snap.sync))
+                waitingList?.arrive(arriving, ItemLimit.liveIds(snap)) ?: throw IllegalStateException("no waiting list")
+            } catch (e: Exception) {
+                return RestoreReport(heldBack = plan.heldBack, skipped = plan.skipped, failure = "local-data", filesMissing = plan.filesMissing)
+            }
+        }
+        if (records != snap.records || meta != snap.meta) {
+            // A failed commit created none of [arriving]: they leave the waiting list again, so an item that later
+            // arrives under one of those ids is not taken for one waiting for Pro.
+            val unlist = {
+                try {
+                    if (arriving.isNotEmpty()) waitingList?.remove(arriving)
+                } catch (e: Exception) {
+                    // best effort: strays are pruned by the next arrival
+                }
+            }
+            try {
+                store.commit(StoreChange(snap.revision, records, meta, snap.sync, bases = report.bases, siblings = report.siblings))
             } catch (e: SyncActionException) {
+                unlist()
                 throw PhoneRestoreException(PhoneRestoreException.LOCKED)
             } catch (e: LocalStoreException) {
+                unlist()
                 val kind = if (e.kind == LocalStoreException.Kind.STALE) "busy" else "apply-failed"
                 return RestoreReport(heldBack = plan.heldBack, skipped = plan.skipped, failure = kind, filesMissing = plan.filesMissing)
             }
@@ -241,7 +343,28 @@ class PhoneRestore(
             files = maxOf(0, plan.files.size - refused),
             filesRefused = refused,
             filesMissing = plan.filesMissing,
+            own = plan.own,
+            waiting = arriving.size,
         )
+    }
+
+    /**
+     * The ids of [created] that wait for Pro: everything the plan did not give a free place, plus (when the vault took
+     * places since the plan) the planned ones that no longer fit, last-ranked first to wait. None on Pro, and none without
+     * a [waitingList] (the plan then held the overflow back instead).
+     */
+    private fun waitingArrivals(plan: RestorePlan, snap: StoreSnapshot, created: Set<String>): List<String> {
+        val list = waitingList ?: return emptyList()
+        if (created.isEmpty() || isPro()) return emptyList()
+        var remaining = maxOf(0, ItemLimit.FREE_ITEMS - ItemLimit.usableCount(snap, list.ids))
+        val planned = plan.usableNew.toHashSet()
+        val out = ArrayList<String>()
+        for (id in plan.usableNew) {
+            if (id !in created) continue
+            if (remaining > 0) remaining-- else out.add(id)
+        }
+        for (id in created.sorted()) if (id !in planned) out.add(id)
+        return out
     }
 
     /**
@@ -274,11 +397,21 @@ class PhoneRestore(
         throw PhoneRestoreException(PhoneRestoreException.UNREADABLE)
     }
 
-    private class Tally(val new: Set<String>, val updated: Set<String>, val copies: Map<String, Int>, val deleted: Set<String>)
+    private class Tally(
+        val new: Set<String>,
+        val updated: Set<String>,
+        val copies: Map<String, Int>,
+        val deleted: Set<String>,
+        /** The conflict copies' ids per backup state id that causes them. */
+        val copyIds: Map<String, List<String>> = emptyMap(),
+    )
 
-    /** (new ids, updated ids, conflict copies per backup state id, deleted ids) of merging [states] into [local]. */
-    private fun tally(local: Map<String, ItemState>, states: List<ItemState>): Tally {
-        val out = Engine.merge(local, states)
+    /**
+     * (new ids, updated ids, conflict copies per backup state id, deleted ids) of merging [states] into [local], the way
+     * the restore's run merges them (field merge with this store's bases, desktop `_tally`).
+     */
+    private fun tally(snap: StoreSnapshot, device: String, local: Map<String, ItemState>, states: List<ItemState>): Tally {
+        val out = SyncRunner.previewMerge(snap, local, states, device, licenseKeys, present)
         val upserts = out.upserts.filter { isContent(it) }.map { it.itemId }
         val new = upserts.filter { local[it] == null || local.getValue(it).deleted }.toSet()
         val deleted = out.deletes.filter { s -> local[s.itemId]?.let { isContent(it) } == true }.map { it.itemId }.toSet()
@@ -290,12 +423,14 @@ class PhoneRestore(
             }
         }
         val copies = HashMap<String, Int>()
+        val copyIds = HashMap<String, MutableList<String>>()
         for (s in out.copies) {
             if (ns(s) !in CONTENT_NS) continue
             val origin = cause[s.itemId] ?: continue
             copies[origin] = (copies[origin] ?: 0) + 1
+            copyIds.getOrPut(origin) { ArrayList() }.add(s.itemId)
         }
-        return Tally(new, upserts.toSet() - new, copies, deleted)
+        return Tally(new, upserts.toSet() - new, copies, deleted, copyIds)
     }
 
     override fun toString(): String = "PhoneRestore"
@@ -307,6 +442,13 @@ class PhoneRestore(
 
         /** A document whose file is missing or refused is left out; everything else is still applied (desktop QUARANTINE). */
         val FILE_KINDS = setOf("attachment-missing", "attachment-refused", "write-failed")
+
+        /** The same item, compared as stored (canonical digest; plain equality when it cannot be encoded). */
+        fun sameContent(a: JsonValue, b: JsonValue): Boolean = try {
+            SyncMeta.digest(a) == SyncMeta.digest(b)
+        } catch (e: Exception) {
+            a == b
+        }
 
         fun ns(s: ItemState): String? = ((s.item as? JsonValue.Obj)?.fields?.get("ns") as? JsonValue.Str)?.v
 

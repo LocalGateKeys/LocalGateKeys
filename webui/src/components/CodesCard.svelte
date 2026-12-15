@@ -4,6 +4,8 @@
   import { formatNumber, t } from '../lib/i18n.svelte.js';
   import { notice, okOrToast, toast } from '../lib/toast.js';
   import ItemTile from './ItemTile.svelte';
+  import TotpUnlockPrompt from './TotpUnlockPrompt.svelte';
+  import { UNLOCKED_EVENT, isTotpLocked, lockTarget } from '../lib/totpLock.js';
 
   const COLLAPSED = 4;
 
@@ -15,6 +17,8 @@
   let fetchedAt = 0;
   let timer = null;
   let seq = 0;
+  // The 2FA password prompt: a locked tile or a copy refused because 2FA codes are locked opens it.
+  let unlocking = $state(null); // { collectionId, collectionName }
 
   async function load() {
     const mine = ++seq;
@@ -46,9 +50,16 @@
   }
 
   async function copy(entry) {
+    if (entry.totp_locked) { unlocking = lockTarget(entry); return; }
     const result = await call('item_copy', entry.ref, 'totp');
+    if (isTotpLocked(result)) { unlocking = lockTarget(result.error?.collection_id ? result : entry); return; }
     if (okOrToast(result, t('home.notCopied'))) notice(result);
   }
+
+  $effect(() => {
+    window.addEventListener(UNLOCKED_EVENT, load);
+    return () => window.removeEventListener(UNLOCKED_EVENT, load);
+  });
 
   async function toggleCollapsed() {
     collapsed = !collapsed;
@@ -76,11 +87,14 @@
     {#if !collapsed}
     <div class="grid" id="codes-grid">
       {#each shown as entry (entry.ref.id)}
-        <button class="code-tile group" aria-label={t('codesCard.copyFor', { title: entry.title })} onclick={() => copy(entry)}>
-          <ItemTile kind={entry.ref.kind} origin={entry.origin} icon={entry.icon} size={28} />
+        <button class="code-tile group" onclick={() => copy(entry)}
+          aria-label={entry.totp_locked ? `${t('totpLock.unlockBtn')}: ${entry.title} (${t('totpLock.locked')})` : t('codesCard.copyFor', { title: entry.title })}>
+          <ItemTile kind={entry.ref.kind} origin={entry.origin} icon={entry.icon} choice={entry.icon_choice} size={28} />
           <span class="text">
             <span class="name">{entry.title}</span>
-            {#if entry.hidden}
+            {#if entry.totp_locked}
+              <span class="sub muted">{t('totpLock.locked')} · {t('totpLock.unlockBtn')}</span>
+            {:else if entry.hidden}
               <span class="sub muted">{t('codesCard.hiddenCopy')}</span>
             {:else if entry.error}
               <span class="sub muted">{entry.error}</span>
@@ -102,6 +116,8 @@
     {/if}
   </section>
 {/if}
+
+{#if unlocking}<TotpUnlockPrompt {...unlocking} onclose={() => (unlocking = null)} />{/if}
 
 <style>
   .codes { padding: 0 14px 10px; }

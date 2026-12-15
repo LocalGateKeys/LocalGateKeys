@@ -83,7 +83,7 @@
       }
     },
     {
-      "expect": "update-needed",
+      "expect": "accepted",
       "item_id": "99999999-aaaa-4000-8000-00000000000a",
       "name": "item_schema_2",
       "wrapper": {
@@ -103,6 +103,222 @@
           "updated_at": 1789998200
         },
         "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "expect": "accepted",
+      "item_id": "99999999-aaaa-4000-8000-00000000000b",
+      "name": "item_schema_2_card_custom_fields",
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "99999999-aaaa-4000-8000-00000000000b",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Schema card",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "expect": "accepted",
+      "item_id": "99999999-aaaa-4000-8000-00000000000b",
+      "name": "item_schema_1_card_custom_fields",
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "99999999-aaaa-4000-8000-00000000000b",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Schema card",
+          "updated_at": 1789998200
+        },
+        "schema": 1,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "expect": "update-needed",
+      "item_id": "99999999-aaaa-4000-8000-00000000000a",
+      "name": "item_schema_3",
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "99999999-aaaa-4000-8000-00000000000a",
+          "kind": "note",
+          "payload": {
+            "body": "Sample text.",
+            "fields": [],
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Schema note",
+          "updated_at": 1789998200
+        },
+        "schema": 3,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "expect": "update-needed",
+      "item_id": "99999999-aaaa-4000-8000-00000000000b",
+      "name": "item_schema_3_card_custom_fields",
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "99999999-aaaa-4000-8000-00000000000b",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Schema card",
+          "updated_at": 1789998200
+        },
+        "schema": 3,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "expect": "update-needed",
+      "item_id": "99999999-aaaa-4000-8000-00000000000b",
+      "name": "item_schema_3_extra_wrapper_key",
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "99999999-aaaa-4000-8000-00000000000b",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Schema card",
+          "updated_at": 1789998200
+        },
+        "schema": 3,
+        "signed_by": "future",
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "expect": "bad-remote",
+      "item_id": "99999999-aaaa-4000-8000-00000000000b",
+      "name": "item_schema_2_extra_wrapper_key",
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "99999999-aaaa-4000-8000-00000000000b",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Schema card",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "signed_by": "future",
         "updated_at": 1789998200
       }
     },
@@ -426,7 +642,25 @@
         "schema": null,
         "updated_at": 1789998200
       }
+    },
+    {
+      "expect": "update-needed",
+      "item_id": "col:99999999-aaaa-4000-8000-00000000000c",
+      "name": "collection_schema_2",
+      "wrapper": {
+        "ns": "collection",
+        "record": {
+          "collection_id": "99999999-aaaa-4000-8000-00000000000c",
+          "created_at": 1789996400,
+          "description": "",
+          "kind": "collection",
+          "name": "Schema collection",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
     }
   ],
-  "note": "Each wrapper is an item state's body. expect is what the desktop reader does: accepted (applied), update-needed (this item is kept as it is here, reported, everything else syncs) or bad-remote (this item is skipped and reported as damaged). schema must be a JSON integer; true, 1.0 and '1' are not. The schema is checked first (an integer above 1 is update-needed whatever else the wrapper holds), then the exact key set, then the rest."
+  "note": "Each wrapper is an item state's body. expect is what the desktop reader does: accepted (applied), update-needed (this item is kept as it is here, reported, everything else syncs) or bad-remote (this item is skipped and reported as damaged). schema must be a JSON integer; true, 1.0 and '1' are not. The schema is checked first (an integer above the newest the namespace takes is update-needed whatever else the wrapper holds), then the exact key set, then the rest. The newest schema is 2 for an item state (custom fields on every kind, 2026-11-18) and 1 for every other namespace (entry, collection, licence, emergency plan)."
 }

@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>pk get</title><button id="go" style="width:200px;height:50px">Sign in with passkey</button>
+<script>window.__r=null;
+document.getElementById("go").onclick=async()=>{try{const c=await navigator.credentials.get({publicKey:{challenge:new Uint8Array(32),rpId:location.hostname,timeout:6000}});window.__r="ok:"+c.type;}catch(e){window.__r="err:"+e.name+":"+String(e.message).slice(0,80);}};
+window.__auto=async(rp)=>{try{await navigator.credentials.get({publicKey:{challenge:new Uint8Array(32),rpId:rp||location.hostname,timeout:3000}});return "ok";}catch(e){return "err:"+e.name+":"+String(e.message).slice(0,80);}};
+window.__create=async()=>{try{await navigator.credentials.create({publicKey:{challenge:new Uint8Array(32),rp:{name:"x",id:location.hostname},user:{id:new Uint8Array(8),name:"u",displayName:"u"},pubKeyCredParams:[{type:"public-key",alg:-7}],timeout:3000}});return "ok";}catch(e){return "err:"+e.name+":"+String(e.message).slice(0,80);}};
+if(location.hash==="#autocreate")setTimeout(async()=>{window.__act=navigator.userActivation?[navigator.userActivation.isActive,navigator.userActivation.hasBeenActive]:null;window.__r=await window.__create();},1000);
+</script>

@@ -16,15 +16,45 @@ the vault locks.
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from ..api.result import ApiError
-from ..composite_key import YUBIKEY_HMAC
 from ..backup import private_temporary_directory
-from ..secret_text import SecretText, is_blank_secret, secrets_match
+from ..composite_key import YUBIKEY_HMAC
 from ..i18n import t
+from ..secret_text import SecretText, is_blank_secret, secrets_match
+from .ui_port import confirm_action
+
+# Backup-file reader messages written for developers ("... is malformed", checksum manifests). Their wording is
+# frozen in the shared recovery/backup vectors, so the page shows one plain sentence instead and the exact
+# reason goes to the error log (audit M10).
+_DAMAGED_KEYS = (
+    "recovery.applicationVersionIsMalformed", "recovery.backupInventoryIsMalformed",
+    "recovery.backupInventoryRecoveryPhraseFlag", "recovery.backupInventoryWarningsAreMalformed",
+    "recovery.recoveryChecksumIsMalformed", "recovery.recoveryChecksumManifestDoesNot",
+    "recovery.recoveryChecksumManifestIsMalformed", "recovery.recoveryGuideIsMalformed",
+    "recovery.theRecoveryBackupChecksumDoes", "recovery.theRecoveryBackupChecksumManifest",
+    "recovery.theRecoveryBackupSha256", "recovery.theRecoveryChecksumManifestIs",
+    "recovery.unsupportedRecoveryChecksumManifest", "recoveryCenter.recoveryResultIsMalformed",
+    "recoveryCenter.recoveryWarningsAreMalformed",
+)
+
+
+def _backup_problem(exc: BaseException) -> ApiError:
+    """The page's error for a failed backup step: a damaged-file reason is said in plain words."""
+    text = str(exc)
+    if text and ("malformed" in text.lower() or any(text == t(key) for key in _DAMAGED_KEYS)):
+        try:
+            from ..error_log import log_exception
+
+            log_exception("recovery", exc)
+        except Exception:  # noqa: BLE001, S110 - logging never hides the answer
+            pass
+        return ApiError("invalid", t("recovery.fileDamaged"), error_log=True)
+    return ApiError("invalid", text or t("recovery.theBackupOperationFailed"))
+
 
 INTRO = ("recovery.backupsAreEncryptedFilesSaved")
 PHRASE_INTRO = ("recovery.a24WordRecoveryPhrase")
@@ -60,7 +90,9 @@ def result_message(result: Mapping[str, Any]) -> str:
 
 
 def restore_confirmation(name: str, planned: Mapping[str, Any]) -> str:
-    kind, entries = planned.get("format_kind"), planned.get("entries")
+    kind = planned.get("format_kind")
+    # A full backup's "entries" counts the files in its container; the saved items are "vault_items".
+    entries = planned.get("entries") if kind == "catalog" else planned.get("vault_items")
     item_copy = t("recovery.savedItemsCount", count=entries) if type(entries) is int else t("recovery.savedItems")
     if kind == "catalog":
         contents = t("recovery.thisOlderBackupIncludesAnd", item_copy=item_copy)
@@ -194,7 +226,7 @@ class RecoveryWebService:
         except FactorMismatch as exc:
             raise ApiError("factor_mismatch", str(exc)) from None
         except (RecoveryError, VaultError, OSError, ValueError) as exc:
-            raise ApiError("invalid", str(exc) or t("recovery.theBackupOperationFailed")) from None
+            raise _backup_problem(exc) from None
 
     def _open(self, title: str, kind: str | None = None) -> Path:
         # The file chosen with ``choose`` stays chosen for retries (a mistyped password) until the flow
@@ -232,7 +264,7 @@ class RecoveryWebService:
         try:
             info = describe_backup(path, record=record)
         except BackupError as exc:
-            raise ApiError("invalid", str(exc) or t("recovery.theBackupOperationFailed")) from None
+            raise _backup_problem(exc) from None
         self._picked = {"kind": kind, "path": path}
         return {"name": path.name, "key_line": key_line_text(info), "format_kind": info.get("format_kind"),
                 "version": info.get("version")}
@@ -319,7 +351,11 @@ class RecoveryWebService:
     # the closures below use it while the call runs and never keep it.
     def create_backup(self, backup_password: str | SecretText, confirmation: str | SecretText,
                       vault_password: str | SecretText) -> dict[str, Any]:
-        from ..backup_filename import BackupFilenameError, backup_save_as_options, normalize_backup_filename
+        from ..backup_filename import (
+            BackupFilenameError,
+            backup_save_as_options,
+            normalize_backup_filename,
+        )
 
         if not self._controller.is_unlocked():
             raise ApiError("locked", t("recovery.unlockThisProfileToCreate"))
@@ -337,7 +373,8 @@ class RecoveryWebService:
             raise ApiError("invalid", str(exc)) from None
         overwrite = False
         if destination.exists():
-            if not self._port.confirm(t("recovery.replaceThisBackup"), t("recovery.alreadyExistsReplaceIt", name=destination.name)):
+            if not confirm_action(self._port, t("recovery.replaceThisBackup"),
+                                  t("recovery.alreadyExistsReplaceIt", name=destination.name), confirm_label=t("confirm.replace"), cancel_label=t("confirm.keep")):
                 raise ApiError("cancelled", t("error.cancelled"))
             overwrite = True
         result = self._run(lambda: center.create_backup(
@@ -399,7 +436,7 @@ class RecoveryWebService:
             try:
                 result = center.restore(source, **kwargs)
             except RollbackRequiresConfirmation as rollback:
-                if not self._port.confirm(t("recovery.rollBackToAnOlder"), rollback_confirmation(rollback)):
+                if not confirm_action(self._port, t("recovery.rollBackToAnOlder"), rollback_confirmation(rollback), confirm_label=t("confirm.rollBack"), cancel_label=t("common.cancel")):
                     return {"message": t("recovery.nothingWasRestoredTheNewer"), "restored": False}
                 result = center.restore(source, allow_rollback=True, **kwargs)
             return {"message": result_message(result), "restored": True}

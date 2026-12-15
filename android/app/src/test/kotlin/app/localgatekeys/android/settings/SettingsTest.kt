@@ -42,7 +42,7 @@ class SettingsTest {
 
     /** Swift test_about_text (the Safari help is iPhone-only). */
     @Test fun about_text() {
-        assertEquals("Data not collected — LocalGateKeys has no analytics and no servers.", st.dataNotCollected)
+        assertEquals("Data not collected — LocalGateKeys has no analytics, and no server ever holds your vault.", st.dataNotCollected)
         assertEquals("https://localgatekeys.app/legal/app/privacy.html", SettingsText.PRIVACY_POLICY_URL)
         assertEquals("https://localgatekeys.app/legal/app/eula.html", SettingsText.LICENCE_AGREEMENT_URL)
         assertEquals("0.1.0 (1)", st.version("0.1.0", "1"))

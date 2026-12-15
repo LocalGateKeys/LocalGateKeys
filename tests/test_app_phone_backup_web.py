@@ -155,12 +155,32 @@ def test_success_resets_the_wrong_count(env):
         assert err.value.code == "invalid"
 
 
-def test_free_plan_lines_mention_held_back_items(env):
-    env.dialogs.path = _make_backup(env.tmp, 9, "big.lgkm")
+def test_free_plan_lines_say_how_many_wait_for_pro(env):
+    from localvault import waiting_items
+
+    limit = licensing.FREE_ITEM_LIMIT
+    env.dialogs.path = _make_backup(env.tmp, limit + 2, "big.lgkm")
     chosen = env.service.choose()
     preview = env.service.preview(chosen["handle"], BACKUP_PW)
-    assert preview["lines"][0] == "7 new items"
-    assert "2 items held back by the free plan's 7-item limit" in preview["lines"]
+    waiting_line = f"2 items restored to wait for Pro (the free plan uses {limit})."
+    assert preview["lines"][0] == f"{limit + 2} new items"
+    assert waiting_line in preview["lines"] and (preview["ready"], preview["waiting"]) == (limit, 2)
+    assert not any("held back" in line for line in preview["lines"])
+    done = env.service.commit(preview["token"], chosen["handle"])
+    # The preview equals the result.
+    assert done["lines"][0] == f"{limit + 2} new items" and waiting_line in done["lines"]
+    assert (done["ready"], done["waiting"], done["changed"]) == (limit, 2, True)
+    assert done["status"] == "Phone backup restored."
+    session = env.controller.session
+    assert session.live_item_count() == limit + 2 and waiting_items.waiting_count(session) == 2
+
+
+def test_one_waiting_item_uses_the_singular(env):
+    limit = licensing.FREE_ITEM_LIMIT
+    env.dialogs.path = _make_backup(env.tmp, limit + 1, "one.lgkm")
+    chosen = env.service.choose()
+    preview = env.service.preview(chosen["handle"], BACKUP_PW)
+    assert f"1 item restored to wait for Pro (the free plan uses {limit})." in preview["lines"]
 
 
 def test_not_a_backup_file_is_refused_at_choose(env):
@@ -224,7 +244,7 @@ def test_other_bridge_errors_hide_the_raw_text(env, monkeypatch):
 
 
 @pytest.mark.parametrize("kind,reason", [
-    ("trash-full", "the trash is full"),
+    ("trash-full", "Recently deleted is full"),
     ("history-quota", "item history is full"),
     ("busy", "the vault changed while restoring. Try again"),
     ("local-data", "the vault could not be updated"),
@@ -290,37 +310,40 @@ def test_phone_deletions_move_items_to_the_trash(env):
                                                                        now=NOW).values()))
     chosen = env.service.choose()
     preview = env.service.preview(chosen["handle"], BACKUP_PW)
-    assert "1 items moved to the trash (deleted on the phone)" in preview["lines"]
+    assert "1 items moved to Recently deleted (deleted on the phone)" in preview["lines"]
     done = env.service.commit(preview["token"], chosen["handle"])
-    assert "1 items moved to the trash (deleted on the phone)" in done["lines"]
+    assert "1 items moved to Recently deleted (deleted on the phone)" in done["lines"]
     assert done["changed"] is True
     payload = env.controller.session._require_typed_catalog()
     assert {r["id"] for r in payload["items"]} == {keep}
 
 
-def test_restored_licence_is_adopted_and_asks_to_restore_again(env, monkeypatch):
+def test_restored_licence_is_adopted_and_unlocks_the_waiting_items(env, monkeypatch):
+    from localvault import waiting_items
+
+    limit = licensing.FREE_ITEM_LIMIT
     state = _vector_licence_keys(monkeypatch)
     calls = []
     service = PhoneBackupService(env.controller, object(), env.dialogs, on_licence=lambda: calls.append(1))
     devices = json.loads((SYNC_VECTORS / "identities.json").read_text(encoding="utf-8"))["devices"]
     licence = ItemState(state["state_id"], {devices["A"]["device_id"]: 1}, False, None, state["wrapper"])
-    env.dialogs.path = _make_backup(env.tmp, 9, "pro.lgkm", extra=[licence])
+    env.dialogs.path = _make_backup(env.tmp, limit + 2, "pro.lgkm", extra=[licence])
     assert licensing.status().state == "free"
     chosen = service.choose()
     preview = service.preview(chosen["handle"], BACKUP_PW)
-    assert "2 items held back by the free plan's 7-item limit" in preview["lines"]
+    assert f"2 items restored to wait for Pro (the free plan uses {limit})." in preview["lines"]
     done = service.commit(preview["token"], chosen["handle"])
-    assert done["status"] == ("Phone backup restored. Your Pro licence was restored. "
-                              "Restore again to bring back the 2 held-back items.")
+    # Everything is restored at once, and the licence makes the waiting items usable (L3): nothing to restore again.
+    assert done["status"] == "Phone backup restored. Your Pro license was restored."
+    assert done["waiting"] == 0 and not any("wait for Pro" in line for line in done["lines"])
     assert licensing.status().state == "pro" and calls == [1]
     session = env.controller.session
-    assert session.item_limit is None and session.live_item_count() == 7
+    assert session.item_limit is None and session.live_item_count() == limit + 2
+    assert waiting_items.waiting_set(session) == frozenset()
     assert state["state_id"] in session._require_typed_catalog()["sync_licenses"]
     chosen = service.choose()
     again = service.preview(chosen["handle"], BACKUP_PW)
-    assert again["lines"][0] == "2 new items"
-    service.commit(again["token"], chosen["handle"])
-    assert session.live_item_count() == 9
+    assert again["lines"][0] == "0 new items" and again["waiting"] == 0
 
 
 def test_oversized_file_at_preview_is_refused(env, monkeypatch):

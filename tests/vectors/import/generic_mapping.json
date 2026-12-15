@@ -149,21 +149,6 @@
       "name",
       "url",
       "username",
-      "password"
-    ],
-    "input": "tests/vectors/import/_inputs/too_many.csv",
-    "mapping": {
-      "password": "password",
-      "title": "name",
-      "url": "url",
-      "username": "username"
-    }
-  },
-  {
-    "header": [
-      "name",
-      "url",
-      "username",
       "password",
       "note"
     ],

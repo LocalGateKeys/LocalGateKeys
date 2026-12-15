@@ -122,6 +122,39 @@ final class FakeLan: LanTransporting, @unchecked Sendable {
     func exchangeFeatures(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async throws -> Bool? {
         lock.withLock { featureAsks += 1; return features }
     }
+
+    /// Removal v2: the peer's whole `features` list; nil answers through `features` (collections or nothing).
+    var featureList: [String]?
+    func exchangeFeatureList(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async throws -> [String]? {
+        if let list = lock.withLock({ featureList }) {
+            lock.withLock { featureAsks += 1 }
+            return list
+        }
+        return try await exchangeFeatures(peer: peer, identity: identity, groupKey: groupKey).map { $0 ? [LanFeatures.collections] : [] }
+    }
+
+    /// Removal v2: the `removals` exchange before the view (called only for a peer in `rekeyPeers`); the issue it ends
+    /// the run with, else `removalsCarried` (merge reports the run carries).
+    var removalsReply: @Sendable (any ItemStore) -> SyncIssue? = { _ in nil }
+    var removalsCarried: [SyncIssue] = []
+    private(set) var removalCalls = 0
+    private(set) var removalHosts: [String?] = []
+    private(set) var removalFirsts: [Bool] = []
+    /// The number of view exchanges when each `removals` exchange was made (fix wave R6: before the view).
+    private(set) var removalViewCounts: [Int] = []
+    func exchangeRemovals(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, store: any ItemStore,
+                          host: String?, first: Bool) async throws -> LanRemoval.RemovalsOutcome {
+        lock.withLock {
+            removalCalls += 1; removalHosts.append(host); removalFirsts.append(first); removalViewCounts.append(exchanges)
+        }
+        if let stop = removalsReply(store) {
+            var r = RunReport()
+            r.issues = [stop]
+            r.wrote = true
+            return .stop(r)
+        }
+        return .proceed(lock.withLock { removalsCarried })
+    }
 }
 
 /// A Wi-Fi host merging as `LanResponder` does: it keeps the merge before it replies, so with `dropReply` the
@@ -202,6 +235,7 @@ final class LockedStore: ItemStore, @unchecked Sendable {
     }
 }
 
+/// Despite the name (shared with ShareInboxTests), real randomness: identities and keys made with it differ per call.
 final class FixedRandom: RandomSource, @unchecked Sendable {
     func bytes(count: Int) -> [UInt8] { SystemRandomSource().bytes(count: count) }
 }
@@ -245,6 +279,7 @@ final class SyncCoordinatorTests: XCTestCase {
         c.identitySettingsChanged(); c.identitySettingsChanged()
         await c.shutdownAndWait()
         let after = autoFill.calls
+        XCTAssertGreaterThanOrEqual(after, 1, "a queued update runs before shutdown completes")
         XCTAssertLessThanOrEqual(after, 2)
         c.identitySettingsChanged()
         await c.shutdownAndWait()
@@ -284,7 +319,7 @@ final class SyncCoordinatorTests: XCTestCase {
         var d = deps(); d.autoFill = gated
         let c = SyncCoordinator(store: LockedStore(), deps: d, background: FakeBackgroundTasks())
         c.refreshIdentities()                       // a Settings change, held mid-publish
-        while gated.waiting == 0 { await Task.yield() }
+        guard await spin("gated.waiting == 0", until: { !(gated.waiting == 0) }) else { return }
         let run = Task { await c.sync(.appOpen) }   // not joined: the run publishes too
         for _ in 0..<200 { await Task.yield() }
         XCTAssertEqual(gated.calls, 1, "the run's publish waits for the update queued before it")
@@ -331,6 +366,16 @@ final class SyncCoordinatorTests: XCTestCase {
         let ok = await c.joinByQR(try SyncVectors.qrText())
         XCTAssertTrue(ok, c.actionError ?? "")
         return c
+    }
+
+    /// Simulator run 2026-11-27: the join notice stayed after the first sync finished, and the Wi-Fi card showed only
+    /// "Device 292d3684" for this device although it sends a name.
+    func test_after_the_first_sync_the_join_notice_goes_and_this_device_has_its_name() async throws {
+        let store = LockedStore()
+        let c = try await qrJoined(store)
+        XCTAssertNil(c.actionInfo, "the first sync has finished")
+        let me = try XCTUnwrap(c.membership.deviceID)
+        XCTAssertEqual(c.membership.names[me], Self.vectorDeviceName)
     }
 
     // MARK: joining
@@ -494,7 +539,7 @@ final class SyncCoordinatorTests: XCTestCase {
         lan.enrollHold = { try await Task.sleep(nanoseconds: 60_000_000_000) }
         let qr = try SyncVectors.qrText()
         let join = Task { await c.joinByQR(qr) }
-        while lan.enrolls == 0 { await Task.yield() }
+        guard await spin("lan.enrolls == 0", until: { !(lan.enrolls == 0) }) else { return }
         XCTAssertEqual(c.phase, .joining)
         XCTAssertEqual(c.connecting, try LanEndpoint(validating: "192.168.1.20", port: 48201))
         let started = Date()
@@ -515,8 +560,8 @@ final class SyncCoordinatorTests: XCTestCase {
         lan.enrollHold = { await gate.wait() }
         let qr = try SyncVectors.qrText()
         let join = Task { await c.joinByQR(qr) }
-        while gate.waiting == 0 { await Task.yield() }
-        while c.connecting != nil { await Task.yield() }   // the hop to the main actor
+        guard await spin("gate.waiting == 0", until: { !(gate.waiting == 0) }) else { return }
+        guard await spin("c.connecting != nil", until: { !(c.connecting != nil) }) else { return }   // the hop to the main actor
         XCTAssertEqual(c.phase, .joining)
         c.cancelJoin()   // no Cancel once connected: the reply is being processed
         gate.open()
@@ -544,7 +589,7 @@ final class SyncCoordinatorTests: XCTestCase {
         lan.enrollHold = { await gate.wait() }
         let qr = try SyncVectors.qrText()
         let join = Task { await c.joinByQR(qr) }
-        while gate.waiting == 0 { await Task.yield() }
+        guard await spin("gate.waiting == 0", until: { !(gate.waiting == 0) }) else { return }
         let done = Flag()
         let shut = Task { await c.shutdownAndWait(); done.set() }
         for _ in 0..<200 { await Task.yield() }
@@ -603,6 +648,95 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertNil(c.actionError)
     }
 
+    /// The back-off is kept in the injected store: a new coordinator (the app closed and opened again) still waits.
+    func test_folder_join_backoff_survives_a_new_coordinator() async throws {
+        folder.files["LocalGateKeys Sync/keyring.lgkkeys"] = try SyncVectors.data("keyring_epoch1.json")
+        let backoff = MemoryJoinBackoff()
+        var d = deps()
+        d.joinBackoff = backoff
+        let first = SyncCoordinator(store: LockedStore(), deps: d)
+        for _ in 0..<5 { await first.joinFolder(bookmark: [1], password: "nope nope nope") }
+        guard case .value(let state) = backoff.read(SyncCoordinator.folderBackoffKey) else { return XCTFail("not stored") }
+        XCTAssertEqual(state.until, clock.now + SyncCoordinator.passwordBackoffSeconds)
+        let second = SyncCoordinator(store: LockedStore(), deps: d)
+        let opens = folders.opened.count
+        await second.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertEqual(second.actionError, SyncWording.passwordBackoffText)
+        XCTAssertEqual(folders.opened.count, opens)
+        clock.now += 30
+        await second.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertNil(second.actionError)
+        XCTAssertEqual(backoff.read(SyncCoordinator.folderBackoffKey), JoinBackoffRead.none, "a join that went through clears it")
+    }
+
+    /// Wrong tries below five are kept too: four, a new coordinator, one more starts the back-off.
+    func test_folder_join_wrong_tries_survive_a_new_coordinator() async throws {
+        folder.files["LocalGateKeys Sync/keyring.lgkkeys"] = try SyncVectors.data("keyring_epoch1.json")
+        var d = deps()
+        d.joinBackoff = MemoryJoinBackoff()
+        let first = SyncCoordinator(store: LockedStore(), deps: d)
+        for _ in 0..<4 { await first.joinFolder(bookmark: [1], password: "nope nope nope") }
+        let second = SyncCoordinator(store: LockedStore(), deps: d)
+        await second.joinFolder(bookmark: [1], password: "nope nope nope")
+        await second.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertEqual(second.actionError, SyncWording.passwordBackoffText)
+    }
+
+    /// A stored back-off that cannot be read counts as the longest step, not as none.
+    func test_unreadable_folder_backoff_counts_as_the_longest_step() async throws {
+        folder.files["LocalGateKeys Sync/keyring.lgkkeys"] = try SyncVectors.data("keyring_epoch1.json")
+        let backoff = MemoryJoinBackoff()
+        backoff.setUnreadable(SyncCoordinator.folderBackoffKey)
+        var d = deps()
+        d.joinBackoff = backoff
+        let c = SyncCoordinator(store: LockedStore(), deps: d)
+        let opens = folders.opened.count
+        await c.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertEqual(c.actionError, SyncWording.passwordBackoffText)
+        XCTAssertEqual(folders.opened.count, opens)
+        clock.now += SyncCoordinator.passwordBackoffSeconds - 1
+        await c.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertEqual(c.actionError, SyncWording.passwordBackoffText)
+        clock.now += 1
+        await c.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertNil(c.actionError)
+    }
+
+    /// A back-off longer than one step (the clock moved back) is cut to one step from now.
+    func test_folder_backoff_longer_than_a_step_is_cut_to_one() async throws {
+        folder.files["LocalGateKeys Sync/keyring.lgkkeys"] = try SyncVectors.data("keyring_epoch1.json")
+        let backoff = MemoryJoinBackoff()
+        backoff.write(SyncCoordinator.folderBackoffKey, JoinBackoffState(wrongTries: 0, until: clock.now + 86_400))
+        var d = deps()
+        d.joinBackoff = backoff
+        let c = SyncCoordinator(store: LockedStore(), deps: d)
+        await c.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertEqual(c.actionError, SyncWording.passwordBackoffText)
+        clock.now += SyncCoordinator.passwordBackoffSeconds
+        await c.joinFolder(bookmark: [1], password: SyncVectors.password)
+        XCTAssertNil(c.actionError)
+    }
+
+    func test_file_join_backoff_round_trip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lgk-backoff-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = FileJoinBackoff.inVault(dir)
+        XCTAssertEqual(file.read("folder"), JoinBackoffRead.none)
+        file.write("folder", JoinBackoffState(wrongTries: 2, until: 0))
+        file.write("share", JoinBackoffState(wrongTries: 0, until: 99))
+        XCTAssertEqual(FileJoinBackoff.inVault(dir).read("folder"), .value(JoinBackoffState(wrongTries: 2, until: 0)))
+        XCTAssertEqual(file.read("share"), .value(JoinBackoffState(wrongTries: 0, until: 99)))
+        file.write("folder", nil)
+        XCTAssertEqual(file.read("folder"), JoinBackoffRead.none)
+        XCTAssertEqual(file.read("share"), .value(JoinBackoffState(wrongTries: 0, until: 99)))
+        try Data("not json".utf8).write(to: file.url)
+        XCTAssertEqual(file.read("folder"), .unreadable)
+        XCTAssertEqual(file.read("share"), .unreadable)
+        file.write("folder", JoinBackoffState(wrongTries: 0, until: 5))   // an unreadable file is replaced
+        XCTAssertEqual(file.read("folder"), .value(JoinBackoffState(wrongTries: 0, until: 5)))
+    }
+
     /// Paired over Wi-Fi, then a folder with no group is picked: the copy must not say "Create one".
     func test_attach_to_an_empty_folder_says_where_to_add_one() async throws {
         let x = try SyncVectors.json("expected.json")
@@ -645,14 +779,14 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(SyncWording.peerAddress(host: "192.168.1.20", port: 47821), "192.168.1.20 port 47821")
     }
 
-    func test_new_key_text_names_the_devices_that_pair_again() {
+    func test_new_key_text_says_the_paired_devices_get_the_key_over_wifi() {
         let alone = SyncWording.newKeyFolderText(peers: [])
         XCTAssertTrue(alone.hasPrefix("A Wi-Fi device was removed from this group"), alone)
         XCTAssertTrue(alone.hasSuffix("Continue?"), alone)
-        XCTAssertFalse(alone.contains("pair each of them again"), alone)
+        XCTAssertFalse(alone.contains(DeviceRemoval.qrPeersGetNewKey), alone)
         let withPeers = SyncWording.newKeyFolderText(peers: ["Laptop", "Tablet"])
-        XCTAssertTrue(withPeers.contains("over Wi-Fi: Laptop, Tablet. Afterwards pair each of them again"), withPeers)
-        XCTAssertTrue(withPeers.contains("Until then they don't sync with this device."), withPeers)
+        XCTAssertTrue(withPeers.contains(DeviceRemoval.qrPeersGetNewKey), withPeers)
+        XCTAssertFalse(withPeers.contains("pair each of them again"), "removal v2: no repair")
     }
 
     func test_attach_after_qr_keeps_the_pairing() async throws {
@@ -712,7 +846,7 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.issues.first?.severity, .notice)
         lan.exchange = { _ in throw LanSyncError("epoch-behind", "a1111111-0000-4000-8000-00000000000a") }
         await c.sync(.manual)
-        XCTAssertEqual(c.issues.first?.text, "This iPhone has an older sync key than Device a1111111. Leave sync on this iPhone, then pair it again.")
+        XCTAssertEqual(c.issues.first?.text, "This iPhone has an older sync key than Device a1111111. Choose Stop syncing this iPhone, then pair it again.")
         lan.exchange = { _ in throw LanSyncError("bad-message") }
         await c.sync(.manual)
         XCTAssertEqual(c.issues.map(\.kind), ["bad-reply"])
@@ -732,9 +866,13 @@ final class SyncCoordinatorTests: XCTestCase {
                        "This vault was set up for sync on another device. Join the folder again on this iPhone, or reset sync.")
         XCTAssertEqual(SyncWording.errorText(reason: "rejoin-required"),
                        "This vault was set up for sync on another device. Join the folder again on this iPhone.")
+        // A rotation whose first sync run took another device's rotation (owner decision 2026-11-19, D).
+        XCTAssertEqual(SyncWording.errorText(reason: "stale-trust"),
+                       "Another device changed the sync password or the device list just now, and this iPhone has taken that change. Check the device list, then try again.")
         XCTAssertEqual(SyncWording.text(SyncIssue("ignored-file", "2 files: a (1).lgksync, b")),
                        "Unknown files in the sync folder were ignored (2 files: a (1).lgksync, b). Cloud apps sometimes make copies like these; you can delete them.")
-        XCTAssertEqual(SyncWording.text(SyncIssue("something-new")), "Sync reported a problem. Details are in the error log.")
+        XCTAssertEqual(SyncWording.text(SyncIssue("something-new")), "Sync didn't finish. Check that your other device is on and LocalGateKeys is unlocked there, then try Sync now again.")
+        XCTAssertFalse(SyncWording.text(SyncIssue("error")).contains("error log"), "no error log on Apple devices")
         let views = SyncWording.views([SyncIssue("busy"), SyncIssue("tampered"), SyncIssue("tampered"), SyncIssue("corrupt", "f.lgksync: x")])
         XCTAssertEqual(views.map(\.kind), ["tampered", "corrupt", "busy"])
         XCTAssertEqual(views.map(\.resetOffered), [true, false, false])
@@ -747,8 +885,8 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(views.map(\.kind), [RemovalNotice.issueKind, "tampered", "busy"])
         XCTAssertEqual(views.first?.severity, .error)
         XCTAssertEqual(views.first?.resetOffered, false)
-        XCTAssertEqual(views.first?.text, "Another of your devices removed this iPhone from sync. “Erase this device if it is removed from sync” is off, so the vault stays on this iPhone. Leave sync, or join the folder again.")
-        XCTAssertEqual(SyncWording.desktopText(SyncIssue(RemovalNotice.issueKind)), "Another of your devices removed this PC from sync. “Erase this device if it is removed from sync” is off, so the vault stays on this PC. Leave sync, or join the folder again.")
+        XCTAssertEqual(views.first?.text, "Another of your devices removed this iPhone from sync. “Erase this device if it is removed from sync” is off, so the vault stays on this iPhone. Choose Stop syncing this iPhone, or join the folder again.")
+        XCTAssertEqual(SyncWording.desktopText(SyncIssue(RemovalNotice.issueKind)), "Another of your devices removed this PC from sync. “Erase this device if it is removed from sync” is off, so the vault stays on this PC. Choose Stop syncing this PC, or join the folder again.")
     }
 
     func test_no_concurrent_syncs() async throws {
@@ -757,7 +895,7 @@ final class SyncCoordinatorTests: XCTestCase {
         let base = lan.exchanges
         lan.gated = true
         let first = Task { await c.sync(.appOpen) }
-        while lan.waiting == 0 { await Task.yield() }
+        guard await spin("lan.waiting == 0", until: { !(lan.waiting == 0) }) else { return }
         XCTAssertEqual(c.phase, .syncing)
         // Pull-to-refresh and an edit while the run is in flight: folded into ONE more run after it.
         let second = Task { await c.sync(.pullToRefresh) }
@@ -781,7 +919,7 @@ final class SyncCoordinatorTests: XCTestCase {
         await c.sync(.appOpen)
         await c.sync(.foreground)
         c.noteLocalEdit()
-        for _ in 0..<200 { await Task.yield() }
+        await c.editSettled()   // the edit's sync was tried and held back, not merely not scheduled yet
         XCTAssertEqual(lan.exchanges, base, "nothing runs by itself")
         await c.syncNow()
         XCTAssertEqual(lan.exchanges, base + 1)
@@ -797,8 +935,7 @@ final class SyncCoordinatorTests: XCTestCase {
         let c = try await qrJoined(store)
         let base = lan.exchanges
         c.noteLocalEdit(); c.noteLocalEdit(); c.noteLocalEdit()
-        for _ in 0..<200 where lan.exchanges == base { await Task.yield() }
-        for _ in 0..<50 { await Task.yield() }
+        await c.editSettled()   // the last edit's sync has finished; the two before it were cancelled
         XCTAssertEqual(lan.exchanges, base + 1)
         XCTAssertTrue(sleeper.slept.allSatisfy { $0 == 2_000_000_000 })
         // The edited item is what the next run publishes.
@@ -1000,7 +1137,7 @@ final class SyncCoordinatorTests: XCTestCase {
         lan.exchange = { [a = try SyncVectors.identity("A")] _ in try peerStates([id: wrapper], device: a.deviceID, now: 1_790_000_030) }
         lan.gated = true
         let run = Task { await c.sync(.manual) }
-        while lan.waiting == 0 { await Task.yield() }
+        guard await spin("lan.waiting == 0", until: { !(lan.waiting == 0) }) else { return }
         let commits = store.commits
         c.shutdown()   // the vault locks mid-run
         c.noteLocalEdit()
@@ -1019,7 +1156,7 @@ final class SyncCoordinatorTests: XCTestCase {
         lan.exchange = { [a = try SyncVectors.identity("A")] _ in try peerStates([id: wrapper], device: a.deviceID, now: 1_790_000_030) }
         lan.gated = true
         let run = Task { await c.sync(.manual) }
-        while lan.waiting == 0 { await Task.yield() }
+        guard await spin("lan.waiting == 0", until: { !(lan.waiting == 0) }) else { return }
         let loads = store.loads, commits = store.commits, refreshes = autoFill.calls
         c.shutdown()   // the vault locks while the exchange is in flight
         lan.release()
@@ -1048,7 +1185,7 @@ final class SyncCoordinatorTests: XCTestCase {
         // Expiry mid-run cancels the run and ends the task exactly once.
         lan.gated = true
         let run = Task { await c.sync(.manual) }
-        while lan.waiting == 0 { await Task.yield() }
+        guard await spin("lan.waiting == 0", until: { !(lan.waiting == 0) }) else { return }
         XCTAssertEqual(bg.open.count, 1)
         bg.expireAll()
         XCTAssertTrue(bg.open.isEmpty)
@@ -1082,7 +1219,15 @@ final class SyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.actionInfo, "Sync was reset on this iPhone.")
         await c.reset()
         XCTAssertEqual(c.actionInfo, "There was nothing to reset.")
-        XCTAssertEqual(SyncWording.onPhone(SyncWording.resetText2), "Are you sure? This cannot be undone. Reset sync on this iPhone now?")
+        XCTAssertEqual(SyncWording.onPhone(SyncWording.resetText2), "This cannot be undone. Reset sync on this iPhone now?")
+        // Owner-approved 2026-11-18 (shared with Android): "Stop syncing this iPhone", two plain sentences.
+        XCTAssertEqual(SyncWording.stopSyncLabel, "Stop syncing this iPhone…")
+        XCTAssertEqual(SyncWording.leaveTitle, "Stop syncing this iPhone?")
+        for text in [SyncWording.leaveText, SyncWording.leaveWifiText, SyncWording.resetText1, SyncWording.resetText2] {
+            XCTAssertEqual(text.components(separatedBy: ". ").count + text.components(separatedBy: "? ").count - 1, 2,
+                           "two sentences: \(text)")
+            XCTAssertFalse(text.contains("\n"))
+        }
     }
 }
 
@@ -1135,6 +1280,15 @@ final class ScriptedDialer: LanDialer, @unchecked Sendable {
         let step: Step = lock.withLock { dials.append(endpoint); waited.append(waitForNetwork); return script.isEmpty ? .answer : script.removeFirst() }
         if step == .refuse { throw LanSocketError("connect failed: refused") }
         return Socket(step, self)
+    }
+}
+
+extension SyncCoordinatorTests {
+    /// Yields until `condition` holds; fails with the condition's text instead of spinning forever.
+    func spin(_ what: String, file: StaticString = #filePath, line: UInt = #line, until condition: () -> Bool) async -> Bool {
+        for _ in 0..<200_000 where !condition() { await Task.yield() }
+        if !condition() { XCTFail("still waiting while: \(what)", file: file, line: line) }
+        return condition()
     }
 }
 
@@ -1239,11 +1393,13 @@ final class ShareDevice {
     let pro: ProSwitch
     let coordinator: SyncCoordinator
 
-    init(folder: MemoryFolder, clock: TestClock, folders: (any FolderOpening)? = nil) {
+    init(folder: MemoryFolder, clock: TestClock, folders: (any FolderOpening)? = nil,
+         backoff: (any JoinBackoffStoring)? = nil) {
         let store = LockedStore(), keychain = InMemoryKeychainVault(), local = InMemoryPhoneLocal(), pro = ProSwitch()
         var d = SyncDependencies(keychain: keychain, folders: folders ?? FakeFolders(folder), lan: FakeLan(), autoFill: CountingAutoFill(),
                                  random: FixedRandom(), clock: clock, licenseKeys: [:])
         d.sleep = { _ in }
+        if let backoff { d.joinBackoff = backoff }
         let coordinator = SyncCoordinator(store: store, deps: d, background: FakeBackgroundTasks())
         coordinator.shareTrash = local
         coordinator.isPro = { [pro] in pro.on }
@@ -1296,7 +1452,7 @@ extension SyncCoordinatorTests {
         let store = LockedStore()
         let c = try await qrJoined(store)
         let pc = try XCTUnwrap(try keychain.pairedPeer()).deviceID
-        // The first exchange sent no collection state, then asked and recorded the answer.
+        // The first exchange asked before its view (fix wave R6) and recorded the answer.
         XCTAssertEqual(lan.featureAsks, 1)
         XCTAssertEqual(store.snapshot.sync?.collectionPeers, [pc])
         let made = try CollectionCatalog.create(name: "Family", in: store.snapshot, now: clock.now)
@@ -1304,6 +1460,237 @@ extension SyncCoordinatorTests {
         await c.sync(.manual)
         XCTAssertEqual(lan.featureAsks, 1, "a listed peer is not asked again")
         XCTAssertTrue(lan.sent.last?.contains { $0.itemID == CollectionStates.catalogPrefix + made.id } ?? false)
+    }
+
+    // MARK: removal v2 over Wi-Fi (initiator wiring, spec 2026-11-26)
+
+    func test_wifi_records_a_removal_v2_peer_and_exchanges_removals_with_it_as_the_host() async throws {
+        lan.featureList = [LanFeatures.collections, LanFeatures.removalV2]
+        let store = LockedStore()
+        let c = try await qrJoined(store)
+        let pc = try XCTUnwrap(try keychain.pairedPeer()).deviceID
+        XCTAssertEqual(lan.featureAsks, 1)
+        XCTAssertEqual(store.snapshot.sync?.rekeyPeers, [pc], "the paired host (not a listed peer) is recorded")
+        XCTAssertEqual(store.snapshot.sync?.collectionPeers, [pc])
+        XCTAssertEqual(lan.removalCalls, 1, "the removals exchange follows the features answer")
+        XCTAssertEqual(lan.removalHosts, [pc], "the unlisted paired host is named as the host")
+
+        await c.sync(.manual)
+        XCTAssertEqual(lan.featureAsks, 1, "a removal v2 peer is not asked again")
+        XCTAssertEqual(lan.removalCalls, 2)
+    }
+
+    func test_wifi_exchanges_removals_before_the_view_and_carries_their_reports() async throws {
+        lan.featureList = [LanFeatures.collections, LanFeatures.removalV2]
+        let store = LockedStore()
+        let c = try await qrJoined(store)
+        XCTAssertEqual(lan.removalFirsts, [false], "features went first, so the removals request may be retried")
+        let before = lan.exchanges
+        lan.removalsCarried = [SyncIssue("removal-conflict", "a: b")]
+        await c.sync(.manual)
+        XCTAssertEqual(lan.removalFirsts, [false, true], "the first request of the run: sent once")
+        XCTAssertEqual(lan.removalViewCounts.last, before, "before the view (fix wave R6)")
+        XCTAssertEqual(lan.exchanges, before + 1, "the view still follows")
+        XCTAssertTrue(c.issues.contains { $0.kind == "removal-conflict" }, "\(c.issues)")
+    }
+
+    func test_wifi_stops_when_the_removals_exchange_says_this_device_was_removed() async throws {
+        lan.featureList = [LanFeatures.collections, LanFeatures.removalV2]
+        lan.removalsReply = { _ in SyncIssue(RemovalRecords.issueKind, "remover") }
+        let store = LockedStore()
+        let c = try await qrJoined(store)
+        XCTAssertTrue(c.issues.contains { $0.kind == RemovalRecords.issueKind }, "\(c.issues)")
+        let shown = try XCTUnwrap(c.issues.first)
+        XCTAssertEqual(shown.kind, RemovalRecords.issueKind, "shown first")
+        XCTAssertEqual(shown.text, SyncWording.removedByDeviceCopy)
+        XCTAssertEqual(SyncWording.severity(RemovalRecords.issueKind), .error)
+    }
+
+    func test_removal_fix_wave_issues_are_worded_ranked_and_named() {
+        let names = ["devA": "Kitchen PC"]
+        XCTAssertEqual(SyncWording.severity("key-mismatch"), .error)
+        XCTAssertEqual(SyncWording.severity("removal-records-unreadable"), .notice)
+        for kind in ["removal-conflict", "removal-records-full", "removal-refused", "removal-voided",
+                     "removal-refused-member", "removal-refused-note", "removal-note-dropped"] {
+            XCTAssertEqual(SyncWording.severity(kind), .warning, kind)
+        }
+        // Desktop `_PRIORITY`: the record reports right after history-quota, before member-dropped.
+        let views = SyncWording.views([SyncIssue("removal-voided", "devA: devB"), SyncIssue("member-dropped", "devC"),
+                                       SyncIssue("removal-refused", "devA"), SyncIssue("history-quota")], names: names)
+        XCTAssertEqual(views.map(\.kind), ["history-quota", "removal-refused", "removal-voided", "member-dropped"])
+        XCTAssertTrue(views[2].text.hasPrefix("Kitchen PC had removed a device"), views[2].text)
+        // Rounds 5 and 6 (R4-M2, R5-M1, R5-M2), desktop `_PRIORITY`: removal-voided, removal-note-dropped,
+        // removal-refused-member, removal-refused-note, removal-records-full; each named by its signer.
+        let member = SyncWording.views([SyncIssue("removal-records-full", "devA: devB"),
+                                        SyncIssue("removal-refused-note", "devA"),
+                                        SyncIssue("removal-refused-member", "devA"),
+                                        SyncIssue("removal-note-dropped", "devA"),
+                                        SyncIssue("removal-voided", "devA: devB")], names: names)
+        XCTAssertEqual(member.map(\.kind), ["removal-voided", "removal-note-dropped", "removal-refused-member",
+                                            "removal-refused-note", "removal-records-full"])
+        XCTAssertEqual(member[1].text, "Kitchen PC was removed after it changed the sync password. Removals by the "
+                       + "devices that change left out count again.")
+        XCTAssertEqual(member[2].text,
+                       "Kitchen PC was removed from sync, so its attempt to remove another device was ignored.")
+        XCTAssertEqual(member[3].text,
+                       "Kitchen PC was removed by the new sync password, so its removals of other devices were ignored.")
+        for kind in ["removal-conflict", "removal-records-full", "removal-refused", "removal-voided",
+                     "removal-refused-member", "removal-refused-note", "removal-note-dropped",
+                     "removal-records-unreadable", "key-mismatch"] {
+            XCTAssertNotEqual(SyncWording.text(SyncIssue(kind, "devA")), SyncWording.genericCopy, kind)
+        }
+        // `key-mismatch` (an error) right after epoch-behind, named by the peer.
+        let mismatch = SyncWording.views([SyncIssue("key-mismatch", "devA"), SyncIssue("epoch-behind", "devB")], names: names)
+        XCTAssertEqual(mismatch.map(\.kind), ["epoch-behind", "key-mismatch"])
+        XCTAssertTrue(SyncWording.text(SyncIssue("key-mismatch", "devA"), names: names)
+            .hasPrefix("Kitchen PC uses a different sync key"))
+        XCTAssertFalse(SyncWording.text(SyncIssue("removal-refused", "devA"), names: names).contains("PC was ignored"),
+                       "this device's own wording, not the desktop's")
+        // A Remove refused for the record quota (review M1) has its own copy.
+        XCTAssertNotEqual(SyncWording.errorText(reason: "removal-records-full"), SyncWording.stepFailedCopy)
+    }
+
+    func test_wifi_refuses_to_dial_once_a_kept_record_removed_this_device() async throws {
+        let store = LockedStore()
+        let c = try await qrJoined(store)
+        let exchanges = lan.exchanges
+        // A record of this group naming this device, signed by the paired host A, as one received earlier
+        // (a device cannot sign its own removal).
+        let snap = store.snapshot
+        var state = try XCTUnwrap(snap.sync)
+        let record = try RemovalRecords.make(identity: try SyncVectors.identity("A"), kind: "drop", groupID: state.groupID,
+                                             deviceID: state.deviceID, epoch: state.epoch, issuedAt: clock.now)
+        state.removals = [Base64.encode(record)]
+        try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: state))
+        await c.sync(.manual)
+        XCTAssertEqual(lan.exchanges, exchanges, "no exchange with a device that removed this one")
+        XCTAssertTrue(c.issues.contains { $0.kind == RemovalRecords.issueKind }, "\(c.issues)")
+    }
+
+    func test_wifi_handover_stop_ends_the_run_with_its_report() async throws {
+        let store = LockedStore()
+        let c = try await qrJoined(store)
+        var stop = RunReport()
+        stop.issues = [SyncIssue("peer-revoked", "pc")]
+        let report = stop
+        lan.exchange = { _ in throw LanHandoverStop(report: report) }
+        await c.sync(.manual)
+        XCTAssertTrue(c.issues.contains { $0.kind == "peer-revoked" }, "\(c.issues)")
+    }
+
+    // MARK: remove without a new sync password (spec 2026-11-26)
+
+    /// Joins the vector folder group (members A, B, C) as a new device; the stored state.
+    private func folderJoined(_ store: LockedStore) async throws -> (SyncCoordinator, SyncGroupState) {
+        folder.files["LocalGateKeys Sync/keyring.lgkkeys"] = try SyncVectors.data("keyring_v1_epoch1.json")
+        for who in ["A", "B", "C"] {
+            let id = try SyncVectors.identity(who).deviceID
+            folder.files["LocalGateKeys Sync/devices/\(id).lgksync"] = try SyncVectors.data("devices/\(who).lgksync")
+        }
+        clock.now = 1_790_000_000 + 1000
+        let c = SyncCoordinator(store: store, deps: deps())
+        let ok = await c.joinFolder(bookmark: Array("bm".utf8), password: SyncVectors.password)
+        XCTAssertTrue(ok, c.actionError ?? "")
+        clock.now += 1
+        return (c, try XCTUnwrap(store.snapshot.sync))
+    }
+
+    func testPlainRemoveNeedsNoPassword() async throws {
+        let store = LockedStore()
+        let (c, before) = try await folderJoined(store)
+        let b = try SyncVectors.identity("B").deviceID
+        let plan = try XCTUnwrap(DeviceRemoval.plan(before, removing: [b], names: [b: "Old phone"], qrPeers: [], lost: false))
+        XCTAssertFalse(plan.needsPassword)
+
+        // A plain removal refuses a password rather than ignore it, and changes nothing.
+        let commits = store.commits
+        let refused = await c.removeMembers(plan, password: "something", again: "something")
+        XCTAssertFalse(refused)
+        XCTAssertEqual(store.commits, commits)
+
+        let ok = await c.removeMembers(plan)
+        XCTAssertTrue(ok, c.actionError ?? "")
+        XCTAssertEqual(c.actionInfo, DeviceRemoval.removedEverywhere("Old phone"))
+        let after = try XCTUnwrap(store.snapshot.sync)
+        XCTAssertEqual(after.epoch, before.epoch, "no key change")
+        XCTAssertEqual(after.key, before.key)
+        XCTAssertFalse(after.members.contains(b))
+        XCTAssertTrue(RemovalRecords.removedDeviceIDs(after).contains(b))
+        XCTAssertNotNil(folder.files[try XCTUnwrap(RemovalRecords.path(b))], "a signed removal record for the other devices")
+        XCTAssertNil(folder.files[try XCTUnwrap(RemovalNotice.path(b))], "no removal notice: a plain removal never erases")
+    }
+
+    func testLostRemoveNeedsPassword() async throws {
+        let store = LockedStore()
+        let (c, before) = try await folderJoined(store)
+        let b = try SyncVectors.identity("B").deviceID
+        let plan = try XCTUnwrap(DeviceRemoval.plan(before, removing: [b], names: [b: "Old phone"], qrPeers: [], lost: true))
+        XCTAssertTrue(plan.needsPassword)
+        XCTAssertEqual(plan.confirmLabel, DeviceRemoval.removeAndChangePassword)
+
+        let commits = store.commits
+        let empty = await c.removeMembers(plan)
+        XCTAssertFalse(empty)
+        XCTAssertEqual(c.actionError, SyncWording.errorText(reason: "weak-password"))
+        let mismatched = await c.removeMembers(plan, password: "correct horse battery staple 42!", again: "something else")
+        XCTAssertFalse(mismatched)
+        XCTAssertEqual(c.actionError, DeviceRemoval.mismatchText)
+        XCTAssertEqual(store.commits, commits, "nothing changed")
+        XCTAssertNil(folder.files[try XCTUnwrap(RemovalNotice.path(b))])
+
+        let ok = await c.removeMembers(plan, password: "correct horse battery staple 42!", again: "correct horse battery staple 42!")
+        XCTAssertTrue(ok, c.actionError ?? "")
+        let after = try XCTUnwrap(store.snapshot.sync)
+        XCTAssertEqual(after.epoch, before.epoch + 1, "a lost removal changes the key")
+        XCTAssertNotEqual(after.key, before.key)
+        XCTAssertFalse(after.members.contains(b))
+        XCTAssertNotNil(folder.files[try XCTUnwrap(RemovalNotice.path(b))], "the removal notice that makes it erase")
+    }
+
+    /// "No, it's lost or stolen" on a Wi-Fi peer of a group with a cloud folder: the same rotation as a lost folder
+    /// device (desktop `remove_device`: `lost and folder`), never a plain Wi-Fi drop that keeps the key.
+    func testLostWiFiPeerInAFolderGroupChangesTheKey() async throws {
+        let store = LockedStore()
+        let (c, joined) = try await folderJoined(store)
+        let pixel = try DeviceIdentity.generate(random: SystemRandomSource())
+        let snap = store.snapshot
+        let before = try LanPeers.adding(LanPeer(deviceID: pixel.deviceID, groupID: joined.groupID, name: "Pixel",
+                                                 signingPublic: pixel.signingPublicKey,
+                                                 exchangePublic: pixel.exchangePublicKey, pairedAt: 1), to: joined)
+        try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: before))
+        XCTAssertNil(DeviceRemoval.plan(before, removing: [pixel.deviceID], names: [:], qrPeers: [], lost: false),
+                     "a plain Wi-Fi removal is not a folder plan (LanHost.dropPeer)")
+        let plan = try XCTUnwrap(DeviceRemoval.plan(before, removing: [pixel.deviceID], names: [pixel.deviceID: "Pixel"],
+                                                    qrPeers: [], lost: true))
+        XCTAssertTrue(plan.needsPassword)
+        XCTAssertEqual(plan.names, ["Pixel"])
+
+        let ok = await c.removeMembers(plan, password: "correct horse battery staple 42!", again: "correct horse battery staple 42!")
+        XCTAssertTrue(ok, c.actionError ?? "")
+        let after = try XCTUnwrap(store.snapshot.sync)
+        XCTAssertEqual(after.epoch, before.epoch + 1, "the lost device keeps the old key only")
+        XCTAssertNotEqual(after.key, before.key)
+        XCTAssertNil(after.lanPeers.first { $0.deviceID == pixel.deviceID }, "dropped from the Wi-Fi peers")
+        XCTAssertTrue(RemovalRecords.removedDeviceIDs(after).contains(pixel.deviceID), "a signed removal record")
+    }
+
+    func testPlanTextHasNoRepairSentence() throws {
+        let me = try DeviceIdentity.generate(random: SystemRandomSource())
+        let a = "a1111111-0000-4000-8000-00000000000a", b = "b2222222-0000-4000-8000-00000000000b"
+        let state = SyncGroupState(groupID: "9e3c7b1e-0000-4000-8000-000000000001", epoch: 2, key: [UInt8](repeating: 1, count: 32),
+                                   identity: me, installID: "install", hasFolder: true, membersEpoch: 2, members: [me.deviceID, a, b])
+        let lost = try XCTUnwrap(DeviceRemoval.plan(state, removing: [b], names: [a: "Laptop", b: "Old phone"],
+                                                     qrPeers: ["Pixel"], lost: true))
+        XCTAssertTrue(lost.intro.contains("Devices paired by QR code get the new key over Wi-Fi the next time they sync with one of your devices."), lost.intro)
+        XCTAssertFalse(lost.intro.contains("must be paired again"), lost.intro)
+        let plain = try XCTUnwrap(DeviceRemoval.plan(state, removing: [b], names: [a: "Laptop", b: "Old phone"],
+                                                      qrPeers: ["Pixel"], lost: false))
+        XCTAssertFalse(plain.intro.contains("must be paired again"), plain.intro)
+        XCTAssertFalse(plain.intro.contains(DeviceRemoval.qrPeersGetNewKey), "no key change, nothing to hand on")
+        XCTAssertTrue(plain.intro.contains("Your sync password stays the same."), plain.intro)
+        XCTAssertEqual(plain.confirmLabel, DeviceRemoval.removeAction)
+        XCTAssertEqual(DeviceRemoval.lostChecklist(folder: true).count, 5)
+        XCTAssertEqual(DeviceRemoval.lostChecklist(folder: false).count, 4)
     }
 
     func test_share_runs_come_after_the_personal_run_and_a_free_device_only_checks_the_keyring() async throws {
@@ -1396,6 +1783,35 @@ extension SyncCoordinatorTests {
         XCTAssertEqual(CollectionCatalog.collections(in: member.store.snapshot).count, 0)
     }
 
+    /// Share join: five wrong share passwords start the back-off, kept in the injected store (a new coordinator
+    /// still waits); after it, the right password joins.
+    func test_share_join_backs_off_after_five_wrong_passwords() async throws {
+        let shared = MemoryFolder()
+        let owner = ShareDevice(folder: shared, clock: clock)
+        let (cid, _) = try sharedNote(owner.store)
+        let group = await owner.coordinator.createShare(collectionID: cid, bookmark: [1], password: Self.sharePassword,
+                                                        deviceName: "Owner", membersCanEdit: true)
+        XCTAssertNotNil(group, owner.coordinator.shareActionReason ?? "")
+
+        let backoff = MemoryJoinBackoff()
+        let member = ShareDevice(folder: shared, clock: clock, backoff: backoff)
+        for i in 1...5 {
+            let wrong = await member.coordinator.joinShare(bookmark: [2], password: "not the share password at all \(i)",
+                                                           deviceName: "Member")
+            XCTAssertNil(wrong)
+            XCTAssertEqual(member.coordinator.shareActionReason, "password", "attempt \(i)")
+        }
+        let relaunched = ShareDevice(folder: shared, clock: clock, backoff: backoff)
+        let held = await relaunched.coordinator.joinShare(bookmark: [2], password: Self.sharePassword, deviceName: "Member")
+        XCTAssertNil(held)
+        XCTAssertEqual(relaunched.coordinator.shareActionReason, "password-backoff")
+        XCTAssertEqual(CollectionShareModel.reasonText("password-backoff"), SyncWording.passwordBackoffText)
+        clock.now += SyncCoordinator.passwordBackoffSeconds
+        let joined = await relaunched.coordinator.joinShare(bookmark: [2], password: Self.sharePassword, deviceName: "Member")
+        XCTAssertNotNil(joined, relaunched.coordinator.shareActionReason ?? "")
+        XCTAssertEqual(backoff.read(SyncCoordinator.shareBackoffKey), JoinBackoffRead.none)
+    }
+
     func test_a_removal_notice_moves_the_items_to_recently_deleted_and_is_reported_on_the_collection() async throws {
         let shared = MemoryFolder()
         let owner = ShareDevice(folder: shared, clock: clock)
@@ -1446,10 +1862,60 @@ extension SyncCoordinatorTests {
         XCTAssertEqual(issue, SyncIssue("share-removed", cid))
         XCTAssertEqual(member.coordinator.shareIssues[gid], [issue])
         let status = SyncWording.shareStatus(issue)
-        XCTAssertEqual(status.text, "You were removed from this shared collection. Its items on this iPhone were moved to the trash.")
+        XCTAssertEqual(status.text, "You were removed from this shared collection. Its items on this iPhone were moved to Recently deleted.")
         XCTAssertFalse(status.joinAgain)
         XCTAssertEqual(CollectionCatalog.collections(in: member.store.snapshot).map(\.id), [cid])
         // The owner keeps everything.
+        XCTAssertNotNil(owner.store.snapshot.records[itemID])
+    }
+
+    /// Owner decision 2026-11-19, Rule A: a removed member with another device in its personal group (Wi-Fi only here,
+    /// so the personal run does nothing) keeps the items; the collection says so.
+    func test_a_removal_with_another_own_device_keeps_the_items_and_is_reported_on_the_collection() async throws {
+        let shared = MemoryFolder()
+        let owner = ShareDevice(folder: shared, clock: clock)
+        let member = ShareDevice(folder: shared, clock: clock)
+        let (cid, itemID) = try sharedNote(owner.store)
+        let created = await owner.coordinator.createShare(collectionID: cid, bookmark: [1], password: Self.sharePassword,
+                                                          deviceName: "Owner", membersCanEdit: true)
+        let gid = try XCTUnwrap(created?.groupID, owner.coordinator.shareActionReason ?? "")
+        clock.now += 1
+        let joined = await member.coordinator.joinShare(bookmark: [2], password: Self.sharePassword, deviceName: "Member")
+        XCTAssertEqual(joined?.groupID, gid, member.coordinator.shareActionReason ?? "")
+        clock.now += 1
+        await owner.coordinator.sync(.manual)
+        let waiting = try ShareGroups.pendingMembers(in: owner.store.snapshot, groupID: gid)
+        _ = await owner.coordinator.approveShare(groupID: gid, deviceIDs: waiting.map(\.deviceID))
+        clock.now += 1
+        await member.coordinator.sync(.manual)
+        XCTAssertNotNil(member.store.snapshot.records[itemID], "the shared note arrived: \(member.coordinator.shareIssues)")
+        // The member's vault is in a personal group with another of its devices.
+        let me = try DeviceIdentity.generate(random: SystemRandomSource())
+        let s = member.store.snapshot
+        try member.store.commit(StoreChange(baseRevision: s.revision, records: s.records, meta: s.meta,
+                                            sync: SyncGroupState(groupID: "personal-group-1", epoch: 1,
+                                                                 key: Array(repeating: 9, count: 32), identity: me,
+                                                                 installID: "member-install", hasFolder: false,
+                                                                 members: [me.deviceID, "other-own-device"])))
+
+        clock.now += 1
+        let memberID = try XCTUnwrap(member.shares[gid]).state.deviceID
+        let removed = await owner.coordinator.removeShareMember(groupID: gid, deviceID: memberID,
+                                                                newPassword: Self.newSharePassword,
+                                                                again: Self.newSharePassword)
+        XCTAssertTrue(removed, owner.coordinator.shareActionReason ?? "")
+        clock.now += 1
+        await member.coordinator.sync(.manual)
+        XCTAssertNotNil(member.store.snapshot.records[itemID], "the shared note stays")
+        XCTAssertEqual(CollectionCatalog.memberships(of: itemID, in: member.store.snapshot), [cid])
+        XCTAssertEqual(member.local.localData?.trash.count ?? 0, 0)
+        XCTAssertEqual(member.shares.count, 0)
+        let issue = try XCTUnwrap(member.coordinator.removedShares[cid])
+        XCTAssertEqual(issue, SyncIssue("share-removed-kept", cid))
+        let status = SyncWording.shareStatus(issue)
+        XCTAssertEqual(status.severity, .warning)
+        XCTAssertEqual(status.text, "You were removed from this shared collection. Its items stay on this iPhone because another of your devices may still be in the share. If none of them is, you can delete the items yourself.")
+        XCTAssertEqual(CollectionShareModel.removedBadge(for: issue), "Removed, items kept")
         XCTAssertNotNil(owner.store.snapshot.records[itemID])
     }
 
@@ -1835,15 +2301,29 @@ extension SyncCoordinatorTests {
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         let payload = try PhoneBackup.open(try Data(contentsOf: url), password: "correct horse battery")
         XCTAssertNotEqual(payload.deviceID, kept.deviceID)
-        let dump = "\(payload)"
-        for secret in [kept.deviceID, Base64.encode(kept.identity.signingPrivateKey), Base64.encode(kept.identity.exchangePrivateKey)] {
-            XCTAssertFalse(dump.contains(secret))
+        // The description plus every state's canonical JSON and every file: the id and the keys in any encoding.
+        var dump = Data("\(payload)".utf8)
+        for state in payload.states { if let item = state.item { dump.append(contentsOf: try CanonicalJSON.encode(item, dialect: .utf8)) } }
+        for (_, bytes) in payload.files { dump.append(contentsOf: bytes) }
+        func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.joined() }
+        var needles = [Data(kept.deviceID.utf8)]
+        for k in [kept.identity.signingPrivateKey, kept.identity.exchangePrivateKey] {
+            needles += [Data(k), Data(Base64.encode(k).utf8), Data(hex(k).utf8), Data(hex(k).uppercased().utf8)]
         }
+        for n in needles { XCTAssertNil(dump.range(of: n), "kept identity material in the backup") }
         XCTAssertEqual(payload.states.map(\.id), [id])
 
         // Reset drops it from the store.
         snap = try reopened.load()
         try reopened.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: [:], sync: nil, keptIdentity: .set(nil)))
         XCTAssertNil(try LocalStore.open(directory: dir, vault: vault).load().keptIdentity)
+    }
+
+    func test_device_name_setting_trimmed_cut_and_defaulted() {
+        XCTAssertEqual(SyncWording.deviceName(custom: ""), DeviceText.model)
+        XCTAssertEqual(SyncWording.deviceName(custom: "   "), DeviceText.model)
+        XCTAssertEqual(SyncWording.deviceName(custom: "  Alex's iPhone \n"), "Alex's iPhone")
+        XCTAssertEqual(SyncWording.deviceName(custom: "a\u{7}b"), "ab")
+        XCTAssertEqual(SyncWording.deviceName(custom: String(repeating: "é", count: 40)).utf8.count, 64)
     }
 }

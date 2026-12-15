@@ -9,7 +9,8 @@ Nothing here registers, repairs or changes anything; the Connections page and th
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any, cast
 
 from ..i18n import t
 
@@ -85,7 +86,7 @@ class PasskeyDoctorService:
         line = self.status_line()
         version, seen = self.extension()
         report = self._collect(extension_version=version, extension_seen=seen)
-        registrations = report.get("registration") if isinstance(report.get("registration"), dict) else {}
+        registrations = cast(dict[str, Any], report.get("registration") if isinstance(report.get("registration"), dict) else {})
         browsers = []
         for browser in ("Chrome", "Edge", "Firefox"):
             state = str(registrations.get(browser, "not_registered"))

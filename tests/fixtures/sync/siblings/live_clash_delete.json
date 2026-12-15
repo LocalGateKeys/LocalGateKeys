@@ -1,0 +1,44 @@
+{
+  "description": "Three-device history for the unresolved sibling-set sync limitation. `a`, `b`, and `c` are whole-device snapshots, not a list of individual edits.",
+  "snapshots": {
+    "a": [
+      {"id": "item-1", "vv": {"A": 1, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 1, "v": 0}}
+    ],
+    "b": [
+      {"id": "item-1", "vv": {"A": 1, "B": 2}, "deleted": true, "deleted_at": null, "item": null}
+    ],
+    "c": [
+      {"id": "item-1", "vv": {"A": 1, "B": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 2, "v": 1}}
+    ]
+  },
+  "expected_after_sibling_sets": [
+    {"id": "item-1", "vv": {"A": 1, "B": 2, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 1, "v": 0}}
+  ],
+  "expected_sibling_set": [
+    {"id": "item-1", "vv": {"A": 1, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 1, "v": 0}},
+    {"id": "item-1", "vv": {"A": 1, "B": 2}, "deleted": true, "deleted_at": null, "item": null}
+  ],
+  "observed_legacy_by_order": {
+    "abc": [
+      {"id": "item-1", "vv": {"A": 1, "B": 2, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 1, "v": 0}}
+    ],
+    "acb": [
+      {"id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3", "vv": {"A": 1, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3", "updated_at": 1, "v": 0}},
+      {"id": "item-1", "vv": {"A": 1, "B": 2, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 2, "v": 1}}
+    ],
+    "bac": [
+      {"id": "item-1", "vv": {"A": 1, "B": 2, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 1, "v": 0}}
+    ],
+    "bca": [
+      {"id": "item-1", "vv": {"A": 1, "B": 2, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 1, "v": 0}}
+    ],
+    "cab": [
+      {"id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3", "vv": {"A": 1, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3", "updated_at": 1, "v": 0}},
+      {"id": "item-1", "vv": {"A": 1, "B": 2, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 2, "v": 1}}
+    ],
+    "cba": [
+      {"id": "item-1", "vv": {"A": 1, "B": 2, "dev-4": 1}, "deleted": false, "deleted_at": null, "item": {"updated_at": 1, "v": 0}}
+    ]
+  },
+  "note": "B's tombstone only saw B's live edit. The sibling-aware result must keep A's independently edited content under item-1, retain the joined vector, and remove B's branch. The current representation stores only one content per joined vector, so the two `acb`/`cab` orders keep B's content under item-1 and A under a conflict-copy ID."
+}

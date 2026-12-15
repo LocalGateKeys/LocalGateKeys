@@ -5,20 +5,92 @@ import AppShared
 /// setup on the first. A step whose action opens another screen (Import, Settings, AutoFill settings) counts as
 /// done and closes the pages; the steps left go to the vault's "Finish setting up" card. `onAction` runs that
 /// step's action once the pages are closed.
+///
+/// UX 2026-11: with an empty vault (`startChoice`) the first page asks how to start: "I already use LocalGateKeys
+/// on my PC" (the existing pairing on the Sync tab, `onConnectPC`), "Start a new vault" (the steps below) or
+/// "Import from another password manager" (the Import step).
 struct OnboardingPages: View {
     let onboarding: Onboarding
     let onAction: (SetupStep) -> Void
+    let onConnectPC: () -> Void
     @State private var step: SetupStep
+    @State private var choosing: Bool
     private let first: SetupStep
 
-    init(onboarding: Onboarding, onAction: @escaping (SetupStep) -> Void) {
-        self.onboarding = onboarding; self.onAction = onAction
+    init(onboarding: Onboarding, startChoice: Bool = false, onConnectPC: @escaping () -> Void = {},
+         onAction: @escaping (SetupStep) -> Void) {
+        self.onboarding = onboarding; self.onAction = onAction; self.onConnectPC = onConnectPC
         let first = onboarding.firstPage()
         self.first = first
         _step = State(initialValue: first)
+        _choosing = State(initialValue: startChoice)
     }
 
     var body: some View {
+        if choosing { startPage } else { stepPage }
+    }
+
+    static let startTitle = String(localized: "How do you want to start?")
+    static let startPC = String(localized: "I already use LocalGateKeys on my PC")
+    static var startPCDetail: String {
+        DeviceText.isPad ? String(localized: "ipad.onboarding.startPCDetail", defaultValue: "Connect this iPad to your PC and get your items.") : String(localized: "onboarding.startPCDetail", defaultValue: "Connect this iPhone to your PC and get your items.")
+    }
+    static let startNew = String(localized: "Start a new vault")
+    static let startImport = String(localized: "Import from another password manager")
+
+    private var startPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Spacer()
+                    Button(Onboarding.skipSetup) { onboarding.closePages() }
+                        .foregroundStyle(Palette.accentText)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("onboarding-skip-setup")
+                }
+                Spacer(minLength: 24)
+                Text(Self.startTitle).font(.title2.weight(.semibold)).foregroundStyle(Palette.text)
+                    .accessibilityAddTraits(.isHeader)
+                Button {
+                    onboarding.closePages()
+                    onConnectPC()
+                } label: {
+                    VStack(spacing: 4) {
+                        Label(Self.startPC, systemImage: "desktopcomputer").font(.body.weight(.semibold))
+                        Text(Self.startPCDetail).font(.footnote)
+                    }
+                    .foregroundStyle(Palette.onAccent)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 64)
+                    .padding(.horizontal, 12)
+                    .background(Palette.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("onboarding-start-pc")
+                startButton(Self.startNew, icon: "plus", id: "onboarding-start-new") { choosing = false }
+                startButton(Self.startImport, icon: "square.and.arrow.down", id: "onboarding-start-import") {
+                    onboarding.complete(.importItems)
+                    onboarding.closePages()
+                    onAction(.importItems)
+                }
+            }
+            .padding(24)
+        }
+        .lgkAuroraBackground()
+        .accessibilityIdentifier("onboarding")
+    }
+
+    private func startButton(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.body.weight(.semibold)).foregroundStyle(Palette.accentText)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .lgkGroupSurface()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
+    private var stepPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {

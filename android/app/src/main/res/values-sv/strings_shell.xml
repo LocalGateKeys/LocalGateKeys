@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shell (UX workstream 1, Android parity Task 5): search screen, `>` actions, Settings › Breach checks. -->
+<resources>
+    <string name="search_recent_searches">Senaste sökningar</string>
+    <string name="search_recent_items">Senaste objekt</string>
+    <string name="search_again_hint">Söker igen</string>
+    <string name="cmd_security_check">Säkerhetskontroll</string>
+    <string name="cmd_sync_settings">Synkinställningar</string>
+    <string name="settings_breach_title">Läckagekontroller</string>
+    <string name="settings_strict_offline">Strikt offlineläge</string>
+    <string name="settings_allow_breach">Tillåt läckagekontroller</string>
+    <string name="settings_breach_footer">%1$s Inget kontrolleras automatiskt; fliken Säkerhet frågar varje gång.</string>
+</resources>

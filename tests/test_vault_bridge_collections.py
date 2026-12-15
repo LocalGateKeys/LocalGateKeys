@@ -154,18 +154,46 @@ def test_two_devices_change_one_membership_at_once_and_both_stay(tmp_path):
         assert not copies(dev), "a membership change never makes a conflict copy"
 
 
-def test_same_name_collections_made_on_two_devices(tmp_path):
+def test_same_name_collections_made_on_two_devices_merge(tmp_path):
+    # Two devices that each made "Family" (or each added the starters) before syncing end with one
+    # collection: the smaller id stays, and every item of both is in it.
     a, b = Dev(tmp_path, "a"), Dev(tmp_path, "b")
     fa = CollectionService(a.s).create("Family")
     fb = CollectionService(b.s).create("family")
+    na = note(a, "On A", collections=[fa])
+    nb = note(b, "On B", collections=[fb])
     sync(a, b, rounds=3)
-    assert a.collections() == b.collections()
-    assert set(a.collections()) == {fa, fb}
-    low, high = sorted([fa, fb])
-    assert a.collections()[high].endswith("(2)")
+    low = min(fa, fb)
+    for dev in (a, b):
+        assert set(dev.collections()) == {low}
+        assert dev.membership(na) == [low] and dev.membership(nb) == [low]
+        assert not copies(dev)
     before = (dict(a.view()), dict(b.view()))
     sync(a, b)
     assert (dict(a.view()), dict(b.view())) == before
+
+
+def test_starters_added_on_two_devices_merge(tmp_path):
+    a, b = Dev(tmp_path, "a"), Dev(tmp_path, "b")
+    CollectionService(a.s).ensure_starters()
+    CollectionService(b.s).ensure_starters()
+    sync(a, b, rounds=3)
+    assert a.collections() == b.collections()
+    assert sorted(a.collections().values()) == ["Emergency", "Personal", "Travel", "Work"]
+
+
+def test_same_name_merge_reaches_a_third_device(tmp_path):
+    a, b, c = Dev(tmp_path, "a"), Dev(tmp_path, "b"), Dev(tmp_path, "c")
+    fa = CollectionService(a.s).create("Family")
+    fb = CollectionService(b.s).create("Family")
+    nb = note(b, "On B", collections=[fb])
+    pull(c, b)  # C learns B's Family before the merge
+    sync(a, b, rounds=3)
+    sync(b, c, rounds=3)
+    low = min(fa, fb)
+    for dev in (a, b, c):
+        assert set(dev.collections()) == {low}
+        assert dev.membership(nb) == [low]
 
 
 def test_deleting_a_collection_syncs_and_its_items_stay(tmp_path):
@@ -386,6 +414,16 @@ def test_read_only_share_row_is_never_renamed_from_a_second_device(tmp_path):
     assert m1.collections() == {cid: "Family"}
 
 
+def test_a_shared_collection_is_never_merged_with_a_same_name_one(tmp_path):
+    owner, m1, m2, cid, nid, gid, _ = _share(tmp_path, "read")
+    own = CollectionService(m2.s).create("Family")  # made on M2 before it ever synced with M1
+    sync(m1, m2, rounds=3)
+    for dev in (m1, m2):
+        assert set(dev.collections()) == {cid, own}
+        assert sorted(dev.collections().values()) == ["Family", "Family (2)"]
+        assert dev.membership(nid) == [cid]
+
+
 def test_a_shared_collection_is_never_deleted(tmp_path):
     owner, m1, m2, cid, nid, gid, _ = _share(tmp_path, "read")
     pull(m2, m1)
@@ -554,3 +592,39 @@ def test_a_member_link_never_beats_an_owner_link():
     assert _link_beats(owner, member) and not _link_beats(member, owner)
     assert _link_beats(owner, edit_member) and not _link_beats(edit_member, owner)
     assert _link_beats(member, edit_member) != _link_beats(edit_member, member)
+
+
+# --- Rule A (owner decisions 2026-11-19): removing one of a person's two devices from an edit share --------------
+
+def test_removing_one_of_two_own_devices_keeps_the_items_and_never_reaches_the_owner(tmp_path):
+    from localvault.sync.pairing import DeviceIdentity
+    from localvault.sync.vault_bridge import SyncGroupState, save_sync_state
+
+    owner, m1, m2, cid, nid, gid, (share_pull, share_owner, share_m1) = _share(tmp_path, "edit")
+    sync(m1, m2)
+    sg.join_share_group(m2.s, sg.share_keyring(m1.s, gid), password=PW, device="M2", _kdf_override=CHEAP)
+    share_m2 = sg.share_state(m2.s, gid).device_id
+    sg.adopt_keyring(owner.s, gid, sg.share_keyring(m2.s, gid), _kdf_override=CHEAP)
+    sg.approve_members(owner.s, gid, [share_m1, share_m2], _kdf_override=CHEAP)
+    share_pull(m2, owner, share_m2, share_owner)
+    sync(m1, m2)
+    # M1's personal sync group lists M2 (the ids of the personal group, not of the share).
+    me = DeviceIdentity.generate()
+    save_sync_state(m1.s, SyncGroupState("personal-group-1", 1, b"\x01" * 32, me.protected_dict(),
+                                         install_id="install-m1", members_epoch=1,
+                                         members=(me.device_id, DeviceIdentity.generate().device_id)))
+
+    notice = sg.remove_member(owner.s, gid, share_m1, new_password=PW + " rotated", _kdf_override=CHEAP)
+    result = sg.apply_share_removal(m1.s, gid, notice, sg.share_keyring(owner.s, gid))
+    assert result == sg.ShareRemoval(0, True)
+    assert nid in m1.items() and m1.membership(nid) == [cid]
+
+    for _ in range(2):
+        pull(m2, m1)
+        pull(m1, m2)
+    share_view = local_view(m2.s, LEASE, device_id=share_m2, now=NOW, collection_id=cid)
+    assert nid in share_view and not share_view[nid].deleted, "M2's share view publishes no tombstone"
+    assert nid in m2.items() and m2.membership(nid) == [cid]
+    assert sg.received_share_link(m1.s, cid) == {"mode": "edit", "role": "member"}
+    share_pull(owner, m2, share_owner, share_m2)
+    assert nid in owner.items() and owner.membership(nid) == [cid]

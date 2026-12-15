@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">固定したコード</string>
-    <string name="widget_codes_description">固定した2要素認証コード。</string>
+    <string name="widget_codes_description">固定した2FAコード。</string>
     <string name="widget_codes_locked">ロックを解除してコードを表示</string>
     <string name="widget_codes_empty">LocalGateKeysでコードを固定してください</string>
     <string name="detail_pin_code">ウィジェットに表示</string>

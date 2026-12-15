@@ -1,0 +1,915 @@
+{
+  "cases": [
+    {
+      "digest": "970334b9e19cdfe072fb786bda8db19a4218a79f8efbc7be325d6928b493c4e8",
+      "name": "bookmark_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000001",
+        "kind": "bookmark",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ],
+          "url": "https://www.example.net/help"
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper bookmark",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000001",
+          "kind": "bookmark",
+          "payload": {
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "notes": "",
+            "template_id": null,
+            "url": "https://www.example.net/help"
+          },
+          "tags": [],
+          "title": "Wrapper bookmark",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "97602a199826ee3291b89e72beb7ec72fe4ab4cd9760e7ab822b98693444060c",
+      "name": "license_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000002",
+        "kind": "license",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper license",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000002",
+          "kind": "license",
+          "payload": {
+            "expiration_date": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "license_value": "",
+            "notes": "",
+            "product": "",
+            "purchase_date": "",
+            "template_id": null,
+            "vendor": ""
+          },
+          "tags": [],
+          "title": "Wrapper license",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "9de9f2d0f85caf9e8e38f376194cc8a646e96c9a320c470e261a2443ee5f1a0e",
+      "name": "purchase_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000003",
+        "kind": "purchase",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper purchase",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000003",
+          "kind": "purchase",
+          "payload": {
+            "active": true,
+            "amount_minor": 0,
+            "currency": "XXX",
+            "expiration_date": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "notes": "",
+            "product": "",
+            "provider": "",
+            "purchase_date": "",
+            "renewal_date": "",
+            "template_id": null,
+            "vendor": ""
+          },
+          "tags": [],
+          "title": "Wrapper purchase",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "3fecff9641f0d743fb36faa305b6c96703da3d28ee8db79927a7a96e1e008b48",
+      "name": "warranty_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000004",
+        "kind": "warranty",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper warranty",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000004",
+          "kind": "warranty",
+          "payload": {
+            "active": true,
+            "amount_minor": 0,
+            "currency": "XXX",
+            "expiration_date": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "notes": "",
+            "product": "",
+            "provider": "",
+            "purchase_date": "",
+            "renewal_date": "",
+            "template_id": null,
+            "vendor": ""
+          },
+          "tags": [],
+          "title": "Wrapper warranty",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "700145e93c8cef8b86beb43f45cb1378b1a2b945432079f3f9cf5b8c60a88976",
+      "name": "subscription_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000005",
+        "kind": "subscription",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper subscription",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000005",
+          "kind": "subscription",
+          "payload": {
+            "active": true,
+            "amount_minor": 0,
+            "currency": "XXX",
+            "expiration_date": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "notes": "",
+            "product": "",
+            "provider": "",
+            "purchase_date": "",
+            "renewal_date": "",
+            "template_id": null,
+            "vendor": ""
+          },
+          "tags": [],
+          "title": "Wrapper subscription",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "42c961797ab5bf9ab073b56055fe4496a168e65e54504bc5760fcb7516537399",
+      "name": "identity_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000006",
+        "kind": "identity",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper identity",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000006",
+          "kind": "identity",
+          "payload": {
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ]
+          },
+          "tags": [],
+          "title": "Wrapper identity",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "1a46c40e61fdf70a50f6ceb018c3c071f0737c2d721b4911c15a8fb107a4ae47",
+      "name": "card_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000007",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper card",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000007",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "",
+            "cvv": "",
+            "expiry": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper card",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "05b89db6be66d3a74977c195cdf598f4fe4ae3f7fd31e5ee5deb75c8ed5787ab",
+      "name": "bank_account_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000008",
+        "kind": "bank_account",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper bank_account",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000008",
+          "kind": "bank_account",
+          "payload": {
+            "account_holder": "",
+            "account_number": "",
+            "bank": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "notes": "",
+            "number_format": "",
+            "pin": "",
+            "routing": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper bank_account",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "8dc5dfe3ee362ef8b516eea7259961ef53ed6c7fe2f49d800b5bbbfb9a8b8700",
+      "name": "ssh_key_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000009",
+        "kind": "ssh_key",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper ssh_key",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000009",
+          "kind": "ssh_key",
+          "payload": {
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "fingerprint": "",
+            "key_format": "",
+            "notes": "",
+            "passphrase": "",
+            "private_key": "",
+            "public_key": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper ssh_key",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "615e24865ebe95ce7ed5509770f04ab344234fc6f9691d488980807647ebedc3",
+      "name": "api_key_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-00000000000a",
+        "kind": "api_key",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper api_key",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-00000000000a",
+          "kind": "api_key",
+          "payload": {
+            "expires": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "key": "",
+            "notes": "",
+            "secret": "",
+            "service": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper api_key",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "a88815faf84c152ec0f1ab07fd146c74cb5753e685678645b644105d348d95d6",
+      "name": "wifi_custom_fields_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-00000000000b",
+        "kind": "wifi",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper wifi",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-00000000000b",
+          "kind": "wifi",
+          "payload": {
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "hidden": false,
+            "notes": "",
+            "password": "",
+            "security": "wpa2",
+            "ssid": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper wifi",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "2533bd8cf45bfcb8930807880be84b4d8a260e1aba711075d87649c513338fd2",
+      "name": "card_custom_fields_removed_schema_1",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000014",
+        "kind": "card",
+        "payload": {
+          "cardholder": "Ann",
+          "fields": []
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper card",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000014",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper card",
+          "updated_at": 1789998200
+        },
+        "schema": 1,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "2533bd8cf45bfcb8930807880be84b4d8a260e1aba711075d87649c513338fd2",
+      "name": "card_without_fields_key_schema_1",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000014",
+        "kind": "card",
+        "payload": {
+          "cardholder": "Ann"
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper card",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000014",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper card",
+          "updated_at": 1789998200
+        },
+        "schema": 1,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "d17baa6f6edf36a68768edc104291e00e39393725837562d3779f4ddb38a1219",
+      "name": "card_custom_fields_added_schema_2",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000014",
+        "kind": "card",
+        "payload": {
+          "cardholder": "Ann",
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper card",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000014",
+          "kind": "card",
+          "payload": {
+            "billing_address_id": "",
+            "brand": "",
+            "cardholder": "Ann",
+            "cvv": "",
+            "expiry": "",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "last4": "",
+            "notes": "",
+            "number": "",
+            "pin": "",
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper card",
+          "updated_at": 1789998200
+        },
+        "schema": 2,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "62b751165ad141f5aea54ccf9d6422cf5e00cd84a01a33ed21964b9784de9d27",
+      "name": "note_custom_fields_schema_1",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000015",
+        "kind": "note",
+        "payload": {
+          "body": "b",
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper note",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000015",
+          "kind": "note",
+          "payload": {
+            "body": "b",
+            "fields": [
+              {
+                "hidden": true,
+                "name": "PIN",
+                "value": "1234"
+              }
+            ],
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper note",
+          "updated_at": 1789998200
+        },
+        "schema": 1,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "2cfabf096a76a19c944401387ec416b1c323411868534ffc4344a82fc3aead41",
+      "name": "note_without_custom_fields_schema_1",
+      "ns": "item",
+      "record": {
+        "collection_ids": [],
+        "created_at": 1789996400,
+        "favorite": false,
+        "id": "77777777-aaaa-4000-8000-000000000015",
+        "kind": "note",
+        "payload": {
+          "body": "b"
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Wrapper note",
+        "updated_at": 1789998200
+      },
+      "wrapper": {
+        "ns": "item",
+        "record": {
+          "created_at": 1789996400,
+          "favorite": false,
+          "id": "77777777-aaaa-4000-8000-000000000015",
+          "kind": "note",
+          "payload": {
+            "body": "b",
+            "fields": [],
+            "template_id": null
+          },
+          "tags": [],
+          "title": "Wrapper note",
+          "updated_at": 1789998200
+        },
+        "schema": 1,
+        "updated_at": 1789998200
+      }
+    },
+    {
+      "digest": "28860ecbdedc397d61cf6bc870d55e4a6b2fd10b3bcfef8ca497eb89914e2adc",
+      "name": "entry_custom_fields_schema_1",
+      "ns": "entry",
+      "record": {
+        "created_at": 1789999900,
+        "custom_fields": [
+          {
+            "hidden": true,
+            "name": "PIN",
+            "value": "1234"
+          }
+        ],
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "web",
+        "label": "Norm login",
+        "password": "norm-pass-sample",
+        "policy": {
+          "fill": "click",
+          "require_master_password": false,
+          "save_prompts": true
+        },
+        "scope": {
+          "origin": "https://example.com"
+        },
+        "tags": [],
+        "updated_at": 1789999950,
+        "username": "norm.user"
+      },
+      "wrapper": {
+        "ns": "entry",
+        "record": {
+          "created_at": 1789999900,
+          "custom_fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ],
+          "favorite": false,
+          "id": "88888888-aaaa-4000-8000-000000000008",
+          "kind": "web",
+          "label": "Norm login",
+          "password": "norm-pass-sample",
+          "policy": {
+            "fill": "click",
+            "require_master_password": false,
+            "save_prompts": true
+          },
+          "scope": {
+            "origin": "https://example.com"
+          },
+          "tags": [],
+          "updated_at": 1789999950,
+          "username": "norm.user"
+        },
+        "schema": 1,
+        "updated_at": 1789999950
+      }
+    }
+  ],
+  "note": "Each record and the wrapper every device writes for it: the record is normalised first, then schema is 2 when ns is item, the kind is not note and the normal-form payload has a non-empty fields list, else 1. An empty fields list is left out of a non-note normal form, so removing every custom field gives back the schema-1 wrapper byte for byte. Build your wrapper from record and compare its canonical JSON with wrapper and its sha256 (wrapper_digest) with digest."
+}

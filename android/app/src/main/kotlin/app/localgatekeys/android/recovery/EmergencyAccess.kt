@@ -2,6 +2,7 @@ package app.localgatekeys.android.recovery
 
 import app.localgatekeys.android.R
 import app.localgatekeys.android.i18n.Txt
+import app.localgatekeys.android.unlock.RecoveryPhraseInput
 import app.localgatekeys.android.vault.SecretSlots
 import app.localgatekeys.android.vault.Slot
 import app.localgatekeys.core.crypto.Bip39
@@ -75,8 +76,36 @@ class EmergencyAccess(
 
     private fun requirePlan(): HeirPlan = plan() ?: throw HeirFlowException("no-plan")
 
-    /** The open requests (a refused one whose deny went missing gets it written again). */
-    fun pending(): Pending = HeirFlow.pendingFor(requirePlan(), folder(), clock.now, random)
+    /**
+     * The open requests (a refused one whose deny went missing gets it written again). This phone's first sight of each
+     * request is kept in its slots and its seen file written again if missing, so the waiting period counts from it.
+     */
+    fun pending(): Pending {
+        val plan = requirePlan()
+        val result = HeirFlow.pendingFor(plan, folder(), clock.now, random, seenTimes(plan.planId))
+        if (result.seenChanged) {
+            try {
+                slots.update(Slot.HEIR_SEEN) { old ->
+                    val stored = seenOf(old, plan.planId)
+                    CanonicalJson.encode(Heir.seenRecord(plan.planId, Heir.mergeSeen(stored, result.seen)), Dialect.UTF8)
+                }
+            } catch (e: Exception) {
+                // not saved now: the seen files in the folder keep the times and the next look saves them
+            }
+        }
+        return result
+    }
+
+    private fun seenOf(raw: ByteArray?, planId: String): Map<String, Long> = try {
+        if (raw == null) emptyMap() else Heir.parseSeen(CanonicalJson.parse(raw), planId)
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    private fun seenTimes(planId: String): Map<String, Long> = seenOf(
+        try { slots.read(Slot.HEIR_SEEN) } catch (e: Exception) { null },
+        planId,
+    )
 
     /**
      * Refuses a request, in the desktop's order (`add_denied` first): the refusal is kept in the plan (it syncs to the
@@ -94,8 +123,12 @@ class EmergencyAccess(
         HeirFlow.deny(plan, folder, requestId, clock.now, random)
     }
 
-    /** Grant now with the typed [phrase] (the caller has re-authenticated the owner). */
-    fun grant(requestId: String, phrase: String): String = HeirFlow.grantNow(requirePlan(), folder(), requestId, phrase, clock.now, random)
+    /**
+     * Grant now with the typed [phrase] (the caller has re-authenticated the owner). Written as at unlock: commas, word
+     * numbers and line breaks separate the words ([RecoveryPhraseInput]).
+     */
+    fun grant(requestId: String, phrase: String): String =
+        HeirFlow.grantNow(requirePlan(), folder(), requestId, RecoveryPhraseInput.cleaned(phrase), clock.now, random)
 
     // ---- the holder's side -----------------------------------------------------------------
 

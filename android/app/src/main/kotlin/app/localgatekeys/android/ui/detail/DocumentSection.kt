@@ -90,6 +90,22 @@ class DocumentSeams(
     companion object {
         /** The FileProvider authority for shared copies (manifest `${applicationId}.documents`). */
         fun authority(context: Context): String = context.packageName + ".documents"
+
+        private val issuedPackages = HashSet<String>()
+
+        /** A share package's URI this app handed to the share sheet (process memory only). */
+        @Synchronized
+        fun issuedPackage(uri: Uri) {
+            issuedPackages.add(uri.toString())
+        }
+
+        /**
+         * True (once) when [uri] is a share package this app handed out itself: only such a copy may be deleted after
+         * it came back by a VIEW intent. Any other URI on this app's own provider, named by another app, is never
+         * deleted with this app's rights.
+         */
+        @Synchronized
+        fun takeIssuedPackage(uri: Uri): Boolean = issuedPackages.remove(uri.toString())
     }
 }
 
@@ -201,14 +217,17 @@ fun DocumentSection(item: VaultItem, seams: DocumentSeams) {
                             if (b != null) {
                                 val f = withContext(Dispatchers.IO) { seams.temp.write(b.first.name, b.second).also { b.second.fill(0) } }
                                 shared = f
-                                val uri: Uri = FileProvider.getUriForFile(context, DocumentSeams.authority(context), f)
-                                val send = Intent(Intent.ACTION_SEND).setType(b.first.mimeType).putExtra(Intent.EXTRA_STREAM, uri)
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                seams.willOpenSystemScreen()
+                                var opened = false
                                 try {
+                                    val uri: Uri = FileProvider.getUriForFile(context, DocumentSeams.authority(context), f)
+                                    val send = Intent(Intent.ACTION_SEND).setType(b.first.mimeType).putExtra(Intent.EXTRA_STREAM, uri)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    seams.willOpenSystemScreen()
+                                    opened = true
                                     sharer.launch(Intent.createChooser(send, null))
                                 } catch (e: Exception) {
-                                    seams.systemScreenClosed()
+                                    // No URI for the decrypted copy, or no share sheet: the copy goes now, not at lock.
+                                    if (opened) seams.systemScreenClosed()
                                     withContext(Dispatchers.IO) { seams.temp.delete(f) }
                                     shared = null
                                 }

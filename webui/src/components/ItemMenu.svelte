@@ -4,6 +4,11 @@
   let { item, at, onpick, onclose, cli = false } = $props();
 
   const entries = $derived.by(() => {
+    // An item waiting for Pro: metadata actions only (no copy, open, edit, share).
+    if (item.locked) {
+      return [[item.favorite ? t('itemMenu.removeFavorite') : t('itemMenu.addFavorite'), 'favorite'],
+        [t('itemCollections.title'), 'collections'], [t('bulk.export'), 'export'], null, [t('itemMenu.trash'), 'trash']];
+    }
     const login = item.ref.source === 'credential';
     const rows = [];
     if (login) {

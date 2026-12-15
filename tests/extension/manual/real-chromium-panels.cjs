@@ -150,7 +150,6 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
     assert(box && Math.abs(box.top - (fb.y + fb.height + 4)) <= 2, `panel top ${box && box.top} vs field bottom ${fb.y + fb.height}`);
     assert(await pg.evaluate(u => window.find(u), USER) === false, "window.find found the username");
     assert(await pg.evaluate(() => window.find("Demo account")) === false, "window.find found the label");
-    assert((await pg.evaluate(() => performance.getEntries().map(e => e.name).join(" "))).includes("panel.html") || true, "");
     const texts = await rowTexts(f); assert(texts.some(t => t.includes(USER)), "username not in frame: " + texts);
     await pg.waitForTimeout(ARM);
     await f.click("button.account >> nth=0");
@@ -187,7 +186,6 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
 
   await check("sign-up form offers Generate password; fills both new-password fields", async () => {
     await goto(base(main) + "/signup");
-    assert(!(await pg.$("[data-localvault-field-icon]")) || true, "");
     await clickIcon("[data-localgatekeys-generate-icon]", "#np1");
     const f = await panelFrame(); await pg.waitForTimeout(ARM);
     await f.click("button.primary"); await pg.waitForTimeout(500);
@@ -249,7 +247,10 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
     await goto(base(err) + "/login");
     await clickIcon("[data-localvault-field-icon]", "#password");
     const f = await panelFrame(); const t = await f.evaluate(() => document.body.innerText);
-    assert(t.length > 0, "empty"); return t.replace(/\s+/g, " ").slice(0, 90);
+    assert(t.length > 0, "empty");
+    assert((await f.$$("button.account")).length === 0, "a locked vault still listed accounts");
+    assert(!t.includes(USER) && !t.includes("Demo account"), "the error panel shows saved-login data");
+    return t.replace(/\s+/g, " ").slice(0, 90);
   });
 
   await check("save prompt after sign-in, Save with mouse", async () => {
@@ -308,7 +309,12 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
     await goto(base(nocsp) + "/login");
     await clickIcon("[data-localvault-field-icon]", "#password");
     try { await panelFrame(2500); return "frame loaded despite frame-src 'none'"; }
-    catch { await pg.waitForTimeout(2000); const box = await panelBox(); assert(box, "no panel at all"); return "fell back to the masked in-page panel"; }
+    catch {
+      await pg.waitForTimeout(2000); const box = await panelBox(); assert(box, "no panel at all");
+      assert(await pg.evaluate(u => window.find(u), USER) === false, "the in-page panel shows the username");
+      assert(await pg.evaluate(() => window.find("Demo account")) === false, "the in-page panel shows the label");
+      return "fell back to the in-page notice (no item data)";
+    }
   });
 
   await check("Never for this site: no field icons; code, card, identity pickers still work by Enter", async () => {
@@ -346,11 +352,18 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
     await goto(base(main) + "/login");
     await clickIcon("[data-localvault-field-icon]", "#password");
     await panelFrame(); await pg.waitForTimeout(400);
-    const box = await panelBox(); return `height ${box && box.height}`;
+    const login = await panelBox();
+    await goto(base(main) + "/otp");
+    await clickIcon("[data-localgatekeys-otp-icon]", "#otp");
+    await panelFrame(); await pg.waitForTimeout(400);
+    const code = await panelBox();
+    assert(login && code && Math.round(login.height) === 320 && Math.round(code.height) === 320, `heights ${login && login.height} / ${code && code.height}`);
+    return `height ${login.height}`;
   });
 
   
   await ctx.close(); for (const s of [main, err, look, nocsp]) s.close();
   fs.rmSync(profile, { recursive: true, force: true }); fs.rmSync(ext, { recursive: true, force: true });
   console.log(results.filter(r => r[0] === "PASS").length + "/" + results.length + " passed");
+  if (results.some(r => r[0] === "FAIL")) process.exitCode = 1;
 })();

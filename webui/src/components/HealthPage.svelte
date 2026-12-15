@@ -33,7 +33,9 @@
     blocked = { message: result.error.message, actions };
   }
 
-  $effect(() => {
+  // Mount and unmount only: untracked, so a filter change (which reads `current` in load) does not re-run this
+  // and cancel a running scan through the cleanup.
+  $effect(() => untrack(() => {
     load();
     const offs = [
       on('job.progress', (d) => { if (d.job === 'health') progress = d.text; }),
@@ -41,7 +43,7 @@
     ];
     if (scanAll && !started) { started = true; scan(null); }
     return () => { offs.forEach((off) => off()); call('health_cancel'); };
-  });
+  }));
 
   function choose(key) { current = key; remember('health.filter', key); load(); }
   const pickedRow = $derived(data?.rows.find((r) => r.id === picked));
@@ -55,13 +57,14 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('healthPage.title')}>
+<div class="sheet glass" role="region" aria-label={t('healthPage.title')}>
   <header>
     <h2>{t('healthPage.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>
   </header>
   {#if data}
     <p class="note">{data.subtitle}</p>
+    {#if data.waiting_line}<p class="note waiting">{data.waiting_line}</p>{/if}
     <div class="bar">
       <strong>{data.summary}</strong>
       <span class="progress" role="status">{progress}</span>

@@ -4,6 +4,8 @@ import AppShared
 
 struct EditorView: View {
     @State var model: EditorModel
+    /// The first Save found the item changed by a sync while the form was open (`EditorModel.changedWhileEditingText`).
+    @State private var changedElsewhere = false
     let pro: ProModel
     /// Called after a save or delete that changed the store.
     let onDone: (SaveResult) -> Void
@@ -32,17 +34,17 @@ struct EditorView: View {
                 }
                 .listRowBackground(Palette.groupSurface)
                 .disabled(model.isReadOnly)
-                if model.offersCollections {
-                    Section {
-                        NavigationLink {
-                            CollectionPicker(collections: model.collections, readOnly: model.readOnlyCollections, selection: $model.memberships)
-                        } label: {
-                            LabeledContent("Collections", value: model.membershipSummary)
-                        }
-                        .disabled(model.isReadOnly)
+                customFieldsSection
+                // Every kind gets the picker (logins too).
+                Section {
+                    NavigationLink {
+                        CollectionPicker(collections: model.collections, readOnly: model.readOnlyCollections, selection: $model.memberships)
+                    } label: {
+                        LabeledContent("Collections", value: model.membershipSummary)
                     }
-                    .listRowBackground(Palette.groupSurface)
+                    .disabled(model.isReadOnly)
                 }
+                .listRowBackground(Palette.groupSurface)
                 if let error = model.error {
                     Section { Text(error).foregroundStyle(Palette.danger) }.listRowBackground(Palette.groupSurface)
                 }
@@ -63,11 +65,12 @@ struct EditorView: View {
                     Button("Save") {
                         let r = model.save()
                         if r == .saved || r == .unchanged { drafts?.delete(); onDone(r); dismiss() }
+                        else if model.error == EditorModel.changedWhileEditingText { changedElsewhere = true }
                     }
                     .disabled(model.isReadOnly)
                 }
             }
-            .onAppear { model.loadCollections() }
+            .onAppear { model.loadCollections(); EditorPresence.shared.opened() }
             // An alert with a visible Cancel (tester feedback 1): iOS 26 shows a destructive-only dialog as a
             // popover with no way out but tapping outside it.
             .alert("Delete this item?", isPresented: $confirmDelete) {
@@ -79,7 +82,20 @@ struct EditorView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(trash == nil ? (DeviceText.isPad ? String(localized: "ipad.editorView.removedFromAndFrom", defaultValue: "It is removed from this iPad and from your other devices at the next sync.") : String(localized: "It is removed from this iPhone and from your other devices at the next sync."))
-                     : (DeviceText.isPad ? String(localized: "ipad.editorView.movesRecentlyDeletedAnd", defaultValue: "It moves to Recently deleted on this iPad and is removed from your other devices at the next sync.") : String(localized: "It moves to Recently deleted on this iPhone and is removed from your other devices at the next sync.")))
+                     : (DeviceText.isPad ? String(localized: "ipad.editorView.movesRecentlyDeletedAnd", defaultValue: "It moves to Recently deleted on this iPad, where you can restore it for \(trash?.retentionDays ?? 0) days. It is removed from your other devices at the next sync.") : String(localized: "It moves to Recently deleted on this iPhone, where you can restore it for \(trash?.retentionDays ?? 0) days. It is removed from your other devices at the next sync.")))
+            }
+            // The "changed elsewhere" answer of the first Save (a sync landed while the form was open) was only a
+            // line at the bottom of the form, under the keyboard: it is asked here (pending check 2026-11-20).
+            .alert(EditorModel.changedWhileEditingTitle,
+                   isPresented: Binding(get: { changedElsewhere },
+                                        set: { if !$0 { changedElsewhere = false; model.clearChangedElsewhere() } })) {
+                Button(EditorModel.saveMyVersionLabel) {
+                    let r = model.save()
+                    if r == .saved || r == .unchanged { drafts?.delete(); onDone(r); dismiss() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(EditorModel.changedWhileEditingText)
             }
             .alert(EditorModel.alreadyRemovedMessage,
                    isPresented: Binding(get: { model.alreadyRemoved }, set: { if !$0 { model.clearAlreadyRemoved() } })) {
@@ -87,9 +103,18 @@ struct EditorView: View {
                 Button("OK") { drafts?.delete(); onDone(.saved); dismiss() }
             }
             .sheet(item: Binding(get: { generatorFor.map(GeneratorTarget.init) }, set: { generatorFor = $0?.key })) { target in
-                GeneratorView { model.set(target.key, $0) }
+                GeneratorView(origin: model.value("origin"), label: model.value(model.titleKey)) { model.set(target.key, $0) }
             }
             .sheet(isPresented: $model.showUpgrade) { UpgradeView(pro: pro) }
+            // 2FA lock: a new 2FA secret is sealed at save, which needs the codes unlocked; unlocked, it saves again.
+            .sheet(isPresented: Binding(get: { model.needsTOTPUnlock }, set: { if !$0 { model.clearTOTPUnlock() } })) {
+                TwoFactorUnlockSheet(store: model.lockStore) { unlocked in
+                    model.clearTOTPUnlock()
+                    guard unlocked else { return }
+                    let r = model.save()
+                    if r == .saved || r == .unchanged { drafts?.delete(); onDone(r); dismiss() }
+                }
+            }
             // `.inactive` comes before `.background`, where the lock may drop the Keychain: saved while it is open.
             .onChange(of: scenePhase) { _, phase in
                 // An untouched form leaves no draft to offer after the next unlock (review L2).
@@ -99,7 +124,7 @@ struct EditorView: View {
             }
             // Closed while the app is in front (Cancel, swipe down, Save): the draft goes. A lock while in the
             // background closes it too, and keeps the draft for the next unlock.
-            .onDisappear { if scenePhase == .active { drafts?.delete() } }
+            .onDisappear { EditorPresence.shared.closed(); if scenePhase == .active { drafts?.delete() } }
             .sheet(isPresented: $scanningTOTP) {
                 NavigationStack {
                     QRScanner(onCode: { code in scanningTOTP = false; model.scanTOTP(code) },
@@ -111,6 +136,57 @@ struct EditorView: View {
                 }
             }
         }
+    }
+
+    /// Custom fields (contract 2026-11-18 F4), below the kind's own fields on every kind: name, value (masked while
+    /// hidden), a Hidden switch (on for a new row) and remove; no reorder. Errors show under the row they belong to.
+    @ViewBuilder
+    private var customFieldsSection: some View {
+        Section {
+            ForEach(model.customFields) { field in customFieldRow(field) }
+            Button {
+                model.addCustomField()
+            } label: {
+                Label("Add field", systemImage: "plus.circle")
+            }
+            .disabled(!model.canAddCustomField)
+            if let sectionError = model.customFieldsError {
+                Text(sectionError).font(.footnote).foregroundStyle(Palette.danger)
+            }
+        } header: {
+            Text("Custom fields")
+        } footer: {
+            Text(EditorModel.customFieldsHelp)
+        }
+        .listRowBackground(Palette.groupSurface)
+        .disabled(model.isReadOnly)
+    }
+
+    @ViewBuilder
+    private func customFieldRow(_ field: EditorCustomField) -> some View {
+        let id = field.id
+        let name = Binding(get: { model.customField(id)?.name ?? "" }, set: { v in model.updateCustomField(id) { $0.name = v } })
+        let value = Binding(get: { model.customField(id)?.value ?? "" }, set: { v in model.updateCustomField(id) { $0.value = v } })
+        let hidden = Binding(get: { model.customField(id)?.hidden ?? true }, set: { v in model.updateCustomField(id) { $0.hidden = v } })
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                TextField(String(localized: "Name"), text: name)
+                    .textInputAutocapitalization(.sentences)
+                Button(role: .destructive) { model.removeCustomField(id) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless).accessibilityLabel(String(localized: "Remove this field"))
+            }
+            if field.hidden {
+                SecretField(label: String(localized: "Value"), text: value)
+            } else {
+                TextField(String(localized: "Value"), text: value, axis: .vertical).lineLimit(1...6)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            Toggle(String(localized: "Hidden"), isOn: hidden).tint(Palette.accent)
+            if let rowError = model.customFieldErrors[id] {
+                Text(rowError).font(.footnote).foregroundStyle(Palette.danger)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     /// Reads the 2FA QR code in the chosen photo into the field (a setup key first, else an export).
@@ -182,6 +258,17 @@ struct EditorView: View {
             .keyboardType(Self.keyboard(field.keyboard))
             if let hint = field.hint {
                 Text(hint).font(.footnote).foregroundStyle(Palette.secondaryText)
+            }
+            if field.key == "totp" && model.hasSealedTOTP && binding.wrappedValue.isEmpty {
+                // 2FA lock: the sealed secret is never shown; it is kept unless replaced or removed.
+                HStack {
+                    Label { Text(verbatim: TwoFactorLock.sealedEditorLabel) } icon: { Image(systemName: "lock.fill") }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondaryText)
+                    Spacer()
+                    Button(role: .destructive) { model.removeSealedTOTP() } label: { Text(verbatim: TwoFactorLockText.removeSealed) }
+                        .buttonStyle(.borderless).font(.footnote)
+                }
+                Text(verbatim: TwoFactorLockText.sealedEditorHint).font(.footnote).foregroundStyle(Palette.secondaryText)
             }
             if field.control == .amount, let amountError = model.amountError {
                 Text(amountError).font(.footnote).foregroundStyle(Palette.danger)

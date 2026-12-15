@@ -1,7 +1,7 @@
 name: Security
 
 # Free security scanners on every push, on pull requests and once a week.
-# Secrets: Gitleaks. Code: Semgrep, CodeQL. Dependencies: OSV-Scanner, pip-audit,
+# Secrets: Gitleaks. Code: Opengrep, CodeQL. Dependencies: OSV-Scanner, pip-audit,
 # npm audit, Trivy. CodeQL needs a public repository (or paid code scanning), so
 # it runs only on the public LocalGateKeys/LocalGateKeys repository.
 
@@ -15,9 +15,11 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a new push replaces the running check. Pushes to main each get their own group
+# (by commit), so no commit on main goes unchecked when two land close together.
 concurrency:
-  group: security-${{ github.ref }}
-  cancel-in-progress: true
+  group: security-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GITLEAKS_VERSION: "8.30.1"
@@ -26,6 +28,8 @@ env:
   OSV_SHA256: "160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b"
   TRIVY_VERSION: "0.76.1"
   TRIVY_SHA256: "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0"
+  OPENGREP_VERSION: "2.1.0"
+  OPENGREP_SHA256: "d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974"
 
 jobs:
   gitleaks:
@@ -47,27 +51,39 @@ jobs:
 
       - name: No browser profiles in the tree
         # A committed profile carries cookies and session tokens. .gitignore blocks the usual
-        # files; this catches a forced add.
+        # files; this catches a forced add. The pattern is shared with scripts/ci_local.ps1.
         run: |
-          hits=$(git ls-files | grep -E '(^|/)(Secure Preferences|Local State|Login Data|Cookies|Web Data|cookies\.sqlite|logins\.json|key4\.db|places\.sqlite)$|/Default/(Preferences|Cache/|Network/|Local Storage/|IndexedDB/)' || true)
+          test -s .github/browser-profile-paths.regex
+          hits=$(git ls-files | grep -E -f .github/browser-profile-paths.regex || true)
           if [ -n "$hits" ]; then echo "::error::Browser profile files are tracked:"; echo "$hits"; exit 1; fi
 
   semgrep:
+    # Keep the existing required-check name for branch protection.
     name: Code (Semgrep)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: python -m pip install --disable-pip-version-check --require-hashes -r .github/ci-locks/semgrep.lock.txt
-      - name: Scan (fails on ERROR-severity findings)
-        run: >-
-          semgrep scan --metrics off --error --severity ERROR
-          --config p/default --config p/secrets --config p/cwe-top-25
-          --config p/python --config p/javascript --config p/kotlin --config p/swift --config p/csharp
+      - name: Install Opengrep (checksum-verified)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/opengrep" "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_x86"
+          echo "${OPENGREP_SHA256}  $RUNNER_TEMP/opengrep" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/opengrep"
+      - name: Fetch Semgrep Community rules
+        run: python scripts/supply_chain_scan.py --fetch-semgrep-rules "$RUNNER_TEMP/semgrep-rules"
+      - name: Scan with Opengrep (fails on ERROR-severity findings)
+        run: |
+          status=0
+          # Separate runs retain rules with the same ID in different packs.
+          for name in default secrets cwe-top-25 python javascript kotlin swift csharp; do
+            "$RUNNER_TEMP/opengrep" scan --strict --no-rewrite-rule-ids --error --severity ERROR \
+              --config "$RUNNER_TEMP/semgrep-rules/$name.yaml" || status=1
+          done
+          exit "$status"
 
   dependencies:
     name: Dependencies (OSV-Scanner, pip-audit, npm audit)
@@ -76,7 +92,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Install OSV-Scanner (checksum-verified)
@@ -84,10 +100,12 @@ jobs:
           curl -sSfL -o osv-scanner "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SHA256}  osv-scanner" | sha256sum -c -
           chmod +x osv-scanner
-      - name: OSV-Scanner (every lockfile)
+      - name: OSV-Scanner (every lockfile, Gradle verification metadata, CI tool locks)
         run: |
           args=()
           while IFS= read -r f; do args+=(-L "$f"); done < <(git ls-files | grep -E '(package-lock\.json|requirements.*lock\.txt|Package\.resolved|packages\.lock\.json|gradle\.lockfile)$')
+          args+=(-L android/gradle/verification-metadata.xml)
+          while IFS= read -r f; do args+=(-L "requirements.txt:$f"); done < <(git ls-files '.github/ci-locks/*.txt')
           ./osv-scanner scan --config osv-scanner.toml "${args[@]}"
       - name: pip-audit (hash-pinned Python locks)
         run: |

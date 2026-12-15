@@ -3,7 +3,7 @@ import Foundation
 /// The import sources the apps understand. Raw values are stable (vectors and settings use them).
 public enum ImportFormat: String, CaseIterable, Sendable {
     case appleCSV, chrome, edge, brave, firefox, bitwarden, bitwardenEncrypted, onePassword1PUX, onePasswordCSV,
-         lastPass, keePassKDBX, keePassXML, keePassCSV, protonPass, dashlane, cxf, generic
+         lastPass, keePassKDBX, keePassXML, keePassCSV, protonPass, dashlane, cxf, generic, nordPass, keeper, enpass, roboForm
 
     /// The importer for this source (every format has one; optional so callers keep a single code path).
     public var importer: Importer.Type? {
@@ -22,6 +22,10 @@ public enum ImportFormat: String, CaseIterable, Sendable {
         case .onePassword1PUX: return OnePassword1PUX.self
         case .keePassKDBX: return KDBX.self
         case .cxf: return CXFImporter.self
+        case .nordPass: return NordPassCSV.self
+        case .keeper: return KeeperImport.self
+        case .enpass: return EnpassJSON.self
+        case .roboForm: return RoboFormCSV.self
         }
     }
 }
@@ -71,11 +75,17 @@ public enum ImportError: Error, Equatable, Sendable {
         }
     }
 
+    /// Windows `check_record_count`: "At most 20,000 records per import". The number follows `ImportSource.maxRecords`
+    /// and is written as Python's `{:,}` writes it (as the desktop and the shared vectors do).
+    static var tooManyRecords: String {
+        String(localized: "At most \(Py.thousands(ImportSource.maxRecords)) records per import", bundle: .module)
+    }
+
     /// The Windows (`localvault.importers`) wording.
     public var message: String {
         switch self {
         case .tooLarge: return String(localized: "Import source exceeds 8 MiB", bundle: .module)
-        case .tooManyRows: return String(localized: "At most 5,000 records per import", bundle: .module)
+        case .tooManyRows: return Self.tooManyRecords
         case .unknownFormat: return String(localized: "The file could not be recognised as a password-manager export; it may be damaged.", bundle: .module)
         case .malformed(let m), .unsupported(let m): return m
         case .needsPassword: return String(localized: "This export is password protected", bundle: .module)
@@ -88,8 +98,8 @@ public enum ImportError: Error, Equatable, Sendable {
 public enum ImportSource {
     public static let maxSourceBytes = 8 * 1024 * 1024
     public static let maxArchiveBytes = 64 * 1024 * 1024
-    public static let maxRecords = 5_000
-    public static let maxCSVRows = 20_000
+    /// One record cap per import, the vault limit (owner decision 2026-11-19, B); a CSV stops at the same count.
+    public static let maxRecords = 20_000
     public static let maxDiagnostics = 50
 
     /// Runs the importer for `format` (Windows `load_records`): diagnostics capped at 50 plus an "and N more" line.
@@ -305,7 +315,7 @@ enum CSVTable {
     }
 
     /// Windows `read_csv_table`: (raw header, rows).
-    static func read(_ text: String, maxRows: Int = ImportSource.maxCSVRows) throws -> (header: [String], rows: [CSVRow]) {
+    static func read(_ text: String) throws -> (header: [String], rows: [CSVRow]) {
         if text.unicodeScalars.contains("\u{0}") { throw ImportError.malformed("CSV contains null characters") }
         var reader = Reader(text: text, delimiter: sniffDelimiter(text))
         guard let header = try reader.next(), header.contains(where: { !Py.strip($0).isEmpty }) else {
@@ -322,7 +332,7 @@ enum CSVTable {
             for (k, v) in zip(keys, values) where !k.isEmpty && dict[k] == nil { dict[k] = v }
             let extra = values.count > keys.count ? values[keys.count...].joined(separator: "\n") : nil
             rows.append(CSVRow(number: number, cells: values, values: dict, extra: extra))
-            if rows.count > maxRows { throw ImportError.malformed("At most \(Py.thousands(maxRows)) rows per CSV import") }
+            if rows.count > ImportSource.maxRecords { throw ImportError.tooManyRows }
         }
         return (raw, rows)
     }

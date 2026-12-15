@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import os
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
 from test_app_desktop import _bind, control, env, snapshot  # noqa: F401 - env is a fixture
 
-from localvault import vault as vault_module
 from localvault import config, uia
+from localvault import vault as vault_module
 from localvault.app.documents import DocumentService
 from localvault.config import atomic_write_json, read_json
 from localvault.uia import WindowSnapshot
@@ -81,6 +82,15 @@ def test_new_wrappers_carry_no_created_at_and_old_ones_still_open(tmp_path: Path
 
 # ------------------------------------------------------------- I-24 data folder ACL
 
+class _NtOs:
+    """config's view of os with os.name == "nt"; the real os module (seen by every other module) is untouched."""
+
+    name = "nt"
+
+    def __getattr__(self, attr):
+        return getattr(os, attr)
+
+
 def test_existing_data_folder_gets_the_owner_only_acl_at_main_app_start(tmp_path: Path, monkeypatch):
     # R-2: data_dir() no longer rewrites an existing folder's ACL (the native host calls it per message);
     # the main app's secure_data_dir_once does, and only for a folder the app owns (R-3 marker).
@@ -89,7 +99,7 @@ def test_existing_data_folder_gets_the_owner_only_acl_at_main_app_start(tmp_path
     (folder / config.OWNED_MARKER).write_text("x", encoding="utf-8")
     applied = []
     monkeypatch.setenv("LOCALGATEKEYS_DATA_DIR", str(folder))
-    monkeypatch.setattr(config.os, "name", "nt")
+    monkeypatch.setattr(config, "os", _NtOs())
     monkeypatch.setattr(config, "apply_owner_only_acl", applied.append)
     monkeypatch.setattr(config, "has_owner_only_acl", lambda path: False)
     assert config.data_dir() == folder.resolve()
@@ -105,7 +115,7 @@ def test_acl_failure_does_not_stop_startup(tmp_path: Path, monkeypatch, caplog):
 
     folder = tmp_path / "new"
     monkeypatch.setenv("LOCALGATEKEYS_DATA_DIR", str(folder))
-    monkeypatch.setattr(config.os, "name", "nt")
+    monkeypatch.setattr(config, "os", _NtOs())
     monkeypatch.setattr(config, "apply_owner_only_acl", fail)
     assert config.data_dir() == folder.resolve()
     assert "owner-only ACL" in caplog.text

@@ -128,6 +128,8 @@ def test_run_on_ui_times_out(env):
 
 def test_ensure_unlocked_raises_the_window_and_waits(env):
     env.controller.lock()
+    # Long enough that a slow Argon2 unlock on a loaded machine still lands inside the wait.
+    env.host._unlock_timeout = 30
     threading.Timer(0.2, lambda: env.controller.unlock(MASTER)).start()
     assert env.host.ensure_unlocked() is True
     assert "raise" in env.window.calls
@@ -495,9 +497,11 @@ def test_windows_hello_reauth_does_not_hold_the_vault_lock(env):
 class Popup:
     def __init__(self):
         self.calls = []
+        self.shown = threading.Event()
 
     def show(self):
         self.calls.append("show")
+        self.shown.set()
 
     def hide(self):
         self.calls.append("hide")
@@ -519,12 +523,12 @@ def test_a_fill_on_a_locked_vault_shows_the_small_popup_not_the_app(env):
     result = {}
     worker = threading.Thread(target=lambda: result.setdefault("r", host.ensure_unlocked()))
     worker.start()
-    import time as _time
-    _time.sleep(0.2)
+    assert popup.shown.wait(10)
     assert popup.calls == ["show"] and "raise" not in env.window.calls
     env.controller.unlock(MASTER)
-    worker.join(3)
-    assert result["r"] is True and popup.calls[-1] == "hide"
+    worker.join(10)
+    assert not worker.is_alive()
+    assert result.get("r") is True and popup.calls[-1] == "hide"
 
 
 def test_closing_the_popup_cancels_the_waiting_fill(env):
@@ -534,11 +538,11 @@ def test_closing_the_popup_cancels_the_waiting_fill(env):
     result = {}
     worker = threading.Thread(target=lambda: result.setdefault("r", host.ensure_unlocked()))
     worker.start()
-    import time as _time
-    _time.sleep(0.2)
+    assert popup.shown.wait(10)
     host.popup_closed()
-    worker.join(1)
-    assert result["r"] is False and not env.controller.is_unlocked()
+    worker.join(10)
+    assert not worker.is_alive()
+    assert result.get("r") is False and not env.controller.is_unlocked()
 
 
 def test_fill_prompts_go_to_the_popup_and_it_hides_when_answered(env):

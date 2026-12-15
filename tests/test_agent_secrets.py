@@ -430,8 +430,15 @@ def test_agent_items_setting_is_device_only_and_validated(tmp_path) -> None:
 
     assert AppSettings().agent_items == []
     path = tmp_path / "settings.json"
+    # D11: the list is kept in the vault (app.developer_prefs); the settings file never stores it, and an older
+    # version's value is read, validated, only for the one-time move into the vault.
+    from localvault.settings import validated_vault_switches
+
     AppSettings(agent_items=[API_ID, API_ID, "", NOTE_ID]).save(path)
-    assert AppSettings.load(path).agent_items == [API_ID, NOTE_ID]
+    assert AppSettings.load(path).agent_items == []
+    assert "agent_items" not in path.read_text(encoding="utf-8")
+    assert validated_vault_switches({"agent_items": [API_ID, API_ID, "", NOTE_ID]}) == {
+        "agent_items": [API_ID, NOTE_ID]}
     assert "agent_items" in DEVICE_ONLY_SETTINGS
 
 

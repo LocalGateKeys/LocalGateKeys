@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/extension">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/extension">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/extension">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/extension">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/extension">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/extension">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone 用のパスワード管理アプリ。">
+  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone・Android 用のパスワード管理アプリ。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys ブラウザ拡張機能ガイド">
   <meta name="twitter:description" content="Edge、Chrome、Firefox 用 LocalGateKeys 拡張機能のインストール、アプリとの接続、ログイン情報の入力と保存の方法。">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../../brand/icon-256.png">
-  <link rel="stylesheet" href="../../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../../styles.css?v=b63991d72a">
+  <script src="../../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">コンテンツへスキップ</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>言語</span></summary>
-        <ul class="lang-menu-list"><li><a href="../../guide/extension" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/extension" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/extension" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/extension" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/extension" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/extension" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/extension" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/extension" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/extension" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/extension" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/extension" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../../guide/extension" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/extension" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/extension" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/extension" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/extension" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/extension" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/extension" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/extension" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/extension" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/extension" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/extension" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/extension" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/extension" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="プラットフォーム">
-    <ul><li><a class="help-tab" href="../../ja/guide/windows">Windows</a></li><li><a class="help-tab" href="../../ja/guide/mac">Mac</a></li><li><a class="help-tab" href="../../ja/guide/iphone">iPhone と iPad</a></li><li><a class="help-tab" href="../../ja/guide/android">Android</a></li><li><a class="help-tab" href="../../ja/guide/extension" aria-current="page">ブラウザ拡張機能</a></li></ul>
+    <ul><li><a class="help-tab" href="../../ja/guide/windows" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../../ja/guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../../ja/guide/iphone" data-tab="iphone">iPhone と iPad</a></li><li><a class="help-tab" href="../../ja/guide/android" data-tab="android">Android</a></li><li><a class="help-tab" href="../../ja/guide/extension" aria-current="page" data-tab="extension">ブラウザ拡張機能</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -134,6 +137,7 @@
             <li>LocalGateKeys のアイコンをクリックします。接続カードに<strong>接続済み</strong>または<strong>ロック中</strong>と表示されれば OK です。</li>
           </ol>
           <p>ペアリングは不要です。拡張機能がアプリを自動で見つけます。アプリのセットアップガイドには、確認用の<strong>接続をテスト</strong>の手順があります。</p>
+          <p>Brave、Vivaldi、Opera は Chrome ウェブストアの拡張機能を使うため、アプリは Chrome、Edge、Firefox、Brave、Vivaldi、Opera の 6 つのブラウザーで動作します。</p>
         </article>
 
         <article class="topic" id="ext-popup">
@@ -145,6 +149,7 @@
             <dt>保存の確認</dt><dd>このサイトで保存の確認を表示するかどうかを切り替えるスイッチです。</dd>
           </dl>
           <p class="tip"><strong>設計上、勝手に入力されることはありません。</strong>入力は必ずクリックから始まり、拡張機能がマスターパスワードを求めることもありません。ロック解除は常に LocalGateKeys のウィンドウで行います。</p>
+          <p>アプリがロックされていると、ポップアップに<strong>ロック解除</strong>ボタンが表示され、アプリのロック解除画面が開きます(古い Windows または Mac アプリでは、代わりに<strong>ロックを解除してログインを入力</strong>と表示されます)。アプリでブラウザー連携が一時停止されている場合は、ポップアップにその旨が表示されます。</p>
         </article>
 
         <article class="topic" id="ext-fill">
@@ -172,6 +177,7 @@
           <h3><a href="#ext-2fa">2FA コードを入力する</a></h3>
           <p>サイトが 6 桁のコードを求めたら、コード欄の LocalGateKeys アイコン(<em>LocalGateKeys で 2FA コードを入力</em>)をクリックします。ページに渡るのは現在のコードだけで、セットアップキーは渡りません。コードの期限が迫っている場合、拡張機能は新しいコードを少し待ちます。</p>
           <p>ログインには、アプリで 2FA セットアップキーが保存されている必要があります(<a href="../../ja/guide/windows#win-2fa">2 要素コード</a>を参照)。設定 › ロック › <strong>2FA コードを渡す前に確認</strong>がオンの場合は、毎回アプリで確定します。</p>
+          <p>2FA コードを別のパスワードでロックしている場合、ポップアップはコードを表示または入力する前に 2FA パスワードを求めます。</p>
         </article>
 
         <article class="topic" id="ext-cards">
@@ -187,6 +193,7 @@
         <article class="topic" id="ext-generate">
           <h3><a href="#ext-generate">登録ページでパスワードを作成する</a></h3>
           <p>登録フォームやパスワード変更フォームで<strong>パスワードを生成</strong>を選びます。新しいパスワードが新しいパスワード欄に入ります。ページを離れる前に、保存の確認または<strong>ログインを保存</strong>で<strong>保存してください</strong>。</p>
+          <p>アプリが接続されていると、拡張機能で生成したパスワードがアプリに渡され、<strong>最近生成したパスワード</strong>にも表示されます。アプリがロックされている間、拡張機能はそのパスワードをメモリ内にだけ最大 30 分間保持します。</p>
         </article>
 
         <article class="topic" id="ext-passkeys">
@@ -226,8 +233,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone向けのパスワードマネージャーです。</p>
-        <p class="quiet">本サイトはCookieを使わないCloudflare Web Analyticsでページの閲覧数を計測しています。広告トラッカーは使用せず、Cookieも設定しません。</p>
+        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone、Android向けのパスワードマネージャーです。</p>
       </div>
       <nav aria-label="製品">
         <h2>製品</h2>
@@ -266,7 +272,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas。お問い合わせ: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windowsは Microsoft グループ企業の商標です。Chromeは Google LLC の商標です。Apple、iPhone、Apple Watch、Face ID、Touch ID、Safariは、米国およびその他の国で登録されたApple Inc.の商標です。</p>
-      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../../guide/extension" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/extension" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/extension" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/extension" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/extension" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/extension" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/extension" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/extension" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/extension" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/extension" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/extension" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../../guide/extension" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/extension" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/extension" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/extension" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/extension" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/extension" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/extension" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/extension" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/extension" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/extension" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/extension" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/extension" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/extension" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

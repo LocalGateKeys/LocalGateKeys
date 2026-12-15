@@ -41,7 +41,8 @@ final class MacProfileSessionTests: XCTestCase {
         ProfileScope.select(ProfileScope.defaultID)
     }
 
-    private func session() -> (MacProfileSession, ProfileRegistry) {
+    private func session(verifyLockedPassword: (@MainActor (MacLockModel, String) async throws -> Void)? = nil,
+                         failErase: Bool = false) -> (MacProfileSession, ProfileRegistry) {
         let registry = ProfileRegistry(root: root, defaultName: "Personal")
         let cheap = MasterKeyFile.KDFParams(timeCost: 1, memoryKiB: 8 * 1024, parallelism: 1)
         let session = MacProfileSession(registry: registry, makeLock: { [unowned self] in
@@ -55,7 +56,12 @@ final class MacProfileSessionTests: XCTestCase {
             let prefix = ProfileScope.keychainPrefix
             let erases = self.erases
             return MacVaultEraser(directory: dir, keychains: [self.keychains[prefix] ?? InMemoryKeychainVault()],
-                                  biometric: { erases.add((dir, prefix)) })
+                                  biometric: {
+                                      if failErase { throw NSError(domain: "MacProfileSessionTests", code: 1) }
+                                      erases.add((dir, prefix))
+                                  })
+        }, verifyLockedPassword: verifyLockedPassword ?? { lock, password in
+            try await lock.checkPasswordWhileLocked(password)
         }, defaults: settings.defaults)
         return (session, registry)
     }
@@ -122,6 +128,59 @@ final class MacProfileSessionTests: XCTestCase {
         XCTAssertEqual(session.active.id, ProfileScope.defaultID)
     }
 
+    func testProfileSelectionChangeDuringPasswordCheckPreventsRemoval() async throws {
+        @MainActor final class PasswordGate {
+            private var started = false
+            private var startWaiter: CheckedContinuation<Void, Never>?
+            private var checkWaiter: CheckedContinuation<Void, Never>?
+            func check() async {
+                started = true
+                startWaiter?.resume()
+                startWaiter = nil
+                await withCheckedContinuation { checkWaiter = $0 }
+            }
+            func waitUntilStarted() async {
+                if started { return }
+                await withCheckedContinuation { startWaiter = $0 }
+            }
+            func resume() { checkWaiter?.resume(); checkWaiter = nil }
+        }
+
+        let gate = PasswordGate()
+        let (session, registry) = session(verifyLockedPassword: { _, _ in await gate.check() })
+        XCTAssertTrue(session.create(name: "Work"))
+        let workID = session.active.id
+        session.open(ProfileScope.defaultID)
+        await session.lock.create(password: Self.password, confirm: Self.password, touchID: false)
+        session.lock.lock()
+
+        let removing = Task { await session.removeActive(password: Self.password) }
+        await gate.waitUntilStarted()
+        session.open(workID)
+        XCTAssertEqual(session.active.id, ProfileScope.defaultID, "profile switching is disabled during verification")
+        try registry.setActive(workID) // model a profile change racing outside the chooser
+        gate.resume()
+
+        let removed = await removing.value
+        XCTAssertFalse(removed)
+        XCTAssertTrue(erased.isEmpty, "no profile is erased after the selected registry entry changes")
+        XCTAssertEqual(registry.active().id, workID)
+        XCTAssertTrue(registry.profiles().contains { $0.id == ProfileScope.defaultID })
+    }
+
+    func testFailedProfileEraseKeepsRegistryEntry() async throws {
+        let (session, registry) = session(failErase: true)
+        XCTAssertTrue(session.create(name: "Work"))
+        let workID = session.active.id
+        session.open(ProfileScope.defaultID)
+
+        let removed = await session.removeActive(password: "")
+        XCTAssertFalse(removed)
+        XCTAssertEqual(registry.active().id, ProfileScope.defaultID)
+        XCTAssertTrue(registry.profiles().contains { $0.id == ProfileScope.defaultID })
+        XCTAssertFalse(session.message?.isEmpty ?? true)
+    }
+
     func testRestoreOnTheCreateScreenFillsThisProfile() async throws {
         let (session, registry) = session()
         let backup = LockBackupModel(session: session, attachments: { nil })
@@ -148,7 +207,10 @@ final class MacProfileSessionTests: XCTestCase {
         let refused = await backup.restore()
         XCTAssertFalse(refused)
         XCTAssertEqual(registry.profiles().count, 1, "a backup that does not open makes no profile")
+        XCTAssertEqual(backup.backupPassword, "", "a failed restore clears the backup password")
+        XCTAssertEqual(backup.masterPassword, "", "a failed restore clears the master password")
 
+        backup.backupPassword = Self.backupPassword
         backup.masterPassword = Self.fixtureMaster
         backup.profileName = "Fixture"
         let ok = await backup.restore()

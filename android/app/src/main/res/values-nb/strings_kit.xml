@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Printable emergency kit (Quick Wins Task 13). -->
+<resources>
+    <string name="kit_title">Nødsett</string>
+    <string name="kit_intro">Oppbevar denne siden offline og atskilt fra telefonen din. Den forteller hvordan du kommer inn i LocalGateKeys igjen hvis du glemmer hovedpassordet.</string>
+    <string name="kit_device">Telefon</string>
+    <string name="kit_date">Dato</string>
+    <string name="kit_version">LocalGateKeys-versjon</string>
+    <string name="kit_app_password">Hovedpassord (skriv det for hånd, eller oppbevar det atskilt fra denne siden):</string>
+    <string name="kit_phrase_heading">Gjenopprettingsfrase (%1$d ord, i rekkefølge)</string>
+    <string name="kit_steps_heading">Slik kommer du inn igjen</string>
+    <string name="kit_step1">På låseskjermen i LocalGateKeys, trykk på «%1$s».</string>
+    <string name="kit_step2">Skriv inn de %1$d ordene ovenfor, i rekkefølge.</string>
+    <string name="kit_step3">Velg et nytt hovedpassord. Passordene dine endres ikke.</string>
+    <string name="kit_step4">Hvis telefonen er mistet eller hvelvet er borte, installer LocalGateKeys på en ny telefon, og gjenopprett deretter den nyeste sikkerhetskopifilen eller synkroniser fra PC-en eller en annen telefon.</string>
+    <string name="kit_warning">Behandle denne siden som hvelvet ditt. En lagret PDF med gjenopprettingsfrasen på er like sensitiv som selve hvelvet: oppbevar papiret et trygt sted og slett alle lagrede PDF-filer når du er ferdig.</string>
+    <string name="kit_print_with_phrase">Skriv ut nødsett med denne frasen</string>
+    <string name="kit_print_blank">Skriv ut nødsett (frasefeltene tomme)</string>
+</resources>

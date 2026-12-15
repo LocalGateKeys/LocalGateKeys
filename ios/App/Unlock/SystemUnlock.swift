@@ -25,6 +25,8 @@ final class SystemUnlocker: Unlocking {
     }
 
     var passwordOn: Bool { appPassword?.isOn ?? false }
+    /// UX 2026-11: the store exists, so an install without a master password is asked for one after unlocking.
+    var canSetPassword: Bool { appPassword != nil }
     /// Hidden while the real vault is held: the shortcut would open it.
     var biometricShortcut: Bool {
         enforceAlwaysAsk()
@@ -46,7 +48,7 @@ final class SystemUnlocker: Unlocking {
             guard appPassword.biometricOn, duress?.held() != true else { throw AppPasswordError.required }
             let ctx = LAContext()
             ctx.touchIDAuthenticationAllowableReuseDuration = 0
-            ctx.localizedFallbackTitle = String(localized: "Use App Password")
+            ctx.localizedFallbackTitle = String(localized: "Use Master Password")
             do {
                 try await ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
             } catch let e as LAError where e.code == .userFallback {
@@ -60,11 +62,51 @@ final class SystemUnlocker: Unlocking {
             }
             return try openWithKey(key, context: ctx)
         }
+        // DEBUG only: UI tests and screenshots that skip the master password screen (`-LGKDemoData`,
+        // `-LGKSkipMasterPassword`) keep the earlier new-install path, which stores the local key in the Keychain. The
+        // in-memory key below is written only by that screen, so a skipped screen left store files with no key and the
+        // next launch said "vault files but not their key".
+        if await isNewInstall(), !Self.debugSkipsSetup {
+            // No vault yet and no master password: no Face ID or passcode prompt. The new local key is held in memory
+            // for the one-time setup screen; nothing is written for it until that screen writes the checked password
+            // file. Left before that: no key and no store files, so the next start is a new install again.
+            AppPasswordMode.newInstallSetup = true
+            var key = SystemRandomSource().bytes(count: 32)
+            defer { for i in key.indices { key[i] = 0 } }
+            return try openSystem(context: LAContext(), localKey: key)
+        }
         let ctx = LAContext()
         ctx.touchIDAuthenticationAllowableReuseDuration = 0
         try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
         return try openSystem(context: ctx)
     }
+
+    /// The master password store exists but is off, and there are no store files: a new install, or a reinstall.
+    /// iOS keeps Keychain items after the app is deleted, but the vault files go with the app, so an old local key,
+    /// Face ID shortcut, pairing or sync slot left here belongs to a vault that no longer exists. They are erased first
+    /// with the same steps as "Erase this iPhone's vault" (`VaultEraser`: every slot in every group, the shortcut, the
+    /// duress vault, the Safari and AutoFill data); nothing of the old install can open anything or sync anywhere
+    /// afterwards. Only when the old local key is then provably gone does setup start with no prompt; otherwise
+    /// today's unlock runs (a Keychain the locked device cannot change is never guessed at).
+    private func isNewInstall() async -> Bool {
+        guard let appPassword, !appPassword.isOn else { return false }
+        guard let dir = try? AppGroup.vaultDirectory(), !LocalStore.hasStoreFiles(dir) else { return false }
+        let keychain = SystemKeychainVault()
+        if keychain.presence(.localKey) == .absent && !appPassword.biometric.exists { return true }
+        try? await eraseLeftovers()
+        return !LocalStore.hasStoreFiles(dir) && keychain.presence(.localKey) == .absent && !appPassword.biometric.exists
+    }
+
+    private static var debugSkipsSetup: Bool {
+        #if DEBUG
+        return DemoData.requestedAtLaunch || UserDefaults.standard.bool(forKey: "LGKSkipMasterPassword")
+        #else
+        return false
+        #endif
+    }
+
+    /// A seam for tests; the live app runs the full vault erase.
+    var eraseLeftovers: () async throws -> Void = { try await VaultEraser.live().erase() }
 
     func unlock(password: String) async throws -> any ItemStore {
         try await unlock(password: password, factors: FactorSecrets())
@@ -76,13 +118,17 @@ final class SystemUnlocker: Unlocking {
         guard let appPassword, appPassword.isOn else { throw AppPasswordError.required }
         let duress = duress
         // Sub-plan 08: the real vault first, then the second one (both derivations only when it exists).
-        let opened = try await Task.detached(priority: .userInitiated) {
-            try await DuressUnlock.open(password: password, factors: factors, store: appPassword, duress: duress)
+        var key: [UInt8]
+        let second: Bool
+        (key, second) = try await Task.detached(priority: .userInitiated) { () throws -> ([UInt8], Bool) in
+            switch try await DuressUnlock.open(password: password, factors: factors, store: appPassword, duress: duress) {
+            case .real(let k): return (k, false)
+            case .second(let k): return (k, true)
+            }
         }.value
-        switch opened {
-        case .real(let key): return try openWithKey(key, context: LAContext())
-        case .second(let key): return try openSecond(key)
-        }
+        // The vault keeps its own copy; this one is zeroed (as the rest of this file does with keys).
+        defer { for i in key.indices { key[i] = 0 } }
+        return try second ? openSecond(key) : openWithKey(key, context: LAContext())
     }
 
     /// The second vault: its own store in its own folder, a Keychain that exists only in memory (no sync slots, no
@@ -105,7 +151,7 @@ final class SystemUnlocker: Unlocking {
     func recover(phrase: String, newPassword: String) async throws -> any ItemStore {
         guard let appPassword, appPassword.isOn else { throw AppPasswordError.required }
         let duress = duress
-        let key = try await Task.detached(priority: .userInitiated) { () throws -> [UInt8] in
+        var key = try await Task.detached(priority: .userInitiated) { () throws -> [UInt8] in
             // While the real vault is held the phrase is refused as wrong (sub-plan 08).
             var k = try DuressUnlock.openPhrase(phrase, store: appPassword, duress: duress)
             do { try duress?.checkNewPassword(realKey: k, newPassword: newPassword, decoySession: false) } catch {
@@ -116,6 +162,7 @@ final class SystemUnlocker: Unlocking {
                                                                     password: newPassword, random: SystemRandomSource()))
             return k
         }.value
+        defer { for i in key.indices { key[i] = 0 } }
         return try openWithKey(key, context: LAContext())
     }
 
@@ -166,16 +213,24 @@ final class SystemUnlocker: Unlocking {
         let store = try LocalStore.bootstrap(directory: try AppGroup.vaultDirectory(), vault: opened)
         // Every commit republishes the Safari fingerprint index. Its key has no `.userPresence`, so a vault
         // without this unlock's context reads it (a commit still finishing after a lock invalidated it).
-        store.safariIndex = SafariIndexPublisher(keychain: SafariKeys.appVault(base: SystemKeychainVault(), group: safariGroup))
+        // Items travel mode hides are left out (scan 2026-11-19), read from this vault's local data at each publish.
+        store.safariIndex = TravelSafariIndex.phone(
+            base: SafariIndexPublisher(keychain: SafariKeys.appVault(base: SystemKeychainVault(), group: safariGroup)), store: store)
         // Every commit (edit, delete, import, sync run) rewrites the widgets' pinned codes, so a deleted item or a
         // removed or changed 2FA code never stays on the lock screen. Ignored once the vault has locked.
-        store.onCommit = { snapshot in Task { @MainActor in WatchCodes.shared.refresh(snapshot: snapshot) } }
+        store.onCommit = { [weak store] snapshot in
+            Task { @MainActor in
+                guard let store else { return }
+                WatchCodes.shared.refresh(snapshot: snapshot, from: store)
+            }
+        }
         // Item history (feature pack §1): each commit's replaced versions go to this unlock's local data.
         HistoryCapture.install(on: store) { rows in Task { @MainActor in HistoryRecorder.shared.record(rows) } }
         return store
     }
 
     func lock() {
+        AppPasswordMode.newInstallSetup = false
         duress?.closeSession()
         context.invalidate()
         (keychain as? AppPasswordKeyVault)?.clear()   // zero the in-memory local key

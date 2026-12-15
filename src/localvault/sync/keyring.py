@@ -212,15 +212,16 @@ import os
 import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
+from typing import Any, cast
 
-from argon2.low_level import Type, hash_secret_raw
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from localvault.password_tools import estimate_strength
+from localvault.password_tools import estimate_strength, scrubbed_copies
+from localvault.secret_text import SecretText, argon2id_raw, as_secret, scrub_text
 from localvault.sync.engine import is_valid_id
 from localvault.sync.group import GroupKey
 from localvault.sync.pairing import DeviceIdentity
@@ -331,25 +332,70 @@ def _profile(override: tuple[int, int, int] | None) -> tuple[int, int, int]:
     return int(mem), int(its), int(par)
 
 
-def _check_password(password: object) -> str:
-    if not isinstance(password, str):
+def password_length(password: str | SecretText) -> int:
+    """The characters (Unicode code points) of a sync or share password."""
+    return password.char_count if isinstance(password, SecretText) else len(password)
+
+
+def password_score(password: str | SecretText) -> int:
+    """The 0-4 ``estimate_strength`` score of a sync or share password.
+
+    The estimator works on text: a ``SecretText`` (it stays the caller's) is decoded into one private ``str``,
+    and that copy and every copy the estimator derives from it are overwritten before this returns
+    (``scrubbed_copies``, as for the master password's strength line).
+    """
+    if not isinstance(password, SecretText):
+        return estimate_strength(password).score
+    try:
+        text = password.buffer.decode("utf-8")
+    except UnicodeDecodeError:
+        raise WeakSyncPassword("sync password must be text") from None  # the decoder's error carries bytes
+    try:
+        with scrubbed_copies():
+            return estimate_strength(text).score
+    finally:
+        scrub_text(text)
+
+
+def _check_password(password: object) -> str | SecretText:
+    if not isinstance(password, (str, SecretText)):
         raise WeakSyncPassword("sync password must be text")
-    if len(password) < MIN_PASSWORD_LEN or estimate_strength(password).score < MIN_PASSWORD_SCORE:
+    if password_length(password) < MIN_PASSWORD_LEN or password_score(password) < MIN_PASSWORD_SCORE:
         raise WeakSyncPassword("sync password is too short or too easy to guess")
     return password
 
 
-def _argon2(password: str, salt: bytes, profile: tuple[int, int, int]) -> bytes:
+def _argon2(password: str | SecretText, salt: bytes, profile: tuple[int, int, int]) -> bytearray:
+    """Argon2id (version 0x13) of the password's UTF-8 bytes exactly as typed: no Unicode normalisation.
+
+    A ``SecretText`` is hashed in place (it stays the caller's to wipe); a ``str`` is copied into a wipeable
+    buffer that is wiped before return.  The key comes back as a new ``bytearray`` that the caller owns and
+    wipes (``_wipe_key``) once the one operation that needs it is done.
+    """
     mem, its, par = profile
-    return hash_secret_raw(
-        secret=password.encode("utf-8"),
-        salt=salt,
-        time_cost=its,
-        memory_cost=mem,
-        parallelism=par,
-        hash_len=_KEY_LEN,
-        type=Type.ID,
-    )
+    secret, owned = as_secret(password)
+    try:
+        return argon2id_raw(secret.buffer, salt, time_cost=its, memory_cost=mem, parallelism=par,
+                            hash_len=_KEY_LEN)
+    finally:
+        if owned:
+            secret.wipe()
+
+
+def _wipe_key(key: bytearray) -> None:
+    """Overwrite a derived key in place (best effort: copies made by libraries are out of reach)."""
+    key[:] = bytes(len(key))
+
+
+def _password_cipher(key: bytearray) -> AESGCM:
+    """The AES-256-GCM cipher for a password-derived *key*; a wiped (all-zero) or wrong-size key is refused.
+
+    Argon2id gives an all-zero 32-byte output with probability 2**-256, so a zero key can only be a buffer
+    that was already wiped: using it would wrap ``G`` under a known key, so it fails closed.
+    """
+    if not isinstance(key, bytearray) or len(key) != _KEY_LEN or hmac.compare_digest(key, bytes(_KEY_LEN)):
+        raise KeyringError("wiped-key", "the password key is no longer available")
+    return AESGCM(key)
 
 
 def _b64e(raw: bytes) -> str:
@@ -399,18 +445,22 @@ def _device_key(shared: bytes, group_id: str, device_id: str) -> bytes:
 
 
 def _wrap_password(
-    gk: GroupKey, password: str, salt: bytes, profile: tuple[int, int, int], rand: RandomSource | None = None
-) -> dict:
+    gk: GroupKey, password: str | SecretText, salt: bytes, profile: tuple[int, int, int],
+    rand: RandomSource | None = None
+) -> dict[str, Any]:
     nonce = _random(rand, _NONCE_LEN)
     key = _argon2(password, salt, profile)
-    ct = AESGCM(key).encrypt(nonce, gk.key, _password_aad(gk.group_id, gk.epoch))
+    try:
+        ct = _password_cipher(key).encrypt(nonce, gk.key, _password_aad(gk.group_id, gk.epoch))
+    finally:
+        _wipe_key(key)
     return {"nonce": _b64e(nonce), "ct": _b64e(ct)}
 
 
 def _wrap_device(
     gk: GroupKey, device_id: str, exchange_public: bytes, rand: RandomSource | None = None, *,
     info: bytes = DEVICE_INFO, aad_label: bytes = DEVICE_AAD,
-) -> dict:
+) -> dict[str, Any]:
     """Wrap ``gk.key`` to *device_id*'s X25519 key (the device wrap of ``G``; with the content labels, of ``C``)."""
     if rand is None:
         eph = x25519.X25519PrivateKey.generate()
@@ -429,7 +479,7 @@ def _wrap_device(
     return {"eph": _b64e(eph_pub), "nonce": _b64e(nonce), "ct": _b64e(ct)}
 
 
-def _wrap_content(ck: GroupKey, device_id: str, exchange_public: str, rand: RandomSource | None = None) -> dict:
+def _wrap_content(ck: GroupKey, device_id: str, exchange_public: str, rand: RandomSource | None = None) -> dict[str, Any]:
     """The content wrap of ``C`` (*ck*) for *device_id* (share v2, module docstring)."""
     return _wrap_device(ck, device_id, _b64d(exchange_public, 32, "exchange_public"), rand,
                         info=CONTENT_INFO, aad_label=CONTENT_AAD)
@@ -456,7 +506,7 @@ def _check_content_shape(content: object) -> None:
         _b64d(w["ct"], _WRAP_CT_LEN, "content wrap ct")
 
 
-def share_version(keyring: Mapping) -> int | None:
+def share_version(keyring: Mapping[str, Any]) -> int | None:
     """1 for a share v1 keyring (items sealed with ``G``), 2 for share v2 (format 3), None for a personal one.
 
     Call it only on a keyring that passed the structure check.
@@ -466,7 +516,7 @@ def share_version(keyring: Mapping) -> int | None:
     return 2 if keyring["format"] == SHARE_FORMAT else 1
 
 
-def open_content_key(keyring: Mapping, identity: DeviceIdentity) -> GroupKey | None:
+def open_content_key(keyring: Mapping[str, Any], identity: DeviceIdentity) -> GroupKey | None:
     """``GroupKey(group_id, epoch, C)`` of share v2 *keyring* from this device's content wrap.
 
     None when the owner has not wrapped ``C`` for this device (not approved yet).  Raises
@@ -529,7 +579,7 @@ def _open_name(key: bytes, gk: GroupKey, device_id: object, value: object) -> st
         return None
 
 
-def member_names(keyring: Mapping, gk: GroupKey) -> dict[str, str | None]:
+def member_names(keyring: Mapping[str, Any], gk: GroupKey) -> dict[str, str | None]:
     """Decrypt every member's name: ``{device_id: name}``, ``None`` for a name that cannot be read.
 
     Call it ONLY on a keyring the caller has already accepted (``accept_keyring``,
@@ -549,7 +599,7 @@ def _proof_message(group_id: str, device_id: str, exchange_public: str, signing_
             + exchange_public.encode("ascii") + b"|" + signing_public.encode("ascii"))
 
 
-def _member_entry(gk: GroupKey, member: Mapping, rand: RandomSource | None = None) -> tuple[dict, dict]:
+def _member_entry(gk: GroupKey, member: Mapping[str, Any], rand: RandomSource | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """(member entry, device wrap) for *member* (``device_id``, ``name``, ``exchange_public``, ``added_at``,
     and either ``identity``, whose key signs a new proof, or the carried ``signing_public``/``signing_proof``).
 
@@ -559,6 +609,7 @@ def _member_entry(gk: GroupKey, member: Mapping, rand: RandomSource | None = Non
     device_id = member["device_id"]
     wrap = _wrap_device(gk, device_id, _b64d(member["exchange_public"], 32, "exchange_public"), rand)
     identity = member.get("identity")
+    signing_public: str | None
     if isinstance(identity, DeviceIdentity):
         signing_public = _b64e(identity.signing_public_key)
         proof: str | None = _b64e(identity.signing_key.sign(
@@ -576,7 +627,7 @@ def _member_entry(gk: GroupKey, member: Mapping, rand: RandomSource | None = Non
     return entry, wrap
 
 
-def _new_member(identity: DeviceIdentity, name: str, now: int | None = None) -> dict:
+def _new_member(identity: DeviceIdentity, name: str, now: int | None = None) -> dict[str, Any]:
     return {
         "device_id": identity.device_id,
         "name": name,
@@ -586,7 +637,7 @@ def _new_member(identity: DeviceIdentity, name: str, now: int | None = None) -> 
     }
 
 
-def _as_format2(member: Mapping) -> dict:
+def _as_format2(member: Mapping[str, Any]) -> dict[str, Any]:
     """A member entry in format 2 (a format-1 entry gets null ``signing_public`` and ``signing_proof``)."""
     out = dict(member)
     out.setdefault("signing_public", None)
@@ -594,7 +645,7 @@ def _as_format2(member: Mapping) -> dict:
     return out
 
 
-def member_signing_keys(keyring: Mapping) -> dict[str, str]:
+def member_signing_keys(keyring: Mapping[str, Any]) -> dict[str, str]:
     """``{device_id: base64 Ed25519 key}`` of every member whose entry lists its view-signing key.
 
     Call it only on a keyring the caller has already accepted; the structure check
@@ -635,7 +686,7 @@ def _mac_key(key: bytes, group_id: str, epoch: int) -> bytes:
     ).derive(key)
 
 
-def _mac(key: bytes, group_id: str, epoch: int, ring: Mapping) -> bytes:
+def _mac(key: bytes, group_id: str, epoch: int, ring: Mapping[str, Any]) -> bytes:
     body = {k: v for k, v in ring.items() if k != "mac"}
     return hmac.new(_mac_key(key, group_id, epoch), canonical_json(body), hashlib.sha256).digest()
 
@@ -655,7 +706,7 @@ def _chain_ok(value: object, old: GroupKey, new: GroupKey) -> bool:
         return False
 
 
-def _mac_ok(value: object, key: bytes, group_id: str, epoch: int, ring: Mapping) -> bool:
+def _mac_ok(value: object, key: bytes, group_id: str, epoch: int, ring: Mapping[str, Any]) -> bool:
     try:
         given = _b64d(value, _MAC_LEN, "mac")
         return hmac.compare_digest(given, _mac(key, group_id, epoch, ring))
@@ -663,7 +714,7 @@ def _mac_ok(value: object, key: bytes, group_id: str, epoch: int, ring: Mapping)
         return False
 
 
-def _finish(body: Mapping, gk: GroupKey, prev: GroupKey | None, prev_mac: object = None) -> dict:
+def _finish(body: Mapping[str, Any], gk: GroupKey, prev: GroupKey | None, prev_mac: object = None) -> dict[str, Any]:
     """Return *body* with ``prev_mac`` and ``mac`` set (``prev_mac`` carried over if *prev* is None)."""
     out = {k: v for k, v in body.items() if k not in ("mac", "prev_mac")}
     out["prev_mac"] = _b64e(_chain_mac(prev, gk)) if prev is not None else prev_mac
@@ -671,8 +722,8 @@ def _finish(body: Mapping, gk: GroupKey, prev: GroupKey | None, prev_mac: object
     return out
 
 
-def _no_dup_pairs(pairs: list[tuple[str, object]]) -> dict:
-    out: dict = {}
+def _no_dup_pairs(pairs: list[tuple[str, object]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     for k, v in pairs:
         if k in out:
             raise ValueError(f"duplicate JSON key: {k!r}")
@@ -691,7 +742,7 @@ def _parse_float(text: str) -> float:
     return value
 
 
-def parse_keyring(raw: bytes) -> dict:
+def parse_keyring(raw: object) -> dict[str, Any]:
     """Parse keyring bytes: size bound, UTF-8, no duplicate keys, finite numbers, object only."""
     if not isinstance(raw, bytes):
         raise KeyringError("bad-keyring", "keyring must be bytes")
@@ -711,7 +762,7 @@ def parse_keyring(raw: bytes) -> dict:
     return value
 
 
-def _fields(value: object, expected: frozenset[str], what: str) -> Mapping:
+def _fields(value: object, expected: frozenset[str], what: str) -> Mapping[str, Any]:
     if not isinstance(value, dict) or set(value) != expected:
         raise KeyringError("bad-fields", what)
     return value
@@ -744,8 +795,8 @@ def verify_keyring_structure(keyring: object, *, _kdf_override: tuple[int, int, 
     kdf = _fields(ring["kdf"], _KDF_FIELDS, "kdf fields")
     if kdf["name"] != KDF_NAME or not isinstance(kdf["name"], str):
         raise KeyringError("bad-kdf", "unsupported kdf")
-    for field_name, expected in zip(("memory_kib", "iterations", "parallelism"), profile, strict=True):
-        if type(kdf[field_name]) is not int or kdf[field_name] != expected:
+    for field_name, want in zip(("memory_kib", "iterations", "parallelism"), profile, strict=True):
+        if type(kdf[field_name]) is not int or kdf[field_name] != want:
             raise KeyringError("bad-kdf", f"{field_name} differs from the format parameters")
     _b64d(kdf["salt"], KDF_SALT_LEN, "kdf salt")
 
@@ -802,7 +853,7 @@ def _canonical_uuid(value: object) -> bool:
         return False
 
 
-def check_share_spec(spec: object) -> dict:
+def check_share_spec(spec: object) -> dict[str, Any]:
     """Validate the caller's plaintext share description ``{"kind","collection_id","name","shared_mode"}``."""
     meta = _fields(spec, _SHARE_SPEC_FIELDS, "share fields")
     if not isinstance(meta["kind"], str) or meta["kind"] != SHARE_KIND:
@@ -821,7 +872,7 @@ def check_share_spec(spec: object) -> dict:
     return dict(meta)
 
 
-def check_metadata(metadata: object) -> dict:
+def check_metadata(metadata: object) -> dict[str, Any]:
     """Validate a stored share ``metadata`` block (see the module docstring); returns a plain dict."""
     meta = _fields(metadata, _METADATA_FIELDS, "metadata fields")
     if not isinstance(meta["kind"], str) or meta["kind"] != SHARE_KIND:
@@ -838,7 +889,7 @@ def check_metadata(metadata: object) -> dict:
     return dict(meta)
 
 
-def keyring_metadata(keyring: Mapping) -> dict | None:
+def keyring_metadata(keyring: Mapping[str, Any]) -> dict[str, Any] | None:
     """The stored share ``metadata`` of *keyring* (``name_ct``, not the name), None for a personal group.
 
     It validates the block but does not authenticate the keyring: decide only refusals on it until
@@ -868,7 +919,7 @@ def _seal_share_name(gk: GroupKey, collection_id: str, name: str, rand: RandomSo
     return _b64e(nonce + ct)
 
 
-def share_name(keyring: Mapping, gk: GroupKey) -> str:
+def share_name(keyring: Mapping[str, Any], gk: GroupKey) -> str:
     """Decrypt the collection name of share *keyring* with its epoch's key *gk*.
 
     Call it only on a keyring the caller has accepted.  Raises ``KeyringError("bad-metadata")``
@@ -887,7 +938,7 @@ def share_name(keyring: Mapping, gk: GroupKey) -> str:
     return name
 
 
-def _owner_message(ring: Mapping, approved: Iterable[str]) -> bytes:
+def _owner_message(ring: Mapping[str, Any], approved: Iterable[str]) -> bytes:
     approved = sorted(approved)
     by_id = {m["device_id"]: m for m in ring["members"]}
     roster = [{"device_id": d, "exchange_public": by_id[d]["exchange_public"],
@@ -903,7 +954,7 @@ def _owner_message(ring: Mapping, approved: Iterable[str]) -> bytes:
     return OWNER_SIG_LABEL + canonical_json(body)
 
 
-def _check_owner_sig(ring: Mapping) -> frozenset[str]:
+def _check_owner_sig(ring: Mapping[str, Any]) -> frozenset[str]:
     """Verify ``owner_sig`` of a structurally valid share keyring; returns the approved member ids."""
     meta = ring["metadata"]
     sig = _fields(ring["owner_sig"], _OWNER_SIG_FIELDS, "owner_sig fields")
@@ -929,7 +980,7 @@ def _check_owner_sig(ring: Mapping) -> frozenset[str]:
     return frozenset(approved)
 
 
-def approved_members(keyring: Mapping) -> frozenset[str] | None:
+def approved_members(keyring: Mapping[str, Any]) -> frozenset[str] | None:
     """Member ids the owner approved (share keyring), None for a personal keyring.
 
     Call it only on a keyring that passed ``verify_keyring_structure`` (which verified the signature).
@@ -938,9 +989,9 @@ def approved_members(keyring: Mapping) -> frozenset[str] | None:
     return None if sig is None else frozenset(sig["members"])
 
 
-def _sign_owner(body: Mapping, identity: DeviceIdentity, approve: Iterable[str] | None = None, *,
+def _sign_owner(body: Mapping[str, Any], identity: DeviceIdentity, approve: Iterable[str] | None = None, *,
                 content: GroupKey | None = None, rand: RandomSource | None = None,
-                reuse: Mapping[str, Mapping] | None = None) -> dict:
+                reuse: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """*body* with ``owner_sig`` by *identity* (the owner) approving *approve* (None: every member it lists).
 
     A format-3 *body* also gets its ``content`` block for the content key *content* (``C``): the wraps it
@@ -965,7 +1016,7 @@ def _sign_owner(body: Mapping, identity: DeviceIdentity, approve: Iterable[str] 
         old = out.get("content")
         have = dict(old["wraps"]) if isinstance(old, Mapping) and old.get("commit") == commit else {}
         by_id = {m["device_id"]: m for m in out["members"]}
-        wraps: dict[str, Mapping] = {}
+        wraps: dict[str, Mapping[str, Any]] = {}
         for d in approved:
             if d in have:
                 wraps[d] = have[d]
@@ -979,7 +1030,7 @@ def _sign_owner(body: Mapping, identity: DeviceIdentity, approve: Iterable[str] 
     return out
 
 
-def _check_member_proof(group_id: str, m: Mapping) -> None:
+def _check_member_proof(group_id: str, m: Mapping[str, Any]) -> None:
     """``signing_public`` and ``signing_proof`` both null, or a key with its member's valid proof."""
     key, proof = m["signing_public"], m["signing_proof"]
     if key is None and proof is None:
@@ -995,33 +1046,36 @@ def _check_member_proof(group_id: str, m: Mapping) -> None:
         raise KeyringError("bad-member-proof", f"member {m['device_id']}: signing proof does not verify") from exc
 
 
-def _member(ring: Mapping, identity: DeviceIdentity) -> Mapping:
+def _member(ring: Mapping[str, Any], identity: DeviceIdentity) -> Mapping[str, Any]:
     for m in ring["members"]:
         if m["device_id"] == identity.device_id:
             if m["exchange_public"] != _b64e(identity.exchange_public_key):
                 raise KeyringError("key-mismatch", "device key differs from the registered member")
             if m.get("signing_public") not in (None, _b64e(identity.signing_public_key)):
                 raise KeyringError("key-mismatch", "signing key differs from the registered member")
-            return m
+            return cast("Mapping[str, Any]", m)
     raise KeyringError("not-member", "device is not a member of this keyring")
 
 
-def _unwrap_password(ring: Mapping, password: str, profile: tuple[int, int, int]) -> GroupKey:
+def _unwrap_password(ring: Mapping[str, Any], password: str | SecretText,
+                     profile: tuple[int, int, int]) -> GroupKey:
     pw = ring["password_wrap"]
     salt = _b64d(ring["kdf"]["salt"], KDF_SALT_LEN, "kdf salt")
     key = _argon2(password, salt, profile)
     try:
-        plain = AESGCM(key).decrypt(
+        plain = _password_cipher(key).decrypt(
             _b64d(pw["nonce"], _NONCE_LEN, "nonce"),
             _b64d(pw["ct"], _WRAP_CT_LEN, "ct"),
             _password_aad(ring["group_id"], ring["epoch"]),
         )
     except InvalidTag as exc:
         raise KeyringError("password", "wrong sync password or damaged keyring") from exc
+    finally:
+        _wipe_key(key)
     return GroupKey(ring["group_id"], ring["epoch"], plain)
 
 
-def _unwrap_device(ring: Mapping, identity: DeviceIdentity) -> GroupKey:
+def _unwrap_device(ring: Mapping[str, Any], identity: DeviceIdentity) -> GroupKey:
     _member(ring, identity)
     wrap = ring["device_wraps"][identity.device_id]
     try:
@@ -1040,17 +1094,17 @@ def _unwrap_device(ring: Mapping, identity: DeviceIdentity) -> GroupKey:
 
 def _fresh_body(
     gk: GroupKey,
-    password: str,
-    members: list[dict],
+    password: str | SecretText,
+    members: list[dict[str, Any]],
     profile: tuple[int, int, int],
     rand: RandomSource | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """A new epoch's body; *members* hold plaintext ``name`` (see ``_member_entry``)."""
     salt = _random(rand, KDF_SALT_LEN)
     mem, its, par = profile
     password_wrap = _wrap_password(gk, password, salt, profile, rand)
-    entries: list[dict] = []
-    wraps: dict[str, dict] = {}
+    entries: list[dict[str, Any]] = []
+    wraps: dict[str, dict[str, Any]] = {}
     for member in members:
         entry, wrap = _member_entry(gk, member, rand)
         entries.append(entry)
@@ -1072,8 +1126,8 @@ def _fresh_body(
     }
 
 
-def _with_member(keyring: Mapping, gk: GroupKey, identity: DeviceIdentity, name: str,
-                 rand: RandomSource | None, now: int | None) -> dict:
+def _with_member(keyring: Mapping[str, Any], gk: GroupKey, identity: DeviceIdentity, name: str,
+                 rand: RandomSource | None, now: int | None) -> dict[str, Any]:
     """*keyring* (authenticated under *gk*) plus *identity* and its wrap; ``prev_mac`` carried over."""
     body = {k: v for k, v in keyring.items() if k != "mac"}
     entry, wrap = _member_entry(gk, _new_member(identity, name, now), rand)
@@ -1083,8 +1137,76 @@ def _with_member(keyring: Mapping, gk: GroupKey, identity: DeviceIdentity, name:
     return _finish(body, gk, None, keyring["prev_mac"])
 
 
+def drop_members(
+    keyring: dict[str, Any],
+    trusted: GroupKey,
+    identity: DeviceIdentity,
+    remove: Iterable[str],
+    *,
+    _kdf_override: tuple[int, int, int] | None = None,
+) -> dict[str, Any]:
+    """*keyring* at the SAME epoch without the *remove* members and their wraps (plain removal, no key change).
+
+    *keyring* must authenticate under *trusted* at its epoch (``stale-trust`` if the epochs differ,
+    ``tampered`` if the MAC does not verify); ``prev_mac`` is carried over and ``mac`` recomputed, as
+    ``_with_member`` does.  Refuses ``cannot-remove-self``, ``not-member`` and a share group
+    (``share-group``: its owner signature covers the members; a share removes members by rotating).
+    """
+    verify_keyring_structure(keyring, _kdf_override=_kdf_override)
+    if keyring["epoch"] != trusted.epoch:
+        raise KeyringError("stale-trust", "adopt the current keyring before removing a device")
+    gk = accept_keyring(keyring, trusted, identity, _kdf_override=_kdf_override)
+    if "metadata" in keyring:
+        raise KeyringError("share-group", "a share group removes members by rotating")
+    _member(keyring, identity)
+    drop = set(remove)
+    if identity.device_id in drop:
+        raise KeyringError("cannot-remove-self", "a device cannot remove itself")
+    if not drop <= {m["device_id"] for m in keyring["members"]}:
+        raise KeyringError("not-member", "device to remove is not a member")
+    body = {k: v for k, v in keyring.items() if k != "mac"}
+    body["members"] = [m for m in keyring["members"] if m["device_id"] not in drop]
+    body["device_wraps"] = {d: w for d, w in keyring["device_wraps"].items() if d not in drop}
+    return _finish(body, gk, None, keyring["prev_mac"])
+
+
+def renamed(
+    keyring: Mapping[str, Any],
+    gk: GroupKey,
+    device_id: str,
+    name: str,
+    *,
+    rand: RandomSource | None = None,
+) -> dict[str, Any] | None:
+    """*keyring* (at *gk*'s epoch) with only *device_id*'s ``name_ct`` sealed again as *name*; ``mac`` recomputed.
+
+    Port of Swift ``Keyring.renamed``: nothing else changes (keys, wraps, proofs, ``added_at``, ``prev_mac``).
+    None when the stored name already reads *name*, *device_id* is not listed, or the keyring is a share
+    group (its owner signature covers the roster).  Raises ``stale-trust`` for another epoch and
+    ``tampered`` when the MAC does not verify under *gk*.  The other members track one another by id, so
+    they take the new name on their next run without a member-added or member-dropped warning.
+    """
+    _check_name(name)
+    if keyring.get("group_id") != gk.group_id or keyring.get("epoch") != gk.epoch:
+        raise KeyringError("stale-trust", "adopt the current keyring before renaming this device")
+    if not _mac_ok(keyring.get("mac"), gk.key, gk.group_id, gk.epoch, keyring):
+        raise KeyringError("tampered", "keyring MAC does not verify under the group key")
+    if "metadata" in keyring:
+        return None
+    if member_names(keyring, gk).get(device_id, None) == name:
+        return None
+    members = list(keyring["members"])
+    index = next((i for i, m in enumerate(members) if m.get("device_id") == device_id), None)
+    if index is None:
+        return None
+    members[index] = {**members[index], "name_ct": _seal_name(gk, device_id, name, rand)}
+    body = {k: v for k, v in keyring.items() if k != "mac"}
+    body["members"] = members
+    return _finish(body, gk, None, keyring["prev_mac"])
+
+
 def create_group(
-    password: str,
+    password: str | SecretText,
     identity: DeviceIdentity,
     name: str,
     *,
@@ -1092,9 +1214,9 @@ def create_group(
     _rand: RandomSource | None = None,
     _now: int | None = None,
     _group_id: str | None = None,
-    metadata: Mapping | None = None,
+    metadata: Mapping[str, Any] | None = None,
     share_format: int = SHARE_FORMAT,
-) -> tuple[dict, GroupKey]:
+) -> tuple[dict[str, Any], GroupKey]:
     """Create a new group (epoch 1) with *identity* as its first member.
 
     *metadata* (``{"kind":"share","collection_id","name","shared_mode"}``, plaintext) makes it a
@@ -1130,21 +1252,21 @@ def create_group(
 
 
 def join_with_password(
-    keyring: dict,
-    password: str,
+    keyring: dict[str, Any],
+    password: str | SecretText,
     identity: DeviceIdentity,
     name: str,
     *,
     _kdf_override: tuple[int, int, int] | None = None,
     _rand: RandomSource | None = None,
     _now: int | None = None,
-) -> tuple[dict, GroupKey]:
+) -> tuple[dict[str, Any], GroupKey]:
     """Join by sync password: open ``G``, require the MAC, add this device, recompute the MAC."""
     profile = _profile(_kdf_override)
     verify_keyring_structure(keyring, _kdf_override=_kdf_override)
     _check_identity(identity)
     _check_name(name)
-    if not isinstance(password, str):
+    if not isinstance(password, (str, SecretText)):
         raise KeyringError("password", "wrong sync password or damaged keyring")
     if any(m["device_id"] == identity.device_id for m in keyring["members"]):
         raise KeyringError("already-member", "device is already a member")
@@ -1156,7 +1278,7 @@ def join_with_password(
     return _with_member(keyring, gk, identity, name, _rand, _now), gk
 
 
-def listed_with_key(keyring: Mapping, identity: DeviceIdentity) -> bool:
+def listed_with_key(keyring: Mapping[str, Any], identity: DeviceIdentity) -> bool:
     """True if *keyring* lists *identity*'s device id with its exchange key (and its signing key, if any).
 
     A member entry names the device that holds its keys: the same id with another key is another
@@ -1170,15 +1292,15 @@ def listed_with_key(keyring: Mapping, identity: DeviceIdentity) -> bool:
 
 
 def rejoin_with_password(
-    keyring: dict,
-    password: str,
+    keyring: dict[str, Any],
+    password: str | SecretText,
     identity: DeviceIdentity,
     name: str,
     *,
     _kdf_override: tuple[int, int, int] | None = None,
     _rand: RandomSource | None = None,
     _now: int | None = None,
-) -> tuple[dict, GroupKey]:
+) -> tuple[dict[str, Any], GroupKey]:
     """Join by sync password a group that still lists this device (it left and comes back, same keys).
 
     Like ``join_with_password``, but the member entry of *identity* is rewritten in place (new device
@@ -1191,7 +1313,7 @@ def rejoin_with_password(
     verify_keyring_structure(keyring, _kdf_override=_kdf_override)
     _check_identity(identity)
     _check_name(name)
-    if not isinstance(password, str):
+    if not isinstance(password, (str, SecretText)):
         raise KeyringError("password", "wrong sync password or damaged keyring")
     if "metadata" in keyring:
         # A share keyring's owner signature covers its members' wraps: only the owner rewrites one.
@@ -1216,14 +1338,14 @@ def rejoin_with_password(
 
 def create_for_existing_group(
     gk: GroupKey,
-    password: str,
+    password: str | SecretText,
     identity: DeviceIdentity,
     name: str,
     *,
     _kdf_override: tuple[int, int, int] | None = None,
     _rand: RandomSource | None = None,
     _now: int | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """The first keyring of an existing group (*gk* from Wi-Fi enrollment), *identity* its only member.
 
     Same body as ``create_group`` but for the given ``(group_id, epoch, G)``; ``prev_mac``
@@ -1240,8 +1362,8 @@ def create_for_existing_group(
 
 
 def attach_with_password(
-    keyring: dict,
-    password: str,
+    keyring: dict[str, Any],
+    password: str | SecretText,
     identity: DeviceIdentity,
     name: str,
     stored: GroupKey,
@@ -1249,7 +1371,7 @@ def attach_with_password(
     _kdf_override: tuple[int, int, int] | None = None,
     _rand: RandomSource | None = None,
     _now: int | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Add a device that is already in the group (*stored* key, e.g. from Wi-Fi) to *keyring*.
 
     Like ``join_with_password``, but the password must open exactly *stored*: a keyring of
@@ -1267,7 +1389,7 @@ def attach_with_password(
     verify_keyring_structure(keyring, _kdf_override=_kdf_override)
     _check_identity(identity)
     _check_name(name)
-    if not isinstance(password, str):
+    if not isinstance(password, (str, SecretText)):
         raise KeyringError("password", "wrong sync password or damaged keyring")
     if keyring["group_id"] != stored.group_id:
         raise KeyringError("different-group-key", "the folder holds another sync group")
@@ -1299,7 +1421,7 @@ def attach_with_password(
 
 
 def accept_keyring(
-    keyring: dict,
+    keyring: dict[str, Any],
     trusted: GroupKey,
     identity: DeviceIdentity,
     *,
@@ -1332,7 +1454,7 @@ def accept_keyring(
 
 
 def open_with_device_wrap(
-    keyring: dict,
+    keyring: dict[str, Any],
     identity: DeviceIdentity,
     *,
     _kdf_override: tuple[int, int, int] | None = None,
@@ -1353,17 +1475,17 @@ def open_with_device_wrap(
 
 
 def rotate(
-    keyring: dict,
+    keyring: dict[str, Any],
     trusted: GroupKey,
     identity: DeviceIdentity,
-    new_password: str,
+    new_password: str | SecretText,
     *,
     remove: Iterable[str] = (),
     upgrade: bool = False,
     _kdf_override: tuple[int, int, int] | None = None,
     _rand: RandomSource | None = None,
     _allow_same_password: bool = False,
-) -> tuple[dict, GroupKey]:
+) -> tuple[dict[str, Any], GroupKey]:
     """New ``G``, epoch + 1, new salt and a NEW sync password; drop the *remove* devices.
 
     A share v2 keyring (format 3) stays share v2 with a new content key; *upgrade* makes a share v1
@@ -1425,14 +1547,14 @@ def rotate(
 
 
 def upgrade_share_keyring(
-    keyring: dict,
+    keyring: dict[str, Any],
     trusted: GroupKey,
     identity: DeviceIdentity,
-    password: str,
+    password: str | SecretText,
     *,
     _kdf_override: tuple[int, int, int] | None = None,
     _rand: RandomSource | None = None,
-) -> tuple[dict, GroupKey]:
+) -> tuple[dict[str, Any], GroupKey]:
     """The owner upgrades share v1 *keyring* to share v2: a rotation to epoch + 1 that removes nobody.
 
     New ``G`` and a content key ``C`` wrapped to the members already approved (pending ones stay
@@ -1449,15 +1571,15 @@ def upgrade_share_keyring(
 
 
 def owner_approve_members(
-    keyring: dict,
+    keyring: dict[str, Any],
     trusted: GroupKey,
     identity: DeviceIdentity,
     *,
     approve: Iterable[str] | None = None,
-    reuse_wraps: Mapping | None = None,
+    reuse_wraps: Mapping[str, Any] | None = None,
     _kdf_override: tuple[int, int, int] | None = None,
     _rand: RandomSource | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """The owner (*identity*) approves members of share *keyring* at the trusted epoch.
 
     The new roster is the members already approved plus *approve* (None: every member).  Same

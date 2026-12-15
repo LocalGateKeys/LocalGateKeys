@@ -59,17 +59,17 @@ enum EmergencyKitDocument {
         case .phone:
             return [
                 .title(String(localized: "Emergency kit")),
-                .paragraph(DeviceText.isPad ? String(localized: "ipad.emergencyKitDocument.keepPageOfflineAnd", defaultValue: "Keep this page offline and apart from your iPad. It tells you how to get back into LocalGateKeys if you forget the app password.") : String(localized: "Keep this page offline and apart from your iPhone. It tells you how to get back into LocalGateKeys if you forget the app password.")),
+                .paragraph(DeviceText.isPad ? String(localized: "ipad.emergencyKitDocument.keepPageOfflineAnd", defaultValue: "Keep this page offline and apart from your iPad. It tells you how to get back into LocalGateKeys if you forget the master password.") : String(localized: "Keep this page offline and apart from your iPhone. It tells you how to get back into LocalGateKeys if you forget the master password.")),
                 .fact(label: String(localized: "Date"), values: [facts.date]),
                 .fact(label: String(localized: "LocalGateKeys version"), values: [facts.appVersion]),
-                .blankLine(String(localized: "App password (write it by hand, or keep it apart from this page):")),
+                .blankLine(String(localized: "Master password (write it by hand, or keep it apart from this page):")),
                 .heading(phraseHeading),
                 .phraseBoxes(boxes),
                 .heading(String(localized: "How to get back in")),
                 .steps([
-                    String(localized: "On the LocalGateKeys lock screen, tap “\(String(localized: "Forgot app password?"))”."),
+                    String(localized: "On the LocalGateKeys lock screen, tap “\(String(localized: "Forgot master password?"))”."),
                     String(localized: "Type the \(wordCount) words above, in order."),
-                    String(localized: "Choose a new app password. Your passwords are not changed."),
+                    String(localized: "Choose a new master password. Your passwords are not changed."),
                     (DeviceText.isPad ? String(localized: "ipad.emergencyKitDocument.ifLostOrVault", defaultValue: "If the iPad is lost or the vault is gone, install LocalGateKeys on a new iPad and sync it with your PC, Mac or another iPad. An encrypted backup exported from this iPad can be restored on the new iPad (Settings › Import & Export › Restore from a backup).") : String(localized: "If the iPhone is lost or the vault is gone, install LocalGateKeys on a new iPhone and sync it with your PC, Mac or another iPhone. An encrypted backup exported from this iPhone can be restored on the new iPhone (Settings › Import & Export › Restore from a backup).")),
                 ]),
                 warning,

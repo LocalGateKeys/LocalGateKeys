@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import json
-import shutil
-import uuid
+import os
 from pathlib import Path
 
 import pytest
@@ -28,13 +27,10 @@ TEST_KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1}
 
 
 @pytest.fixture
-def case_dir() -> Path:
-    root = Path(__file__).parents[1] / ".m3-recovery-cases" / uuid.uuid4().hex
-    root.mkdir(parents=True)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def case_dir(tmp_path: Path) -> Path:
+    root = tmp_path / "case"
+    root.mkdir()
+    return root
 
 
 def _profile(path: Path) -> Path:
@@ -214,13 +210,16 @@ def test_recovery_kit_is_non_secret_and_contains_checksums(case_dir: Path) -> No
 def test_rotation_is_non_mutating_until_confirmed(case_dir: Path) -> None:
     root = case_dir / "backups"
     root.mkdir()
-    for name in ("one.lgk", "two.lgk", "three.lgk"):
+    for age, name in enumerate(("three.lgk", "two.lgk", "one.lgk")):
         (root / name).write_bytes(name.encode())
+        # Distinct times (three newest), so the set rotation keeps is fixed.
+        stamp = 1_700_000_000 - age * 3600
+        os.utime(root / name, (stamp, stamp))
     orphan = root / "orphan.lgk.sha256.json"
     orphan.write_text("{}", encoding="utf-8")
 
     plan = plan_backup_rotation(root, keep=1)
     assert plan["dry_run"] is True
-    assert set(plan["remove"]) == {"two.lgk", "one.lgk"} or set(plan["remove"]) == {"three.lgk", "two.lgk"}
+    assert set(plan["remove"]) == {"two.lgk", "one.lgk"}
     assert plan["orphan_manifests"] == [orphan.name]
     assert all(path.exists() for path in root.iterdir())

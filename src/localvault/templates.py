@@ -1,6 +1,7 @@
 """Declarative, local templates for typed safe items."""
 from __future__ import annotations
 
+import builtins
 import copy
 import time
 import uuid
@@ -67,6 +68,12 @@ BUILTIN_TEMPLATES: tuple[dict[str, Any], ...] = (
                 {"name": "key", "label": "Key", "type": "text", "required": False, "secret": True},
                 {"name": "secret", "label": "Secret", "type": "text", "required": False, "secret": True},
                 {"name": "expires", "label": "Expires", "type": "date", "required": False, "secret": False}]},
+    {"id": "builtin.app-login", "kind": "app_login", "name": "App login", "description": "Sign-in for an app that has no website: app name, username, a protected password and an optional 2FA key.",
+     "fields": [{"name": "app", "label": "App", "type": "text", "required": True, "secret": False},
+                {"name": "username", "label": "Username", "type": "text", "required": False, "secret": False},
+                {"name": "password", "label": "Password", "type": "text", "required": False, "secret": True},
+                {"name": "android_package", "label": "Android app", "type": "text", "required": False, "secret": False},
+                {"name": "totp", "label": "2FA setup key", "type": "text", "required": False, "secret": True}]},
     {"id": "builtin.wifi", "kind": "wifi", "name": "Wi-Fi network", "description": "Network name, protected password, security type and hidden flag.",
      "fields": [{"name": "ssid", "label": "Network name (SSID)", "type": "text", "required": True, "secret": False},
                 {"name": "password", "label": "Password", "type": "text", "required": False, "secret": True},
@@ -100,7 +107,7 @@ class TemplateService:
     def get(self, template_id: str) -> dict[str, Any] | None:
         return next((value for value in self.list() if value["id"] == template_id), None)
 
-    def create(self, *, kind: str, name: str, fields: list[dict[str, Any]] | None = None,
+    def create(self, *, kind: str, name: str, fields: builtins.list[dict[str, Any]] | None = None,
                description: str = "") -> str:
         payload = self._payload()
         templates = payload.setdefault("templates", [])
@@ -124,7 +131,7 @@ class TemplateService:
             pass
 
     def update(self, template_id: str, *, name: str | None = None,
-               fields: list[dict[str, Any]] | None = None, description: str | None = None) -> bool:
+               fields: builtins.list[dict[str, Any]] | None = None, description: str | None = None) -> bool:
         payload = self._payload()
         row = next((value for value in payload.get("templates", []) if value["id"] == template_id), None)
         if row is None:

@@ -45,13 +45,15 @@ data class CollectionShares(
  * `_collection_states` and `_Collections`; the port of LGKCore `CollectionSync`). The store holds the `col:`/`cm:`/`csl:`
  * states as records ([CollectionCatalog]), so:
  *
- * - Published ([addStates]): every well-formed catalog row; the membership of every live item (`ns` `item`); a share
+ * - Published ([addStates]): every well-formed catalog row; the membership of every live item (`ns` `item` or
+ * `entry`); a share
  *   link for each collection shared on this device ([CollectionShares.links], only for a row this device has); the links
  *   learned from another device, relayed only exactly as received. A state this device no longer has becomes a
  *   tombstone; an unreadable record is left alone (no state, meta untouched). Collection states never push the view past
  *   the record cap: then none is published and their meta stays (they wait; everything else still syncs).
  * - Applied ([Applier]), in the order catalog, then items, then memberships and links:
- *   - two collections of one name: the larger id gets " (n)", the same on every device, `updated_at` untouched;
+ *   - two collections of one name merge into the smaller id (its memberships gain the other's); when either is
+ *     shared, the larger id gets " (n)" instead; the same on every device, `updated_at` untouched;
  *   - a catalog tombstone deletes the row and takes it out of every membership (the items stay), unless it is shared on
  *     this device (republished); a change of a read-only share's row is refused the same way;
  *   - a membership waits (no meta) until its item and every named collection are here; collections this device holds
@@ -70,11 +72,15 @@ internal object CollectionSync {
         CollectionStates.isStateId(state.itemId) ||
             (state.item as? JsonValue.Obj)?.fields?.get("ns") == JsonValue.Str(CollectionStates.NAMESPACE)
 
-    /** Whether [id] is a live item (a typed item, namespace `item`) in [records]. */
+    /**
+     * Whether [id] is a live item in [records]: a typed item or document (namespace `item`) or a login (`entry`);
+     * every kind may be in a collection.
+     */
     fun isLiveItem(id: String, records: Map<String, JsonValue>): Boolean {
         val w = records[id] ?: return false
         if (CollectionStates.isReserved(id, w)) return false
-        return SyncMeta.nsName(w) == Namespace.ITEM.wire
+        val ns = SyncMeta.nsName(w)
+        return ns == Namespace.ITEM.wire || ns == Namespace.ENTRY.wire
     }
 
     /** The well-formed catalog rows: collection id -> checked record. */
@@ -167,7 +173,7 @@ internal object CollectionSync {
                         quiet.add(id)
                         continue
                     }
-                    // The membership of an item that is not live here (deleted, or a login) is not published.
+                    // The membership of an item that is not live here (deleted) is not published.
                     if (isLiveItem(item, records)) own[id] = wrap(r)
                 }
                 else -> relay[id] = wrap(r)
@@ -234,6 +240,34 @@ internal object CollectionSync {
     ) {
         private val rows: MutableMap<String, Map<String, JsonValue>> = rows(records)
         private val readOnly: Set<String> get() = shares.readOnly
+
+        /** Collections merged away in this run -> the one that stays: memberships naming them follow. */
+        private val merged = HashMap<String, String>()
+
+        /** Collections with a share link in this outcome: shared on another device, so never merged. */
+        var incomingLinks: Set<String> = emptySet()
+
+        /**
+         * Whether [cid] may merge with a collection of the same name (desktop `_mergeable`): shared on no device (no
+         * own share, no read-only share, no link stored or arriving), and this device's own shares are readable.
+         */
+        private fun mergeable(cid: String): Boolean {
+            val links = shares.links ?: return false
+            return !links.containsKey(cid) && cid !in readOnly && !records.containsKey(LNK + cid) && cid !in incomingLinks
+        }
+
+        /** Every item in [drop] is in [keep] instead (their meta is untouched: the next view publishes it). */
+        private fun moveMembers(drop: String, keep: String) {
+            for ((mid, wrapper) in records.entries.toList()) {
+                if (!mid.startsWith(MEM)) continue
+                val r = CollectionCatalog.checked(mid, wrapper) ?: continue
+                val item = CollectionCatalog.str(r["item_id"]) ?: continue
+                val ids = CollectionCatalog.strings(r["collection_ids"])
+                if (drop !in ids) continue
+                val moved = CollectionCatalog.sortedIds(ids.map { if (it == drop) keep else it })
+                CollectionCatalog.setOrRemove(records, mid, CollectionCatalog.membershipWrapper(item, moved))
+            }
+        }
 
         private fun room(id: String): Boolean = meta.containsKey(id) || meta.size < SyncMeta.MAX_RECORDS
 
@@ -302,9 +336,28 @@ internal object CollectionSync {
             val match = rows.entries.filter { it.key != cid && sameName(it.value, folded) }
                 .minWithOrNull { a, b -> Scalars.compare(a.key, b.key) }
             val otherName = match?.let { CollectionCatalog.str(it.value["name"]) }
-            if (match != null && otherName != null) {
+            if (match != null && otherName != null && mergeable(cid) && mergeable(match.key)) {
+                // Two collections of one name made on two devices (the starters added on each, say): one collection,
+                // the smaller id, holding the items of both. The same on every device.
                 val otherId = match.key
-                // Two collections of one name (made on two devices): the larger id gets a number, the same on every
+                if (Scalars.compare(otherId, cid) < 0) {
+                    if (row != null) {
+                        rows.remove(cid)
+                        records.remove(sid)
+                        moveMembers(cid, otherId)
+                    }
+                    merged[cid] = otherId
+                    meta[sid] = SyncMeta.tomb(bump(s.vv), now)
+                    return true
+                }
+                // The incoming row stays; this device's row goes (the next view publishes its tombstone).
+                rows.remove(otherId)
+                records.remove(CAT + otherId)
+                moveMembers(otherId, cid)
+                merged[otherId] = cid
+            } else if (match != null && otherName != null) {
+                val otherId = match.key
+                // Two collections of one name, one of them shared: the larger id gets a number, the same on every
                 // device, and its updated_at stays, so devices that rename alike agree.
                 val names = rows.entries.filter { it.key != cid && it.key != otherId }.mapNotNull { CollectionCatalog.str(it.value["name"]) }
                 if (Scalars.compare(otherId, cid) < 0) {
@@ -366,7 +419,8 @@ internal object CollectionSync {
          */
         fun target(wanted: List<String>, current: List<String>): List<String>? {
             val known = ArrayList<String>()
-            for (cid in wanted) {
+            for (wantedId in wanted) {
+                val cid = merged[wantedId] ?: wantedId // merged away in this run: the collection that stayed
                 if (rows.containsKey(cid)) {
                     known.add(cid)
                     continue

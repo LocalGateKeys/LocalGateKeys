@@ -5,6 +5,7 @@
   import { t } from '../lib/i18n.svelte.js';
   import { notice, okOrToast, toast } from '../lib/toast.js';
   import Button from './Button.svelte';
+  import GeneratedHistory from './GeneratedHistory.svelte';
 
   // onuse: set when the editor opened the generator for its password field; the value goes back to it.
   let { onclose, onuse = undefined } = $props();
@@ -13,6 +14,7 @@
   let value = $state('');
   let health = $state('');
   let seq = 0;
+  let historyVersion = $state(0); // a copy may add a "Recently generated" row
 
   async function generate(changes = {}) {
     const mine = ++seq;
@@ -38,6 +40,7 @@
     if (!okOrToast(result, t('home.notCopied'))) return;
     notice(result);
     startCountdown(Number(result.clear_seconds) || 0);
+    historyVersion += 1;
   }
 
   // C3: a live "clipboard clears in N s" line after a copy (the app clears it; this only shows the time left).
@@ -93,6 +96,7 @@
   {#if clearsIn > 0}
     <p class="health" role="status">{t('generator.clipboardClearsIn', { count: clearsIn })}</p>
   {/if}
+  <GeneratedHistory refresh={historyVersion} oncopied={startCountdown} />
   <footer>
     <Button label={t('generator.again')} onclick={() => generate()} />
     {#if onuse}

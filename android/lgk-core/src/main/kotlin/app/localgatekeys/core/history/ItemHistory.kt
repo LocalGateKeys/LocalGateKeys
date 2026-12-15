@@ -138,7 +138,11 @@ object ItemHistory {
     private fun under(path: String, root: String): Boolean = path == root || path.startsWith("$root.")
 
     /** Whether [path] of a [kind] record is a secret (the diff masks it until revealed). */
-    fun isSecret(kind: String, path: String): Boolean = when (kind) {
+    fun isSecret(kind: String, path: String): Boolean =
+        // Custom fields on every typed kind are secret, as a note's are (contract 2026-11-18 F3).
+        (kind != "web" && kind != "desktop" && under(path, "payload.fields")) || kindSecret(kind, path)
+
+    private fun kindSecret(kind: String, path: String): Boolean = when (kind) {
         "web", "desktop" -> listOf("password", "totp", "recovery_codes", "custom_fields", "notes").any { under(path, it) }
         "note" -> under(path, "payload.body") || under(path, "payload.fields")
         "card" -> listOf("payload.number", "payload.cvv", "payload.pin").any { under(path, it) }
@@ -148,6 +152,7 @@ object ItemHistory {
         "ssh_key" -> under(path, "payload.private_key") || under(path, "payload.passphrase")
         "api_key" -> under(path, "payload.key") || under(path, "payload.secret")
         "wifi" -> under(path, "payload.password")
+        "app_login" -> under(path, "payload.password") || under(path, "payload.totp")
         "passkey" -> under(path, "payload.private_key") || under(path, "payload.user_handle")
         "bookmark" -> under(path, "payload.url") || under(path, "payload.notes")
         "purchase", "warranty", "subscription" -> under(path, "payload.notes")

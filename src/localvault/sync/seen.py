@@ -24,7 +24,15 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from .group import MAX_SIG_BYTES, GroupKey, SyncFormatError, decode_view, encode_view, sign_view, verify_view_signature
+from .group import (
+    MAX_SIG_BYTES,
+    GroupKey,
+    SyncFormatError,
+    decode_view,
+    encode_view,
+    sign_view,
+    verify_view_signature,
+)
 
 SEEN_DIR_NAME = "seen"
 HEARTBEAT_SECONDS = 15 * 60

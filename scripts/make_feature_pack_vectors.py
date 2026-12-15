@@ -19,7 +19,14 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from localvault import access_policy, hygiene, import_undo, item_history, privacy_proof, travel  # noqa: E402
+from localvault import (  # noqa: E402
+    access_policy,
+    hygiene,
+    import_undo,
+    item_history,
+    privacy_proof,
+    travel,
+)
 from localvault.sync.vault_bridge import normal_form  # noqa: E402
 from localvault.updates import canonical_json  # noqa: E402
 
@@ -218,8 +225,9 @@ def travel_visible() -> dict[str, Any]:
          "items": [item(3, "web", ["  bANK "]), item(4, "web", ["Banking"])], "expected_hidden": [uid(403)]},
         {"name": "typed item hidden by collection", "setting": on(cols=[c1]),
          "items": [item(5, "note", [], [c1]), item(6, "note", [], [c2])], "expected_hidden": [uid(405)]},
-        {"name": "a login row listing a collection is not hidden by it", "setting": on(cols=[c1]),
-         "items": [item(7, "web", [], [c1]), item(8, "desktop", [], [c1])], "expected_hidden": []},
+        {"name": "a login in a hidden collection is hidden", "setting": on(cols=[c1]),
+         "items": [item(7, "web", [], [c1]), item(8, "desktop", [], [c1])],
+         "expected_hidden": [uid(407), uid(408)]},
         {"name": "unknown collection id is ignored", "setting": on(cols=[unknown, c2]),
          "items": [item(9, "card", [], [c1]), item(10, "card", [], [c2])], "expected_hidden": [uid(410)]},
         {"name": "setting tags that are duplicates after fold", "setting": on(tags=["Work", " work"]),
@@ -647,7 +655,7 @@ to exact byte sizes). `tests/test_feature_pack_vectors.py` checks Python against
     "travel/README.md": """# Travel mode vectors (contract section 2)
 
 `visible.json`: `hidden_ids(items, setting)` = `expected_hidden`, in input order. Items are neutral
-rows `{id, kind, tags, collections}`; logins (`web`, `desktop`) are never hidden by a collection.
+rows `{id, kind, tags, collections}`; every kind, logins included, is hidden by a hidden collection.
 """,
     "hygiene/README.md": """# Clean-up sweep vectors (contract section 3)
 

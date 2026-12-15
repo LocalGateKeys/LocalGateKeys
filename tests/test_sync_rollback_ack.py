@@ -5,11 +5,18 @@ import dataclasses
 from types import SimpleNamespace
 
 import pytest
+from test_app_sync import env  # noqa: F401 - the SyncWebService fixture
 
 from localvault.api.result import ApiError
+from localvault.app.sync_view import (
+    ISSUE_COPY,
+    ROLLBACK_ACTION,
+    ROLLBACK_TITLE,
+    issue_severity,
+    rollback_view,
+    sync_view,
+)
 from localvault.i18n import t
-from localvault.app.sync_view import ISSUE_COPY, ROLLBACK_ACTION, ROLLBACK_TITLE, issue_severity, rollback_view, \
-    sync_view
 from localvault.sync import lan_sync as lan
 from localvault.sync import witness
 from localvault.sync.runner import SyncIssue
@@ -20,8 +27,6 @@ from localvault.sync.vault_bridge import (
     save_sync_state,
 )
 from localvault.vault import create_vault
-
-from test_app_sync import env  # noqa: F401 - the SyncWebService fixture
 
 TEST_KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
 INSTALL = "install-a"
@@ -70,6 +75,26 @@ def test_dismissing_a_peer_forgets_its_generation_so_it_is_not_reported_again(jo
                         state.peer_generations, 0)
     assert res.issues == () and res.peer_generations["peer-1"] == 30
     assert forget_peer_generation(s, Lease(), "peer-1") is False
+
+
+def test_dismissing_a_peer_also_forgets_the_session_memory_so_the_warning_stays_gone(joined):
+    from localvault.sync import witness_memory
+
+    s = joined.session
+    state = dataclasses.replace(load_sync_state(s), peer_generations={"peer-1": 90})
+    save_sync_state(s, state)
+    mem = witness_memory.memory(s, state.group_id, state.device_id)
+    mem.generations["peer-1"] = 95  # a LAN exchange this session saw more than the stored value
+    assert forget_peer_generation(s, Lease(), "peer-1") is True
+    state = load_sync_state(s)
+    known = witness_memory.merged(state.peer_generations, mem)
+    assert "peer-1" not in known
+    res = witness.check(state.device_id, s.generation, [witness.Observation("peer-1", 30, {})], known, 0)
+    assert res.issues == ()
+    # Only in memory (not saved yet) still counts as forgotten.
+    mem.generations["peer-1"] = 40
+    assert forget_peer_generation(s, Lease(), "peer-1") is True
+    assert "peer-1" not in mem.generations
 
 
 # ------------------------------------------------------------------ view model

@@ -56,14 +56,10 @@ public struct SafariFillMarker: Sendable {
     // MARK: AutoFill
 
     /// The origin of a page URL or a saved login's origin, canonicalised as the Safari extension's `origin` is
-    /// (`SafariSaveService.canonicalOrigin`: https, or http on localhost and 127.0.0.1); nil for anything else. The
-    /// path, query, fragment and any user info are dropped, as in `location.origin`.
+    /// (`SafariOrigin`: https, or http on the local development hosts only); nil for anything else. The path, query,
+    /// fragment and any user info are dropped, as in `location.origin`.
     public static func pageOrigin(_ pageURL: String) -> String? {
-        guard let parts = URLComponents(string: pageURL), let scheme = parts.scheme, let host = parts.host, !host.isEmpty
-        else { return nil }
-        var origin = scheme + "://" + (host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host)
-        if let port = parts.port { origin += ":\(port)" }
-        return SafariSaveService.canonicalOrigin(origin)
+        SafariOrigin.ofPage(pageURL)
     }
 
     /// The origins a marker is written for: each canonicalised (`pageOrigin`), the unusable ones dropped, duplicates

@@ -55,9 +55,52 @@ const PROMPT_STATUSES = new Set(["new", "exists", "full"]);
 // and the page gets the same answer as for "unavailable". It is kept out of
 // PROMPT_STATUSES on purpose, so an edit of that set cannot make it a prompt.
 const FILLED_STATUS = "filled";
-const HANDLED = new Set(["status", "capture_browser", "pending_browser", "save_pending_browser", "discard_pending_browser",
+const HANDLED = new Set(["status", "site_scope", "capture_browser", "pending_browser", "save_pending_browser", "discard_pending_browser",
   "clear_pending_browser", "check_browser", "save_browser", "begin_gesture_browser", "classify_site_browser",
-  "agent_status_browser", "fill_grant_browser", "get_browser", "validate_browser", "cancel_browser", "never_site_browser"]);
+  "agent_status_browser", "fill_grant_browser", "get_browser", "validate_browser", "cancel_browser", "never_site_browser",
+  "record_generated"]);
+// Recently generated passwords (same messages as background.js). A value the
+// app's handler cannot take now ("locked" / "unavailable") waits in this
+// page's memory only, at most GENERATED_QUEUE_MAX for GENERATED_QUEUE_MS, and
+// is sent again after the handler's next ok answer. Never written to storage.
+// A handler that does not know the action (or no answer) drops it: today's
+// behaviour, no error shown.
+const GENERATED_QUEUE_MAX = 5;
+const GENERATED_QUEUE_MS = 30 * 60000;
+const GENERATED_WAIT_ERRORS = new Set(["locked", "unavailable"]);
+const generatedQueue = [];
+let generatedFlushing = false;
+function validGeneratedValue(value) { return typeof value === "string" && value.length >= 1 && value.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(value); }
+function pruneGeneratedQueue(now = Date.now()) {
+  for (let i = generatedQueue.length - 1; i >= 0; i--) {
+    const at = generatedQueue[i].at;
+    if (now - at >= GENERATED_QUEUE_MS || now < at) generatedQueue.splice(i, 1);
+  }
+  while (generatedQueue.length > GENERATED_QUEUE_MAX) generatedQueue.shift();
+}
+function generatedMessage(entry) { return { action: "record_generated_browser", origin: entry.origin, value: entry.value, via: entry.via, clear: false }; }
+async function flushGenerated() {
+  generatedFlushing = true;
+  try {
+    pruneGeneratedQueue();
+    const waiting = generatedQueue.splice(0);
+    for (const entry of waiting) {
+      const r = await nativeOnce(generatedMessage(entry));
+      if (r?.ok !== true && GENERATED_WAIT_ERRORS.has(r?.error)) generatedQueue.push(entry);
+    }
+    pruneGeneratedQueue();
+  } finally { generatedFlushing = false; }
+}
+async function recordGenerated(entry) {
+  const r = await nativeOnce(generatedMessage(entry));
+  if (r?.ok === true) return { ok: true, kept: "app", copied: false };
+  if (GENERATED_WAIT_ERRORS.has(r?.error)) {
+    generatedQueue.push({ ...entry, at: Date.now() });
+    pruneGeneratedQueue();
+    return { ok: true, kept: "memory", copied: false };
+  }
+  return { ok: true, kept: false, copied: false, old_app: true };
+}
 // AI agent sign-in (Mac, Settings > Developer > "Allow AI agents to use
 // LocalGateKeys"). The one exception to "Safari never fills": after the user
 // approved an agent's sign-in in the app, the user's own click on the field
@@ -102,8 +145,11 @@ let probes = [];
 function canonicalOrigin(value) {
   const u = new URL(value);
   if (u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) throw new Error("Expected an origin");
-  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  // Plain http only for local development hosts, the same rule as background.js.
+  const local = u.hostname === "localhost" || u.hostname.endsWith(".localhost") || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
   if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new Error("Use HTTPS (or local test pages)");
+  // "bank.test." is its own browser origin: refuse it rather than let the app fold it onto "bank.test" (EXT-1).
+  if (u.hostname.endsWith(".")) throw new Error("A host ending in a dot is a different site");
   return u.origin;
 }
 function senderOrigin(url) {
@@ -341,6 +387,12 @@ async function panelRelay(request, sender) {
 }
 
 function native(message) {
+  return nativeOnce(message).then(r => {
+    if (r?.ok === true && generatedQueue.length && !generatedFlushing) void flushGenerated();
+    return r;
+  });
+}
+function nativeOnce(message) {
   return new Promise(resolve => {
     let done = false;
     const finish = r => { if (!done) { done = true; clearTimeout(timer); resolve(r); } };
@@ -405,12 +457,22 @@ function appVerdict(r) {
 // network). Anything else stays unchecked.
 let lookalikeRules = null;
 async function localVerdict(origin) {
-  if (typeof LGKLookalike === "undefined") return null;
+  try { return (await suffixRules()) ? LGKLookalike.classify(origin, []) : null; } catch { return null; }
+}
+function suffixRules() {
+  if (typeof LGKLookalike === "undefined") return Promise.resolve(false);
   if (lookalikeRules === null) {
     lookalikeRules = fetch(api.runtime.getURL("psl-min.json")).then(r => r.json()).then(data => { LGKLookalike.setRules(data); return true; })
       .catch(() => { lookalikeRules = null; return false; });
   }
-  try { return (await lookalikeRules) ? LGKLookalike.classify(origin, []) : null; } catch { return null; }
+  return lookalikeRules;
+}
+// The registrable domain of a page's own origin, from the packaged suffix
+// list: no app, no vault, nothing the page could not work out itself. The
+// content script uses it to tell a form that posts to another host of the
+// same site (www.example.com to auth.example.com) from one that leaves it.
+async function siteScope(origin) {
+  try { return (await suffixRules()) ? LGKLookalike.registrable(origin) : null; } catch { return null; }
 }
 // Gesture proof, local to this page (no broker here): user_gesture plus a
 // nonce minted by begin_gesture_browser for the same tab, origin, document
@@ -448,12 +510,19 @@ async function handle(request, sender) {
   switch (request.type) {
     case "status":
       return { ok: true, version: api.runtime.getManifest().version, features: { fill: false } };
+    case "site_scope":
+      return { ok: true, site: await siteScope(origin) };
     case "classify_site_browser": {
       const verdict = appVerdict(await native({ action: "classify", origin }));
       if (verdict) return { ok: true, ...verdict };
       const local = await localVerdict(origin);
       if (local?.kind === "lookalike") return { ok: true, kind: "lookalike", reason: local.reason, matched: null, local: true };
       return { ok: true, unchecked: true };
+    }
+    case "record_generated": {
+      if (request.user_gesture !== true) return { ok: false, error: "user_gesture_required" };
+      if (request.via !== "fill" || !validGeneratedValue(request.value)) return { ok: false, error: "invalid_request" };
+      return recordGenerated({ value: request.value, via: "fill", origin });
     }
     case "begin_gesture_browser": {
       if (request.user_gesture !== true) return { ok: false, error: "user_gesture_required" };

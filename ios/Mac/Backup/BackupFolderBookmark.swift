@@ -73,12 +73,61 @@ struct BackupFolderBookmark: Equatable, Sendable {
         try keychain.write(slot, try encoded())
     }
 
-    /// The folder now; a stale bookmark that still resolves is saved again with fresh bytes. Throws `unavailable`.
+    /// How long a resolve may take before the folder counts as unavailable. Resolving a bookmark to a network share
+    /// that is offline waits on the system's bookmark agent (it tries to mount the share) for minutes; on the main
+    /// thread that hung the window after unlock (PENDING 2026-11-21).
+    nonisolated(unsafe) static var resolveTimeout: TimeInterval = 3
+    /// Bookmarks that timed out recently, so later callers fail at once instead of waiting again.
+    static let recentTimeouts = TimeoutMemory()
+
+    /// The folder now; a stale bookmark that still resolves is saved again with fresh bytes. Throws `unavailable`,
+    /// also when resolving takes longer than `resolveTimeout` (it goes on in the background and is dropped).
     func resolve(with bookmarks: any BookmarkResolving, slot: VaultSlot, keychain: (any KeychainVault)?) throws -> URL {
-        let (url, refreshed) = try bookmarks.resolve(bookmark)
+        let (url, refreshed) = try Self.bounded(bookmark, timeout: Self.resolveTimeout) { try bookmarks.resolve(bookmark) }
         if let refreshed { try? BackupFolderBookmark(bookmark: refreshed, path: url.path).save(slot, to: keychain) }
         return url
     }
+}
+
+extension BackupFolderBookmark {
+    /// `work` on a background queue, waiting at most `timeout`; a timeout throws `unavailable`.
+    static func bounded<T: Sendable>(_ key: [UInt8], timeout: TimeInterval, _ work: @escaping @Sendable () throws -> T) throws -> T {
+        if recentTimeouts.contains(key) { throw unavailable }
+        let box = ResultBox<T>()
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.set(Result { try work() })
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + timeout) == .success, let result = box.get() else {
+            recentTimeouts.insert(key)
+            throw unavailable
+        }
+        return try result.get()
+    }
+}
+
+/// One result handed from a background queue.
+private final class ResultBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Result<T, Error>?
+    func set(_ v: Result<T, Error>) { lock.lock(); value = v; lock.unlock() }
+    func get() -> Result<T, Error>? { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+/// Bookmarks whose resolve timed out in the last minute.
+final class TimeoutMemory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var until: [[UInt8]: Date] = [:]
+    var window: TimeInterval = 60
+    func insert(_ key: [UInt8]) { lock.lock(); until[key] = Date().addingTimeInterval(window); lock.unlock() }
+    func contains(_ key: [UInt8]) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let end = until[key] else { return false }
+        if end < Date() { until[key] = nil; return false }
+        return true
+    }
+    func removeAll() { lock.lock(); until = [:]; lock.unlock() }
 }
 
 /// Runs `body` with the folder's security scope open (sandbox), and closes it afterwards.

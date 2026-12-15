@@ -31,8 +31,8 @@ final class StrictItemGateTests: XCTestCase {
     }
 
     /// Every path that releases a strict login's secrets goes through the gate with one of these actions.
-    private let paths = ["Copy one-time code", "Copy password", "Show password", "Copy username", "Edit", "Show notes",
-                         "Show one-time code"]
+    private let paths = ["Copy 2FA code", "Copy password", "Show password", "Copy username", "Edit", "Show notes",
+                         "Show 2FA code"]
 
     func testOrdinaryItemsPassStraightThrough() {
         let vault = FakeVault(), gate = StrictItemGate(passwords: vault)

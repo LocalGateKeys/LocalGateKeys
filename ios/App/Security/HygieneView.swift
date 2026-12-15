@@ -15,6 +15,7 @@ struct HygieneView: View {
     @State private var selecting = false
     @State private var selected: Set<String> = []
     @State private var confirmingBulk = false
+    @State private var confirmingMergeAll = false
     @State private var canUndo = HygieneActions.lastBulk != nil
     @State private var message: String?
 
@@ -61,22 +62,39 @@ struct HygieneView: View {
                     }
                 }
             }
-            ToolbarItemGroup(placement: .bottomBar) {
-                if selecting {
+        }
+        // Not `.bottomBar`: inside the tab view that bar is drawn under the floating tab bar and cannot be tapped.
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                HStack {
                     Button(String(localized: "Delete \(selected.count) items"), role: .destructive) { confirmingBulk = true }
                         .disabled(selected.isEmpty)
                     Spacer()
                     if findings.contains(where: { $0.type == .sameLogin }) {
-                        Button("Merge all same logins", action: mergeAll)
+                        Button("Merge all same logins") { confirmingMergeAll = true }
                     }
                 }
+                .buttonStyle(.bordered)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.bar)
             }
         }
-        .confirmationDialog(String(localized: "Delete \(selected.count) items"), isPresented: $confirmingBulk, titleVisibility: .visible) {
+        // Alerts, not confirmation dialogs: on iOS 26+ a dialog from this bar shows as a popover with only the
+        // destructive button and no Cancel (tester feedback; PENDING 2026-11-18).
+        .alert(String(localized: "Delete \(selected.count) items"), isPresented: $confirmingBulk) {
             Button(String(localized: "Delete \(selected.count) items"), role: .destructive, action: deleteSelected)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("They go to Recently deleted. You can undo this until the vault locks.")
+            if let trash {
+                Text(String(localized: "They move to Recently deleted, where you can restore them for \(trash.retentionDays) days."))
+            }
+        }
+        // Scan 2026-11-19 ios-app-9: merging every group at once changes many logins, so it asks first.
+        .alert(String(localized: "Merge all same logins"), isPresented: $confirmingMergeAll) {
+            Button(String(localized: "Merge"), role: .destructive, action: mergeAll)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(String(localized: "\(Self.mergeAllCount(findings)) copies are merged into their newest login and moved to Recently deleted. You can undo this until the app locks."))
         }
         .sheet(item: $reviewing) { finding in
             NavigationStack {
@@ -140,6 +158,11 @@ struct HygieneView: View {
         finished(outcome, done: String(localized: "Moved to Recently deleted"))
     }
 
+    /// How many copies "Merge all same logins" moves to Recently deleted: every same-login group keeps one.
+    static func mergeAllCount(_ findings: [Hygiene.Finding]) -> Int {
+        findings.filter { $0.type == .sameLogin }.reduce(0) { $0 + max($1.ids.count - 1, 0) }
+    }
+
     private func mergeAll() {
         guard let actions else { return }
         finished(actions.mergeAllSameLogins(findings, isPro: pro.isPro),
@@ -173,7 +196,8 @@ struct HygieneView: View {
 
     private func reload() {
         guard let snap = try? store.load() else { return }
-        let hidden = TravelModeBox.shared.current.hiddenIDs(in: snap)
+        // Items waiting for Pro are not checked (contract 2026-12-01 L4).
+        let hidden = TravelModeBox.shared.current.hiddenIDs(in: snap).union(LockedItemsBox.shared.current)
         findings = HygieneScan.findings(snap, hidden: hidden, now: SystemClock().now, today: RecordDigest.today(),
                                         matcher: SafariSaveService.bundledMatcher())
         items = Dictionary(VaultItem.items(from: snap).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

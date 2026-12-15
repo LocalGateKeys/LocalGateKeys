@@ -451,9 +451,18 @@ test("cross-language vector: fixed licence with a non-ASCII name is signed deter
   assert.equal(sign.canonicalJson(bundle), canonical(bundle));
 
   const fileText = `${JSON.stringify(bundle, null, 2)}\n`;
-  fs.mkdirSync(VECTORS, { recursive: true });
-  fs.writeFileSync(path.join(VECTORS, "worker-issued.lgklicense"), fileText, "utf8");
-  fs.writeFileSync(path.join(VECTORS, "worker-public-key.txt"), `${publicRaw.toString("base64")}\n`, "utf8");
+  const keyText = `${publicRaw.toString("base64")}\n`;
+  const licensePath = path.join(VECTORS, "worker-issued.lgklicense");
+  const keyPath = path.join(VECTORS, "worker-public-key.txt");
+  // The checked-in vectors are read by the Python, Swift and Kotlin tests. Rewrite them only on request
+  // (LGK_REGENERATE_VECTORS=1); a normal run compares, so drift fails here instead of being overwritten.
+  if (process.env.LGK_REGENERATE_VECTORS === "1") {
+    fs.mkdirSync(VECTORS, { recursive: true });
+    fs.writeFileSync(licensePath, fileText, "utf8");
+    fs.writeFileSync(keyPath, keyText, "utf8");
+  }
+  assert.equal(fs.readFileSync(licensePath, "utf8"), fileText);
+  assert.equal(fs.readFileSync(keyPath, "utf8"), keyText);
 });
 
 function pendingAt(env, offsetSeconds, t = NOW / 1000 - offsetSeconds) {

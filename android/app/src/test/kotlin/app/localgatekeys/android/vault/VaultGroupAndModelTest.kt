@@ -148,7 +148,13 @@ class VaultGroupAndModelTest {
         current = newer // ... then the store changed and a second reload was asked for
         val fast = Thread { m.reload() }
         fast.start()
-        Thread.sleep(200) // the second reload waits its turn; it must not finish first and then be overwritten
+        // The second reload waits its turn (blocked behind the first, never finishing first and then being overwritten):
+        // seen as the thread blocked on the model's load lock, not guessed from a sleep.
+        val deadline = System.currentTimeMillis() + 10_000
+        while (fast.state != Thread.State.BLOCKED) {
+            assertTrue("the second reload never waited for the first (state ${fast.state})", fast.isAlive && System.currentTimeMillis() < deadline)
+            Thread.sleep(5)
+        }
         release.countDown()
         slow.join()
         fast.join()

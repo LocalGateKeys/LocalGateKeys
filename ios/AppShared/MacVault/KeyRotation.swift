@@ -162,7 +162,14 @@ public enum KeyRotation {
         // 4. Anything still under the old key: older store generations, abandoned commits, restore staging.
         let current = (try? String(contentsOf: directory.appendingPathComponent(currentName), encoding: .ascii))
             .flatMap { Int64($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        for name in try fm.contentsOfDirectory(atPath: directory.path) {
+        let live = try fm.contentsOfDirectory(atPath: directory.path)
+        // Fail closed: without a readable CURRENT naming a complete generation, every g<rev> would look stale and
+        // the live store would go with them. Stop before removing anything; the next open retries.
+        if live.contains(where: isGeneration) {
+            let state = current.map { directory.appendingPathComponent("g\($0)/state.blob").path }
+            try check(state.map { fm.fileExists(atPath: $0) } == true, .removeOld)
+        }
+        for name in live {
             let stale = (isGeneration(name) && Int64(name.dropFirst()) != current) || name.hasPrefix("tmp-")
                 || name.hasPrefix(restoreStagingPrefix)
             if stale { try check((try? fm.removeItem(at: directory.appendingPathComponent(name))) != nil, .removeOld) }

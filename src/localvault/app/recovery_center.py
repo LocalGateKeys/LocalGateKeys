@@ -19,6 +19,7 @@ from ..backup import (
     without_share_records,
 )
 from ..config import BRAND_NAME
+from ..i18n import t
 from ..profiles import ProfileError, ProfileManager, ProfileRecord
 from ..recovery import (
     BackupInventory,
@@ -40,7 +41,6 @@ from ..vault import (
     VaultSession,
     unlock_with_recovery_phrase,
 )
-from ..i18n import t
 
 
 def summarize_recovery(result: Mapping[str, Any] | BackupInventory) -> dict[str, Any]:
@@ -54,7 +54,7 @@ def summarize_recovery(result: Mapping[str, Any] | BackupInventory) -> dict[str,
     allowed = {
         "operation", "path", "source", "destination", "profile_name", "version", "entries",
         "attachments", "attachment_count", "attachment_bytes", "backup_bytes", "backup_sha256",
-        "format", "format_kind", "new_profile_name", "deleted_entries",
+        "format", "format_kind", "new_profile_name", "deleted_entries", "vault_items",
         "created_at", "verified", "verified_at", "same_disk", "warnings", "safety", "dry_run",
         "requires_confirmation", "committed", "disk", "manifest", "manifest_path", "remove",
         "retained", "orphan_manifests", "keep", "recovery_phrase_enrolled", "factors_removed",

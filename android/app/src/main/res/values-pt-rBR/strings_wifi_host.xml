@@ -18,7 +18,6 @@
     <string name="sync_host_confirm">%1$s quer entrar. Escolha Aceitar somente se ele mostrar o código %2$s.</string>
     <string name="sync_host_adding">Adicionando %1$s…</string>
     <string name="sync_host_adding_button">Adicionando…</string>
-    <string name="sync_host_paired_key">Pareado: %1$s (chave %2$s). %3$s</string>
     <string name="sync_host_paired_plain">Pareado: %1$s. %2$s</string>
     <string name="sync_host_paired_title">Pareado: %1$s</string>
     <string name="sync_host_declines_in">Recusa sozinho em %1$d s.</string>
@@ -36,13 +35,12 @@
     <string name="sync_host_paired_heading">Dispositivos pareados</string>
     <string name="sync_host_no_peers">Nenhum dispositivo pareado ainda.</string>
     <string name="sync_host_remove">Remover…</string>
-    <string name="sync_host_toggle">Hospedar a sincronização por Wi-Fi neste telefone</string>
+    <string name="sync_host_toggle">Permitir que meus outros dispositivos sincronizem com este telefone por Wi-Fi</string>
     <string name="sync_host_intro">Outros dispositivos na mesma rede Wi-Fi podem parear com este telefone e sincronizar com ele enquanto o LocalGateKeys estiver aberto e desbloqueado aqui.</string>
     <string name="sync_host_listens">Este telefone está escutando em %1$s.</string>
     <string name="sync_host_free">No plano gratuito, este telefone só escuta enquanto um código de pareamento é exibido e por 2 minutos após Sincronizar agora.</string>
     <string name="sync_host_no_wifi">Conecte este telefone ao Wi-Fi para hospedar a sincronização por Wi-Fi.</string>
     <string name="sync_host_pair_hint">Os dois dispositivos precisam estar na mesma rede Wi-Fi.</string>
     <string name="sync_host_this_phone">Este telefone</string>
-    <string name="sync_host_remove_confirm">Remover %1$s da sincronização por Wi-Fi? Ele deixará de sincronizar com este telefone, mas manterá o que já tem.</string>
     <string name="sync_host_could_not_listen">Não foi possível iniciar a sincronização por Wi-Fi neste telefone. Verifique a rede e tente novamente.</string>
 </resources>

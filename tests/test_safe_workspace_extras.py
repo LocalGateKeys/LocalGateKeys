@@ -1,38 +1,44 @@
 from __future__ import annotations
 
-import shutil
-import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from localvault.app.workspace_center import (
+    summarize_documents,
+    summarize_preview,
+    summarize_templates,
+)
 from localvault.safe_workspace_extras import (
     SafeWorkspaceController,
     WorkspaceCancelled,
     WorkspaceError,
     WorkspaceSessionInvalidated,
 )
-from localvault.app.workspace_center import (
-    summarize_documents,
-    summarize_preview,
-    summarize_templates,
-)
 from localvault.session_guard import SessionGuard
 from localvault.vault import create_vault
+
+_create_vault = create_vault
 
 MASTER = "safe workspace test master password"
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
 
 
 @pytest.fixture
-def workspace_dir() -> Path:
-    path = Path(__file__).parents[1] / f".safe-workspace-case-{uuid.uuid4().hex}"
-    path.mkdir(parents=True, exist_ok=False)
-    try:
-        yield path
-    finally:
-        shutil.rmtree(path, ignore_errors=True)
+def workspace_dir(tmp_path: Path, monkeypatch) -> Path:
+    # Every vault a test opens is locked at teardown, also when the test fails.
+    opened = []
+
+    def tracked_create_vault(*args, **kwargs):
+        session = _create_vault(*args, **kwargs)
+        opened.append(session)
+        return session
+
+    monkeypatch.setitem(globals(), "create_vault", tracked_create_vault)
+    yield tmp_path
+    for session in opened:
+        session.lock()
 
 
 def _controller(workspace_dir: Path) -> tuple[object, SessionGuard, SafeWorkspaceController]:

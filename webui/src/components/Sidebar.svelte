@@ -9,6 +9,8 @@
   // Every entry has an icon for what it does; one with none fitting shows its first letter. Narrow windows
   // show only the icons, with the full name as the tooltip and accessible name.
   const glyph = (label) => (label ?? '?').trim().charAt(0).toUpperCase();
+  // Windows already shows the icon and name in the title bar right above, so the sidebar leaves them out there.
+  const showBrand = !/Windows/i.test(globalThis.navigator?.userAgent ?? '');
 </script>
 
 {#snippet icon(entry)}
@@ -28,7 +30,7 @@
 {/snippet}
 
 <nav class="sidebar" aria-label={t('sidebar.vault')}>
-  <div class="brand"><img src={mark} alt="" width="28" height="28" /><span class="brand-name">Local<span>Gate</span>Keys</span></div>
+  {#if showBrand}<div class="brand"><img src={mark} alt="" width="28" height="28" /><span class="brand-name">Local<span>Gate</span>Keys</span></div>{/if}
   {#each nav?.groups ?? [] as group (group.name)}
     {#if group.entries.length}
       <div class="section-label">{group.name}</div>

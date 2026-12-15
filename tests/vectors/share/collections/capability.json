@@ -3,9 +3,11 @@
   "device": "A",
   "epoch": 3,
   "features": [
-    "collections"
+    "collections",
+    "removal-v2",
+    "icons"
   ],
-  "features_message": "{\"features\":[\"collections\"],\"type\":\"features\"}",
+  "features_message": "{\"features\":[\"collections\",\"removal-v2\",\"icons\"],\"type\":\"features\"}",
   "group_id": "7c2e9b41-3d5a-4f80-9e16-b0a4c8d2f357",
   "group_key_hex": "59812fdbf00b21c3a643be620eaec1124dc67b49987d99c7e831a82e80364c46",
   "lgkcap": {
@@ -22,7 +24,7 @@
   "messages": [
     {
       "name": "ours",
-      "raw": "{\"features\":[\"collections\"],\"type\":\"features\"}",
+      "raw": "{\"features\":[\"collections\",\"removal-v2\",\"icons\"],\"type\":\"features\"}",
       "verdict": "ok"
     },
     {

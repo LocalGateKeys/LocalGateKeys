@@ -47,6 +47,12 @@
             "value" : "Face ID로 보관함의 잠금을 해제하여 비밀번호를 채웁니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lås opp hvelvet ditt med Face ID for å fylle ut passord."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -63,6 +69,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Desbloqueie seu cofre com o Face ID para preencher senhas."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lås upp ditt valv med Face ID för att fylla i lösenord."
           }
         },
         "zh-Hans" : {

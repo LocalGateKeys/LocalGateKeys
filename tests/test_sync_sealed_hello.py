@@ -52,6 +52,18 @@ def _free_endpoint() -> LANEndpoint:
         probe.close()
 
 
+def _start_free(transport: SyncTransport) -> LANEndpoint:
+    """Start *transport* on a free loopback port; if another process takes the probed port first, try another."""
+    for _ in range(10):
+        endpoint = _free_endpoint()
+        try:
+            transport.start(endpoint)
+        except TransportError:
+            continue
+        return endpoint
+    raise AssertionError("no free loopback port")
+
+
 def _recv_exact(sock: socket.socket, size: int) -> bytes:
     out = b""
     while len(out) < size:
@@ -134,7 +146,7 @@ def _common_window(left: bytes, right: bytes, size: int = 8) -> bool:
 def test_two_first_frames_carry_no_identifier_and_share_no_linkable_bytes():
     a, b, client, _server = _pair()
     fake = _FakePeer()  # closes after reading: request() fails, but its first frame is recorded
-    client.start(_free_endpoint())
+    _start_free(client)
     try:
         for _ in range(2):
             with pytest.raises(TransportError):
@@ -163,7 +175,7 @@ def test_two_first_frames_carry_no_identifier_and_share_no_linkable_bytes():
 def test_a_clear_text_hello_is_never_sent_and_an_old_peer_is_reported():
     _a, b, client, _server = _pair()
     old = _FakePeer(reply=b'{"refused":"version","version":2}')  # what a released version-2 build answers
-    client.start(_free_endpoint())
+    _start_free(client)
     try:
         with pytest.raises(PeerVersionMismatch) as caught:
             client.request(old.endpoint, b"x", peer_id=b.device_id, timeout=5)
@@ -177,7 +189,7 @@ def test_a_clear_text_hello_is_never_sent_and_an_old_peer_is_reported():
 
 def test_request_requires_the_expected_peer():
     _a, _b, client, _server = _pair()
-    client.start(_free_endpoint())
+    _start_free(client)
     try:
         with pytest.raises(tr.AuthenticationError):
             client.request(_free_endpoint(), b"x")
@@ -191,9 +203,8 @@ def test_request_requires_the_expected_peer():
 def test_a_non_member_or_a_wrong_key_gets_no_answer_at_all():
     a, b, _client, server = _pair()
     outsider = DeviceIdentity.generate("sealed-outsider")
-    endpoint = _free_endpoint()
     server.set_request_handler(lambda payload: payload)
-    server.start(endpoint)
+    endpoint = _start_free(server)
     try:
         # sealed to B's real key, but the inner hello is from a device B does not trust
         hello = tr.create_session_hello(outsider, GROUP, b"\x01" * 16, version=3)
@@ -223,12 +234,11 @@ def test_a_non_member_or_a_wrong_key_gets_no_answer_at_all():
 
 def test_a_sealed_session_pins_both_sides_and_then_a_clear_hello_is_refused():
     a, b, client, server = _pair()
-    endpoint = _free_endpoint()
     saved: list[str] = []
     server.state.on_sealed = saved.append
     server.set_request_handler(lambda payload: payload.upper())
-    server.start(endpoint)
-    client.start(_free_endpoint())
+    endpoint = _start_free(server)
+    _start_free(client)
     try:
         # before the pin: an older initiator's clear-text hello is still answered with a hello
         hello = client._local_hello(b"\x04" * 16)
@@ -261,9 +271,8 @@ def test_a_pin_loaded_at_start_refuses_the_clear_hello_from_the_first_connection
     a, b = DeviceIdentity.generate("pinned-a"), DeviceIdentity.generate("pinned-b")
     client = SyncTransport(_state(a, b))
     server = SyncTransport(_state(b, a, sealed={a.device_id}))
-    endpoint = _free_endpoint()
     server.set_request_handler(lambda payload: payload)
-    server.start(endpoint)
+    endpoint = _start_free(server)
     try:
         hello = client._local_hello(b"\x06" * 16)
         try:
@@ -271,7 +280,7 @@ def test_a_pin_loaded_at_start_refuses_the_clear_hello_from_the_first_connection
         finally:
             hello.ephemeral_secret.wipe()
         assert _wait_until(lambda: not server._inbound)
-        client.start(_free_endpoint())
+        _start_free(client)
         assert client.request(endpoint, b"ok", peer_id=b.device_id) == b"ok"
     finally:
         client.stop()
@@ -285,3 +294,87 @@ def test_the_pin_survives_the_encrypted_state():
     key = b"\x11" * 32
     restored = SyncState.from_encrypted_bytes(state.to_encrypted_bytes(key), key)
     assert restored.is_sealed(b.device_id)
+
+
+# --- closing after the reply ------------------------------------------------------------------
+
+
+def _probe_after_reply(client: SyncTransport, probe):
+    """Wrap *client*'s frame reads: after the reply frame (the second read), call *probe(sock)*."""
+    original = client._read_socket_frame
+    reads: list[int] = []
+
+    def read(sock, deadline, *args):
+        frame = original(sock, deadline, *args)
+        reads.append(len(frame))
+        if len(reads) == 2:
+            probe(sock)
+        return frame
+
+    client._read_socket_frame = read
+
+
+def _peek_state(sock: socket.socket, wait: float) -> str:
+    sock.settimeout(wait)
+    try:
+        return "closed" if sock.recv(1, socket.MSG_PEEK) == b"" else "data"
+    except TimeoutError:
+        return "open"
+    except OSError:
+        return "closed"
+
+
+def test_the_responder_leaves_the_close_to_the_initiator_after_its_reply():
+    # Live check 2026-11-26 (F1): the Android emulator's NAT drops the tail of a reply when the
+    # desktop closes the socket right after sending it, so a large view reply never landed. The
+    # responder now keeps the connection until the initiator, which has read the whole reply, closes.
+    _a, b, client, server = _pair()
+    server.set_request_handler(lambda payload: payload * 4000)
+    endpoint = _start_free(server)
+    _start_free(client)
+    seen: list[str] = []
+    _probe_after_reply(client, lambda sock: seen.append(_peek_state(sock, 0.3)))
+    try:
+        assert client.request(endpoint, b"view-", peer_id=b.device_id) == b"view-" * 4000
+        assert seen == ["open"]
+        assert _wait_until(lambda: not server._inbound)
+    finally:
+        client.stop()
+        server.stop()
+
+
+def test_a_close_at_once_reply_is_not_lingered_on():
+    # Security re-review LIVE-M3: replies to a removed peer (``CloseAtOnce``) close at once.
+    _a, b, client, server = _pair()
+    server.set_request_handler(lambda payload: tr.CloseAtOnce(payload))
+    endpoint = _start_free(server)
+    _start_free(client)
+    seen: list[str] = []
+    _probe_after_reply(client, lambda sock: seen.append(_peek_state(sock, 1.0)))
+    try:
+        assert client.request(endpoint, b"ok", peer_id=b.device_id) == b"ok"
+        assert seen == ["closed"]
+    finally:
+        client.stop()
+        server.stop()
+
+
+def test_an_initiator_that_never_closes_is_released_after_the_linger_bound(monkeypatch):
+    monkeypatch.setattr(tr, "REPLY_LINGER_SECONDS", 0.3)
+    _a, b, client, server = _pair()
+    server.set_request_handler(lambda payload: payload)
+    endpoint = _start_free(server)
+    _start_free(client)
+    seen: list[str] = []
+
+    def hold_open(sock):
+        seen.append("released" if _wait_until(lambda: not server._inbound, 3.0) else "held")
+        seen.append(_peek_state(sock, 1.0))
+
+    _probe_after_reply(client, hold_open)
+    try:
+        assert client.request(endpoint, b"ok", peer_id=b.device_id) == b"ok"
+        assert seen == ["released", "closed"]
+    finally:
+        client.stop()
+        server.stop()

@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..api.result import ApiError
 from ..i18n import t
+from .ui_port import confirm_action
 
 FRIENDLY = {
     "ready": "connections.ready", "not_registered": "connections.notRegistered", "not_registered_or_manifest_missing": "connections.notRegistered",
@@ -27,6 +29,9 @@ def _repair() -> Any:
     from ..browser_bridge import repair_browser_bridge
 
     return repair_browser_bridge()
+
+
+CHROME_KEY_SHARED = {"Brave": "Chrome", "Vivaldi": "Chrome", "Opera": "Chrome"}
 
 
 class ConnectionsService:
@@ -56,7 +61,7 @@ class ConnectionsService:
         elif ready and report.get("extension_recent"):
             headline, summary, status, tone = (
                 t("connections.connectedToYourBrowser"), t("connections.theExtensionCheckedInRecently", v1=', '.join(ready)),
-                "Ready", "success")
+                t("connections.ready"), "success")
         elif ready and host_ready:
             headline, summary, status, tone = (
                 t("connections.bridgeIsReady"),
@@ -73,8 +78,9 @@ class ConnectionsService:
                 t("connections.actionNeeded"), "warning")
         browsers = []
         if registrations:
-            for browser in ("Chrome", "Edge", "Firefox"):
-                state = str(registrations.get(browser, "not_registered"))
+            # Brave, Vivaldi and Opera read Chrome's NativeMessagingHosts key and use the Chrome Web Store extension.
+            for browser in ("Chrome", "Edge", "Firefox", "Brave", "Vivaldi", "Opera"):
+                state = str(registrations.get(CHROME_KEY_SHARED.get(browser, browser), "not_registered"))
                 browsers.append({"browser": browser, "state": t(FRIENDLY[state]) if state in FRIENDLY else state.replace("_", " ").title(),
                                  "ok": state == "ready"})
         return {"headline": headline, "summary": summary, "status": status, "tone": tone, "browsers": browsers,
@@ -84,8 +90,9 @@ class ConnectionsService:
     def repair(self) -> dict[str, Any]:
         if os.name != "nt":
             raise ApiError("unsupported", t("connections.bridgeRegistrationRepairIsAvailable"))
-        if not self._port.confirm(t("connections.repairCurrentUserBridge"),
-                                  t("connections.recreatesTheLocalgatekeysNativeHost")):
+        if not confirm_action(self._port, t("connections.repairCurrentUserBridge"),
+                              t("connections.recreatesTheLocalgatekeysNativeHost"),
+                              confirm_label=t("connectionsPage.repair"), cancel_label=t("common.cancel"), danger=False):
             raise ApiError("cancelled", t("error.cancelled"))
         try:
             self._repair()

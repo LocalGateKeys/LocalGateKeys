@@ -4,7 +4,6 @@ import os
 import threading
 from collections.abc import Callable
 
-
 WM_WTSSESSION_CHANGE = 0x02B1
 WTS_CONSOLE_DISCONNECT = 0x2  # fast user switching away from this session
 WTS_REMOTE_DISCONNECT = 0x4  # Remote Desktop connection dropped or closed
@@ -90,15 +89,16 @@ class WindowsSessionMonitor:
         wc = win32gui.WNDCLASS()
         wc.lpfnWndProc = wndproc
         wc.lpszClassName = class_name
-        atom = win32gui.RegisterClass(wc)
+        win32gui.RegisterClass(wc)
         try:
             hwnd = win32gui.CreateWindow(class_name, class_name, 0, 0, 0, 0, 0, 0, 0, 0, None)
             self._hwnd = int(hwnd)
             try:
                 win32ts.WTSRegisterSessionNotification(hwnd, win32ts.NOTIFY_FOR_THIS_SESSION)
-            except Exception:
+            except Exception as exc:
                 # Best-effort optional step: it must never break the caller, so any error is ignored.
-                pass
+                from .error_log import log_exception
+                log_exception("session lock notification", exc)
             while not self._stop.is_set():
                 if not win32gui.PumpWaitingMessages():
                     self._stop.wait(0.05)

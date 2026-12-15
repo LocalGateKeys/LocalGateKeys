@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/android">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/android">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/android">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/android">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/android">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/android">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac and iPhone.">
+  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac, iPhone and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys for Android: user guide">
   <meta name="twitter:description" content="How the LocalGateKeys Android app works: setup, autofill, two-factor codes, import, backups and sync.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../brand/icon-256.png">
-  <link rel="stylesheet" href="../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Language</span></summary>
-        <ul class="lang-menu-list"><li><a href="../guide/android" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/android" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../guide/android" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/android" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/android" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/android" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="Platforms">
-    <ul><li><a class="help-tab" href="../guide/windows">Windows</a></li><li><a class="help-tab" href="../guide/mac">Mac</a></li><li><a class="help-tab" href="../guide/iphone">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android" aria-current="page">Android</a></li><li><a class="help-tab" href="../guide/extension">Browser extension</a></li></ul>
+    <ul><li><a class="help-tab" href="../guide/windows" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../guide/iphone" data-tab="iphone">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android" aria-current="page" data-tab="android">Android</a></li><li><a class="help-tab" href="../guide/extension" data-tab="extension">Browser extension</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -103,8 +106,7 @@
 
   <section class="help-panel" id="android" aria-labelledby="android-title">
     <h2 class="panel-title" id="android-title">Android topics</h2>
-    <p class="callout-soon"><strong>Coming soon.</strong> The Android app is not on Google Play yet. This guide shows how it will work.</p>
-    <p class="panel-lead"><a href="../download#android-beta">Want the Android app now? Join the beta.</a></p>
+
     <p class="panel-lead">The app has four tabs: <strong>Vault</strong>, <strong>Sync</strong>, <strong>Security</strong> and <strong>Settings</strong>. Search is the magnifier at the top of the Vault tab.</p>
 
     <div class="help-layout">
@@ -141,7 +143,7 @@
           <h3><a href="#and-apppw">App password and recovery phrase</a></h3>
           <ol>
             <li>Settings › Lock &amp; security › turn on <strong>Use an app password</strong>, choose one and tap <strong>Continue</strong>. From then on it, not the screen lock, opens LocalGateKeys.</li>
-            <li>Write down the 24-word recovery phrase, tap <strong>I wrote them down</strong>, type the words it asks for and tap <strong>Turn on app password</strong>.</li>
+            <li>Write down the 24-word recovery phrase and tap <strong>I wrote them down</strong>.</li>
           </ol>
           <p>Forgot it? Tap <strong>Forgot app password?</strong>, type the 24 words, and choose a new one. <strong>Change app password</strong>, and the <strong>Use an app password</strong> switch to turn it off, are in Settings › Lock &amp; security.</p>
           <p class="note">After restoring a phone from a Google backup, the vault can't be opened (its key isn't backed up). Choose <strong>Start fresh</strong>, then sync with your PC to get everything back.</p>
@@ -156,6 +158,9 @@
             <li><strong>Add a file</strong> (Pro): take a photo, choose a photo or a file, up to 25 MB each.</li>
             <li><strong>Sort</strong> by title or date, favourites first.</li>
           </ul>
+          <p>On tablets and wide screens the vault shows three columns (sidebar, list and the open item) without the bottom bar.</p>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
+          <p>The copy button on a login row in the vault list asks whether to copy the <strong>username</strong> or the <strong>password</strong>.</p>
         </article>
 
         <article class="topic" id="and-search">
@@ -166,11 +171,21 @@
         <article class="topic" id="and-generator">
           <h3><a href="#and-generator">Password generator</a></h3>
           <p><strong>Password</strong> (length, upper and lower case, digits, symbols, avoid look-alikes) or <strong>Passphrase</strong> (words, capitalise, add a number, separator). <strong>Generate again</strong>, then <strong>Copy</strong>.</p>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="and-2fa">
           <h3><a href="#and-2fa">Two-factor codes</a> <span class="badge-pro">Pro</span></h3>
           <p>Edit a login and tap <strong>Scan QR code</strong> next to the 2FA field, or type the setup key. Codes show in the item and in the <strong>Codes</strong> row: tap one to copy it.</p>
+          <p>App logins can hold a 2FA key too (Pro).</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="and-autofill">
@@ -190,6 +205,7 @@
         <article class="topic" id="and-import">
           <h3><a href="#and-import">Import</a></h3>
           <p>Settings › Sync &amp; data › <strong>Import from a file</strong> › <strong>Choose export file</strong>: Chrome, Edge, Brave, Firefox, Apple Passwords, Bitwarden <code>.json</code> (also password-protected), 1Password <code>.1pux</code>, or any CSV. Review everything, then import. Delete the export file afterwards.</p>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="and-backups">
@@ -206,6 +222,9 @@
           </ol>
           <p>Or <strong>Join a folder…</strong> in Dropbox or Nextcloud with the sync password. The PC needs Pro too.</p>
           <p class="note">OneDrive and Google Drive are unavailable for sync for now, until an issue with Apple is resolved. Use Dropbox, Nextcloud or Wi-Fi sync instead.</p>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
+          <p>Removing a device no longer needs a new sync password: your other devices learn about the removal over Wi-Fi or the next sync.</p>
+          <p>In Settings you can set this phone's <strong>device name</strong>, the name your other devices see, and give other devices a nickname that only this phone uses. <strong>Paired with</strong> shows your PC's name.</p>
         </article>
 
         <article class="topic" id="and-share">
@@ -222,6 +241,9 @@
             <li><strong>Duress password</strong> (Pro): a second app password for when someone forces you to unlock. It opens a separate vault with only the items you choose, and your vault then refuses its app password for the hours you set. Turn on the app password first, then set it up under <strong>Duress password</strong> in Settings.</li>
             <li><strong>Export to a CXF file…</strong> writes the logins, notes and passkeys you pick to a Credential Exchange file that other password managers can import. The file is not encrypted.</li>
           </ul>
+          <p>Website icons are optional and off by default: Settings › Privacy.</p>
+          <p>Your recovery words are kept sealed in the vault. To see them again, enter your master password; changing the master password makes new words. Setup no longer asks you to type them back.</p>
+          <p>When you type your recovery phrase, commas and word numbers copied from a printed list are fine.</p>
         </article>
 
       </div>
@@ -238,8 +260,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>A password manager for Windows, Mac and iPhone that keeps your vault on your own devices.</p>
-        <p class="quiet">This website uses Cloudflare Web Analytics, which is cookieless, to count page visits. It uses no advertising trackers and sets no cookies.</p>
+        <p>A password manager for Windows, Mac, iPhone and Android that keeps your vault on your own devices.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
@@ -277,7 +298,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. Contact: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows is a trademark of the Microsoft group of companies. Chrome is a trademark of Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID and Safari are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
-      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/android" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/android" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/android" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/android" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/android" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/android" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

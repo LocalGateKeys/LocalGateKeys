@@ -19,7 +19,14 @@ public struct RecordError: Error, Equatable, Sendable, CustomStringConvertible {
 
 /// The item wrapper `{"ns", "schema", "updated_at", "record"}` (vectors README "Item wrapper").
 public enum Wrapper {
+    /// The schema of every wrapper but a typed item with custom fields; the only one `entry`, collection, licence and
+    /// plan states take.
     public static let schema: Int64 = 1
+    /// The schema of a typed item (not a note) whose payload carries a non-empty `fields` list (custom fields on every
+    /// kind, contract 2026-11-18 F2): older builds answer `update-needed` for that item alone instead of `bad-remote`.
+    public static let fieldsSchema: Int64 = 2
+    /// The newest schema an `item` state may carry; anything above is `update-needed`.
+    public static let itemSchemaMax: Int64 = fieldsSchema
     static let entryKinds: Set<String> = ["web", "desktop"]
     static let unsyncedItemKinds: Set<String> = ["document"]
 
@@ -31,7 +38,18 @@ public enum Wrapper {
         return 0
     }
 
-    /// Wraps a record; a licence always ranks 0, the emergency access plan by its `created`.
+    /// The wrapper schema of `record` under `ns` (F2): `fieldsSchema` for an `item` whose kind is not `note` and whose
+    /// `payload.fields` is a non-empty list, else `schema`. It depends only on the record, so every device writes the
+    /// same wrapper for the same record.
+    public static func schemaOf(ns: Namespace, record: JSONValue) -> Int64 {
+        guard ns == .item, case .object(let r) = record, r["kind"] != .string("note"),
+              case .object(let payload)? = r["payload"], case .array(let rows)? = payload["fields"], !rows.isEmpty else {
+            return schema
+        }
+        return fieldsSchema
+    }
+
+    /// Wraps a record; a licence always ranks 0, the emergency access plan by its `created`. The schema is `schemaOf`.
     public static func make(ns: Namespace, record: JSONValue) -> JSONValue {
         let updated: Int64
         switch ns {
@@ -40,7 +58,8 @@ public enum Wrapper {
             if case .object(let o) = record, case .int(let c)? = o["created"] { updated = c } else { updated = 0 }
         default: updated = rank(record)
         }
-        return .object(["ns": .string(ns.rawValue), "schema": .int(schema), "updated_at": .int(updated), "record": record])
+        return .object(["ns": .string(ns.rawValue), "schema": .int(schemaOf(ns: ns, record: record)), "updated_at": .int(updated),
+                        "record": record])
     }
 
     static func isHeirID(_ id: String) -> Bool { id == Heir.stateID }
@@ -76,8 +95,10 @@ public enum Wrapper {
         func bad(_ d: String) -> RecordError { RecordError("bad-remote", id, d) }
         let wrapper: [String: JSONValue]?
         if case .object(let o)? = state.item { wrapper = o } else { wrapper = nil }
-        // The schema comes first: a newer schema may add wrapper fields.
-        if case .int(let s)? = wrapper?["schema"], s > schema {
+        // The schema comes first: a newer schema may add wrapper fields. Only `item` states take schema 2 (custom fields
+        // on every kind); a schema-2 item is accepted whatever its record holds and is stored as received.
+        let newest = wrapper?["ns"] == .string(Namespace.item.rawValue) ? itemSchemaMax : schema
+        if case .int(let s)? = wrapper?["schema"], s > newest {
             throw RecordError("update-needed", id, "written by a newer LocalGateKeys")
         }
         // A document (attachment sync, 2026-10-29) carries one more key: `attachment`, its file's reference.
@@ -99,8 +120,9 @@ public enum Wrapper {
               case .object(var record)? = item["record"], !isLicenseID(id), !isHeirID(id) else {
             throw bad("malformed wrapper")
         }
-        // Personal collection states (`col:`, `cm:`, `csl:`) are reserved ids: no entry or item may use one.
-        if CollectionStates.isStateID(id) { throw bad("reserved id") }
+        // Personal collection states (`col:`, `cm:`, `csl:`) and icon states (`ic:`) are reserved ids: no entry or item
+        // may use one.
+        if CollectionStates.isStateID(id) || IconStates.isStateID(id) { throw bad("reserved id") }
         guard case .int(let u)? = item["updated_at"], u == rank(.object(record)) else {
             throw bad("rank does not match its record")
         }

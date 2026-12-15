@@ -17,7 +17,6 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import localvault.export as export_module
 from localvault import vault as vault_module
-from localvault.i18n import t
 from localvault.attachments import AttachmentError, AttachmentStore
 from localvault.backup import (
     BackupError,
@@ -27,6 +26,7 @@ from localvault.backup import (
     verify_encrypted_backup,
 )
 from localvault.config import atomic_write_json, read_json
+from localvault.i18n import t
 from localvault.vault import (
     DEFAULT_KDF,
     InvalidMasterPassword,
@@ -358,15 +358,9 @@ def test_planted_migration_journal_cannot_roll_the_vault_back(tmp_path: Path) ->
             "source_sha256": "0" * 64, "backup_sha256": hashlib.sha256(older).hexdigest(),
             "source_generation": claimed_generation, "source_anchor": None,
         })
-        try:
-            reopened = unlock_vault(path, MASTER)
-        except VaultError:
-            continue  # secure: the restored old copy fails the (kept) anchor
-        try:
-            passwords = [entry["password"] for entry in reopened.all_entries()]
-        finally:
-            reopened.lock()
-        assert SECRET in passwords
+        # The pre-unlock recovery restores the planted copy; the kept anchor in unlock_vault refuses it.
+        with pytest.raises(VaultError):
+            unlock_vault(path, MASTER).lock()
 
 
 # --------------------------------------------------------------------------
@@ -630,7 +624,7 @@ def test_wrong_recovery_phrase_attempts_are_throttled(tmp_path: Path) -> None:
         with pytest.raises(RecoveryPhraseError):
             unlock_with_recovery_phrase(path, other)
     assert vault_module.UnlockThrottle(path).failures >= vault_module.THROTTLE_FREE_ATTEMPTS
-    with pytest.raises((vault_module.UnlockThrottled, RecoveryPhraseError)):
+    with pytest.raises(vault_module.UnlockThrottled):
         unlock_with_recovery_phrase(path, other)
     assert vault_module.remaining_backoff_seconds(path) > 0
 

@@ -35,7 +35,7 @@ def export_uri(accounts, index=0, size=1):
         otp = _field(1, secret) + _field(2, name.encode()) + _field(3, issuer.encode()) + bytes(
             [4 << 3, 1, 5 << 3, 1, 6 << 3, 2])
         blob += _field(1, otp)
-    blob += bytes([2 << 3, size, 3 << 3, index])
+    blob += bytes([2 << 3, 1, 3 << 3, size, 4 << 3, index])  # version, batch_size, batch_index
     return "otpauth-migration://offline?data=" + base64.b64encode(blob).decode()
 
 
@@ -243,11 +243,17 @@ def test_secrets_never_reach_logs_or_errors(env, caplog):
 
 
 # ------------------------------------------------------- scanning without an open editor
-cv2 = pytest.importorskip("cv2")
-np = pytest.importorskip("numpy")
+def _cv2():
+    # imported per test, so the tests above that need no OpenCV still run without it
+    return pytest.importorskip("cv2")
+
+
+def _np():
+    return pytest.importorskip("numpy")
 
 
 def qr_image(text, size=900):
+    cv2, np = _cv2(), _np()
     code = cv2.QRCodeEncoder.create().encode(text)
     code = cv2.resize(code, (400, 400), interpolation=cv2.INTER_NEAREST)
     screen = np.full((size, size * 16 // 9), 255, dtype=np.uint8)
@@ -256,6 +262,7 @@ def qr_image(text, size=900):
 
 
 def as_data_url(image, ext=".png", mime="image/png"):
+    cv2 = _cv2()
     ok, data = cv2.imencode(ext, image)
     assert ok
     return f"data:{mime};base64," + base64.b64encode(data.tobytes()).decode("ascii")
@@ -263,6 +270,8 @@ def as_data_url(image, ext=".png", mime="image/png"):
 
 def scanner(env, frames=()):
     accounts, controller, _port, editor, _alpha, extras, bus = env
+    np = _np()
+    _cv2()
     feed = list(frames)
 
     class Capture:

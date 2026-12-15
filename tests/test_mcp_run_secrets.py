@@ -74,6 +74,19 @@ def test_masking_hides_a_value_inside_a_longer_base64_blob(offset) -> None:
     assert MASK.encode() in masked
     decoded = base64.b64decode(blob)
     assert SECRET.encode() in decoded  # the test data really holds the value
+    # The base64 characters that encode only bytes of the value are gone.
+    start = offset + len(b"Authorization: ")
+    end = start + len(SECRET.encode())
+    aligned = blob[-(-start // 3) * 4:end // 3 * 4]
+    assert len(aligned) >= 16 and aligned not in masked
+    # No piece of 4+ bytes of the value can be decoded from what is left, at any alignment.
+    pieces = {SECRET.encode()[i:i + 4] for i in range(len(SECRET.encode()) - 3)}
+    for run in re.findall(rb"[A-Za-z0-9+/=]+", masked):
+        for shift in range(4):
+            chunk = run[shift:].rstrip(b"=")
+            chunk = chunk[:len(chunk) // 4 * 4]
+            recovered = base64.b64decode(chunk) if chunk else b""
+            assert not any(piece in recovered for piece in pieces), (shift, run)
 
 
 def test_masking_merges_overlapping_values_and_keeps_the_mask_text_intact() -> None:

@@ -10,7 +10,7 @@
     <string name="security_expl_reused">Diese Passwörter werden für mehr als eine Anmeldung verwendet. Wenn eine Website ein Datenleck hat, sind die anderen gefährdet.</string>
     <string name="security_expl_weak">Diese Passwörter sind kurz oder leicht zu erraten.</string>
     <string name="security_expl_old">Diese Passwörter haben sich seit über einem Jahr nicht geändert. Das Alter allein ist kein Grund, sie zu ändern.</string>
-    <string name="security_expl_no_2fa">Diese Website bietet Zwei-Faktor-Codes an, aber dieser Login hat keinen.</string>
+    <string name="security_expl_no_2fa">Diese Website bietet 2FA-Codes an, aber dieser Login hat keinen.</string>
     <string name="security_blocked_offline">Der strikte Offline-Modus ist an, daher sind Kompromittierungsprüfungen blockiert. Schalten Sie ihn unter Einstellungen › Kompromittierungsprüfungen aus.</string>
     <string name="security_blocked_disabled">Kompromittierungsprüfungen sind aus. Aktivieren Sie sie unter Einstellungen › Kompromittierungsprüfungen.</string>
     <string name="security_status_cancelled">Die Datenleck-Prüfung wurde abgebrochen.</string>

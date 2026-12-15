@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LocalGateKeys nettleserutvidelse: brukerveiledning</title>
+  <meta name="description" content="Hvordan du installerer LocalGateKeys-utvidelsen for Edge, Chrome og Firefox, kobler den til appen, og fyller inn og lagrer pålogginger.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0A1226">
+  <meta name="referrer" content="no-referrer">
+  <link rel="canonical" href="https://localgatekeys.app/nb/guide/extension">
+  <link rel="alternate" hreflang="en" href="https://localgatekeys.app/guide/extension">
+  <link rel="alternate" hreflang="es" href="https://localgatekeys.app/es/guide/extension">
+  <link rel="alternate" hreflang="it" href="https://localgatekeys.app/it/guide/extension">
+  <link rel="alternate" hreflang="pl" href="https://localgatekeys.app/pl/guide/extension">
+  <link rel="alternate" hreflang="zh-Hans" href="https://localgatekeys.app/zh-hans/guide/extension">
+  <link rel="alternate" hreflang="ja" href="https://localgatekeys.app/ja/guide/extension">
+  <link rel="alternate" hreflang="de" href="https://localgatekeys.app/de/guide/extension">
+  <link rel="alternate" hreflang="pt-BR" href="https://localgatekeys.app/pt-br/guide/extension">
+  <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/extension">
+  <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/extension">
+  <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/extension">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/extension">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/extension">
+  <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/extension">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LocalGateKeys">
+  <meta property="og:title" content="LocalGateKeys nettleserutvidelse: brukerveiledning">
+  <meta property="og:description" content="Hvordan du installerer LocalGateKeys-utvidelsen for Edge, Chrome og Firefox, kobler den til appen, og fyller inn og lagrer pålogginger.">
+  <meta property="og:url" content="https://localgatekeys.app/nb/guide/extension">
+  <meta property="og:locale" content="nb_NO">
+  <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="LocalGateKeys-logoen: en passordbehandler for Windows, Mac, iPhone og Android.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="LocalGateKeys nettleserutvidelse: brukerveiledning">
+  <meta name="twitter:description" content="Hvordan du installerer LocalGateKeys-utvidelsen for Edge, Chrome og Firefox, kobler den til appen, og fyller inn og lagrer pålogginger.">
+  <meta name="twitter:image" content="https://localgatekeys.app/brand/og-image.png">
+  <link rel="icon" href="../../brand/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../brand/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="../../brand/icon-256.png">
+  <link rel="stylesheet" href="../../styles.css?v=b63991d72a">
+  <script src="../../dl.js?v=5" defer></script>
+</head>
+<body class="help-page">
+  <a class="skip" href="#main">Hopp til innhold</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="../../nb/">
+        <img src="../../brand/icon.svg" alt="" width="30" height="30">
+        <span>LocalGateKeys</span>
+      </a>
+      <nav class="nav-wide" aria-label="Hovedmeny">
+        <ul class="nav">
+          <li><a href="../../nb/features">Funksjoner</a></li>
+          <li><a href="../../nb/get-started">Kom i gang</a></li>
+          <li><a href="../../nb/help">Veiledning</a></li>
+          <li><a href="../../nb/security">Sikkerhet</a></li>
+          <li><a href="../../nb/pricing">Priser</a></li>
+          <li><a href="../../nb/support">Støtte</a></li>
+          <li><a class="nav-cta" href="../../nb/download">Last ned</a></li>
+        </ul>
+      </nav>
+      <details class="nav-menu">
+        <summary>Meny</summary>
+        <nav aria-label="Hovedmeny">
+          <ul class="nav nav-stack">
+            <li><a href="../../nb/features">Funksjoner</a></li>
+          <li><a href="../../nb/get-started">Kom i gang</a></li>
+          <li><a href="../../nb/help">Veiledning</a></li>
+          <li><a href="../../nb/security">Sikkerhet</a></li>
+          <li><a href="../../nb/pricing">Priser</a></li>
+          <li><a href="../../nb/support">Støtte</a></li>
+          <li><a class="nav-cta" href="../../nb/download">Last ned</a></li>
+          </ul>
+        </nav>
+      </details>
+      <details class="lang-menu">
+        <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Språk</span></summary>
+        <ul class="lang-menu-list"><li><a href="../../guide/extension" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/extension" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/extension" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/extension" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/extension" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/extension" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/extension" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/extension" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/extension" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/extension" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/extension" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/extension" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/extension" hreflang="nb" lang="nb" aria-current="true">Norsk bokmål</a></li></ul>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
+<div class="wrap page-head">
+  <h1>Nettleserutvidelse for Edge, Chrome og Firefox</h1>
+  <p class="lead">Trinn-for-trinn-hjelp for hver skjerm og funksjon på denne enheten. Hver overskrift er en lenke du kan dele.</p>
+</div>
+
+<div class="wrap page-body help guide-single">
+
+  <nav class="help-tabs glass" aria-label="Plattformer">
+    <ul><li><a class="help-tab" href="../../nb/guide/windows" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../../nb/guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../../nb/guide/iphone" data-tab="iphone">iPhone og iPad</a></li><li><a class="help-tab" href="../../nb/guide/android" data-tab="android">Android</a></li><li><a class="help-tab" href="../../nb/guide/extension" aria-current="page" data-tab="extension">Nettleserutvidelse</a></li></ul>
+  </nav>
+
+  <aside class="help-basics glass">
+    <h2>Greit å vite på alle enheter</h2>
+    <ul>
+      <li><strong>Hvelvet ditt blir på enhetene dine.</strong> Det finnes ingen konto og ingen LocalGateKeys-server som holder passordene dine.</li>
+      <li><strong>Ingen kan tilbakestille hovedpassordet eller app-passordet ditt.</strong> Sett opp en gjenopprettingsfrase og oppbevar den på papir.</li>
+      <li><strong>Free</strong> rommer opptil 7 elementer. <strong>Pro</strong> (US$29.99, betalt én gang) gir ubegrenset antall elementer, tofaktorkoder, filer og synkronisering. Du blir aldri hindret i å redigere, slette og fylle ut elementer du allerede har.</li>
+    </ul>
+  </aside>
+
+  <section class="help-panel" id="extension" aria-labelledby="extension-title">
+    <h2 class="panel-title" id="extension-title">Emner for utvidelsen</h2>
+    <p class="panel-lead">Fyller ut og lagrer pålogginger på nettsteder. Den snakker bare med LocalGateKeys-appen på samme PC, så installer Windows-appen først. Bruker du Safari? Du trenger ikke laste ned noe her: Mac- og iPhone-appene fyller ut i Safari via AutoFill og har en Safari-utvidelse. Se <a href="../../nb/guide/mac#mac-autofill">AutoFill og Safari på Mac</a> eller <a href="../../nb/guide/iphone#ios-autofill">på iPhone</a>.</p>
+
+    <div class="help-layout">
+      <nav class="help-toc" aria-label="Emner for utvidelsen">
+        <details class="help-toc-box" open>
+          <summary class="help-toc-title">På denne fanen</summary>
+          <ol>
+            <li><a href="#ext-install">Installer og koble til</a></li>
+            <li><a href="#ext-popup">Utvidelsesvinduet</a></li>
+            <li><a href="#ext-fill">Fylle ut en pålogging</a></li>
+            <li><a href="#ext-save">Lagre en pålogging</a></li>
+            <li><a href="#ext-2fa">Fylle ut 2FA-koder</a></li>
+            <li><a href="#ext-cards">Kort og identiteter</a></li>
+            <li><a href="#ext-generate">Nye passord</a></li>
+            <li><a href="#ext-passkeys">Passnøkler</a></li>
+            <li><a href="#ext-trouble">Feilsøking</a></li>
+          </ol>
+        </details>
+      </nav>
+
+      <div class="help-content prose">
+
+        <article class="topic" id="ext-install">
+          <h3><a href="#ext-install">Installer og koble til</a></h3>
+          <ol>
+            <li>Installer og sett opp <a href="../../nb/guide/windows">Windows-appen</a>.</li>
+            <li>Legg til utvidelsen: <strong>Edge</strong> fra <a href="https://microsoftedge.microsoft.com/addons/detail/localgatekeys/oclkjglnfefdmhddgicmbadaoehakbjj">Edge-tillegg</a> (velg <strong>Hent</strong>). <strong>Chrome</strong> fra <a href="https://chromewebstore.google.com/detail/localgatekeys/fcilinmkccknaoeobcdnploacggajbdg">Chrome Nettbutikk</a> (velg <strong>Legg til i Chrome</strong>). <strong>Firefox</strong> fra <a href="https://addons.mozilla.org/firefox/addon/localgatekeys/">Firefox-tillegg</a> (velg <strong>Legg til i Firefox</strong>).</li>
+            <li>Klikk på puslebrikkeikonet i verktøylinjen og fest <strong>LocalGateKeys</strong>.</li>
+            <li>Klikk på LocalGateKeys-ikonet. Tilkoblingskortet skal si <strong>Tilkoblet</strong> eller <strong>Låst</strong>.</li>
+          </ol>
+          <p>Det er ingenting å koble sammen: utvidelsen finner appen selv. Oppsettsveiledningen i appen har et <strong>Test tilkoblingen</strong>-trinn for å sjekke det.</p>
+          <p>Brave, Vivaldi og Opera bruker utvidelsen fra Chrome Web Store, så appen fungerer med seks nettlesere: Chrome, Edge, Firefox, Brave, Vivaldi og Opera.</p>
+        </article>
+
+        <article class="topic" id="ext-popup">
+          <h3><a href="#ext-popup">Utvidelsesvinduet</a></h3>
+          <dl class="defs">
+            <dt>Tilkobling</dt><dd><strong>Tilkoblet</strong> (klar), <strong>Låst</strong> (appen ber deg låse opp når du velger en handling), <strong>Oppsett kreves</strong> eller <strong>Frakoblet</strong>. <strong>↻</strong> oppdaterer den uten å låse opp noe.</dd>
+            <dt>Gjeldende nettsted</dt><dd>Nettstedet du er på. Bare pålogginger som er lagret for akkurat dette nettstedet, tilbys.</dd>
+            <dt>Hurtighandlinger</dt><dd><strong>Fyll ut pålogging</strong>, <strong>Fyll ut identitet</strong>, <strong>Fyll ut kort…</strong>, <strong>Lagre pålogging</strong>, <strong>Lag passord</strong>.</dd>
+            <dt>Lagringsforslag</dt><dd>En bryter for å slå lagringsforslag av eller på for dette nettstedet.</dd>
+          </dl>
+          <p class="tip"><strong>Med vilje fylles ingenting ut av seg selv.</strong> Hver utfylling starter med klikket ditt, og utvidelsen ber aldri om hovedpassordet ditt: opplåsing skjer alltid i LocalGateKeys-vinduet.</p>
+          <p>Når appen er låst, viser hurtigvinduet en <strong>Lås opp</strong>-knapp som åpner appens opplåsingsskjerm (med en eldre Windows- eller Mac-app ser du <strong>Lås opp og fyll ut pålogging</strong> i stedet). Hvis nettleserintegrasjonen er satt på pause i appen, sier hurtigvinduet fra om det.</p>
+        </article>
+
+        <article class="topic" id="ext-fill">
+          <h3><a href="#ext-fill">Fylle ut en pålogging</a></h3>
+          <ol>
+            <li>Åpne nettstedets påloggingsside.</li>
+            <li>Klikk på LocalGateKeys-ikonet inne i brukernavn- eller passordboksen (<em>Fyll ut med LocalGateKeys</em>), eller åpne utvidelsen og velg <strong>Fyll ut pålogging</strong>.</li>
+            <li>Hvis du har flere kontoer for nettstedet, velger du én under <strong>Velg en konto</strong>.</li>
+            <li>Hvis hvelvet er låst, låser du det opp i LocalGateKeys-vinduet når det dukker opp.</li>
+          </ol>
+          <p>Hvis påloggingen har <strong>Logg inn etter utfylling</strong> slått på, sendes skjemaet inn for deg. På uvanlige skjemaer ser du <em>Automatisk pålogging ble hoppet over</em>: klikk bare på nettstedets påloggingsknapp.</p>
+        </article>
+
+        <article class="topic" id="ext-save">
+          <h3><a href="#ext-save">Lagre en ny eller endret pålogging</a></h3>
+          <ol>
+            <li>Logg inn på et nettsted som vanlig.</li>
+            <li>Utvidelsen spør <em>Lagre denne påloggingen?</em> (eller tilbyr å oppdatere et endret passord).</li>
+            <li>Velg <strong>Lagre i hvelvet</strong> og bekreft i LocalGateKeys-vinduet. Eller <strong>Ikke nå</strong>, eller <strong>Aldri på dette nettstedet</strong>.</li>
+          </ol>
+          <p>For å lagre manuelt fyller du ut skjemaet og velger <strong>Lagre pålogging</strong> i utvidelsesvinduet. For å slå forslagene på igjen for et nettsted bruker du bryteren i utvidelsesvinduet.</p>
+        </article>
+
+        <article class="topic" id="ext-2fa">
+          <h3><a href="#ext-2fa">Fylle ut 2FA-koder</a></h3>
+          <p>Når et nettsted ber om en 6-sifret kode, klikker du på LocalGateKeys-ikonet i kodeboksen (<em>Fyll ut 2FA-kode med LocalGateKeys</em>). Bare gjeldende kode når siden, aldri oppsettsnøkkelen. Hvis koden snart utløper, venter utvidelsen et øyeblikk på en ny.</p>
+          <p>Påloggingen må ha en 2FA-oppsettsnøkkel lagret i appen (se <a href="../../nb/guide/windows#win-2fa">Tofaktorkoder</a>). Hvis Innstillinger › Låsing › <strong>Spør før 2FA-koder frigis</strong> er på, bekrefter du i appen hver gang.</p>
+          <p>Hvis 2FA-kodene dine er låst med et eget passord, ber hurtigvinduet om 2FA-passordet før det viser eller fyller ut en kode.</p>
+        </article>
+
+        <article class="topic" id="ext-cards">
+          <h3><a href="#ext-cards">Kort og identiteter</a></h3>
+          <ol>
+            <li>På et betalings- eller adresseskjema klikker du på ikonet i et felt eller velger <strong>Fyll ut kort…</strong> / <strong>Fyll ut identitet</strong>.</li>
+            <li>Velg kortet eller identiteten.</li>
+            <li>Huk av feltene som skal fylles ut. Sikkerhetskoden (CVV) er ikke avhuket som standard: huk den av bare når det trengs.</li>
+            <li>Velg <strong>Gjennomgå og godkjenn</strong>, og godkjenn deretter i LocalGateKeys-vinduet.</li>
+          </ol>
+        </article>
+
+        <article class="topic" id="ext-generate">
+          <h3><a href="#ext-generate">Lage et passord på en registreringsside</a></h3>
+          <p>På et registrerings- eller passordendringsskjema velger du <strong>Lag passord</strong>. Det nye passordet havner i boksene for nytt passord. <strong>Lagre det</strong> (lagringsforslaget eller <strong>Lagre pålogging</strong>) før du forlater siden.</p>
+          <p>Når appen er koblet til, sendes et passord du genererer i utvidelsen videre til appen, så det vises også under <strong>Nylig generert</strong>. Mens appen er låst, beholder utvidelsen det bare i minnet, i opptil 30 minutter.</p>
+        </article>
+
+        <article class="topic" id="ext-passkeys">
+          <h3><a href="#ext-passkeys">Passnøkler</a></h3>
+          <p>Når et nettsted tilbyr å opprette eller bruke en passnøkkel, kan LocalGateKeys håndtere det og beholde passnøkkelen i hvelvet ditt. Slå dette på eller av i appen: Innstillinger › Autoutfylling › <strong>Tilby LocalGateKeys for passnøkler</strong>. Når den ikke kan hjelpe, overtar nettleserens egen passnøkkeldialog.</p>
+        </article>
+
+        <article class="topic" id="ext-trouble">
+          <h3><a href="#ext-trouble">Feilsøking</a></h3>
+          <table>
+            <thead><tr><th scope="col">Du ser</th><th scope="col">Gjør dette</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Frakoblet</strong> / får ikke kontakt med appen</td><td>Åpne LocalGateKeys. Velg <strong>Reparer tilkobling</strong> under <strong>Enheter og tilkoblinger</strong>, og start deretter nettleseren på nytt.</td></tr>
+              <tr><td><strong>Oppsett kreves</strong></td><td>Fullfør valget av profil i appen, og trykk deretter ↻.</td></tr>
+              <tr><td>Nettleserintegrasjonen er satt på pause</td><td>Slå på autoutfylling i nettleseren igjen i appens Innstillinger › Autoutfylling.</td></tr>
+              <tr><td>Versjonene stemmer ikke overens</td><td>Oppdater både utvidelsen og appen, og start begge på nytt.</td></tr>
+              <tr><td>Forbindelsen brukte for lang tid</td><td>Lukk eventuelle åpne LocalGateKeys-forespørsler og prøv igjen.</td></tr>
+              <tr><td>Ingen lagret pålogging for dette nettstedet</td><td>Nettstedet i påloggingen må samsvare med dette nettstedet. Rediger det i appen.</td></tr>
+              <tr><td>Utfylling er slått av for denne påloggingen</td><td>Rediger påloggingen i appen › Regler for autoutfylling › Utfylling.</td></tr>
+              <tr><td>Denne siden er ikke tilgjengelig</td><td>Utvidelser fungerer ikke på nettleserens egne sider (innstillinger, ny fane). Åpne en vanlig http/https-side.</td></tr>
+            </tbody>
+          </table>
+          <p>Står du fortsatt fast? Velg Enheter og tilkoblinger › <strong>Eksporter rapport</strong> og send den på e-post til <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a>. Den inneholder ingen passord.</p>
+        </article>
+
+      </div>
+    </div>
+  </section>
+
+  <p class="guide-all"><a href="../../nb/help">Hele brukerveiledningen på én side</a></p>
+</div>
+
+<script src="../../guide.js"></script>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-about">
+        <p class="footer-brand"><img src="../../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
+        <p>En passordbehandler for Windows, Mac, iPhone og Android som holder hvelvet ditt på dine egne enheter.</p>
+      </div>
+      <nav aria-label="Produkt">
+        <h2>Produkt</h2>
+        <ul>
+          <li><a href="../../nb/features">Funksjoner</a></li>
+          <li><a href="../../nb/pricing">Priser</a></li>
+          <li><a href="../../nb/download">Last ned</a></li>
+          <li><a href="../../nb/get-started">Kom i gang</a></li>
+          <li><a href="../../nb/switch/">Bytt</a></li>
+          <li><a href="../../buy">Kjøp Pro</a></li>
+          <li><a href="../../nb/licence">Pro-lisensen din</a></li>
+          <li><a href="https://licenses.localgatekeys.app/recover">Gjenopprett lisensen din</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Hjelp">
+        <h2>Hjelp</h2>
+        <ul>
+          <li><a href="../../nb/help">Brukerveiledning</a></li>
+          <li><a href="../../nb/support">Støtte og vanlige spørsmål</a></li>
+          <li><a href="../../nb/security">Sikkerhet</a></li>
+          <li><a href="https://github.com/LocalGateKeys/LocalGateKeys">Kildekode</a></li>
+          <li><a href="../../legal/vulnerability-disclosure">Meld fra om en sårbarhet</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Juridisk">
+        <h2>Juridisk</h2>
+        <p class="quiet">Disse dokumentene er på engelsk, og den engelske versjonen gjelder.</p>
+        <ul>
+          <li><a href="../../legal/eula">Lisensavtale</a></li>
+          <li><a href="../../legal/privacy">Personvernerklæring</a></li>
+          <li><a href="../../legal/terms-of-sale">Salgsvilkår</a></li>
+          <li><a href="../../legal/refunds">Refusjonsvilkår</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="wrap footer-base" id="languages">
+      <p>&copy; 2026 Ilias Pelekas. Kontakt: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
+      <p>Windows er et varemerke tilhørende Microsoft-konsernet. Chrome er et varemerke tilhørende Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID og Safari er varemerker tilhørende Apple Inc., registrert i USA og andre land.</p>
+      <nav class="lang-switch" aria-label="Språk"><ul><li><a href="../../guide/extension" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/extension" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/extension" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/extension" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/extension" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/extension" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/extension" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/extension" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/extension" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/extension" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/extension" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/extension" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/extension" hreflang="nb" lang="nb" aria-current="true">Norsk bokmål</a></li></ul></nav>
+    </div>
+  </footer>
+</body>
+</html>

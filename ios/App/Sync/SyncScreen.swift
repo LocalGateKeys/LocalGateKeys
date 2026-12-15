@@ -12,11 +12,13 @@ struct SyncScreen: View {
     var pro: ProModel? = nil
     /// Wi-Fi host mode (this phone listens; spec 2026-11-13-phone-wifi-host-design); nil: no host rows.
     var wifiHost: PhoneWiFiHost? = nil
+    /// Opens the vault search on the conflict copies (audit 2026-11-18 #9); nil hides "Review them".
+    var openConflicts: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
     private enum Sheet: String, Identifiable { case scanner, paste, picker, password, createPicker, createPassword, findAgain; var id: String { rawValue } }
-    private enum Confirm: Equatable { case leave1, leave2, reset1, reset2, rollback, freshKey, removePeer(id: String, name: String) }
+    private enum Confirm: Equatable { case leave, reset1, reset2, rollback, freshKey, removePeer(id: String, name: String, lost: Bool) }
 
     @State private var sheet: Sheet?
     @State private var confirm: Confirm?
@@ -30,20 +32,39 @@ struct SyncScreen: View {
     /// The new sync password waiting for the "New sync key" confirmation (a Wi-Fi device was removed before).
     @State private var freshKeyPassword: String?
     @State private var localError: String?
-    /// Remove a device (false) or I lost a device (true): choosing the devices.
-    @State private var choosing: Choosing?
-    /// The removal waiting for its new sync password.
+    /// Remove a device…: choosing the devices.
+    @State private var choosing = false
+    /// "Do you still have it?" waiting for its answer (spec 2026-11-26).
+    @State private var question: StillHave?
+    /// The removal waiting for its confirmation: plain (no password) or lost (a new sync password).
     @State private var removal: DeviceRemoval.Plan?
     @State private var showChecklist = false
+    /// The checklist's wording: a cloud-folder member (true) or a device paired over Wi-Fi only (false).
+    @State private var checklistFolder = true
     @State private var showUpgrade = false
+    /// "Rename…" on another device's row: its local nickname (`AppSettings.deviceNicknames`, never synced or sent).
+    @State private var renaming: Renaming?
+    @State private var renameText = ""
 
-    private struct Choosing: Identifiable { let lost: Bool; var id: Bool { lost } }
+    private struct Renaming: Identifiable, Equatable {
+        let id: String
+        let name: String
+    }
+
+    /// The devices the question is about: cloud-folder members, or one device paired with this phone (`peer`).
+    private struct StillHave: Identifiable, Equatable {
+        let ids: [String]
+        let name: String
+        let peer: Bool
+        var id: String { (peer ? "peer:" : "members:") + ids.joined(separator: ",") }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
                     statusSection
+                    Section { DeviceNameField(settings: AppSettings.shared) }.listRowBackground(Palette.groupSurface)
                     wifiSection
                     folderSection
                     if !coordinator.issues.isEmpty { issuesSection }
@@ -67,26 +88,60 @@ struct SyncScreen: View {
                     if let wifiHost { PhoneHostQRSheet(host: wifiHost) }
                 }
                 .sheet(item: $sheet) { which in sheetView(which) }
-                .sheet(item: $choosing) { mode in
-                    RemoveDevicesChooser(lost: mode.lost, candidates: candidates, onContinue: { ids in
-                        choosing = nil
-                        let plan = makePlan(ids, lost: mode.lost)
-                        DispatchQueue.main.async { removal = plan }
-                    }, onCancel: { choosing = nil })
+                .sheet(isPresented: $choosing) {
+                    RemoveDevicesChooser(candidates: candidates, onContinue: { ids in
+                        choosing = false
+                        let names = candidates.filter { ids.contains($0.id) }.map(\.name)
+                        guard !names.isEmpty else { return }
+                        let asked = StillHave(ids: ids, name: names.joined(separator: ", "), peer: false)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { question = asked }
+                    }, onCancel: { choosing = false })
+                }
+                .confirmationDialog(question.map { DeviceRemoval.stillHaveQuestion($0.name) } ?? "",
+                                    isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } }),
+                                    titleVisibility: .visible, presenting: question) { asked in
+                    Button(DeviceRemoval.stillHaveYes) { answer(asked, stillHave: true) }
+                    Button(DeviceRemoval.stillHaveNoLost, role: .destructive) { answer(asked, stillHave: false) }
+                    Button("Cancel", role: .cancel) { question = nil }
                 }
                 .sheet(item: $removal) { plan in
                     RemoveDevicesPasswordSheet(coordinator: coordinator, plan: plan) { removed in
                         removal = nil
-                        if removed && plan.lost { DispatchQueue.main.async { showChecklist = true } }
+                        if removed && plan.lost {
+                            checklistFolder = true
+                            DispatchQueue.main.async { showChecklist = true }
+                        }
                     }
                 }
-                .sheet(isPresented: $showChecklist) { LostDeviceChecklist { showChecklist = false } }
+                .sheet(isPresented: $showChecklist) { LostDeviceChecklist(folder: checklistFolder) { showChecklist = false } }
                 .sheet(isPresented: $showUpgrade) { if let pro { UpgradeView(pro: pro) } }
                 .alert(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
                     confirmButtons
                 } message: { Text(confirmMessage) }
+                .alert(SyncWording.renameDeviceTitle, isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                       presenting: renaming) { r in
+                    TextField(SyncWording.renameDevicePlaceholder, text: $renameText)
+                        .accessibilityIdentifier("sync.renameDevice.field")
+                    Button("Save") { saveNickname(renameText, for: r.id) }
+                    Button(SyncWording.renameDeviceUseOwn) { saveNickname("", for: r.id) }
+                    Button("Cancel", role: .cancel) { renaming = nil }
+                } message: { r in Text(r.name + "\n\n" + SyncWording.renameDeviceText) }
             }
         }
+    }
+
+    /// Opens Rename… for another device, its current nickname in the field.
+    private func rename(_ id: String, name: String) {
+        localError = nil
+        renameText = AppSettings.shared.deviceNicknames[id] ?? ""
+        renaming = Renaming(id: id, name: name)
+    }
+
+    /// Stores the trimmed nickname (blank: the device's own name again); refused when it breaks the name rules.
+    private func saveNickname(_ text: String, for id: String) {
+        renaming = nil
+        if !AppSettings.shared.setDeviceNickname(text, for: id) { localError = SyncWording.renameDeviceInvalid }
+        coordinator.refreshMembership()
     }
 
     private static let statusID = "sync-status"
@@ -100,9 +155,18 @@ struct SyncScreen: View {
                 Text(statusText).foregroundStyle(Palette.text)
             }
             .id(Self.statusID)
+            if coordinator.mergedChanges > 0 {
+                Text(SyncWording.mergedChanges(coordinator.mergedChanges))
+                    .font(.footnote).foregroundStyle(Palette.secondaryText).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sync-merged-changes")
+            }
             if coordinator.conflictCopies > 0 {
-                Text("\(coordinator.conflictCopies) conflict copies made since you unlocked.")
-                    .font(.footnote).foregroundStyle(Palette.secondaryText)
+                Text(SyncWording.conflictCopies(coordinator.conflictCopies))
+                    .font(.footnote).foregroundStyle(Palette.secondaryText).fixedSize(horizontal: false, vertical: true)
+                if let openConflicts {
+                    Button(String(localized: "sync.reviewConflicts", defaultValue: "Review them"), action: openConflicts)
+                        .accessibilityIdentifier("sync-review-conflicts")
+                }
             }
             if coordinator.connecting != nil {
                 Button("Cancel", role: .cancel) { coordinator.cancelJoin() }
@@ -157,8 +221,14 @@ struct SyncScreen: View {
                 Text(SyncWording.thisDevice(name: coordinator.membership.names[own], id: own)).font(.footnote).foregroundStyle(Palette.secondaryText)
             }
             if let peer = coordinator.membership.peer {
-                Text("Paired with \(SyncWording.shortID(peer.deviceID))").foregroundStyle(Palette.text)
-                if let ep = peer.endpoint { Text(SyncWording.peerAddress(host: ep.host, port: Int(ep.port))).font(.footnote).foregroundStyle(Palette.secondaryText) }
+                // UX audit 2026-11-18 #8: the PC's name, its address only under Details.
+                Text("Paired with \(SyncWording.peerName(coordinator.membership.names[peer.deviceID], peer.deviceID))").foregroundStyle(Palette.text)
+                if let ep = peer.endpoint {
+                    DisclosureGroup(String(localized: "Details")) {
+                        Text(SyncWording.peerAddress(host: ep.host, port: Int(ep.port))).font(.footnote).foregroundStyle(Palette.secondaryText)
+                    }
+                    .foregroundStyle(Palette.secondaryText)
+                }
                 Text("Syncs when both are on the same Wi-Fi and LocalGateKeys is unlocked on the other device.")
                     .font(.footnote).foregroundStyle(Palette.secondaryText)
                 if coordinator.hostNotFound {
@@ -203,20 +273,26 @@ struct SyncScreen: View {
         if !hosted.isEmpty {
             Text("Paired devices").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondaryText)
             ForEach(hosted, id: \.deviceID) { p in
-                let name = SyncWording.labeled(p.name, p.deviceID)
+                let name = SyncWording.labeled(DeviceNicknames.displayName(id: p.deviceID, sent: p.name,
+                                                                          nicknames: AppSettings.shared.deviceNicknames), p.deviceID)
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).foregroundStyle(Palette.text)
                         Text(PhoneWiFiHost.connectsHereText).font(.footnote).foregroundStyle(Palette.secondaryText)
                     }
                     Spacer()
-                    Button("Remove…", role: .destructive) { confirm = .removePeer(id: p.deviceID, name: name) }
+                    Button(SyncWording.renameDeviceButton) { rename(p.deviceID, name: name) }
+                        .buttonStyle(.borderless)
+                    Button(DeviceRemoval.removeButton, role: .destructive) {
+                        localError = nil
+                        question = StillHave(ids: [p.deviceID], name: name, peer: true)
+                    }
                         .buttonStyle(.borderless)
                 }
             }
         }
         if host.isEnabled {
-            ForEach(SyncWording.views(host.hostIssues, ownID: coordinator.membership.deviceID,
+            ForEach(SyncWording.views(host.hostIssues, names: coordinator.membership.names, ownID: coordinator.membership.deviceID,
                                       folder: coordinator.membership.hasFolder)) { issue in
                 Label(issue.text, systemImage: icon(issue.severity)).foregroundStyle(color(issue.severity))
             }
@@ -252,7 +328,7 @@ struct SyncScreen: View {
         .listRowBackground(Palette.groupSurface)
     }
 
-    /// The keyring members (this iPhone first), the unconfirmed ones marked, then Remove and I lost a device.
+    /// The keyring members (this iPhone first), the unconfirmed ones marked, then Remove a device (which asks whether it is lost).
     @ViewBuilder private var folderMembers: some View {
         let m = coordinator.membership
         let names = DeviceRemoval.memberNames(coordinator.groupState())
@@ -261,18 +337,33 @@ struct SyncScreen: View {
         if !m.members.isEmpty {
             Text("Devices").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondaryText)
             ForEach(m.members.filter { $0 == m.deviceID } + others, id: \.self) { id in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(names[id] ?? SyncWording.shortID(id)).foregroundStyle(Palette.text)
-                    if id == m.deviceID {
-                        Text(DeviceText.isPad ? String(localized: "ipad.sync.thisDeviceTitle", defaultValue: "This iPad") : String(localized: "This iPhone")).font(.footnote).foregroundStyle(Palette.secondaryText)
-                    } else if unacked.contains(id) {
-                        Text("Added by another device, not confirmed").font(.footnote).foregroundStyle(Palette.warning)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(names[id] ?? SyncWording.shortID(id)).foregroundStyle(Palette.text)
+                        if id == m.deviceID {
+                            Text(DeviceText.isPad ? String(localized: "ipad.sync.thisDeviceTitle", defaultValue: "This iPad") : String(localized: "This iPhone")).font(.footnote).foregroundStyle(Palette.secondaryText)
+                        } else if unacked.contains(id) {
+                            Text("Added by another device, not confirmed").font(.footnote).foregroundStyle(Palette.warning)
+                        }
+                    }
+                    if id != m.deviceID {
+                        Spacer()
+                        Button(SyncWording.renameDeviceButton) { rename(id, name: names[id] ?? SyncWording.shortID(id)) }
+                            .buttonStyle(.borderless)
+                    }
+                    if id != m.deviceID && m.hasBookmark {
+                        // Per device, as on the desktop and the Mac: straight to "Do you still have it?".
+                        Button(DeviceRemoval.removeButton, role: .destructive) {
+                            removeMember(id, name: names[id] ?? SyncWording.shortID(id))
+                        }
+                            .buttonStyle(.borderless)
+                            .disabled(coordinator.isBusy)
                     }
                 }
             }
         }
         if others.contains(where: { unacked.contains($0) }) {
-            Text("These devices were added to this sync group by another device. If they are yours, choose These are my devices. Devices you haven't confirmed lose access at the next sync key change.")
+            Text(String(localized: "sync.unackedPlain", defaultValue: "These devices were added to this sync group by another device. If they are yours, choose These are my devices. Devices you haven't confirmed lose access the next time a device is removed or sync is reset."))
                 .font(.footnote).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true)
             Button("These are my devices") {
                 let ids = others.filter { unacked.contains($0) }
@@ -280,8 +371,7 @@ struct SyncScreen: View {
             }.disabled(coordinator.isBusy)
         }
         if !others.isEmpty && m.hasBookmark {
-            Button(DeviceRemoval.removeLabel) { startRemoval(lost: false) }.disabled(coordinator.isBusy)
-            Button(DeviceRemoval.lostLabel) { startRemoval(lost: true) }.disabled(coordinator.isBusy)
+            Button(DeviceRemoval.removeLabel) { startRemoval() }.disabled(coordinator.isBusy)
         }
     }
 
@@ -309,19 +399,48 @@ struct SyncScreen: View {
         sheet = .createPicker
     }
 
-    private func startRemoval(lost: Bool) {
+    /// Remove… on one member's row: Pro first (the upgrade sheet otherwise), then "Do you still have it?" for that
+    /// device (the same steps as Remove a device… with one device chosen).
+    private func removeMember(_ id: String, name: String) {
         localError = nil
         guard pro?.isPro == true else {
             if pro != nil { showUpgrade = true }
             return
         }
-        choosing = Choosing(lost: lost)
+        question = StillHave(ids: [id], name: name, peer: false)
     }
 
-    private func makePlan(_ ids: [String], lost: Bool) -> DeviceRemoval.Plan? {
+    private func startRemoval() {
+        localError = nil
+        guard pro?.isPro == true else {
+            if pro != nil { showUpgrade = true }
+            return
+        }
+        choosing = true
+    }
+
+    /// The answer to "Do you still have it?". Members: the plain or lost removal sheet. A device paired with this
+    /// phone: its Remove confirmation (no password whatever the answer). Shown once the dialog has gone (iPad drops
+    /// a presentation made while another dismisses).
+    private func answer(_ asked: StillHave, stillHave: Bool) {
+        question = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if asked.peer && !stillHave && coordinator.membership.hasFolder {
+                // Lost or stolen with a cloud folder: the key changes, as for a lost folder device (desktop
+                // `remove_device`), with the new password asked twice and the folder checklist after.
+                removal = makePlan(asked.ids, lost: true, names: [asked.ids[0]: asked.name])
+            } else if asked.peer {
+                confirm = .removePeer(id: asked.ids[0], name: asked.name, lost: !stillHave)
+            } else {
+                removal = makePlan(asked.ids, lost: !stillHave)
+            }
+        }
+    }
+
+    private func makePlan(_ ids: [String], lost: Bool, names extra: [String: String] = [:]) -> DeviceRemoval.Plan? {
         guard let state = coordinator.groupState() else { return nil }
         let m = coordinator.membership
-        let names = DeviceRemoval.memberNames(state)
+        let names = DeviceRemoval.memberNames(state).merging(extra) { member, _ in member }
         let qr = m.wifiPeers.filter { !ids.contains($0) }.map { SyncWording.labeled(m.names[$0], $0) }
         return DeviceRemoval.plan(state, removing: ids, names: names, qrPeers: qr, lost: lost)
     }
@@ -354,8 +473,14 @@ struct SyncScreen: View {
 
     private var leaveSection: some View {
         Section {
-            Button("Leave sync…", role: .destructive) { confirm = .leave1 }.disabled(coordinator.isBusy)
-            Button(DeviceText.isPad ? String(localized: "ipad.syncScreen.resetSyncButton", defaultValue: "Reset sync on this iPad…") : String(localized: "Reset sync on this iPhone…"), role: .destructive) { confirm = .reset1 }.disabled(coordinator.isBusy)
+            // Owner-approved 2026-11-18: one clear "Stop syncing this iPhone" (Leave); Reset behind Advanced. Remove a
+            // device stays with the device list.
+            Button(SyncWording.stopSyncLabel, role: .destructive) { confirm = .leave }.disabled(coordinator.isBusy)
+                .accessibilityIdentifier("sync-stop-syncing")
+            DisclosureGroup(SyncWording.advancedLabel) {
+                Button(DeviceText.isPad ? String(localized: "ipad.syncScreen.resetSyncButton", defaultValue: "Reset sync on this iPad…") : String(localized: "Reset sync on this iPhone…"), role: .destructive) { confirm = .reset1 }.disabled(coordinator.isBusy)
+            }
+            .foregroundStyle(Palette.text)
         }
         .listRowBackground(Palette.groupSurface)
     }
@@ -368,22 +493,21 @@ struct SyncScreen: View {
         switch s { case .error: Palette.danger; case .warning: Palette.warning; case .notice: Palette.secondaryText }
     }
 
-    // MARK: confirmations (two for Leave, two for Reset)
+    // MARK: confirmations (one for Leave, two for Reset)
 
     private var confirmTitle: String {
         switch confirm {
-        case .leave1, .leave2: String(localized: "Leave sync")
+        case .leave: SyncWording.leaveTitle
         case .rollback: SyncWording.rollbackConfirmTitle
         case .freshKey: SyncWording.newKeyTitle
-        case .removePeer: String(localized: "Remove") + "?"
+        case .removePeer(_, let name, _): DeviceRemoval.removeKeepPasswordTitle(name)
         default: DeviceText.isPad ? String(localized: "ipad.syncScreen.resetSyncTitle", defaultValue: "Reset sync on this iPad") : String(localized: "Reset sync on this iPhone")
         }
     }
 
     private var confirmMessage: String {
         switch confirm {
-        case .leave1: coordinator.membership.hasFolder ? SyncWording.leaveText : SyncWording.leaveWifiText
-        case .leave2: SyncWording.leaveText2
+        case .leave: coordinator.membership.hasFolder ? SyncWording.leaveText : SyncWording.leaveWifiText
         case .reset1: SyncWording.resetText1
         case .reset2: SyncWording.resetText2
         case .rollback: SyncWording.rollbackConfirmText
@@ -391,17 +515,16 @@ struct SyncScreen: View {
             SyncWording.newKeyFolderText(peers: coordinator.membership.wifiPeers.map {
                 SyncWording.labeled(coordinator.membership.names[$0], $0)
             })
-        case .removePeer(_, let name): PhoneWiFiHost.removeDeviceText(name)
+        case .removePeer(_, let name, _): DeviceRemoval.removeWifiOnlyText(name)
         case nil: ""
         }
     }
 
     @ViewBuilder private var confirmButtons: some View {
         switch confirm {
-        case .leave1: Button("Continue", role: .destructive) { next(.leave2) }
-        case .leave2: Button("Leave sync", role: .destructive) { confirm = nil; Task { await coordinator.leave() } }
+        case .leave: Button(SyncWording.leaveAction, role: .destructive) { confirm = nil; Task { await coordinator.leave() } }
         case .reset1: Button("Continue", role: .destructive) { next(.reset2) }
-        case .reset2: Button("Reset", role: .destructive) { confirm = nil; Task { await coordinator.reset() } }
+        case .reset2: Button("Reset sync", role: .destructive) { confirm = nil; Task { await coordinator.reset() } }
         case .freshKey:
             Button("Continue") {
                 let pw = freshKeyPassword ?? "", bookmark = pickedBookmark ?? []
@@ -413,8 +536,14 @@ struct SyncScreen: View {
                 confirm = nil
                 Task { await coordinator.acknowledgeRollback(reauthenticate: { await Self.confirmOwner() }) }
             }
-        case .removePeer(let id, let name):
-            Button("Remove", role: .destructive) { confirm = nil; wifiHost?.removePeer(id, name: name) }
+        case .removePeer(let id, let name, let lost):
+            Button(DeviceRemoval.removeAction, role: .destructive) {
+                confirm = nil
+                if wifiHost?.removePeer(id, name: name, lost: lost) == true, lost {
+                    checklistFolder = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showChecklist = true }
+                }
+            }
         case nil: EmptyView()
         }
         Button("Cancel", role: .cancel) { confirm = nil; freshKeyPassword = nil }
@@ -429,8 +558,9 @@ struct SyncScreen: View {
 
     private func next(_ step: Confirm) {
         confirm = nil
-        // Present the second alert after the first one has gone.
-        DispatchQueue.main.async { confirm = step }
+        // Present the second alert after the first one has gone: the alert's isPresented setter clears `confirm` as
+        // it dismisses, so a next-runloop set was cleared again on iPad and the second question never showed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { confirm = step }
     }
 
     // MARK: sheets
@@ -529,7 +659,7 @@ struct SyncScreen: View {
                                 return
                             }
                             // A removed Wi-Fi device still knows the key: the folder gets a new one, after a confirmation.
-                            if coordinator.groupState()?.lanPeers.contains(where: \.revoked) ?? false {
+                            if let state = coordinator.groupState(), FolderSync.needsFreshKey(state) {
                                 freshKeyPassword = pw
                                 DispatchQueue.main.async { confirm = .freshKey }
                             } else {

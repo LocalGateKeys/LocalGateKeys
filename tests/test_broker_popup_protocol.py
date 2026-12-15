@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 
 import pytest
+from test_broker_item_limit import KDF, ORIGIN, _Broker
 
 from localvault.vault import create_vault
-from test_broker_item_limit import KDF, ORIGIN, _Broker
 
 CONTEXT = json.dumps([17, "document-redacted", ORIGIN, "operation-redacted"])
 

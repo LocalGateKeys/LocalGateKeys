@@ -2,8 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import AppShared
 
-/// Settings › Lock & security: "Last backup restore test" with "Test now", the weekly switch and "Print vault health
-/// report" (sub-plan 12). The iPhone has no scheduled backups: "Test now" asks for a phone backup (`.lgkm`) and its
+/// Settings › Lock & security: "Last backup restore test" with "Test backup restore now", the weekly switch and "Print
+/// vault health report" (sub-plan 12). The iPhone has no scheduled backups: the test asks for a phone backup (`.lgkm`) and its
 /// password, restores it into a scratch folder in the app's container (`RestoreTest`), and forgets both.
 struct RestoreTestSection: View {
     let pro: ProModel
@@ -22,9 +22,10 @@ struct RestoreTestSection: View {
                 Text(RestoreTestModel.title)
                 Text(model.rowText).font(.footnote).foregroundStyle(model.last?.ok == false ? Palette.danger : Palette.secondaryText)
                 if model.isDue() {
-                    Text(RestoreTestModel.dueText).font(.footnote).foregroundStyle(Palette.warning)
+                    Text(Self.dueText).font(.footnote).foregroundStyle(Palette.warning)
                 }
             }
+            // Canonical layout (2026-12-02, same as Android): the action, the weekly switch, then the report.
             Button(RestoreTestModel.testNow) { picking = true }
                 .disabled(model.running)
             Toggle(RestoreTestModel.weeklyLabel, isOn: $model.weekly)
@@ -54,6 +55,10 @@ struct RestoreTestSection: View {
         }
     }
 
+    /// Android's wording (canonical Settings layout 2026-12-02): on the iPhone, as on Android, the person picks the backup.
+    static let dueText = String(localized: "restoreTest.dueChoose",
+                                defaultValue: "A weekly backup restore test is due. Choose your newest backup to test it.")
+
     static var backupTypes: [UTType] {
         ["lgkm", "lgk", "lgkfull"].compactMap { UTType(filenameExtension: $0) } + [.data]
     }
@@ -76,7 +81,7 @@ struct RestoreTestSection: View {
 
     private func printReport() {
         var factors = [String(localized: "Face ID, Touch ID or the device passcode")]
-        if AppPasswordMode.isOn { factors.append(String(localized: "App password")) }
+        if AppPasswordMode.isOn { factors.append(String(localized: "Master password")) }
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let input = HealthReport.input(factors: factors, lastBackup: nil, restoreTest: model.rowText, sync: sync,
                                        build: build, isPro: pro.isPro)

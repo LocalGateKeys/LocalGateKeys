@@ -28,6 +28,9 @@ final class RemindersModel {
 
     /// The vault's live items (kept current by the window).
     var items: [VaultItem] = []
+    /// Every live item in the store, travel-hidden ones included (the window's `items` leave those out); nil when the
+    /// store can't be read. Pruning goes by this, so travel mode hides a reminder and never deletes it. Not set: `items`.
+    @ObservationIgnored var allItems: (() -> [VaultItem]?)?
     /// The selected row on the Reminders page.
     var picked: String?
     /// The last failure line.
@@ -104,13 +107,22 @@ final class RemindersModel {
 
     var defaultLeadDays: Int { local.localData?.preferences.reminderDefaultLeadDays ?? 0 }
 
-    /// Saves the pruned list when reminders point at items that are gone, then re-plans notifications.
+    /// What pruning keeps reminders against: the whole store (`allItems`), or nil when it can't be read (nothing is pruned).
+    private func pruneItems() -> [VaultItem]? {
+        guard let allItems else { return items }
+        return allItems()
+    }
+
+    /// Saves the pruned list when reminders point at items that are gone from the store (not merely hidden by
+    /// travel mode), then re-plans notifications.
     func prune() {
         guard var data = local.localData else { return }
-        let kept = Self.pruned(data.reminders, items: items)
-        if kept.count != data.reminders.count {
-            data.reminders = kept
-            try? local.commitLocalData(data)
+        if let live = pruneItems() {
+            let kept = Self.pruned(data.reminders, items: live)
+            if kept.count != data.reminders.count {
+                data.reminders = kept
+                try? local.commitLocalData(data)
+            }
         }
         reschedule()
     }
@@ -121,7 +133,7 @@ final class RemindersModel {
         guard var data = local.localData else { throw Failure.locked }
         guard let item = items.first(where: { $0.id == itemID }), Self.canHaveReminder(item) else { throw Failure.notTyped }
         guard OverviewModel.dayNumber(dueDate) != nil else { throw Failure.invalidDate }
-        data.reminders = Self.pruned(data.reminders, items: items)
+        if let live = pruneItems() { data.reminders = Self.pruned(data.reminders, items: live) }
         data.reminders.append(LocalData.Reminder(id: newID(), itemID: itemID, dueDate: dueDate,
                                                  leadDays: min(max(leadDays, 0), 3650)))
         try save(data)

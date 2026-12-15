@@ -19,8 +19,8 @@ Format rules (version 1, pinned by ``tests/vectors/sync/discovery.json``)
 from __future__ import annotations
 
 import base64
-import hmac
 import hashlib
+import hmac
 import secrets
 import time
 

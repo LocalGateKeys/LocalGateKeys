@@ -6,10 +6,12 @@ keyword arguments of ``VaultSession.save_login`` / ``create_web_login``.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from ..access_policy import normalized_policy
+from ..i18n import t
 from ..item_schema import (
     MAX_NOTE_BODY,
     MAX_PROTECTED_VALUE,
@@ -22,9 +24,9 @@ from ..item_schema import (
     validate_web_urls,
 )
 from ..origin import MATCH_MODES, OriginError, canonicalize_origin, origin_of
-from ..i18n import t
 from ..password_tools import estimate_strength, strength_label
 from ..totp import TotpError, generate_totp, normalize_secret, parse_otpauth_uri
+from ..totp_lock import is_sealed
 from ..vault import friendly_origin_label
 
 # Limits vault.py states as literals (_validated_web_login, _apply_entry_fields,
@@ -65,6 +67,9 @@ class LoginDraft:
     totp_algorithm: str = "SHA1"
     totp_digits: int = 6
     totp_period: int = 30
+    # A saved sealed 2FA key (2FA lock): kept exactly as stored unless the user replaces or removes it; its
+    # ciphertext never goes into ``totp_text`` (spec 2026-12-02 section 4).
+    totp_kept: dict | None = None
     recovery_codes: list[str] = field(default_factory=list)
     custom_fields: list[dict] = field(default_factory=list)
     policy: dict = field(default_factory=lambda: normalized_policy(None))
@@ -92,8 +97,8 @@ def draft_for_new_web(generated_password: str) -> LoginDraft:
 
 def draft_from_detail(detail: dict, urls: list[dict]) -> LoginDraft:
     """Build a draft from ``credential_detail`` output; never reads a password."""
-    kind = "desktop" if detail.get("kind") == "desktop" else "web"
-    scope = detail.get("scope") if isinstance(detail.get("scope"), dict) else {}
+    kind: Literal["web", "desktop"] = "desktop" if detail.get("kind") == "desktop" else "web"
+    scope = cast(dict[str, Any], detail.get("scope") if isinstance(detail.get("scope"), dict) else {})
     rows = [UrlRow(str(r.get("url", "")), str(r.get("match", DEFAULT_MATCH))) for r in (urls or [])]
     if kind == "web" and not rows and scope.get("origin"):
         rows = [UrlRow(str(scope["origin"]), DEFAULT_MATCH)]
@@ -119,7 +124,9 @@ def draft_from_detail(detail: dict, urls: list[dict]) -> LoginDraft:
         app_path=str(scope.get("exe_path") or ""),
         window_title=str(scope.get("window_title") or ""),
     )
-    if totp:
+    if totp and is_sealed(totp):
+        draft.totp_kept = copy.deepcopy(totp)
+    elif totp:
         draft.totp_text = str(totp.get("secret", ""))
         draft.totp_algorithm = str(totp.get("algorithm", "SHA1")).upper()
         draft.totp_digits = int(totp.get("digits", 6))
@@ -192,10 +199,10 @@ def totp_config(d: LoginDraft) -> dict | None:
     """
     text = d.totp_text.strip()
     if not text:
-        return None
+        return copy.deepcopy(d.totp_kept) if d.totp_kept else None
     if text.lower().startswith("otpauth:"):
         parsed = parse_otpauth_uri(text)
-        config = {"secret": parsed["secret"], "algorithm": parsed["algorithm"],
+        config: dict[str, Any] = {"secret": parsed["secret"], "algorithm": parsed["algorithm"],
                   "digits": parsed["digits"], "period": parsed["period"]}
     else:
         config = {"secret": normalize_secret(text), "algorithm": str(d.totp_algorithm).upper(),
@@ -263,7 +270,7 @@ def snapshot(d: LoginDraft) -> tuple:
         d.kind, d.entry_id, effective_label(d),
         tuple((r.url, r.match) for r in d.urls),
         d.username, d.password, d.favorite, tuple(d.tags), d.notes,
-        d.totp_text, d.totp_algorithm, d.totp_digits, d.totp_period,
+        d.totp_text, d.totp_algorithm, d.totp_digits, d.totp_period, d.totp_kept is not None,
         tuple(d.recovery_codes),
         tuple((str(f.get("name", "")), str(f.get("value", "")), bool(f.get("hidden", True)))
               for f in d.custom_fields),

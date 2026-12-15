@@ -188,6 +188,18 @@ public enum FullBackupV3 {
     /// key and any tampering give the same message.
     public static func open(_ data: Data, password: String, progress: (String, Int, Int) -> Void = { _, _, _ in },
                             cancel: () -> Bool = { false }) throws -> FullBackupContents {
+        try openContents(data, password: password, keepAttachments: true, progress: progress, cancel: cancel)
+    }
+
+    /// `open` without keeping the attachment sidecars (`FullBackupV2.verify`): the same checks and refusals, in the
+    /// same order, holding at most one member besides the vault, settings and generation.
+    public static func verify(_ data: Data, password: String, progress: (String, Int, Int) -> Void = { _, _, _ in },
+                              cancel: () -> Bool = { false }) throws -> FullBackupSummary {
+        FullBackupSummary(try openContents(data, password: password, keepAttachments: false, progress: progress, cancel: cancel))
+    }
+
+    private static func openContents(_ data: Data, password: String, keepAttachments: Bool,
+                                     progress: (String, Int, Int) -> Void, cancel: () -> Bool) throws -> FullBackupContents {
         if cancel() { throw FullBackupError.cancelled }
         let (reader, entries) = try container(data)
         let header = try readHeader(reader, entries)
@@ -197,7 +209,7 @@ public enum FullBackupV3 {
                                            ephemeralPublic: r.ephemeralPublicKey, wrapped: r.wrapped, aad: header.wrapAAD)
         defer { BackupKey.wipe(&dataKey) }
         return try openMembers(reader, entries, header: header, manifestBlob: manifestBlob, dataKey: dataKey,
-                               progress: progress, cancel: cancel)
+                               keepAttachments: keepAttachments, progress: progress, cancel: cancel)
     }
 
     /// Section 9.1 steps 1-3 after a scheduled write or a re-lock, without any password: the header is valid, the
@@ -368,11 +380,12 @@ public enum FullBackupV3 {
     }
 
     /// The v2 member flow with `dk` and the v3 AADs: manifest, member set, every member's tag, size and SHA-256
-    /// before anything is parsed, then the settings, generation and sidecar framing.
+    /// before anything is parsed, then the settings, generation and sidecar framing (`FullBackupMembers.open`, one
+    /// member at a time; without `keepAttachments` the sidecars are checked and dropped).
     static func openMembers(_ reader: ZipReader, _ zipEntries: [String: ZipEntry], header: Header, manifestBlob: [UInt8],
-                            dataKey: [UInt8], progress: (String, Int, Int) -> Void, cancel: () -> Bool) throws -> FullBackupContents {
-        func check() throws { if cancel() { throw FullBackupError.cancelled } }
-        try check()
+                            dataKey: [UInt8], keepAttachments: Bool = true,
+                            progress: (String, Int, Int) -> Void, cancel: () -> Bool) throws -> FullBackupContents {
+        if cancel() { throw FullBackupError.cancelled }
         let manifestData = try openBlob(manifestBlob, key: dataKey, aad: aad + header.coreData)
         guard manifestData.count <= FullBackupV2.maxManifestBytes else { throw FullBackupError.invalid("Full backup manifest is too large") }
         let manifest = try FullBackupManifest.object(manifestData, label: "Full backup manifest")
@@ -381,50 +394,9 @@ public enum FullBackupV3 {
             throw FullBackupError.membersMismatch
         }
         let manifestDigest = Array(SHA256.hash(data: manifestData))
-        var plain: [Data] = []
-        for (index, entry) in entries.enumerated() {
-            try check()
-            let z = zipEntries[entry.member]!
-            guard z.uncompressedSize == entry.size + 12 + 16 else {
-                throw FullBackupError.invalid("Full backup member size does not match its manifest")
-            }
-            let blob = Array(try read(reader, z, limit: FullBackupV2.maxMemberBytes + 64 * 1024))
-            let body = try openBlob(blob, key: dataKey, aad: aad + header.coreData + manifestDigest + Array(entry.member.utf8))
-            guard body.count == entry.size, lowerHex(SHA256.hash(data: body)) == entry.sha256 else {
-                throw FullBackupError.memberAuthentication
-            }
-            plain.append(Data(body))
-            progress("import", index + 1, entries.count)
-        }
-        var vault: Data?, settings: Data?, generation: Data?
-        var attachments: [FullBackupAttachment] = []
-        for (entry, body) in zip(entries, plain) {
-            switch entry.kind {
-            case .vault:
-                do { _ = try FullBackupManifest.object(Array(body), label: "Vault") } catch {
-                    throw FullBackupError.invalid("Full backup contains an invalid encrypted vault")
-                }
-                vault = body
-            case .settings:
-                guard body.count <= FullBackupV2.maxSettingsBytes else { throw FullBackupError.invalid("Restored settings are too large") }
-                _ = try FullBackupManifest.object(Array(body), label: "Restored settings")
-                settings = body
-            case .generation:
-                try FullBackupManifest.validateGeneration(Array(body))
-                generation = body
-            case .attachment:
-                let id = entry.attachmentID!
-                guard try FullBackupManifest.sidecarSize(body, expectedID: id) == entry.sidecarSize else {
-                    throw FullBackupError.invalid("Attachment sidecar metadata does not match its manifest")
-                }
-                attachments.append(FullBackupAttachment(id: id, data: body, sidecarSize: entry.sidecarSize!))
-            }
-        }
-        guard let vault, let settings else { throw FullBackupError.invalid("Full backup is missing required profile data") }
-        try check()
-        return FullBackupContents(profileName: FullBackupManifest.string(manifest["profile_name"])!,
-                                  createdAt: FullBackupManifest.int(manifest["created_at"]), vault: vault,
-                                  settings: settings, generation: generation, attachments: attachments, entries: entries)
+        return try FullBackupMembers.open(reader, zipEntries, entries: entries, manifest: manifest,
+                                          aadPrefix: aad + header.coreData + manifestDigest, key: dataKey,
+                                          keepAttachments: keepAttachments, progress: progress, cancel: cancel)
     }
 
     static func read(_ reader: ZipReader, _ e: ZipEntry, limit: Int) throws -> Data {
@@ -439,7 +411,7 @@ public enum FullBackupV3 {
         return nonce + (try CryptoBox.sealGCM(key: key, nonce: nonce, plaintext: data, aad: aad))
     }
 
-    private static func openBlob(_ blob: [UInt8], key: [UInt8], aad: [UInt8]) throws -> [UInt8] {
+    static func openBlob(_ blob: [UInt8], key: [UInt8], aad: [UInt8]) throws -> [UInt8] {
         guard blob.count >= 28 else { throw FullBackupError.wrongPasswordOrModified }
         do { return try CryptoBox.openGCM(key: key, nonce: Array(blob[0..<12]), ciphertext: Array(blob[12...]), aad: aad) } catch {
             throw FullBackupError.wrongPasswordOrModified
@@ -469,5 +441,14 @@ public enum FullBackup {
             return try FullBackupV3.open(data, password: password, progress: progress, cancel: cancel)
         }
         return try FullBackupV2.open(data, password: password, progress: progress, cancel: cancel)
+    }
+
+    /// `open` without keeping the attachment sidecars (restore tests, checks): same refusals, far less memory.
+    public static func verify(_ data: Data, password: String, progress: (String, Int, Int) -> Void = { _, _, _ in },
+                              cancel: () -> Bool = { false }) throws -> FullBackupSummary {
+        if headerVersion(data) == FullBackupV3.version {
+            return try FullBackupV3.verify(data, password: password, progress: progress, cancel: cancel)
+        }
+        return try FullBackupV2.verify(data, password: password, progress: progress, cancel: cancel)
     }
 }

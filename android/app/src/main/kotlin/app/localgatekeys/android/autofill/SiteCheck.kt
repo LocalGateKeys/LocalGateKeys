@@ -35,6 +35,9 @@ sealed interface SitePrompt {
      * [savedHost] (null: no website), so "Go back" first, or "Fill in [packageName]" (which pairs it).
      */
     data class UnverifiedApp(val packageName: String, val savedHost: String?) : SitePrompt
+
+    /** An app login bound on this phone to [packageName] signed by another certificate: refused, never filled. */
+    data class AppSignerChanged(val packageName: String) : SitePrompt
 }
 
 /**
@@ -112,8 +115,12 @@ object SiteCheck {
      * this phone (the person confirmed it before), else [SitePrompt.UnverifiedApp] naming the first saved site.
      * Local only: no Digital Asset Links lookup.
      */
-    fun pickedApp(target: FillTarget.App, id: String, index: FillIndex, saved: List<String>): SitePrompt? {
+    fun pickedApp(target: FillTarget.App, id: String, index: FillIndex, saved: List<String>, appPackage: String = ""): SitePrompt? {
         if (index.apps[target.pairKey]?.contains(id) == true) return null
+        // An app login bound here to this package under another signer: refused (the binding is not replaced).
+        if (appPackage.isNotEmpty() && appPackage == target.packageName && FillMatcher.boundElsewhere(index, target, id)) {
+            return SitePrompt.AppSignerChanged(target.packageName)
+        }
         return SitePrompt.UnverifiedApp(target.packageName, saved.firstOrNull()?.let(::host))
     }
 

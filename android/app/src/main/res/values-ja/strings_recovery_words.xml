@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">リカバリーワード</string>
+    <string name="recovery_words_ask">このデバイスの24個のリカバリーワードを表示するには、マスターパスワードを入力してください。</string>
+    <string name="recovery_words_show">これらの単語を書き留めるか印刷してください。このデバイスのマスターパスワードのみをリセットできます。</string>
+    <string name="recovery_words_none">このデバイスにはまだリカバリーワードが保存されていません。新しいワードを作成すると、表示して保存できます。古いワードは使えなくなります。</string>
+    <string name="recovery_words_new">新しいリカバリーワードを作成</string>
+    <string name="recovery_words_new_ask">現在のリカバリーワードは使えなくなります。新しいワードを作成するには、マスターパスワードを入力してください。</string>
+    <string name="recovery_words_show_button">表示</string>
+    <string name="recovery_words_make_button">新しいワードを作成</string>
+</resources>

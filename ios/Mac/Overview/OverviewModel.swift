@@ -32,6 +32,8 @@ struct CodeEntry: Equatable, Identifiable {
     enum Setup: Equatable {
         /// `policy.require_master_password`: the code is shown only after the master password.
         case hidden
+        /// 2FA lock: the secret is sealed and the codes are locked ("2FA locked", a click asks for the 2FA password).
+        case locked
         case live(secret: String, algorithm: String, digits: Int, period: Int)
     }
     let id: String
@@ -57,7 +59,7 @@ final class OverviewModel {
     nonisolated static let codesCollapsed = 4
     nonisolated static let comingUpDays = 90
     nonisolated static let expiringDays = 30
-    /// UserDefaults key: the "One-time codes" section is folded to its header (default false, expanded).
+    /// UserDefaults key: the "2FA codes" section is folded to its header (default false, expanded).
     nonisolated static let codesFoldedKey = "overview.codesFolded"
 
     /// Whether the codes section starts folded, as stored by `@AppStorage(codesFoldedKey)`.
@@ -122,10 +124,12 @@ final class OverviewModel {
 
     /// The logins the weak, reused, 2FA and breach checks look at. A login tagged needs-password (made from a 2FA
     /// QR code) holds a generated placeholder: it is left out, so the placeholder is never sent to HIBP either.
+    /// Items waiting for Pro are never checked or sent to HIBP (contract 2026-12-01 L4).
     nonisolated static func healthLogins(_ items: [VaultItem]) -> [HealthLogin] {
-        items.filter { $0.isLogin && !$0.tags.contains(TwoFactorScanModel.needsPasswordTag) }.map { item in
+        let waiting = LockedItemsBox.shared.current
+        return items.filter { $0.isLogin && !$0.tags.contains(TwoFactorScanModel.needsPasswordTag) && !waiting.contains($0.id) }.map { item in
             HealthLogin(id: item.id, title: item.title, password: item.record["password"]?.stringValue ?? "",
-                        hasTOTP: item.record["totp"]?.objectValue?["secret"]?.stringValue?.isEmpty == false,
+                        hasTOTP: item.hasTOTP,
                         updatedAt: item.updatedAt > 0 ? Date(timeIntervalSince1970: TimeInterval(item.updatedAt)) : nil,
                         urls: URLMatcher.entryURLs(item.record).map(\.url))
         }
@@ -270,16 +274,29 @@ final class OverviewModel {
 
     // MARK: codes
 
-    /// Logins with a 2FA secret, by title then username (case-insensitive).
-    nonisolated static func codeEntries(_ items: [VaultItem]) -> [CodeEntry] {
+    /// Logins with a 2FA secret, by title then username (case-insensitive). Items waiting for Pro (`waiting`, by
+    /// default the list of the vault open now, empty on Pro) are left out: no code of theirs is shown or copied
+    /// (contract 2026-12-01 L4), as on the iPhone, iPad, Windows and Android.
+    /// `totpKeys`: the unlocked 2FA key (2FA lock); nil while locked, so sealed secrets are `.locked` tiles.
+    nonisolated static func codeEntries(_ items: [VaultItem],
+                                        waiting: Set<String> = LockedItemsBox.shared.current,
+                                        totpKeys: TOTPLockKeys? = nil) -> [CodeEntry] {
         items.compactMap { item -> CodeEntry? in
-            guard item.isLogin, let t = item.record["totp"]?.objectValue,
-                  let secret = t["secret"]?.stringValue, !secret.isEmpty else { return nil }
+            guard !waiting.contains(item.id), item.isLogin || item.kind == "app_login", let t = item.totp,
+                  TOTPLock.hasTOTP(t) else { return nil }
             // `require_master_password`, or an expired or newer-version access rule (feature pack §4).
             let strict = MacAccess.requiresMasterPassword(item.record)
             func int(_ k: String, _ d: Int) -> Int { if case .int(let n)? = t[k] { return Int(n) }; return d }
-            let setup: CodeEntry.Setup = strict ? .hidden
-                : .live(secret: secret, algorithm: t["algorithm"]?.stringValue ?? "SHA1", digits: int("digits", 6), period: int("period", 30))
+            let setup: CodeEntry.Setup
+            if strict {
+                setup = .hidden
+            } else if let secret = try? TOTPLock.secretOf(t, keys: totpKeys), !secret.isEmpty {
+                setup = .live(secret: secret, algorithm: t["algorithm"]?.stringValue ?? "SHA1", digits: int("digits", 6), period: int("period", 30))
+            } else if TOTPLock.isSealed(t) {
+                setup = .locked
+            } else {
+                return nil
+            }
             return CodeEntry(id: item.id, title: item.title.isEmpty ? item.kindLabel : item.title, username: item.username, setup: setup)
         }
         .sorted { ($0.title.lowercased(), $0.username.lowercased(), $0.id) < ($1.title.lowercased(), $1.username.lowercased(), $1.id) }
@@ -291,7 +308,12 @@ final class OverviewModel {
         return expanded ? (all, String(localized: "Show fewer")) : (Array(all.prefix(codesCollapsed)), String(localized: "Show all \(all.count)"))
     }
 
-    var codes: [CodeEntry] { Self.codeEntries(items) }
+    var codes: [CodeEntry] {
+        // 2FA lock: read `isUnlocked` so the strip redraws when the codes unlock or lock.
+        let lock = TwoFactorLock.shared
+        _ = lock.isUnlocked
+        return Self.codeEntries(items, totpKeys: lock.currentKeys())
+    }
 
     // MARK: lock
 

@@ -24,7 +24,7 @@ final class PaletteModelTests: XCTestCase {
         let tagged = PaletteModel.results("#home", items: items, unlocked: true)
         XCTAssertEqual(Set(titles(tagged)), ["Lock box", "Locksmith"])
         XCTAssertTrue(tagged.allSatisfy { $0.group == .items })
-        // @ → items in collections whose name matches (typed items only), at most 12.
+        // @ → items of every kind in collections whose name matches, sorted by title, at most 12.
         let cols = [CollectionCatalog.Collection(id: "c1", name: "Household", description: "", createdAt: 0, updatedAt: 0),
                     CollectionCatalog.Collection(id: "c2", name: "Office", description: "", createdAt: 0, updatedAt: 0)]
         var many = items
@@ -32,7 +32,7 @@ final class PaletteModelTests: XCTestCase {
         for i in 0..<20 { many.append(item("n\(i)", "note", title: "Note \(i)")); members["n\(i)"] = ["c1"] }
         let house = PaletteModel.results("@house", items: many, collections: cols, memberships: members, unlocked: true)
         XCTAssertEqual(house.count, 12)
-        XCTAssertFalse(titles(house).contains("Locksmith"), "logins are never collection members")
+        XCTAssertEqual(Array(titles(house).prefix(3)), ["Lock box", "Locksmith", "Note 0"], "logins are collection members too")
         XCTAssertFalse(titles(house).contains("Work wifi"))
         XCTAssertEqual(titles(PaletteModel.results("@off", items: many, collections: cols, memberships: members, unlocked: true)),
                        ["Work wifi"])
@@ -87,7 +87,7 @@ final class PaletteModelTests: XCTestCase {
         // The Mac's actions, settings and help rows (brief).
         XCTAssertEqual(PaletteModel.commands.filter { $0.group == .actions }.map(\.title),
                        ["Generate password", "New item", "Scan QR code", "Lock now", "Change master password", "Security centre",
-                        "Security check", "Reminders", "Trash", "Activity", "Devices & connections", "Sync", "Sync status",
+                        "Security check", "Reminders", "Recently deleted", "Activity", "Devices & connections", "Sync", "Sync status",
                         "Receive a shared item…", "Import…", "Export…", "Recovery centre"])
         XCTAssertEqual(PaletteModel.commands.filter { $0.group == .settings }.map(\.title),
                        ["Settings", "Locking", "Unlocking", "Privacy", "Appearance", "Plan"])

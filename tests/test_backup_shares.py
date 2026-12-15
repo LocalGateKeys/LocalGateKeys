@@ -295,3 +295,9 @@ def test_a_replace_restore_over_a_vault_that_does_not_open_with_its_password_is_
         _no_share_records(session._payload)
     finally:
         session.lock()
+
+
+def test_the_restore_confirmation_counts_saved_items_not_container_files():
+    text = restore_confirmation("Restored", {"format_kind": "full", "entries": 3, "vault_items": 13, "attachments": 0})
+    assert t("recovery.savedItemsCount", count=13) in text
+    assert " " + t("recovery.savedItemsCount", count=3) not in text

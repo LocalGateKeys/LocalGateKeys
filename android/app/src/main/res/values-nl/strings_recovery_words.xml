@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Herstelwoorden</string>
+    <string name="recovery_words_ask">Voer je hoofdwachtwoord in om de 24 herstelwoorden van dit apparaat te zien.</string>
+    <string name="recovery_words_show">Schrijf deze woorden op of print ze. Ze herstellen het hoofdwachtwoord alleen op dit apparaat.</string>
+    <string name="recovery_words_none">Er zijn nog geen herstelwoorden bewaard op dit apparaat. Maak nieuwe woorden om ze te bekijken en op te slaan. Je oude woorden werken dan niet meer.</string>
+    <string name="recovery_words_new">Nieuwe herstelwoorden maken</string>
+    <string name="recovery_words_new_ask">Je huidige herstelwoorden werken dan niet meer. Voer je hoofdwachtwoord in om nieuwe te maken.</string>
+    <string name="recovery_words_show_button">Tonen</string>
+    <string name="recovery_words_make_button">Nieuwe woorden maken</string>
+</resources>

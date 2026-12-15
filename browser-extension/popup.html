@@ -6,12 +6,12 @@
     <title>LocalGateKeys</title>
     <style>
       :root {
-        color-scheme: light;
+        color-scheme: light dark;
         --workspace: #F5F7FB;
         --surface: #FFFFFF;
         --ink: #13203A;
         --muted: #4D5F7C;
-        --subtle: #64748B;
+        --subtle: #5A6880;
         --border: #D7E1EE;
         --border-soft: #E5EAF2;
         --panel-hover: #F2F6FD;
@@ -29,6 +29,33 @@
         --amber-soft: #FFF4D6;
         --red: #B42336;
         --red-soft: #FDEBED;
+      }
+      /* Dark theme, following the browser (the in-page panel does the same). */
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --workspace: #0A1322;
+          --surface: #0F1A2B;
+          --ink: #EAF0FA;
+          --muted: #A6B4C8;
+          --subtle: #8E9CB2;
+          --border: #2F4361;
+          --border-soft: #22324A;
+          --panel-hover: #16294A;
+          --panel-muted: #1A2638;
+          --panel-disabled: #233149;
+          --accent: #6E98FF;
+          --accent-hover: #8AACFF;
+          --accent-pressed: #5682F0;
+          --accent-soft: #16294A;
+          --accent-foreground: #0A1322;
+          --accent-foreground-muted: #16294A;
+          --green: #6FD79C;
+          --green-soft: #12301F;
+          --amber: #E8C06A;
+          --amber-soft: #33280F;
+          --red: #FF8F9B;
+          --red-soft: #3A1519;
+        }
       }
 
       * { box-sizing: border-box; }
@@ -65,7 +92,7 @@
       }
       .chip::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
       .chip[data-state="connected"] { color: var(--green); background: var(--green-soft); }
-      .chip[data-state="locked"], .chip[data-state="setup"] { color: var(--amber); background: var(--amber-soft); }
+      .chip[data-state="locked"], .chip[data-state="setup"], .chip[data-state="closed"], .chip[data-state="missing"] { color: var(--amber); background: var(--amber-soft); }
       .chip[data-state="offline"] { color: var(--red); background: var(--red-soft); }
 
       /* Phishing shield verdict. A lookalike is a full-width warning, more prominent than the other states. */
@@ -186,7 +213,7 @@
       .automatic-toggle:hover:not(:disabled) { background: var(--panel-hover); }
       .automatic-copy { min-width: 0; flex: 1; order: -1; }
       .toggle-track { position: relative; flex: 0 0 auto; width: 36px; height: 20px; border-radius: 999px; background: var(--panel-disabled); transition: background-color .14s ease; }
-      .toggle-track::after { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(23, 43, 58, .2); content: ""; transition: transform .14s ease; }
+      .toggle-track::after { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(23, 43, 58, .2); content: ""; transition: transform .14s ease; }
       .automatic-toggle[aria-checked="true"] .toggle-track { background: var(--accent); }
       .automatic-toggle[aria-checked="true"] .toggle-track::after { transform: translateX(16px); }
       .automatic-label { display: block; color: var(--ink); font-weight: 600; }
@@ -200,6 +227,15 @@
       .status-message[data-kind="success"] { color: var(--green); background: var(--green-soft); }
       .status-message[data-kind="error"] { color: var(--red); background: var(--red-soft); }
       .status-message[data-kind="info"] { color: var(--accent-hover); background: var(--accent-soft); }
+      /* Empty: no box, but still in the page so screen readers hear the next message. */
+      .status-message:empty { margin: 0; padding: 0; background: none; }
+      .site-state[data-state="lookalike"] { font-weight: 600; }
+      .login-filter { width: 100%; margin: 0 0 8px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; }
+      .login-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .site-login-item { display: flex; gap: 6px; align-items: stretch; }
+      .site-login-item .site-login { flex: 1; min-width: 0; }
+      .copy-user { flex: 0 0 auto; width: 36px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); cursor: pointer; }
+      .copy-user:hover { border-color: var(--accent); color: var(--accent); }
       .footer { display: flex; align-items: center; gap: 7px; margin-top: 10px; padding: 10px 16px; color: var(--subtle); background: var(--workspace); font-size: 11px; }
       .footer-mark { display: inline-flex; align-items: center; justify-content: center; color: var(--green); }
 
@@ -209,7 +245,7 @@
       .gen-body { display: grid; gap: 10px; padding: 12px; }
       .gen-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel-muted); }
       .gen-tab { padding: 6px; border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; font-weight: 600; }
-      .gen-tab[aria-selected="true"] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 2px rgba(23, 43, 58, .1); }
+      .gen-tab[aria-pressed="true"] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 2px rgba(23, 43, 58, .1); }
       .gen-output { display: flex; align-items: center; gap: 6px; }
       .gen-value { flex: 1; min-width: 0; min-height: 40px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font: 13px/1.35 "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
       .gen-icon { flex: 0 0 auto; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); cursor: pointer; font-size: 16px; }
@@ -247,8 +283,14 @@
       <section aria-labelledby="logins-label">
         <h2 id="logins-label" class="section-label" data-i18n="popup_logins_heading">Logins for this site</h2>
         <div class="card">
+          <div id="gen-offer" class="login-row" hidden>
+            <span class="login-copy" data-i18n="popup_gen_offer_title">Save the password you generated here</span>
+            <button id="gen-offer-save" class="fill-button" type="button" data-i18n="popup_gen_offer_button">Save login</button>
+          </div>
           <div id="logins-ready">
+            <input id="login-filter" class="login-filter" type="search" autocomplete="off" spellcheck="false" placeholder="Search logins" aria-label="Search logins" data-i18n-placeholder="popup_filter_logins" data-i18n-aria-label="popup_filter_logins" hidden />
             <ul id="site-logins" class="site-logins" aria-labelledby="logins-label" hidden></ul>
+            <p id="site-logins-more" class="note" hidden></p>
             <p id="site-logins-empty" class="note" hidden data-i18n="popup_site_logins_empty">No saved logins for this site yet.</p>
             <div class="login-row">
               <span class="login-copy" data-i18n="popup_fill_login_desc">Choose a saved login for this page</span>
@@ -267,6 +309,8 @@
           </div>
         </div>
       </section>
+
+      <div id="status" class="status-message" role="status" aria-live="polite" aria-atomic="true"></div>
 
       <div class="actions">
         <button id="identity" class="action" type="button" disabled>
@@ -294,9 +338,9 @@
       <details id="generator" class="generator" data-gen-mode="password">
         <summary data-i18n="gen_title">Password generator</summary>
         <div class="gen-body">
-          <div class="gen-tabs" role="tablist">
-            <button id="gen-mode-password" class="gen-tab" type="button" role="tab" aria-selected="true" data-i18n="gen_mode_password">Password</button>
-            <button id="gen-mode-passphrase" class="gen-tab" type="button" role="tab" aria-selected="false" data-i18n="gen_mode_passphrase">Passphrase</button>
+          <div class="gen-tabs" role="group" aria-label="Password generator" data-i18n-aria-label="gen_title">
+            <button id="gen-mode-password" class="gen-tab" type="button" aria-pressed="true" data-i18n="gen_mode_password">Password</button>
+            <button id="gen-mode-passphrase" class="gen-tab" type="button" aria-pressed="false" data-i18n="gen_mode_passphrase">Passphrase</button>
           </div>
           <div class="gen-output">
             <div id="gen-value" class="gen-value" aria-live="polite"></div>
@@ -348,7 +392,7 @@
         </span>
       </button>
 
-      <button id="popup-only" class="automatic-toggle" type="button" role="switch" aria-checked="false" aria-describedby="popup-only-hint" disabled>
+      <button id="popup-only" class="automatic-toggle" type="button" role="switch" aria-checked="true" aria-describedby="popup-only-hint" disabled>
         <span class="toggle-track" aria-hidden="true"></span>
         <span class="automatic-copy">
           <span class="automatic-label" data-i18n="popup_popup_only_label">Always use this popup on this site</span>
@@ -356,7 +400,6 @@
         </span>
       </button>
 
-      <div id="status" class="status-message" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 
       <footer class="footer"><span class="footer-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span data-i18n="popup_footer">Encrypted locally on this device</span></footer>
     </main>

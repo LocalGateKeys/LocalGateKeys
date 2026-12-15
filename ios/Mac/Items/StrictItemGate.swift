@@ -78,6 +78,7 @@ final class StrictItemGate {
     /// through `releaseRoutine`, others through `release`.
     func releaseCopy(_ item: VaultItem, action: String, routine: Bool = false,
                      perform: @escaping (_ limit: TimeInterval?) -> Void) {
+        if refusesWaiting(item) { return }
         guard MacAccess.rules(item.record).copyOnce else {
             if routine { releaseRoutine(item, action: action) { perform(nil) } } else { release(item, action: action) { perform(nil) } }
             return
@@ -98,6 +99,17 @@ final class StrictItemGate {
         }
     }
 
+    /// Called when something of an item waiting for Pro is asked for (contract 2026-12-01 L4): nothing is released;
+    /// the window shows the upgrade sheet.
+    @ObservationIgnored var onWaiting: (@MainActor (VaultItem) -> Void)?
+
+    /// True (and `onWaiting` told) when `item` waits for Pro: no copy, reveal, edit, share or check of it.
+    private func refusesWaiting(_ item: VaultItem) -> Bool {
+        guard LockedItemsBox.shared.isWaiting(item.id) else { return false }
+        onWaiting?(item)
+        return true
+    }
+
     /// Whether `item` was copied in this unlock session under copy once (the next copy asks for the master password).
     func copiedOnceThisSession(_ item: VaultItem) -> Bool {
         copiedOnce.generation == (passwords?.sessionGeneration ?? 0) && copiedOnce.ids.contains(item.id)
@@ -105,6 +117,7 @@ final class StrictItemGate {
 
     /// Runs `perform` now for an ordinary item; for a strict one, only after the master password is confirmed.
     func release(_ item: VaultItem, action: String, perform: @escaping () -> Void) {
+        if refusesWaiting(item) { return }
         guard Self.isStrict(item) else { perform(); return }
         ask(item, action: action, level: .strict, perform: perform)
     }
@@ -112,6 +125,7 @@ final class StrictItemGate {
     /// A routine secret (password reveal/copy, recovery codes, hidden fields, password history): strict logins
     /// as `release`; others ask once (Touch ID or master password) and then not again for 120 s.
     func releaseRoutine(_ item: VaultItem, action: String, perform: @escaping () -> Void) {
+        if refusesWaiting(item) { return }
         if Self.isStrict(item) { ask(item, action: action, level: .strict, perform: perform); return }
         if graceValid { perform(); return }
         ask(item, action: action, level: .routine, perform: perform)

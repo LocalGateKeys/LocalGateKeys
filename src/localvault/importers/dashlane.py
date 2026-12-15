@@ -12,9 +12,10 @@ import zipfile
 import zlib
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from ..i18n import t
 
+from ..i18n import t
 from . import (
+    TOTP_NOTE_FIELD,
     ImportedRecord,
     ImportFormatError,
     ImportResult,
@@ -26,6 +27,7 @@ from . import (
 )
 from ._source import (
     decode_text,
+    keep_extra_columns,
     normalize_header,
     pick,
     read_bounded,
@@ -82,14 +84,16 @@ def _credentials(rows: list[dict[str, str]], result: ImportResult) -> None:
         url = pick(row, "url")
         username = pick(row, "username", "login", "email")
         password = pick(row, "password")
+        totp = totp_uri_from_secret(pick(row, "otpUrl", "otpSecret", "totp"), label=title)
         if not (url or username or password):
-            result.records.append(ImportedRecord(kind="note", title=title, notes=note, folder=pick(row, "category"),
-                                                 source_row=number))
+            note_record = ImportedRecord(kind="note", title=title, notes=note, folder=pick(row, "category"),
+                                         source_row=number)
+            add_custom_field(note_record, TOTP_NOTE_FIELD, totp, hidden=True)  # never drop a 2FA secret
+            result.records.append(note_record)
             continue
         record = ImportedRecord(kind="login", title=title or url, username=username, password=password,
                                 urls=[url] if url else [], notes=note, folder=pick(row, "category"),
-                                totp_uri=totp_uri_from_secret(pick(row, "otpUrl", "otpSecret", "totp"), label=title),
-                                source_row=number)
+                                totp_uri=totp, source_row=number)
         for extra in ("username2", "username3"):
             value = pick(row, extra)
             if value and value != username:
@@ -113,6 +117,10 @@ def _payments(rows: list[dict[str, str]], result: ImportResult) -> None:
                 "cardholder": pick(row, "account_holder"), "number": pick(row, "cc_number"), "cvv": pick(row, "code"),
                 "expiry": card_expiry(pick(row, "expiration_month"), pick(row, "expiration_year")),
             })
+            if not record.card.get("expiry"):
+                # Unreadable expiry: kept as written, as the Bitwarden and Proton Pass importers do.
+                raw = "/".join(v for v in (pick(row, "expiration_month"), pick(row, "expiration_year")) if v)
+                add_custom_field(record, "Expiry", raw)
             add_custom_field(record, "Issuing bank", pick(row, "issuing_bank"))
             add_custom_field(record, "Country", pick(row, "country"))
         else:
@@ -178,6 +186,7 @@ def _load_text(text: str, result: ImportResult, *, name: str = "") -> None:
         layout = "credentials"
     offset = len(result.records)
     _LAYOUTS[layout](rows, result)
+    keep_extra_columns(result.records[offset:], rows)
     if name:
         for record in result.records[offset:]:
             record.source_row = None  # row numbers repeat across the files of a zip

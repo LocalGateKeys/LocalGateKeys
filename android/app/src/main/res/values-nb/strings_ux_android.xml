@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">Dette er en ny gjenopprettingsfrase. Alle fraser du har skrevet ut eller notert tidligere fungerer ikke lenger: ødelegg dem og behold denne.</string>
+    <string name="autofill_password_copied">Passordet ble kopiert. Lim det inn et trygt sted til du kan lagre det.</string>
+    <string name="autofill_copy_password">Kopier passord</string>
+    <string name="autofill_get_pro">Skaff Pro</string>
+    <string name="autofill_app_website_placeholder">For eksempel minbank.no</string>
+    <string name="autofill_app_website_help">Nettstedet denne appen tilhører. LocalGateKeys bruker det til å fylle ut denne påloggingen her og i nettleseren din.</string>
+    <string name="setup_autofill_passkeys">Bruk LocalGateKeys til passnøkler også</string>
+    <string name="sync_plain_protect">Synkroniseringen ble stoppet for å beskytte elementene dine.</string>
+    <string name="sync_plain_connection">Synkroniseringen kunne ikke fullføres med en av enhetene dine.</string>
+    <string name="sync_plain_folder">Synkroniseringen kunne ikke bruke synkmappen din.</string>
+    <string name="sync_plain_safe">Elementene dine på denne telefonen er trygge.</string>
+    <string name="sync_plain_details">Detaljer</string>
+    <string name="sync_plain_hide_details">Skjul detaljer</string>
+    <string name="sync_plain_copy_details">Kopier detaljer til brukerstøtte</string>
+    <string name="sync_plain_copied">Detaljer kopiert</string>
+    <string name="sync_master_password_which">Endre hovedpassordet i LocalGateKeys på PC-en din, og denne telefonens eget hovedpassord også hvis du har satt et (Innstillinger).</string>
+    <string name="editor_idn_suggestion">Nettlesere skriver denne adressen som %1$s.</string>
+    <string name="editor_idn_use">Bruk denne adressen</string>
+    <string name="access_pick_date">Velg en dato</string>
+    <string name="import_keep_export_note">Noen elementer krever fortsatt Pro. Oppbevar eksportfilen et sted bare du kommer til (den er ikke kryptert), skaff Pro og importer den på nytt, og slett deretter filen.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Gratisplanen din er full (%1$d element). Skaff Pro for å lagre denne påloggingen, eller kopier passordet nå så du ikke mister det.</item>
+        <item quantity="other">Gratisplanen din er full (%1$d elementer). Skaff Pro for å lagre denne påloggingen, eller kopier passordet nå så du ikke mister det.</item>
+    </plurals>
+    <!-- Duress hold length in plain words (as iOS DuressText.duration), not a bare number of hours. -->
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d time</item>
+        <item quantity="other">%d timer</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d dag</item>
+        <item quantity="other">%d dager</item>
+    </plurals>
+    <string name="duress_duration_week">1 uke</string>
+</resources>

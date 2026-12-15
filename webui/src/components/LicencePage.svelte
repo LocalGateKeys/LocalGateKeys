@@ -28,7 +28,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('licencePage.title')}>
+<div class="sheet glass" role="region" aria-label={t('licencePage.title')}>
   <header>
     <h2>{t('licencePage.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

@@ -21,6 +21,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -159,6 +161,29 @@ class LocalStoreTest {
     }
 
     // M-7: the pinned view signing keys (Swift LocalStore `view_signers`, main)
+    /** A refused commit keeps nothing of the vault it read (20,000-item heap check, 2026-11-21). */
+    @Test fun a_refused_commit_keeps_no_copy_of_the_records() {
+        val store = open()
+        store.onHistory = { _, _ -> }
+        store.commit(sampleChange(0))
+        assertEquals(LocalStoreException.Kind.STALE, kind { store.commit(empty(0)) })
+        val field = LocalStore::class.java.getDeclaredField("replacedRecords").also { it.isAccessible = true }
+        assertEquals(emptyMap<String, Any>(), field.get(store))
+    }
+
+    /** Readers share one snapshot per revision (a 20,000-item vault parsed once, not per reader); a commit drops it. */
+    @Test fun loads_share_one_snapshot_until_the_next_commit() {
+        val store = open()
+        store.commit(sampleChange(0))
+        val a = store.load()
+        assertSame(a, store.load())
+        store.commit(empty(1))
+        val b = store.load()
+        assertNotSame(a, b)
+        assertEquals(2L, b.revision)
+        assertSame(b, store.load())
+    }
+
     @Test fun view_signers_round_trip() {
         val store = open()
         val base = sampleChange(0)
@@ -240,6 +265,128 @@ class LocalStoreTest {
         for (bad in listOf(JsonValue.Str("x"), JsonValue.Arr(listOf(JsonValue.Int(1))), JsonValue.Arr(listOf(peer.json, peer.json)))) {
             assertEquals(LocalStoreException.Kind.CORRUPT, kind { LocalStore.decodeSync(JsonValue.Obj(json + ("lan_peers" to bad))) })
         }
+    }
+
+    // Removal v2 (2026-11-26): kept removal records, removal-v2 peers, the paired host's seen epoch and the Wi-Fi
+    // peers' `seen_epoch` extra survive a reopen; a state stored before them reads with none.
+    @Test fun removal_v2_fields_round_trip_and_older_states_read_empty() {
+        val plain = sampleChange(0).sync!!
+        val fields = (LocalStore.encodeSync(plain) as JsonValue.Obj).fields
+        for (k in listOf("removals", "rekey_peers", "paired_seen_epochs")) assertFalse(k, k in fields)
+        val read0 = LocalStore.decodeSync(JsonValue.Obj(fields))
+        assertEquals(emptyList<String>(), read0.removals)
+        assertEquals(emptyList<String>(), read0.rekeyPeers)
+        assertEquals(emptyMap<String, Long>(), read0.pairedSeenEpochs)
+
+        val host = "d4444444-0000-4000-8000-00000000000a"
+        val peer = app.localgatekeys.core.lan.LanPeer(
+            "d2222222-0000-4000-8000-00000000000e", plain.groupId, "Desk", null, ByteArray(32) { 5 }, ByteArray(32) { 6 },
+            pairedAt = 1_700_000_000, hello = 3,
+        ).withSeenEpoch(4)
+        val state = plain.copy(
+            lanPeers = listOf(peer), removals = listOf(Base64Std.encode(ByteArray(40) { 1 }), Base64Std.encode(ByteArray(41) { 2 })),
+            rekeyPeers = listOf(host, peer.deviceId).sorted(), pairedSeenEpochs = mapOf(host to 3L),
+        )
+        val store = open()
+        val base = sampleChange(0)
+        store.commit(StoreChange(0, base.records, base.meta, state))
+        val read = open().load().sync!!
+        assertEquals(state, read)
+        assertEquals(4L, read.lanPeers.single().seenEpoch)
+        assertEquals(state.removals, read.removals)
+        assertEquals(state.rekeyPeers, read.rekeyPeers)
+        assertEquals(mapOf(host to 3L), read.pairedSeenEpochs)
+        // A later commit (an edit) carries them on.
+        val snap = store.load()
+        store.commit(StoreChange(snap.revision, snap.records + ("n9" to note(9)), snap.meta, snap.sync))
+        assertEquals(state.removals, open().load().sync!!.removals)
+
+        val json = (LocalStore.encodeSync(state) as JsonValue.Obj).fields
+        val bad = listOf(
+            "removals" to JsonValue.Str("x"), "removals" to JsonValue.Arr(listOf(JsonValue.Int(1))),
+            "removals" to JsonValue.Arr(List(app.localgatekeys.core.sync.RemovalRecords.MAX_RECORDS + 1) { JsonValue.Str("AA==") }),
+            "rekey_peers" to JsonValue.Arr(listOf(JsonValue.Str("not an id"))),
+            "paired_seen_epochs" to JsonValue.Obj(mapOf(host to JsonValue.Str("1"))),
+            "paired_seen_epochs" to JsonValue.Obj(mapOf(host to JsonValue.Int(0))),
+        )
+        for ((k, v) in bad) assertEquals(k, LocalStoreException.Kind.CORRUPT, kind { LocalStore.decodeSync(JsonValue.Obj(json + (k to v))) })
+    }
+
+    // Custom item icons (contract 2026-11-30 I4): the Wi-Fi icon peers are stored as `icon_peers`, only when not empty;
+    // an older state reads with none, and a damaged list reads as none (the peers are asked again), never corrupt.
+    @Test fun icon_peers_round_trip_and_read_tolerantly() {
+        val plain = sampleChange(0).sync!!
+        val fields = (LocalStore.encodeSync(plain) as JsonValue.Obj).fields
+        assertFalse("icon_peers" in fields)
+        assertEquals(emptyList<String>(), LocalStore.decodeSync(JsonValue.Obj(fields)).iconPeers)
+        val peer = "d2222222-0000-4000-8000-00000000000e"
+        val state = plain.copy(iconPeers = listOf(peer))
+        val json = (LocalStore.encodeSync(state) as JsonValue.Obj).fields
+        assertEquals(JsonValue.Arr(listOf(JsonValue.Str(peer))), json["icon_peers"])
+        val store = open()
+        val base = sampleChange(0)
+        store.commit(StoreChange(0, base.records, base.meta, state))
+        assertEquals(listOf(peer), open().load().sync!!.iconPeers)
+        for (bad in listOf(JsonValue.Str("x"), JsonValue.Arr(listOf(JsonValue.Int(1))))) {
+            assertEquals(emptyList<String>(), LocalStore.decodeSync(JsonValue.Obj(json + ("icon_peers" to bad))).iconPeers)
+        }
+    }
+
+    // Removal fix wave (2026-11-26): pinned record signers, the held rotation note, its binding and the cloud-lag time
+    // survive a reopen and a later commit; a state stored before them reads with none; bad values are corrupt.
+    @Test fun removal_fix_wave_fields_round_trip_and_older_states_read_empty() {
+        val plain = sampleChange(0).sync!!
+        val fields = (LocalStore.encodeSync(plain) as JsonValue.Obj).fields
+        for (k in listOf("record_signers", "rotation_note", "note_bound", "cloud_lag_since")) assertFalse(k, k in fields)
+        val read0 = LocalStore.decodeSync(JsonValue.Obj(fields))
+        assertEquals(emptyMap<String, String>(), read0.recordSigners)
+        assertEquals(null, read0.rotationNote)
+        assertFalse(read0.noteBound)
+        assertEquals(0L, read0.cloudLagSince)
+
+        val host = "d4444444-0000-4000-8000-00000000000a"
+        val other = "d2222222-0000-4000-8000-00000000000e"
+        val state = plain.copy(
+            recordSigners = mapOf(other to Base64Std.encode(ByteArray(32) { 7 }), host to Base64Std.encode(ByteArray(32) { 8 })),
+            rotationNote = "{\"format\":2}".toByteArray(), noteBound = true, cloudLagSince = 1_700_000_000,
+        )
+        val store = open()
+        val base = sampleChange(0)
+        store.commit(StoreChange(0, base.records, base.meta, state))
+        val read = open().load().sync!!
+        assertEquals(state, read)
+        assertEquals(listOf(other, host), read.recordSigners.keys.toList()) // kept sorted
+        assertTrue(read.noteBound)
+        assertEquals(1_700_000_000L, read.cloudLagSince)
+        val snap = store.load()
+        store.commit(StoreChange(snap.revision, snap.records + ("n9" to note(9)), snap.meta, snap.sync))
+        assertEquals(state, open().load().sync!!)
+        // An unbound note is stored without `note_bound`.
+        val unbound = (LocalStore.encodeSync(state.copy(noteBound = false)) as JsonValue.Obj).fields
+        assertFalse("note_bound" in unbound)
+        assertTrue("rotation_note" in unbound)
+        assertFalse(LocalStore.decodeSync(JsonValue.Obj(unbound)).noteBound)
+
+        val json = (LocalStore.encodeSync(state) as JsonValue.Obj).fields
+        val key = JsonValue.Str(Base64Std.encode(ByteArray(32)))
+        val bad = listOf(
+            "record_signers" to JsonValue.Arr(emptyList()),
+            "record_signers" to JsonValue.Obj(mapOf(host to JsonValue.Int(1))),
+            "record_signers" to JsonValue.Obj(mapOf("not an id" to key)),
+            "record_signers" to JsonValue.Obj(mapOf(host to JsonValue.Str(Base64Std.encode(ByteArray(31))))),
+            "record_signers" to JsonValue.Obj(mapOf(host to JsonValue.Str("not base64!"))),
+            "record_signers" to JsonValue.Obj(
+                (0..app.localgatekeys.core.sync.RemovalRecords.MAX_RECORD_SIGNERS).associate { "d%07d-0000-4000-8000-00000000000a".format(it) to key },
+            ),
+            "rotation_note" to JsonValue.Int(1), "rotation_note" to JsonValue.Str(""), "rotation_note" to JsonValue.Str("@@"),
+            "rotation_note" to JsonValue.Str(Base64Std.encode(ByteArray(app.localgatekeys.core.sync.RotationNote.MAX_NOTE_BYTES + 1))),
+            "note_bound" to JsonValue.Str("true"), "note_bound" to JsonValue.Int(1),
+            "cloud_lag_since" to JsonValue.Int(-1), "cloud_lag_since" to JsonValue.Str("1"),
+            "cloud_lag_since" to JsonValue.Int((1L shl 53)),
+        )
+        for ((k, v) in bad) assertEquals("$k $v", LocalStoreException.Kind.CORRUPT, kind { LocalStore.decodeSync(JsonValue.Obj(json + (k to v))) })
+        // A null note reads as none.
+        assertEquals(null, LocalStore.decodeSync(JsonValue.Obj(json + ("rotation_note" to JsonValue.Null))).rotationNote)
     }
 
     @Test fun a_commit_keeps_the_signers() {
@@ -587,11 +734,11 @@ class LocalStoreTest {
         assertEquals(1L, open().load().revision)
     }
 
-    // Matches iOS: a failure of the directory sync after the CURRENT rename is reported, but CURRENT already
-    // names the new revision, so the commit did land and a fresh instance reads it.
-    @Test fun failed_directory_sync_after_the_current_rename_reports_io_but_the_commit_landed() {
+    // A failure of the directory sync after the CURRENT rename is not a failed commit: CURRENT already names the new
+    // revision, so the commit landed, is reported as done, and a fresh instance reads it.
+    @Test fun failed_directory_sync_after_the_current_rename_still_commits() {
         val store = open(dirSync = { d -> if (d == dir && File(dir, "CURRENT").exists()) throw IOException("x") })
-        assertEquals(LocalStoreException.Kind.IO, kind { store.commit(sampleChange(0)) })
+        store.commit(sampleChange(0))
         assertEquals("1\n", File(dir, "CURRENT").readText(Charsets.US_ASCII))
         assertEquals(emptyList<String>(), dir.list()!!.filter { it.endsWith(".tmp") })
         assertEquals(1L, open().load().revision)

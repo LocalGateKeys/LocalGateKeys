@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from broker_host import BrokerHostBase as RuntimeActions
 
 from localvault.browser_broker import BrowserBroker
 from localvault.identity_fill import (
@@ -13,7 +14,6 @@ from localvault.identity_fill import (
     validate_identity_context,
 )
 from localvault.item_schema import ItemSchemaError, validate_payload
-from broker_host import BrokerHostBase as RuntimeActions
 from localvault.session_guard import SessionGuard, StaleSession
 from localvault.settings import AppSettings
 from localvault.vault import create_vault

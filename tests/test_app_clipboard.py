@@ -78,14 +78,22 @@ def test_copy_during_timer_clear_keeps_the_new_secret_guarded(monkeypatch):
     monkeypatch.setattr(clip, "os", NS(name="posix"))
     sched, board = FakeScheduler(), Board()
     holder: dict = {}
+    started = threading.Event()
+
+    def race():
+        started.set()
+        holder["guard"].copy("b")
 
     def clear_and_race():
         board.clear()
         if "racer" not in holder:  # only during the timer's clear
-            racer = threading.Thread(target=lambda: holder["guard"].copy("b"))
+            racer = threading.Thread(target=race)
             holder["racer"] = racer
             racer.start()
-            racer.join(0.3)  # with a lock the racer waits for this clear to finish
+            assert started.wait(2)
+            racer.join(0.3)
+            # the racer's copy must wait for this clear to finish
+            holder["blocked"] = racer.is_alive() and board.text == ""
 
     guard = clip.ClipboardGuard(timeout_seconds=30, scheduler=sched, set_text=board.set,
                                 get_text=board.get, clear_text=lambda: None)
@@ -94,6 +102,8 @@ def test_copy_during_timer_clear_keeps_the_new_secret_guarded(monkeypatch):
     guard._clear_text = clear_and_race
     sched.jobs[0][1]()  # timer for "a" fires
     holder["racer"].join(2)
+    assert not holder["racer"].is_alive()
+    assert holder["blocked"] is True
     assert board.text == "b"
     assert guard.remaining() is not None  # "b" still has its auto-clear
 

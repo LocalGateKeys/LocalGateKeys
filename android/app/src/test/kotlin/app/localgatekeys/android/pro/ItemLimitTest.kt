@@ -229,7 +229,7 @@ class ItemLimitTest {
 
     @Test fun totp_message_and_change_rule() {
         assertEquals(
-            "Adding or changing two-factor codes needs LocalGateKeys Pro. Codes you already saved keep working.",
+            "Adding or changing 2FA codes needs LocalGateKeys Pro. Codes you already saved keep working.",
             ProFeatures.totpMessage(EnglishTxt()),
         )
         val a = JsonValue.Str("a")

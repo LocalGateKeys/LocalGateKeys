@@ -23,6 +23,14 @@ public struct RunReport: Equatable, Sendable {
     /// The store content after the run (records and meta), committed by the transport; nil when unchanged/unknown.
     public var records: [String: JSONValue]?
     public var meta: [String: SyncMeta]?
+    /// Distinct entries and items combined from two devices' changes without a conflict copy (field merge, contract
+    /// 2026-12-01 F9; desktop `RunReport.merged`).
+    public var merged = 0
+    /// The base stores after the run (R3, `SyncBases`) for the transport to commit with `records` and `meta`; nil when
+    /// unchanged.
+    public var bases: SyncBaseStores?
+    /// Device-local clash witnesses to commit with the records and metadata.
+    public var siblings: SyncSiblingStores?
 
     public init() {}
 
@@ -30,6 +38,7 @@ public struct RunReport: Equatable, Sendable {
         l.applied == r.applied && l.deleted == r.deleted && l.conflicts == r.conflicts
             && l.skipped.map { [$0.0, $0.1] } == r.skipped.map { [$0.0, $0.1] } && l.issues == r.issues
             && l.ownStates == r.ownStates && l.wrote == r.wrote && l.licenses == r.licenses
-            && l.records == r.records && l.meta == r.meta
+            && l.records == r.records && l.meta == r.meta && l.merged == r.merged && l.bases == r.bases
+            && l.siblings == r.siblings
     }
 }

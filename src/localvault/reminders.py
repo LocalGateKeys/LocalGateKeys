@@ -7,6 +7,7 @@ network connection or caches item payloads.
 """
 from __future__ import annotations
 
+import builtins
 import calendar as _calendar
 import copy
 import datetime as _datetime
@@ -459,7 +460,7 @@ class ReminderService:
             due = max(due, _datetime.date.fromisoformat(snoozed))
         return due
 
-    def due(self, on: Any = None) -> list[dict[str, Any]]:
+    def due(self, on: Any = None) -> builtins.list[dict[str, Any]]:
         target = _today(on)
         records = [row for row in self._records(self._payload())
                    if row.get("status") != "dismissed" and self._effective_date(row) == target]
@@ -467,7 +468,7 @@ class ReminderService:
 
     due_reminders = due
 
-    def overdue(self, on: Any = None) -> list[dict[str, Any]]:
+    def overdue(self, on: Any = None) -> builtins.list[dict[str, Any]]:
         target = _today(on)
         records = [row for row in self._records(self._payload())
                    if row.get("status") != "dismissed" and self._effective_date(row) < target]
@@ -475,7 +476,7 @@ class ReminderService:
 
     overdue_reminders = overdue
 
-    def upcoming(self, days: int = 7, *, from_date: Any = None) -> list[dict[str, Any]]:
+    def upcoming(self, days: int = 7, *, from_date: Any = None) -> builtins.list[dict[str, Any]]:
         if type(days) is not int or not 0 <= days <= 3650:
             raise ItemSchemaError("upcoming days must be between 0 and 3650")
         start = _today(from_date)
@@ -490,11 +491,11 @@ class ReminderService:
     # ------------------------------------------------------------------
     # Date-only recurring obligations (N08)
     # ------------------------------------------------------------------
-    def _schedules(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    def _schedules(self, payload: dict[str, Any]) -> builtins.list[dict[str, Any]]:
         raw = payload.setdefault("reminder_schedules", [])
         if not isinstance(raw, list) or len(raw) > MAX_SCHEDULES:
             raise ItemSchemaError("reminder schedules are malformed or exceed the limit")
-        result: list[dict[str, Any]] = []
+        result: builtins.list[dict[str, Any]] = []
         seen: set[str] = set()
         live_ids = set(self._live_items(payload))
         for row in raw:
@@ -542,7 +543,7 @@ class ReminderService:
         payload["reminder_schedules"] = result
         return result
 
-    def _ledger(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    def _ledger(self, payload: dict[str, Any]) -> builtins.list[dict[str, Any]]:
         raw = payload.setdefault("reminder_occurrences", [])
         if not isinstance(raw, list):
             raise ItemSchemaError("reminder occurrence ledger is malformed")
@@ -558,7 +559,7 @@ class ReminderService:
             raise ItemSchemaError("reminder notification watermarks are malformed")
         return value
 
-    def list_schedules(self) -> list[dict[str, Any]]:
+    def list_schedules(self) -> builtins.list[dict[str, Any]]:
         return copy.deepcopy(self._schedules(self._payload()))
 
     schedules = list_schedules
@@ -692,7 +693,7 @@ class ReminderService:
     cancel_schedule = mark_cancelled
     cancel = mark_cancelled
 
-    def _schedule_event_rows(self, schedule: dict[str, Any], target: _datetime.date) -> list[dict[str, Any]]:
+    def _schedule_event_rows(self, schedule: dict[str, Any], target: _datetime.date) -> builtins.list[dict[str, Any]]:
         if schedule["paused"] or schedule["cancelled"] or target < _datetime.date.fromisoformat(schedule["anchor"]):
             return []
         anchor = _datetime.date.fromisoformat(schedule["anchor"])
@@ -723,18 +724,18 @@ class ReminderService:
             return ""
         return (_datetime.date.fromisoformat(occurrence["due_date"]) - _datetime.timedelta(days=days)).isoformat()
 
-    def process(self, on: Any = None) -> list[dict[str, str]]:
+    def process(self, on: Any = None) -> builtins.list[dict[str, str]]:
         """Materialize due occurrences and return generic one-shot events."""
         payload = self._payload()
         with self.session.transaction():
             return self._process_impl(on, payload)
 
-    def _process_impl(self, on: Any, payload: dict[str, Any]) -> list[dict[str, str]]:
+    def _process_impl(self, on: Any, payload: dict[str, Any]) -> builtins.list[dict[str, str]]:
         target = _today(on)
         schedules = self._schedules(payload)
         ledger = self._ledger(payload)
         watermarks = self._watermarks(payload)
-        events: list[dict[str, str]] = []
+        events: builtins.list[dict[str, str]] = []
         changed = False
         for schedule in schedules:
             candidate_target = target
@@ -754,11 +755,18 @@ class ReminderService:
                 key = f"{schedule['id']}:{schedule['version']}:{due}"
                 row = next((item for item in ledger if item.get("key") == key), None)
                 if row is None:
+                    # A row pruned from the bounded ledger comes back with what its watermarks recorded, so
+                    # an occurrence already notified or completed is never notified again.
+                    notified = {kind: watermarks.get(f"{key}:{kind}") is True for kind in ("renewal", "deadline")}
+                    done = {kind: watermarks.get(f"{key}:{kind}:completed") is True
+                            for kind in ("renewal", "deadline")}
                     row = {
                         "key": key, "schedule_id": schedule["id"], "schedule_version": schedule["version"],
-                        "due_date": due, "status": "pending", "deadline_status": "pending",
-                        "renewal_notified": False, "deadline_notified": False,
-                        "renewal_completed": False, "deadline_completed": False,
+                        "due_date": due, "status": "completed" if done["renewal"] else "pending",
+                        "deadline_status": ("completed" if done["deadline"]
+                                            else "notified" if notified["deadline"] else "pending"),
+                        "renewal_notified": notified["renewal"], "deadline_notified": notified["deadline"],
+                        "renewal_completed": done["renewal"], "deadline_completed": done["deadline"],
                         "renewal_snooze_until": "", "deadline_snooze_until": "", "missed_count": 0,
                     }
                     ledger.append(row)
@@ -795,6 +803,17 @@ class ReminderService:
         if len(ledger) > MAX_OCCURRENCIES_PROFILE:
             del ledger[:-MAX_OCCURRENCIES_PROFILE]
             changed = True
+        # Watermarks of an older version of a schedule can never match again (each edit raises the version
+        # and starts new keys): drop them.  Those of a schedule that is gone are kept, in case it comes back.
+        current = {str(schedule["id"]): int(schedule["version"]) for schedule in schedules}
+        stale = []
+        for mark in watermarks:
+            parts = str(mark).split(":", 2)
+            if len(parts) == 3 and parts[0] in current and parts[1].isdigit() and int(parts[1]) < current[parts[0]]:
+                stale.append(mark)
+        for mark in stale:
+            del watermarks[mark]
+            changed = True
         if changed:
             payload["updated_at"] = int(time.time())
         return events
@@ -802,10 +821,10 @@ class ReminderService:
     advance = process
     poll_events = process
 
-    def due_occurrences(self, on: Any = None) -> list[dict[str, Any]]:
+    def due_occurrences(self, on: Any = None) -> builtins.list[dict[str, Any]]:
         """Return date-only schedule metadata due on a date without notifying."""
         target = _today(on)
-        rows: list[dict[str, Any]] = []
+        rows: builtins.list[dict[str, Any]] = []
         for schedule in self._schedules(self._payload()):
             if schedule["paused"] or schedule["cancelled"]:
                 continue
@@ -837,7 +856,7 @@ class ReminderService:
         result["deadline_date"] = self._deadline_date(schedule, result)
         return result
 
-    def occurrence_history(self, schedule_id: str | None = None) -> list[dict[str, Any]]:
+    def occurrence_history(self, schedule_id: str | None = None) -> builtins.list[dict[str, Any]]:
         payload = self._payload()
         rows = self._ledger(payload)
         if schedule_id is not None:

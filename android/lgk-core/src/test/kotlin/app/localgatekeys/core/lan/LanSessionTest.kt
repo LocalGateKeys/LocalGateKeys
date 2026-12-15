@@ -300,6 +300,45 @@ class LanSessionTest {
         }
     }
 
+    private fun msgType(m: LanMessage): String = when (m) {
+        is LanMessage.Removals -> "removals"
+        is LanMessage.KeyUpdate -> "key-update"
+        is LanMessage.KeyOk -> "key-ok"
+        else -> m.javaClass.simpleName
+    }
+
+    @Test
+    fun removal_v2_messages_and_frames() {
+        val r = obj(vec("messages.json")["removal_v2"])
+        for (v in arr(r["valid"]).map { obj(it) }) {
+            val plain = bytes(str(v["plaintext"]))
+            val msg = LanMessages.parse(plain)
+            assertEquals(str(v["type"]), msgType(msg))
+            assertContentEquals(plain, LanMessages.encode(msg))
+        }
+        for (v in arr(r["invalid"]).map { obj(it) }) {
+            assertEquals(str(v["reason"]), syncReason { LanMessages.parse(bytes(str(v["plaintext"]))) }, str(v["why"]))
+        }
+        val conns = arr(r["connections"]).map { obj(it) }
+        assertEquals(2, conns.size)
+        val types = ArrayList<String>()
+        for (c in conns) {
+            val key = checkConnection(c)
+            val sid = Vectors.hex(str(c["session_id"]))
+            for ((role, name) in listOf(SecureChannel.Role.INITIATOR to "request", SecureChannel.Role.RESPONDER to "response")) {
+                val e = obj(c[name])
+                val plain = messagePlain(c, name, key)
+                assertEquals((e["plaintext_size"] as JsonValue.Int).v.toInt(), plain.size)
+                checkFrame(key, sid, role, plain, lanBytes(str(e["file"])), e)
+                val msg = LanMessages.parse(plain)
+                assertEquals(str(e["type"]), msgType(msg))
+                assertContentEquals(plain, LanMessages.encode(msg))
+                types.add(msgType(msg))
+            }
+        }
+        assertEquals(listOf("removals", "removals", "key-update", "key-ok"), types)
+    }
+
     @Test
     fun message_parser_rejects_bad_shapes() {
         val t = "a".repeat(32)
@@ -655,7 +694,8 @@ class LanSessionTest {
 
     /**
      * Holds each caller of [persistedHelloCounter] (after it has read the value) until a second caller is
-     * inside too, or 200 ms pass, so two unsynchronised sources both read the same persisted block end.
+     * inside too, or 2 s pass, so two unsynchronised sources both read the same persisted block end. The wait is
+     * long so a slow second thread still meets the first; a timeout breaks the barrier, so it is paid once at most.
      */
     private class RacingStore(private val base: MemoryCounterStore = MemoryCounterStore()) : CounterStore by base {
         private val barrier = java.util.concurrent.CyclicBarrier(2)
@@ -663,7 +703,7 @@ class LanSessionTest {
         override fun persistedHelloCounter(): Long {
             val seen = base.persistedHelloCounter()
             try {
-                barrier.await(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+                barrier.await(2_000, java.util.concurrent.TimeUnit.MILLISECONDS)
             } catch (e: java.util.concurrent.TimeoutException) {
                 // A serialized caller is released after the timeout.
             } catch (e: java.util.concurrent.BrokenBarrierException) {
@@ -761,8 +801,8 @@ class LanSessionTest {
         val sid = ByteArray(16) { 0x73 }
         val keys = HashSet<String>()
         for (round in 0 until 2) {
-            val ha = SessionHello.make(a, groupId, sid, 1, QueueRandom(listOf(ByteArray(32) { 0x6E })))
-            val hb = SessionHello.make(b, groupId, sid, 1, QueueRandom(listOf(ByteArray(32) { 0x6D })))
+            val ha = SessionHello.make(a, groupId, sid, 1, QueueRandom(listOf(ByteArray(32) { 0x6E }), thenSystem = true))
+            val hb = SessionHello.make(b, groupId, sid, 1, QueueRandom(listOf(ByteArray(32) { 0x6D }), thenSystem = true))
             assertFalse(ha.ephemeralPublic.contentEquals(hb.ephemeralPublic))
             assertFalse(ha.ephemeralPublic.contentEquals(a.exchangePublicKey))
             val ca = SecureChannel(a, pinned("B"), groupId, sid, SecureChannel.Role.INITIATOR, ha, hb)

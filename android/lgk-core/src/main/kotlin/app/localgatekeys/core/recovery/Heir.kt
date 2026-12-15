@@ -112,6 +112,10 @@ object Heir {
     const val MIN_WAIT_DAYS = 1
     const val MAX_WAIT_DAYS = 30
     const val DENIED_LIMIT = 64
+    /** The most first sights of requests kept (desktop `heir.SEEN_LIMIT`). */
+    const val SEEN_LIMIT = DENIED_LIMIT
+    private const val SEEN_VERSION = 1L
+    private const val MAX_TIME = (1L shl 53) - 1
     /** Sync namespace and the one state id of the owner's plan (desktop `vault_bridge.HEIR_NS` / `HEIR_STATE_ID`). */
     const val NS = "heir"
     const val STATE_ID = "heir:plan"
@@ -267,11 +271,15 @@ object Heir {
             ) bad()
             val share = Envelope.b64d(p["share"], Sss.SHARE_LEN)
             if ((share[0].toInt() and 0xFF).toLong() != index) bad()
-            return Shard(
-                opened.id, Envelope.checkedId(p["plan_id"]), index.toInt(), holder, int(p["k"]).toInt(), n.toInt(),
-                int(p["wait_days"]).toInt(), created, opened.sender, opened.signer, share,
-                Envelope.b64d(p["check_salt"], 16), Envelope.b64d(p["check"], 32),
-            )
+            try {
+                return Shard(
+                    opened.id, Envelope.checkedId(p["plan_id"]), index.toInt(), holder, int(p["k"]).toInt(), n.toInt(),
+                    int(p["wait_days"]).toInt(), created, opened.sender, opened.signer, share,
+                    Envelope.b64d(p["check_salt"], 16), Envelope.b64d(p["check"], 32),
+                )
+            } finally {
+                share.fill(0) // the shard keeps its own copy
+            }
         } catch (e: EnvelopeException) {
             throw HeirException("malformed", "This emergency access shard is damaged")
         } catch (e: HeirException) {
@@ -291,19 +299,24 @@ object Heir {
     /** The recovery entropy from at least `k` packages of one plan, confirmed against the plan's check. */
     fun combinePackages(packages: List<ByteArray>): ByteArray {
         val shards = checkShards(packages)
-        val k = shards[0].k
-        if (shards.size < k) throw HeirException("need-more", "${k - shards.size} more shard(s) needed", missing = k - shards.size)
-        val parts = shards.map { it.share }
-        val entropy = try {
-            Sss.combine(parts)
+        // The shards' own copies of the shares are wiped once combined (or refused), not left for the collector.
+        try {
+            val k = shards[0].k
+            if (shards.size < k) throw HeirException("need-more", "${k - shards.size} more shard(s) needed", missing = k - shards.size)
+            val parts = shards.map { it.share }
+            val entropy = try {
+                Sss.combine(parts)
+            } finally {
+                parts.forEach { it.fill(0) }
+            }
+            if (!verifyEntropy(shards[0], entropy)) {
+                entropy.fill(0)
+                throw HeirException("check-failed", "These shards do not recover the owner's recovery phrase")
+            }
+            return entropy
         } finally {
-            parts.forEach { it.fill(0) }
+            shards.forEach { it.wipe() }
         }
-        if (!verifyEntropy(shards[0], entropy)) {
-            entropy.fill(0)
-            throw HeirException("check-failed", "These shards do not recover the owner's recovery phrase")
-        }
-        return entropy
     }
 
     /** `lgkheir:` + unpadded base64url of the package bytes; the package is verified first. */
@@ -418,6 +431,58 @@ object Heir {
      */
     fun publishable(states: List<ItemState>, heir: Boolean): List<ItemState> =
         if (heir) states else states.filter { it.itemId != STATE_ID }
+
+    // ---- the owner's first sights (desktop `heir.seen_times` / `remember_seen`) -------------
+
+    /**
+     * The remembered first sights of [planId]'s requests (request id to Unix seconds of this device's clock, oldest
+     * first) from `{"version": 1, "plan_id", "seen": [{"request_id", "first_seen"}, ...]}`. Empty for another plan or a
+     * damaged value (the owner's app then counts from the seen files in the folder, or from its next look). Kept beside
+     * the plan record, never in it and never synced, so apps that check the record's exact keys still read it.
+     */
+    fun parseSeen(value: JsonValue?, planId: String): LinkedHashMap<String, Long> {
+        val none = LinkedHashMap<String, Long>()
+        val r = (value as? JsonValue.Obj)?.fields ?: return none
+        if (r.keys != setOf("version", "plan_id", "seen") || r["version"] != JsonValue.Int(SEEN_VERSION) ||
+            r["plan_id"] != JsonValue.Str(planId)
+        ) return none
+        val items = (r["seen"] as? JsonValue.Arr)?.items ?: return none
+        if (items.size > SEEN_LIMIT) return none
+        val out = LinkedHashMap<String, Long>()
+        for (item in items) {
+            val e = (item as? JsonValue.Obj)?.fields ?: return none
+            if (e.keys != setOf("request_id", "first_seen")) return none
+            val rid = (e["request_id"] as? JsonValue.Str)?.v ?: return none
+            val at = (e["first_seen"] as? JsonValue.Int)?.v ?: return none
+            if (!Envelope.isId(rid) || at !in 0..MAX_TIME) return none
+            out[rid] = minOf(at, out[rid] ?: at)
+        }
+        return out
+    }
+
+    /**
+     * What to keep when [incoming] (`HeirFlow.pendingFor`'s [Pending.seen]) arrives over [stored]: [incoming]'s ids in
+     * its order, each keeping the earlier of the two times (a time once remembered never moves later), the newest
+     * [SEEN_LIMIT].
+     */
+    fun mergeSeen(stored: Map<String, Long>, incoming: Map<String, Long>): LinkedHashMap<String, Long> {
+        val merged = incoming.filter { (rid, at) -> Envelope.isId(rid) && at in 0..MAX_TIME }
+            .map { (rid, at) -> rid to minOf(at, stored[rid] ?: at) }
+        return LinkedHashMap(merged.takeLast(SEEN_LIMIT).toMap())
+    }
+
+    /** The stored form of [seen] for [planId] (read back by [parseSeen]). */
+    fun seenRecord(planId: String, seen: Map<String, Long>): JsonValue.Obj = JsonValue.Obj(
+        mapOf(
+            "version" to JsonValue.Int(SEEN_VERSION),
+            "plan_id" to JsonValue.Str(planId),
+            "seen" to JsonValue.Arr(
+                seen.entries.map { (rid, at) ->
+                    JsonValue.Obj(mapOf("request_id" to JsonValue.Str(rid), "first_seen" to JsonValue.Int(at)))
+                },
+            ),
+        ),
+    )
 
     /** [record] with [requestId] remembered as refused (the newest [DENIED_LIMIT] kept; desktop `add_denied`). */
     fun withDenied(record: JsonValue.Obj, requestId: String): JsonValue.Obj {

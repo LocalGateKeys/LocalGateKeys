@@ -29,12 +29,12 @@ import os
 import re
 import struct
 import uuid as uuid_module
-import xml.etree.ElementTree as ET
-import xml.parsers.expat as _expat
+import xml.etree.ElementTree as ET  # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml -- untrusted XML goes through _safe_fromstring: an expat pass rejects DOCTYPE/ENTITY/notation declarations and caps elements before ET parses it
+import xml.parsers.expat as _expat  # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml -- untrusted XML goes through _safe_fromstring: an expat pass rejects DOCTYPE/ENTITY/notation declarations and caps elements before ET parses it
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs
 
 from argon2.low_level import Type as _ArgonType
@@ -42,6 +42,8 @@ from argon2.low_level import hash_secret_raw
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from ..i18n import t
+from ..keyfile import KeyFileError, key_material
 from . import (
     MAX_RECORDS,
     ImportedRecord,
@@ -53,8 +55,6 @@ from . import (
     totp_uri_from_secret,
 )
 from ._source import iso_timestamp, parse_timestamp, read_source_bytes
-from ..i18n import t
-from ..keyfile import KeyFileError, key_material
 
 SIGNATURE_1 = 0x9AA2D903
 SIGNATURE_2 = 0xB54BFB67
@@ -80,8 +80,8 @@ STREAM_NONE, STREAM_ARC4, STREAM_SALSA20, STREAM_CHACHA20 = 0, 1, 2, 3
 MAX_KDBX_BYTES = 64 * 1024 * 1024
 MAX_XML_BYTES = 128 * 1024 * 1024
 # Element budget checked by the expat pre-pass before ElementTree builds the
-# tree (about 90 bytes per element): a 5,000-entry database with full history
-# stays well below it, a crafted ``<Entry/>`` flood is refused before parsing.
+# tree (about 90 bytes per element): a 20,000-entry database (about 40 elements
+# per entry) stays far below it, a crafted ``<Entry/>`` flood is refused before parsing.
 MAX_XML_ELEMENTS = 4_000_000
 # Historical versions are parsed only to be counted; KeePass keeps 10 per entry by default.
 MAX_HISTORY_ENTRIES = 20 * MAX_RECORDS
@@ -110,7 +110,9 @@ _END_OF_HEADER = b"\r\n\r\n"
 _STANDARD_KEYS = ("Title", "UserName", "Password", "URL", "Notes")
 _TOTP_KEYS = {"otp", "totp seed", "totp settings", "timeotp-secret-base32", "timeotp-secret", "timeotp-secret-hex",
               "timeotp-length", "timeotp-period", "timeotp-algorithm"}
-_XML_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+# Every character XML 1.0 does not allow (C0 controls, lone surrogates, U+FFFE and U+FFFF): one such character
+# would make the whole written file malformed.
+_XML_CONTROL = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 class KdbxError(ImportFormatError):
@@ -465,14 +467,35 @@ def _composite_key(password: str | None, key_material: bytes | None) -> bytes:
     return hashlib.sha256(parts).digest()
 
 
+_AES_KDF_CHUNK = 65536  # blocks per C call (1 MiB of zeros)
+_AES_KDF_ZEROS = bytes(16 * _AES_KDF_CHUNK)
+
+
+def _aes_kdf(composite: bytes, seed: bytes, rounds: int) -> bytes:
+    """KeePass AES-KDF: ``rounds`` AES-ECB encryptions of each 16-byte half of ``composite``.
+
+    R chained encryptions of a block equal the last block of AES-CBC over R zero blocks with that block as IV,
+    so the work runs inside the C library in chunks instead of one Python call per round.
+    """
+    out = b""
+    for start in range(0, len(composite), 16):
+        block = composite[start:start + 16]
+        left = rounds
+        while left > 0:
+            count = min(left, _AES_KDF_CHUNK)
+            # Semgrep: KeePass AES-KDF, equivalent to repeated AES-ECB on one block; no confidentiality use.
+            # nosemgrep
+            encryptor = Cipher(algorithms.AES(seed), modes.CBC(block)).encryptor()
+            block = encryptor.update(_AES_KDF_ZEROS[:16 * count])[-16:]
+            left -= count
+        out += block
+    return out
+
+
 def _transform_key(composite: bytes, kdf: Mapping[str, Any]) -> bytes:
     kdf_id = kdf["$UUID"]
     if kdf_id == KDF_AES:
-        encryptor = Cipher(algorithms.AES(bytes(kdf["S"])), modes.ECB()).encryptor()  # noqa: S305 - KeePass AES-KDF
-        key = composite
-        for _ in range(int(kdf["R"])):
-            key = encryptor.update(key)
-        return hashlib.sha256(key).digest()
+        return hashlib.sha256(_aes_kdf(composite, bytes(kdf["S"]), int(kdf["R"]))).digest()
     argon_type = _ArgonType.D if kdf_id == KDF_ARGON2D else _ArgonType.ID
     return hash_secret_raw(
         secret=composite, salt=bytes(kdf["S"]), time_cost=int(kdf["I"]),
@@ -941,7 +964,7 @@ def _database_from_tree(root: ET.Element, *, version: tuple[int, int], cipher: b
         raise KdbxError("Database XML has no root group")
     root_group = _parse_group(root_group_node, (), is_root=True)
     return KdbxDatabase(version=version, cipher=CIPHER_NAMES.get(cipher, "unknown"),
-                        kdf=KDF_NAMES.get(kdf.get("$UUID"), "unknown"), compressed=compressed,
+                        kdf=KDF_NAMES.get(cast(bytes, kdf.get("$UUID")), "unknown"), compressed=compressed,
                         root=root_group, meta=meta, recycle_bin_uuid=meta.get("RecycleBinUUID", ""),
                         binary_count=binary_count)
 
@@ -952,13 +975,18 @@ def read_kdbx(source: Path | str | bytes, password: str | None, *, keyfile: byte
     data = read_source_bytes(source, limit=MAX_KDBX_BYTES)
     header = _parse_header(data)
     composite = _composite_key(password, keyfile_key(keyfile))
-    master, hmac_base = _derive_keys(header, composite)
+    # Cheap checks that need no key first, so a damaged file never pays for the key transform (F-03).
     if header.version[0] == 4:
         pos = header.end
         if pos + 64 > len(data):
             raise KdbxError("KDBX 4 header hash is truncated")
         if not hmac.compare_digest(hashlib.sha256(header.raw).digest(), data[pos:pos + 32]):
             raise KdbxIntegrityError("KDBX header hash mismatch: the file is corrupted")
+    elif header.cipher == CIPHER_AES and (len(data) <= header.end or (len(data) - header.end) % 16):
+        raise KdbxError("Encrypted payload is truncated")
+    master, hmac_base = _derive_keys(header, composite)
+    if header.version[0] == 4:
+        pos = header.end
         expected = hmac.new(_hmac_block_key(hmac_base, 0xFFFFFFFFFFFFFFFF), header.raw, hashlib.sha256).digest()
         if not hmac.compare_digest(expected, data[pos + 32:pos + 64]):
             raise KdbxPasswordError(t("kdbx.wrongPasswordOrKeyFile"))
@@ -1004,8 +1032,8 @@ def _totp_from_strings(strings: Mapping[str, str], title: str) -> tuple[str, set
         if value.casefold().startswith("otpauth://"):
             return value, consumed
         if "key=" in value.casefold():
-            params = parse_qs(value, keep_blank_values=False)
-            params = {key.casefold(): values[0] for key, values in params.items() if values}
+            parsed = parse_qs(value, keep_blank_values=False)
+            params = {key.casefold(): values[0] for key, values in parsed.items() if values}
             secret = params.get("key", "")
             if secret:
                 try:
@@ -1088,7 +1116,10 @@ def records_from_database(database: KdbxDatabase) -> ImportResult:
     if history_count:
         result.diagnostics.append(t("kdbx.historicalEntryVersionsWereNot", history_count=history_count))
     if binary_entries:
-        result.diagnostics.append(t("kdbx.entriesHaveAttachmentsThatWere", binary_entries=binary_entries))
+        if binary_entries == 1:
+            result.diagnostics.append(t("kdbx.oneEntryHasAttachments"))
+        else:
+            result.diagnostics.append(t("kdbx.entriesHaveAttachmentsThatWere", binary_entries=binary_entries))
     result.records = enforce_record_limit(result.records)
     return result
 

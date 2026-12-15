@@ -58,7 +58,12 @@ import zipfile
 from pathlib import Path
 
 from localvault import outside_marks
-from localvault.importers import ImporterError, ImportPasswordError, ImportPasswordRequired
+from localvault.importers import (
+    MAX_RECORDS,
+    ImporterError,
+    ImportPasswordError,
+    ImportPasswordRequired,
+)
 from localvault.importers.chrome import guess_mapping
 from localvault.importers.detect import detect_format, load_records
 
@@ -76,11 +81,13 @@ SWIFT_FORMAT = {
     "1password-csv": "onePasswordCSV", "protonpass-json": "protonPass", "protonpass-csv": "protonPass",
     "bitwarden-json": "bitwarden", "bitwarden-encrypted-json": "bitwardenEncrypted", "bitwarden-csv": "bitwarden",
     "lastpass-csv": "lastPass", "dashlane-zip": "dashlane", "dashlane-csv": "dashlane", "chrome-csv": "chrome",
-    "firefox-csv": "firefox", "safari-csv": "appleCSV", "csv": "generic",
+    "firefox-csv": "firefox", "safari-csv": "appleCSV", "csv": "generic", "nordpass-csv": "nordPass",
+    "keeper-json": "keeper", "keeper-csv": "keeper", "enpass-json": "enpass", "roboform-csv": "roboForm",
 }
 GENERIC_TARGETS = ("title", "url", "username", "password", "notes", "totp")
 TEXT_FORMATS = {"keepass-xml", "keepass-csv", "1password-csv", "protonpass-json", "protonpass-csv", "bitwarden-json",
-                "bitwarden-csv", "lastpass-csv", "dashlane-csv", "chrome-csv", "firefox-csv", "safari-csv", "csv"}
+                "bitwarden-csv", "lastpass-csv", "dashlane-csv", "chrome-csv", "firefox-csv", "safari-csv", "csv",
+                "nordpass-csv", "keeper-json", "keeper-csv", "enpass-json", "roboform-csv"}
 
 
 # --------------------------------------------------------------------------- edge-case inputs
@@ -257,74 +264,74 @@ def _inputs() -> dict[str, bytes]:
     """Edge-case inputs: name -> bytes."""
     out: dict[str, bytes] = {}
     out["generic.csv"] = (
-        "Label,Address,Email,Pwd,Comments,TOTP Secret,Group\n"
-        "My site,https://my.example.com/login,me@example.com,pw1,hello,JBSWY3DPEHPK3PXP,A\\B\n"
-        ",https://User:x@Host.Example.COM:8443/p,,pw2,,,\n"
-        "Only notes,,,,a note body,,\n"
-        ",,,,,,\n"
-        "Bare,example.org/path,bob,pw3,,,\n"
-        "IPv6,http://[::1]:80/x,,pw4,,,\n"
-        "Bad v6,http://[::1/x,,pw5,,,\n"
-        ",,,,,TOTPONLY,\n"
-    ).encode()
+        b"Label,Address,Email,Pwd,Comments,TOTP Secret,Group\n"
+        b"My site,https://my.example.com/login,me@example.com,pw1,hello,JBSWY3DPEHPK3PXP,A\\B\n"
+        b",https://User:x@Host.Example.COM:8443/p,,pw2,,,\n"
+        b"Only notes,,,,a note body,,\n"
+        b",,,,,,\n"
+        b"Bare,example.org/path,bob,pw3,,,\n"
+        b"IPv6,http://[::1]:80/x,,pw4,,,\n"
+        b"Bad v6,http://[::1/x,,pw5,,,\n"
+        b",,,,,TOTPONLY,\n"
+    )
     out["semicolon.csv"] = (
-        "name;url;username;password;note\r\n"
-        "\r\n"
-        'Quoted;"https://q.example.com";"al""ex";"p;w";"line1\r\nline2"\r\n'
-        'Stray;https://s.example.com;ab"c;"x"y;\r\n'
-        "Extra;https://e.example.com;e;pw;n;extra1;extra2\r\n"
-        "Short;https://short.example.com\r\n"
-        "  \t ;;;;\r\n"
-        '"Unterminated;https://u.example.com;u;pw;n\r\nmore'
-    ).encode()
+        b"name;url;username;password;note\r\n"
+        b"\r\n"
+        b'Quoted;"https://q.example.com";"al""ex";"p;w";"line1\r\nline2"\r\n'
+        b'Stray;https://s.example.com;ab"c;"x"y;\r\n'
+        b"Extra;https://e.example.com;e;pw;n;extra1;extra2\r\n"
+        b"Short;https://short.example.com\r\n"
+        b"  \t ;;;;\r\n"
+        b'"Unterminated;https://u.example.com;u;pw;n\r\nmore'
+    )
     out["cp1252.csv"] = "name,url,username,password,note\nCafé,https://cafe.example.com,jürgen,pw,€\n".encode("cp1252")
     out["utf16.csv"] = "﻿name,url,username,password,note\nUnicode,https://u.example.com,élève,pw☃,n\n".encode("utf-16-le")
     out["bom_tabs.csv"] = "﻿Name\tURL\tUser Name\tPassword\tNote\nTab,https://t.example.com,x\tt\tpw\tnote\n".encode()
     out["lastpass_notes.csv"] = _lastpass_notes().encode()
     out["bitwarden_types.json"] = _bitwarden_types().encode()
     out["bitwarden_types.csv"] = (
-        "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n"
-        'F,true,note,A note,body,"k: v\nno colon\n: empty name",0,,,,\n'
-        ",0,card,A card,,,0,,,,\n"
-        ',,,No type,,,0,"https://a.example.com, ,https://b.example.com",u,p,otpauth://totp/x?secret=AB\n'
-    ).encode()
+        b"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n"
+        b'F,true,note,A note,body,"k: v\nno colon\n: empty name",0,,,,\n'
+        b",0,card,A card,,,0,,,,\n"
+        b',,,No type,,,0,"https://a.example.com, ,https://b.example.com",u,p,otpauth://totp/x?secret=AB\n'
+    )
     out["protonpass_types.json"] = _protonpass_types().encode()
     out["protonpass_types.csv"] = (
-        "type,name,url,email,username,password,note,totp,createTime,modifyTime,vault\n"
-        "login,L,https://l.example.com,e@example.com,,pw,,,2024-01-01T00:00:00Z,bad,V\n"
-        "alias,A,,a@alias.test,,,,,,,V\n"
-        "creditCard,C,,,,,,,,,V\n"
-        "wifi,W,,,u,secret,,,,,V\n"
-        ",Typeless,https://t.example.com,,u,p,,,1700000000,,V\n"
-    ).encode()
+        b"type,name,url,email,username,password,note,totp,createTime,modifyTime,vault\n"
+        b"login,L,https://l.example.com,e@example.com,,pw,,,2024-01-01T00:00:00Z,bad,V\n"
+        b"alias,A,,a@alias.test,,,,,,,V\n"
+        b"creditCard,C,,,,,,,,,V\n"
+        b"wifi,W,,,u,secret,,,,,V\n"
+        b",Typeless,https://t.example.com,,u,p,,,1700000000,,V\n"
+    )
     out["keepass_types.xml"] = _keepass_types().encode()
     out["firefox_fallback.csv"] = (
-        "url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\n"
-        ",alex,pw,,https://form.example.com,{g},1700000000000,1700000100000,\n"
-        "https://x.example.com,,,,,{g2},,,\n"
-    ).encode()
+        b"url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\n"
+        b",alex,pw,,https://form.example.com,{g},1700000000000,1700000100000,\n"
+        b"https://x.example.com,,,,,{g2},,,\n"
+    )
     out["dashlane_legacy.csv"] = (
-        "title,url,username,password,note\n"
-        "Legacy,https://legacy.example.com,u,pw,n\n"
-        "Note only,,,,just text\n"
-    ).encode()
+        b"title,url,username,password,note\n"
+        b"Legacy,https://legacy.example.com,u,pw,n\n"
+        b"Note only,,,,just text\n"
+    )
     out["dashlane_credentials_dupes.csv"] = (
-        "username,username2,username3,title,password,note,url,category,otpSecret\n"
-        "alex,alex,alt,Dupes,pw,,https://d.example.com,Cat,JBSWY3DPEHPK3PXP\n"
-    ).encode()
+        b"username,username2,username3,title,password,note,url,category,otpSecret\n"
+        b"alex,alex,alt,Dupes,pw,,https://d.example.com,Cat,JBSWY3DPEHPK3PXP\n"
+    )
     out["onepassword_tags.csv"] = (
-        "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n"
-        "Tagged,https://t.example.com,u,pw,,yes,1,\"a; b,c ,,\",n\n"
-        "Note only,,,,,,,,note body\n"
-        ",https://untitled.example.com,u,pw,,,,,\n"
-    ).encode()
+        b"Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n"
+        b"Tagged,https://t.example.com,u,pw,,yes,1,\"a; b,c ,,\",n\n"
+        b"Note only,,,,,,,,note body\n"
+        b",https://untitled.example.com,u,pw,,,,,\n"
+    )
     out["keepassxc_root.csv"] = (
-        '"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"\n'
-        '"Passwords\\\\Web","T","u","p","https://k.example.com","","JBSWY3DPEHPK3PXP","0","2024-01-01 10:00:00","2023-12-31"\n'
-        '"Root/","Note","","","","only notes","","0","",""\n'
-    ).encode()
+        b'"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"\n'
+        b'"Passwords\\\\Web","T","u","p","https://k.example.com","","JBSWY3DPEHPK3PXP","0","2024-01-01 10:00:00","2023-12-31"\n'
+        b'"Root/","Note","","","","only notes","","0","",""\n'
+    )
     out["too_many.csv"] = ("name,url,username,password\n" + "".join(
-        f"n{i},https://h{i}.example.com,u,p\n" for i in range(5001))).encode()
+        f"n{i},https://h{i}.example.com,u,p\n" for i in range(MAX_RECORDS + 1))).encode()
     # Detection-only inputs.
     out["pgp.txt"] = b"-----BEGIN PGP MESSAGE-----\nabc\n"
     out["kdb1.kdb"] = bytes.fromhex("03d9a29a65fb4bb5") + b"\0" * 8
@@ -635,6 +642,8 @@ def main() -> None:
         load_format = python_format
         if path.name == "bitwarden_account_restricted.json":
             load_format = "bitwarden-json"
+        if path.name == "too_many.csv":
+            load_format = "chrome-csv"  # detection reads the whole table, so it stops at the record cap too
         if load_format not in TEXT_FORMATS or path.read_bytes()[:2] == b"PK":
             continue  # zip archives are Task 2 (ZipReader)
         if load_format in {"csv", "chrome-csv", "lastpass-csv"} and path.suffix == ".csv":
@@ -731,8 +740,8 @@ def _sidecar(attachment_id: str, body: bytes) -> bytes:
 def _fixture_profile(root: Path) -> list:
     """A Windows profile with logins, typed items and attachment sidecars; returns its synced records."""
     from localvault import vault as vault_module
-    from localvault.vault import create_vault
     from localvault.backup import _full_canonical, _full_validate_settings
+    from localvault.vault import create_vault
     # The unlock-throttle binding hashes the vault's absolute path; leave it out so the vault (and
     # the backup) does not depend on where the generator runs.  Vaults without one are valid.
     saved_binding = vault_module.UnlockThrottle.binding
@@ -841,7 +850,9 @@ def _legacy_vault(version: int, payload: dict) -> bytes:
     """A format 1 or 2 vault (Argon2id output is the catalog key) sealed as ``vault.py`` reads it."""
     import base64
     import hashlib
+
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     from localvault import vault as v
     salt = hashlib.sha256(b"lgk-mac-legacy-salt-%d" % version).digest()[:16]
     nonce = hashlib.sha256(b"lgk-mac-legacy-nonce-%d" % version).digest()[:12]
@@ -858,6 +869,7 @@ def _legacy_vault(version: int, payload: dict) -> bytes:
 def _legacy_vaults(out: Path, profile_vault: Path) -> dict:
     """``inputs/vault_v1.json`` and ``inputs/vault_v2.json``; each must open in Windows to the records it holds."""
     import tempfile
+
     from localvault.vault import unlock_vault
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "vault.json"
@@ -890,6 +902,7 @@ def _legacy_vaults(out: Path, profile_vault: Path) -> dict:
 def backup_main(out: Path) -> None:
     import hashlib
     import tempfile
+
     from localvault.backup import export_full_backup
     keep = out / "from_mac.lgkfull"
     kept = keep.read_bytes() if keep.exists() else None
@@ -951,6 +964,7 @@ def kit_main(out: Path) -> None:
     import hashlib
     import tempfile
     from unittest import mock
+
     from localvault import recovery
     from localvault.config import atomic_write_json
     keep = out / "from_mac"
@@ -1034,6 +1048,7 @@ RECOVERY_NOW = 1793000200
 
 def _phrase_cases() -> dict:
     import random
+
     from localvault.vault import RecoveryPhraseError, entropy_from_phrase, phrase_from_entropy
     seeded = random.Random(7101)
     entropies = [bytes(32), b"\xff" * 32, b"\x7f" * 32, bytes(range(32))]
@@ -1078,8 +1093,14 @@ def entropy_from_phrase_ok(words, entropy_from_phrase) -> bool:
 
 def recovery_main(out: Path) -> None:
     import tempfile
+
     from localvault import vault as vault_module
-    from localvault.vault import BIP39_ENGLISH_SHA256, RECOVERY_KEY_INFO, RECOVERY_WRAPPER_KIND, create_vault
+    from localvault.vault import (
+        BIP39_ENGLISH_SHA256,
+        RECOVERY_KEY_INFO,
+        RECOVERY_WRAPPER_KIND,
+        create_vault,
+    )
     keep = out / "from_mac_vault.json"
     kept = keep.read_bytes() if keep.exists() else None
     out.mkdir(parents=True, exist_ok=True)

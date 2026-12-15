@@ -56,13 +56,16 @@ class NoteMarkdownTest {
         }
     }
 
-    /** An unclosed `*` per word must not rescan to the end of the run each time (a quadratic port takes seconds). */
+    /**
+     * An unclosed `*` per word must not rescan to the end of the run each time (a quadratic port takes seconds).
+     * The bound is five times the old one so a slow or busy machine does not fail it; a quadratic parse is above it.
+     */
     @Test fun many_unclosed_openers_parse_in_linear_time() {
-        val text = "*a ".repeat(6666)
+        val text = "*a ".repeat(6666) // just under NoteMarkdown.MAX_CHARS, above which the text is not parsed
         NoteMarkdown.parse(text) // warm up the JIT so the timing below measures the algorithm
         val start = System.nanoTime()
         NoteMarkdown.parse(text)
         val ms = (System.nanoTime() - start) / 1_000_000
-        assertTrue(ms < 100, "took $ms ms")
+        assertTrue(ms < 500, "took $ms ms")
     }
 }

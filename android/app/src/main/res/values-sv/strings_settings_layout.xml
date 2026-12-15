@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">Data</string>
+    <string name="settings_import_export">Import och export</string>
+    <string name="settings_import_header">Importera</string>
+    <string name="settings_export_header">Exportera</string>
+    <string name="settings_restore_backup">Återställ från en säkerhetskopia</string>
+    <string name="settings_export_encrypted">Exportera krypterad säkerhetskopia</string>
+    <string name="settings_export_csv">Exportera som CSV</string>
+    <string name="csv_export_confirm">Exportera som CSV?</string>
+    <string name="csv_export_warning">Den här filen är inte krypterad. Alla som får tag på den kan läsa varje lösenord i den.</string>
+    <string name="csv_export_spreadsheet_warning">Öppna inte den här CSV-filen i ett kalkylprogram. Värden som börjar med =, +, - eller @ kan tolkas som formler. Importera filen direkt i lösenordshanteraren du vill flytta till.</string>
+    <string name="csv_export_passkeys">Lösennycklar kan inte läggas i en CSV-fil. Bara inloggningar till webbplatser exporteras.</string>
+    <string name="csv_export_failed">CSV-filen kunde inte skapas.</string>
+    <string name="csv_export_totp_left_out">2FA-koder är låsta, så 2FA-hemligheterna för låsta inloggningar utelämnades.</string>
+    <string name="csv_export_saved">CSV-filen har sparats. Den är inte krypterad: radera den när du inte längre behöver den.</string>
+    <string name="duress_advanced_header">Avancerat skydd</string>
+    <string name="totp_lock_row">Lås 2FA-koder med ett separat lösenord</string>
+</resources>

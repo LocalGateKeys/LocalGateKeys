@@ -18,7 +18,7 @@ from localvault.importers.cxf import PASSKEY_KEYS, parse_cxf
 from localvault.vault import create_vault
 
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
-NOW = dt.datetime(2026, 11, 8, 12, 0, tzinfo=dt.timezone.utc)
+NOW = dt.datetime(2026, 11, 8, 12, 0, tzinfo=dt.UTC)
 
 
 def _b64u(data: bytes) -> str:

@@ -43,7 +43,13 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from .origin import OriginError, _ascii_host, canonicalize_origin, public_suffix, suffix_rules
+from .origin import (
+    OriginError,
+    _ascii_host,
+    canonicalize_browser_origin,
+    public_suffix,
+    suffix_rules,
+)
 
 AAGUID = uuid.UUID("b7d2a6f0-1c4e-4a5b-9e3d-5a1f7c2e8d41").bytes
 ES256 = -7
@@ -132,7 +138,7 @@ def b64u_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def b64u_decode(text: str, *, max_bytes: int) -> bytes:
+def b64u_decode(text: object, *, max_bytes: int) -> bytes:
     if not isinstance(text, str) or len(text) > (max_bytes * 4 + 2) // 3 or not _B64U_RE.fullmatch(text):
         raise PasskeyError("fallback", "expected base64url text")
     try:
@@ -182,12 +188,19 @@ def client_data_json(ceremony: str, challenge: bytes, origin: str, *, top_origin
     cross-origin here. Origins are canonical ASCII, so json.dumps escapes nothing the spec writes raw."""
     if ceremony not in ("webauthn.create", "webauthn.get"):
         raise ValueError("unknown WebAuthn ceremony")
+    try:
+        exact = canonicalize_browser_origin(origin) == origin
+    except (OriginError, TypeError):
+        exact = False
+    if not exact:
+        # clientDataJSON carries the origin exactly as the browser reported it, never a normalised one (EXT-1).
+        raise ValueError("origin must be the canonical origin the browser reported")
     data: dict[str, Any] = {"type": ceremony, "challenge": b64u_encode(challenge), "origin": origin,
                             "crossOrigin": False}
     if top_origin is not None:
         if ceremony != "webauthn.get":
             raise ValueError("only a get may come from a cross-origin frame")
-        if not isinstance(top_origin, str) or canonicalize_origin(top_origin) != top_origin:
+        if not isinstance(top_origin, str) or canonicalize_browser_origin(top_origin) != top_origin:
             raise ValueError("topOrigin must be a canonical origin")
         data["crossOrigin"] = True
         data["topOrigin"] = top_origin
@@ -215,7 +228,9 @@ def cose_es256_public_key(public_key: ec.EllipticCurvePublicKey) -> bytes:
 def validate_rp_id(origin: str, rp_id: str | None) -> str:
     """Return the effective rpId for ``origin`` or raise ``security_error``."""
     try:
-        canonical = canonicalize_origin(origin)
+        # A trailing-dot host (https://bank.test.) is its own browser origin: never folded onto the dotless
+        # host, so it can neither claim that host's rpId nor put the dotless origin in clientDataJSON (EXT-1).
+        canonical = canonicalize_browser_origin(origin)
     except (OriginError, TypeError) as exc:
         raise PasskeyError("security_error", "origin cannot use passkeys") from exc
     host = (urlsplit(canonical).hostname or "").strip("[]")

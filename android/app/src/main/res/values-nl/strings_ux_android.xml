@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">Dit is een nieuwe herstelzin. Elke zin die je eerder hebt geprint of opgeschreven werkt niet meer: vernietig die en bewaar deze.</string>
+    <string name="autofill_password_copied">Wachtwoord gekopieerd. Plak het op een veilige plek tot je het kunt opslaan.</string>
+    <string name="autofill_copy_password">Wachtwoord kopiëren</string>
+    <string name="autofill_get_pro">Pro nemen</string>
+    <string name="autofill_app_website_placeholder">Bijvoorbeeld mijnbank.nl</string>
+    <string name="autofill_app_website_help">De website waar deze app bij hoort. LocalGateKeys gebruikt die om deze login hier en in je browser in te vullen.</string>
+    <string name="setup_autofill_passkeys">Gebruik LocalGateKeys ook voor passkeys</string>
+    <string name="sync_plain_protect">Synchronisatie is gestopt om je items te beschermen.</string>
+    <string name="sync_plain_connection">Synchronisatie kon niet worden voltooid met een van je apparaten.</string>
+    <string name="sync_plain_folder">Synchronisatie kon je synchronisatiemap niet gebruiken.</string>
+    <string name="sync_plain_safe">Je items op deze telefoon zijn veilig.</string>
+    <string name="sync_plain_details">Details</string>
+    <string name="sync_plain_hide_details">Details verbergen</string>
+    <string name="sync_plain_copy_details">Details kopiëren voor support</string>
+    <string name="sync_plain_copied">Details gekopieerd</string>
+    <string name="sync_master_password_which">Wijzig je hoofdwachtwoord in LocalGateKeys op je pc, en ook het eigen hoofdwachtwoord van deze telefoon als je er een hebt ingesteld (Instellingen).</string>
+    <string name="editor_idn_suggestion">Browsers schrijven dit adres als %1$s.</string>
+    <string name="editor_idn_use">Dit adres gebruiken</string>
+    <string name="access_pick_date">Kies een datum</string>
+    <string name="import_keep_export_note">Voor sommige items is nog Pro nodig. Bewaar het exportbestand op een plek waar alleen jij bij kunt (het is niet versleuteld), neem Pro en importeer het opnieuw, en verwijder daarna het bestand.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Je gratis abonnement is vol (%1$d item). Neem Pro om deze login op te slaan, of kopieer het wachtwoord nu zodat je het niet kwijtraakt.</item>
+        <item quantity="other">Je gratis abonnement is vol (%1$d items). Neem Pro om deze login op te slaan, of kopieer het wachtwoord nu zodat je het niet kwijtraakt.</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d uur</item>
+        <item quantity="other">%d uur</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d dag</item>
+        <item quantity="other">%d dagen</item>
+    </plurals>
+    <string name="duress_duration_week">1 week</string>
+</resources>

@@ -19,6 +19,15 @@ enum PasskeyDoctor {
         return out
     }
 
+    /// Live passkeys in `snap`, travel-hidden ones (`hidden`) left out: the check never tells that hidden ones exist.
+    static func passkeyCount(in snap: StoreSnapshot, hidden: Set<String>) -> Int {
+        snap.itemRecords.filter { id, wrapper in
+            guard !hidden.contains(id), snap.meta[id]?.deleted != true, case .object(let w) = wrapper,
+                  case .object(let r)? = w["record"] else { return false }
+            return r["kind"] == .string("passkey")
+        }.count
+    }
+
     static func title(_ check: Check) -> String {
         switch check {
         case .provider: String(localized: "LocalGateKeys is not turned on for passwords and passkeys")
@@ -70,11 +79,9 @@ struct PasskeyDoctorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await status.refresh()
+            // Feature pack §2: travel-hidden passkeys are not counted.
             passkeys = (try? store.load()).map { snap in
-                snap.itemRecords.filter { id, wrapper in
-                    guard snap.meta[id]?.deleted != true, case .object(let w) = wrapper, case .object(let r)? = w["record"] else { return false }
-                    return r["kind"] == .string("passkey")
-                }.count
+                PasskeyDoctor.passkeyCount(in: snap, hidden: TravelModeBox.shared.current.hiddenIDs(in: snap).union(LockedItemsBox.shared.current))
             } ?? 0
         }
     }

@@ -44,8 +44,8 @@ final class WitnessTests: XCTestCase {
             let file = try ViewFile.decode(try bytes(c["witness_file_b64"]), key: gk, expectedDeviceID: nil)
             let got = Witness.observation(view.header, witnessFile: (header: file.header, records: file.states.count))
             if let want = c["expected"] as? [String: Any] {
-                XCTAssertEqual(got, WitnessObservation(peerID: want["peer_id"] as! String,
-                                                       vaultGeneration: i64(want["vault_generation"])!,
+                XCTAssertEqual(got, WitnessObservation(peerID: try XCTUnwrap(want["peer_id"] as? String, name),
+                                                       vaultGeneration: try XCTUnwrap(i64(want["vault_generation"]), name),
                                                        witness: gens(want["witness"])), name)
             } else {
                 XCTAssertNil(got, name)
@@ -56,13 +56,15 @@ final class WitnessTests: XCTestCase {
     func test_check_vectors() throws {
         for c in try XCTUnwrap(try cases()["checks"] as? [[String: Any]]) {
             let name = c["name"] as? String ?? "?"
-            let obs = ((c["observations"] as? [[String: Any]]) ?? []).map {
-                WitnessObservation(peerID: $0["peer_id"] as! String, vaultGeneration: i64($0["vault_generation"])!,
+            let obs = try ((c["observations"] as? [[String: Any]]) ?? []).map {
+                WitnessObservation(peerID: try XCTUnwrap($0["peer_id"] as? String, name),
+                                   vaultGeneration: try XCTUnwrap(i64($0["vault_generation"]), name),
                                    witness: gens($0["witness"]))
             }
-            let r = Witness.check(ownID: c["own_id"] as! String, ownGeneration: i64(c["own_generation"])!,
+            let r = Witness.check(ownID: try XCTUnwrap(c["own_id"] as? String, name),
+                                  ownGeneration: try XCTUnwrap(i64(c["own_generation"]), name),
                                   observations: obs, peerGenerations: gens(c["peer_generations"]),
-                                  rollbackSuspected: i64(c["rollback_suspected"])!)
+                                  rollbackSuspected: try XCTUnwrap(i64(c["rollback_suspected"]), name))
             let want = try XCTUnwrap(c["expected"] as? [String: Any])
             let issues = ((want["issues"] as? [[String]]) ?? []).map { SyncIssue($0[0], $0[1]) }
             XCTAssertEqual(r.issues, issues, name)
@@ -92,8 +94,9 @@ final class WitnessTests: XCTestCase {
             XCTAssertEqual(v2.header.format, 2)
             XCTAssertEqual(v2.states, v1.states, d.name)
             XCTAssertEqual(v2.header.counter, v1.header.counter)
-            XCTAssertEqual(v2.header.vaultGeneration, want[d.name]!.0, d.name)
-            XCTAssertEqual(v2.header.witness, want[d.name]!.1, d.name)
+            let expected = try XCTUnwrap(want[d.name], d.name)
+            XCTAssertEqual(v2.header.vaultGeneration, expected.0, d.name)
+            XCTAssertEqual(v2.header.witness, expected.1, d.name)
         }
     }
 

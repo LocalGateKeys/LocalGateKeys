@@ -93,7 +93,7 @@ def test_purge_confirm_texts_and_cancel(env):
         service.purge([login])
     assert cancelled.value.code == "cancelled"
     assert port.asked[-1] == ("Permanently delete?",
-                              "Permanently delete 'Alpha'? This cannot be undone. Previous backups can still contain it.")
+                              "Permanently delete “Alpha”? This cannot be undone. Previous backups can still contain it.")
     port.answers = [True]
     assert service.purge([login, note]) == {"message": "Permanently deleted 2 items."}
     assert port.asked[-1][1] == ("Permanently delete 2 items? This cannot be undone. Previous backups can still "

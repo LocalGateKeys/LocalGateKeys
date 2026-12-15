@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -11,8 +12,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from localvault import vault as vault_module
 from localvault import backup, face_unlock, hello_unlock, phone_backup, share, transfer
+from localvault import vault as vault_module
 from localvault.config import atomic_write_faults, read_json
 from localvault.face_models import EMBEDDING_SIZE, normalize_embedding
 from localvault.sync import keyring
@@ -168,6 +169,10 @@ def test_new_vault_on_low_or_unknown_ram_uses_64_mib(tmp_path: Path, monkeypatch
 
 def test_physical_memory_probe_reports_this_machine() -> None:
     total = vault_module._total_physical_memory_bytes()
+    # The probe is implemented for Windows (GlobalMemoryStatusEx) and Linux/macOS (sysconf): a None there
+    # would silently give every vault the 64 MiB low-RAM KDF.
+    if sys.platform in ("win32", "linux", "darwin"):
+        assert total is not None
     assert total is None or total > 256 * 1024 * 1024
 
 

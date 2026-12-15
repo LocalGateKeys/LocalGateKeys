@@ -21,12 +21,12 @@ class TxtTest {
     }
 
     @Test
-    fun picker_has_system_plus_eleven_languages() {
-        assertEquals(12, LanguageOptions.all.size)
+    fun picker_has_system_plus_thirteen_languages() {
+        assertEquals(14, LanguageOptions.all.size)
         assertEquals("", LanguageOptions.all.first().tag)
         assertNull(LanguageOptions.all.first().nativeName)
         assertEquals(
-            listOf("en", "es", "it", "pl", "zh-Hans", "ja", "de", "pt-BR", "ko", "nl", "fr"),
+            listOf("en", "es", "it", "pl", "zh-Hans", "ja", "de", "pt-BR", "ko", "nl", "fr", "sv", "nb"),
             LanguageOptions.all.drop(1).map { it.tag },
         )
     }
@@ -37,6 +37,7 @@ class TxtTest {
         assertEquals("pt-BR", LanguageOptions.currentTag("pt-BR"))
         assertEquals("de", LanguageOptions.currentTag("de-AT"))
         assertEquals("fr", LanguageOptions.currentTag("fr-CA"))
-        assertEquals("", LanguageOptions.currentTag("sv"))
+        assertEquals("nb", LanguageOptions.currentTag("nb-NO"))
+        assertEquals("", LanguageOptions.currentTag("ru"))
     }
 }

@@ -102,8 +102,10 @@ final class LanResponderTests: XCTestCase {
                 XCTAssertEqual(r.bufferedTransfers.outgoing, 0)   // the last chunk was handed out
             }
         }
-        // The received view of A merged into B's vault through SyncRunner and was committed.
-        XCTAssertEqual(store.commits, 1)
+        // The received view of A merged into B's vault through SyncRunner and was committed; before it, chunk 0 saved
+        // A's view epoch (`seen_epoch`, removal v2) once (the replayed chunk 0 changed nothing).
+        XCTAssertEqual(store.commits, 2)
+        XCTAssertEqual(LanRemoval.peerEpoch(store.snapshot.sync!, try identity("A").deviceID), 1)
         XCTAssertEqual(store.snapshot.records.count, 20)
     }
 
@@ -118,6 +120,8 @@ final class LanResponderTests: XCTestCase {
         let listed = Set(arr(try vec("lan/messages.json")["errors"]).map { str(obj($0)["reason"]) })
         XCTAssertEqual(reason(r.serve(peer: try lanPeer("A"), request: bytes("{}"))), "bad-message")
         XCTAssertTrue(listed.contains("bad-message"))
+        // The view-protocol reasons the responder can send (`LanMessages.errorReasons`) are exactly the listed ones.
+        XCTAssertEqual(Set(LanMessages.errorReasons), listed)
     }
 
     // MARK: refusals
@@ -159,6 +163,8 @@ final class LanResponderTests: XCTestCase {
         // A host's sync run takes the report once; the next run sees nothing new.
         XCTAssertEqual(r.takeReport()?.issues, [SyncIssue("unknown-peer", try identity("A").deviceID)])
         XCTAssertNil(r.takeReport())
+        // A refusal makes no conflict copy: nothing for the phone host's "Review them".
+        XCTAssertEqual(r.takeServedConflicts(), 0)
         XCTAssertNil(r.lastReport)
         var changed = fakePeer(1); changed.signingPublic = [UInt8](repeating: 9, count: 32)
         XCTAssertEqual(reason(r.serve(peer: changed, request: view)), "unknown-peer")
@@ -252,7 +258,8 @@ final class LanResponderTests: XCTestCase {
         XCTAssertEqual(reason(r.serve(peer: peers[2], request: try LanMessages.encode(.next(transfer: t, seq: 1)))), "bad-chunk")
         // `ack` is not a request.
         XCTAssertEqual(reason(r.serve(peer: peers[2], request: try LanMessages.encode(.ack(transfer: t, seq: 0)))), "bad-message")
-        XCTAssertEqual(store.commits, 0)
+        // Nothing was merged (chunk 0 only saves the peer's view epoch, `seen_epoch`, removal v2).
+        XCTAssertEqual(store.snapshot.records, [:])
     }
 
     // MARK: peers and enrollment

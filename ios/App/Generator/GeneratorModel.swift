@@ -27,10 +27,16 @@ final class GeneratorModel {
     @ObservationIgnored private let defaults: GeneratorDefaults
     @ObservationIgnored private let generator: PasswordGenerator
     @ObservationIgnored private let clipboard: any SecretCopying
+    /// Recently generated passwords (contract 2026-12-01): a value taken with Copy or Use is kept there.
+    @ObservationIgnored private let history: GeneratedHistoryBox
+    /// The page or item the value is made for (the editor's website and title), kept with a taken value.
+    @ObservationIgnored var historyOrigin: String?
+    @ObservationIgnored var historyLabel: String?
 
     init(defaults: GeneratorDefaults = GeneratorDefaults(), random: any RandomSource = SystemRandomSource(),
-         clipboard: (any SecretCopying)? = nil) {
+         clipboard: (any SecretCopying)? = nil, history: GeneratedHistoryBox? = nil) {
         self.defaults = defaults
+        self.history = history ?? GeneratedHistoryBox.shared
         #if os(macOS)
         self.clipboard = clipboard ?? MacClipboard.shared
         #else
@@ -62,6 +68,7 @@ final class GeneratorModel {
         guard !value.isEmpty else { return }
         clipboard.copy(value)
         copied = true
+        history.record(value, origin: historyOrigin, label: historyLabel)
     }
 
     /// Closes the sheet first, then hands the value over on the next main-actor turn, so the editor is not
@@ -70,6 +77,7 @@ final class GeneratorModel {
         guard canUse else { return }
         used = true
         let value = value
+        history.record(value, origin: historyOrigin, label: historyLabel)
         dismiss()
         Task { @MainActor in deliver(value) }
     }

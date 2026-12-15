@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sub-plan 06: the Wear OS tile finds the phone by this capability (WearCodes.CAPABILITY_PHONE). -->
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>lgk_codes_phone</item>
+    </string-array>
+</resources>

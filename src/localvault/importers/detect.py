@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..i18n import t
 from . import (
     ImporterError,
     ImportFormatError,
@@ -19,7 +20,6 @@ from . import (
     cap_diagnostics,
 )
 from ._source import decode_text, normalize_header, read_csv_table, read_source_bytes
-from ..i18n import t
 
 SUPPORTED_FORMATS: dict[str, str] = {
     "kdbx": "KeePass 2 database (.kdbx)",
@@ -38,12 +38,18 @@ SUPPORTED_FORMATS: dict[str, str] = {
     "chrome-csv": "Chrome / Edge / Brave passwords CSV",
     "firefox-csv": "Firefox logins CSV",
     "safari-csv": "Safari passwords CSV",
+    "nordpass-csv": "NordPass CSV",
+    "keeper-json": "Keeper JSON",
+    "keeper-csv": "Keeper CSV",
+    "enpass-json": "Enpass JSON",
+    "roboform-csv": "RoboForm CSV",
     "cxf": "Credential Exchange (CXF)",
     "csv": "Generic CSV (choose columns)",
 }
 PASSWORD_FORMATS = frozenset({"kdbx", "bitwarden-encrypted-json"})
 CSV_FORMATS = frozenset({"keepass-csv", "1password-csv", "bitwarden-csv", "lastpass-csv", "dashlane-csv",
-                         "protonpass-csv", "chrome-csv", "firefox-csv", "safari-csv", "csv"})
+                         "protonpass-csv", "chrome-csv", "firefox-csv", "safari-csv", "nordpass-csv",
+                         "roboform-csv", "csv"})
 DAMAGED_MESSAGE = ("detect.couldNotBeReadThe")
 _PGP_ARMOR = b"-----BEGIN PGP MESSAGE-----"
 _DASHLANE_ZIP_FILES = frozenset({"credentials.csv", "securenotes.csv", "payments.csv", "ids.csv", "personalinfo.csv"})
@@ -81,6 +87,10 @@ def _detect_csv(text: str) -> Detection:
 
     if {"type", "name", "url", "username", "password", "note", "totp", "vault"} <= keys:
         return found("protonpass-csv", "Proton Pass CSV columns")
+    if {"name", "url", "additional urls", "username", "password", "note", "folder", "type"} <= keys:
+        return found("nordpass-csv", "NordPass CSV columns")
+    if {"name", "url", "login", "pwd"} <= keys:
+        return found("roboform-csv", "RoboForm Login/Pwd columns")
     if {"login uri", "login username", "login password"} <= keys:
         return found("bitwarden-csv", "Bitwarden login_* columns")
     if {"url", "username", "password", "extra", "grouping"} <= keys:
@@ -104,6 +114,9 @@ def _detect_csv(text: str) -> Detection:
         return found("chrome-csv", "Chrome/Edge passwords columns")
     if {"title", "url", "username", "password", "note"} <= keys:
         return found("dashlane-csv", "Legacy Dashlane columns")
+    from .keeper import looks_like_keeper_csv
+    if looks_like_keeper_csv(text):
+        return Detection("keeper-csv", False, "medium", "Header-less Keeper CSV rows")
     return Detection("csv", False, "low", "Unrecognised CSV header; column mapping required", fields)
 
 
@@ -138,6 +151,11 @@ def _detect_json(text: str, path: Path) -> Detection:
             raise ImportFormatError(t(ACCOUNT_RESTRICTED_MESSAGE))
         if "data" in document:
             return Detection("bitwarden-encrypted-json", True, "high", "Bitwarden encrypted envelope")
+    if isinstance(document.get("records"), list):
+        return Detection("keeper-json", False, "high", "Keeper records list")
+    from .enpass import is_enpass_document
+    if is_enpass_document(document):
+        return Detection("enpass-json", False, "high", "Enpass items with categories")
     if _is_cxf(document):
         return Detection("cxf", False, "high", "Credential Exchange account items with typed credentials")
     if isinstance(document.get("items"), list):
@@ -260,6 +278,21 @@ def _load(path: Path, source_format: str, *, password: str | None, keyfile: byte
     if source_format == "protonpass-csv":
         from .protonpass import load_protonpass_csv
         return load_protonpass_csv(path)
+    if source_format == "nordpass-csv":
+        from .nordpass import load_nordpass_csv
+        return load_nordpass_csv(path)
+    if source_format == "keeper-json":
+        from .keeper import load_keeper_json
+        return load_keeper_json(path)
+    if source_format == "keeper-csv":
+        from .keeper import load_keeper_csv
+        return load_keeper_csv(path)
+    if source_format == "enpass-json":
+        from .enpass import load_enpass_json
+        return load_enpass_json(path)
+    if source_format == "roboform-csv":
+        from .roboform import load_roboform_csv
+        return load_roboform_csv(path)
     if source_format == "cxf":
         from .cxf import import_cxf
         return import_cxf(path)

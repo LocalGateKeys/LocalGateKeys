@@ -69,8 +69,8 @@ def test_registration_current_is_none_when_stale(monkeypatch):
 
 @pytest.mark.parametrize("exists,matches,ok,detail", [
     (True, True, True, "Yes"),
-    (True, False, False, "Does not match this version, repair it in Connections"),
-    (False, False, False, "Missing, repair it in Connections"),
+    (True, False, False, "Does not match this version, repair it on the Browser extension page"),
+    (False, False, False, "Missing, repair it on the Browser extension page"),
 ])
 def test_host_row_text_matches_its_mark(exists, matches, ok, detail):
     """Final review L8: a host that exists but does not match this version is not shown as "Yes"."""

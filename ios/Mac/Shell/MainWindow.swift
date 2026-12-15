@@ -25,6 +25,8 @@ struct MainWindow: View {
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
     @State private var confirmingPasswordCopy = false
+    /// 2FA lock: the sealed 2FA dict whose code was asked for while the codes are locked (the unlock prompt is open).
+    @State private var unlockingTOTP: [String: JSONValue]?
     @State private var keyMonitor: Any?
     @State private var saveError: String?
     @State private var editor: MacEditorSession
@@ -33,6 +35,8 @@ struct MainWindow: View {
     @State private var choosingKind = false
     /// Scan QR code (New item menu, ⌘K): the sheet's model while open.
     @State private var scanning: TwoFactorScanModel?
+    /// Items travel mode hides, taken when the scan sheet opens: the sheet neither offers nor changes them.
+    @State private var scanHidden: Set<String> = []
     /// Set by the New item menu's Scan entry: the scan sheet opens once the menu sheet has gone.
     @State private var scanAfterMenu = false
     /// "Attach a file…" picked in the New item menu: the open panel follows once the menu has gone.
@@ -84,6 +88,17 @@ struct MainWindow: View {
     @State private var managingCollections = false
     /// The item waiting for "Move to Recently deleted?".
     @State private var confirmingDelete: VaultItem?
+    /// The items just moved to Recently deleted, while their Undo banner shows.
+    @State private var undoTrashIDs: [String] = []
+    /// Multi-selection on the item list (two or more ids; empty: the single `selectedID` rules).
+    @State private var markedIDs: Set<String> = []
+    /// The list's "Select" mode: checkboxes, a plain click toggles.
+    @State private var selectingMany = false
+    @State private var confirmingBulkDelete = false
+    /// A bulk move, favourite or export waiting for its confirm.
+    @State private var pendingBulk: PendingBulk?
+    enum PendingBulk: Equatable { case move(id: String, name: String), favourite(Bool), export }
+    @State private var undoTask: Task<Void, Never>?
     /// Whether the open editor creates (item.create) or edits (item.update).
     @State private var editorIsNew = false
     /// The Safari inbox import (nil in tests and the preview).
@@ -93,6 +108,13 @@ struct MainWindow: View {
     @Environment(\.macTheme) private var theme
 
     static let titlebarHeight: CGFloat = 38
+    /// Small enough to sit beside Safari on a 13-inch Mac (was 1100 × 680).
+    static let minWidth: CGFloat = 760, minHeight: CGFloat = 520
+    /// Below this width the list and the item share one panel (sidebar 210 + list 480 + a usable detail).
+    static let compactBelow: CGFloat = 1040
+    static func isCompact(width: CGFloat) -> Bool { width > 0 && width < compactBelow }
+    /// The window's current width (read from the layout), for the compact list-or-item layout.
+    @State private var shellWidth: CGFloat = 0
 
     init(store: any ItemStore, clipboard: MacClipboard = .shared, 
          pro: ProModel = MacAppEnvironment.pro, passwords: (any MasterPasswordService)? = nil,
@@ -124,7 +146,10 @@ struct MainWindow: View {
         _cleanUp = State(initialValue: MacCleanUpModel(store: store, trash: trashModel, local: local, isPro: { pro.isPro },
                                                        onNeedsPro: { upgrade.show($0) }))
         notifier?.markUnlocked()
-        _reminders = State(initialValue: local.map { RemindersModel(local: $0, notifier: notifier, activity: activity) })
+        let remindersModel = local.map { RemindersModel(local: $0, notifier: notifier, activity: activity) }
+        // The list leaves travel-hidden items out; reminders are pruned only for items gone from the store.
+        remindersModel?.allItems = { [store] in (try? store.load()).map { VaultItem.items(from: $0) } }
+        _reminders = State(initialValue: remindersModel)
         let collections = local.map { MacCollectionsModel(store: store, local: $0, activity: activity) }
         _collections = State(initialValue: collections)
         let overview = OverviewModel(cache: strengthCache)
@@ -135,6 +160,8 @@ struct MainWindow: View {
         _overview = State(initialValue: overview)
         self.passwords = passwords
         let gate = StrictItemGate(passwords: passwords)
+        // An item waiting for Pro releases nothing (contract 2026-12-01 L4): the upgrade sheet says why.
+        gate.onWaiting = { _ in upgrade.show(.itemLimit) }
         _gate = State(initialValue: gate)
         _emergencyGate = State(initialValue: StrictItemGate(passwords: passwords))
         let importModel = ImportExportModel(
@@ -239,6 +266,18 @@ struct MainWindow: View {
                     } else {
                         ShellPanel { ComingLater(title: tool.title) }
                     }
+                } else if Self.isCompact(width: shellWidth) {
+                    // A narrow window (beside Safari on a 13-inch Mac): the list or the item, one at a time.
+                    if editor.model != nil || selectedItem != nil {
+                        ShellPanel {
+                            VStack(alignment: .leading, spacing: 0) {
+                                backToList
+                                detail
+                            }
+                        }
+                    } else {
+                        ShellPanel { middle }
+                    }
                 } else {
                     ShellPanel { middle }.frame(width: 480)
                     ShellPanel { detail }
@@ -248,12 +287,20 @@ struct MainWindow: View {
             StatusLine(autoLockRemaining: autoLockRemaining())
         }
         .padding(.top, Self.titlebarHeight)
-        .frame(minWidth: 1100, idealWidth: 1180, minHeight: 680, idealHeight: 760)
+        .frame(minWidth: Self.minWidth, idealWidth: 1180, minHeight: Self.minHeight, idealHeight: 760)
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { shellWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, width in shellWidth = width }
+            }
+        }
         .background(WashBackground())
         .ignoresSafeArea()
         .focusedSceneValue(\.macWindowActions, menuActions)
         .overlay(alignment: .bottom) {
             if let toast { CopiedToast(text: toast).padding(.bottom, 44).transition(.opacity) }
+            else if !undoTrashIDs.isEmpty { undoBanner.padding(.bottom, 44).transition(.opacity) }
         }
         .alert("Could not save", isPresented: savingFailed) {
             Button("OK", role: .cancel) {}
@@ -262,7 +309,15 @@ struct MainWindow: View {
             Button("Move to Recently deleted", role: .destructive) { if let item = confirmingDelete { moveToTrash(item) }; confirmingDelete = nil }
             Button("Cancel", role: .cancel) { confirmingDelete = nil }
         } message: {
-            Text(Self.deleteConfirmText(confirmingDelete))
+            Text(Self.deleteConfirmText(confirmingDelete, restoreHint: trash?.restoreHint))
+        }
+        .alert(String(localized: "Move \(markedIDs.count) items to Recently deleted?"), isPresented: $confirmingBulkDelete) {
+            Button(String(localized: "Move to Recently deleted"), role: .destructive) { bulkDelete() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(trash?.restoreHint ?? "") }
+        .alert(pendingBulkTitle, isPresented: Binding(get: { pendingBulk != nil }, set: { if !$0 { pendingBulk = nil } })) {
+            Button(pendingBulkConfirm) { runPendingBulk() }
+            Button("Cancel", role: .cancel) { pendingBulk = nil }
         }
         .alert("Discard changes?", isPresented: pendingDiscardShown) {
             Button("Discard", role: .destructive) { discardAndContinue() }
@@ -290,8 +345,14 @@ struct MainWindow: View {
         .sheet(isPresented: $upgrade.shown) {
             MacUpgradeSheet(pro: pro, reason: upgrade.reason, onClose: { upgrade.shown = false }).macThemed()
         }
-        // While the Collections sheet is open its own sheet shows the prompt (sharing asks for the master password).
-        .sheet(item: Binding(get: { managingCollections ? nil : gate.pending }, set: { if $0 == nil { gate.cancel() } })) { request in
+        // 2FA lock: a code asked for while the codes are locked opens the 2FA password prompt (no code is copied).
+        .sheet(isPresented: Binding(get: { unlockingTOTP != nil }, set: { if !$0 { unlockingTOTP = nil } })) {
+            TwoFactorUnlockSheet(totp: unlockingTOTP) { _ in unlockingTOTP = nil }
+                .frame(width: 380).macThemed()
+        }
+        // While the Collections sheet is open its own sheet shows the prompt (sharing asks for the master password);
+        // so does the Scan QR code sheet (a key for a strict login).
+        .sheet(item: Binding(get: { managingCollections || scanning != nil ? nil : gate.pending }, set: { if $0 == nil { gate.cancel() } })) { request in
             StrictItemSheet(gate: gate, request: request).macThemed()
         }
         .sheet(isPresented: $managingCollections, onDismiss: { collections?.reload(); list.reload() }) {
@@ -342,10 +403,12 @@ struct MainWindow: View {
             if let login = scannedLogin { scannedLogin = nil; startScannedLogin(login) }
         }) { scan in
             MacScanSheet(model: scan, onNewLogin: { scannedLogin = $0 }, onSaved: { _ in scanSaved() },
+                         gate: gate, vaultItems: scanItems, hidden: scanHidden,
                          onClose: { scanning = nil })
                 .macThemed()
         }
         .task {
+            ReviewPrompt.shared.unlocked()   // the rating prompt's week starts; AutoFill fills are counted
             if let safari {
                 // Lists the logins saved in Safari; the sheet below asks before any is imported (Pro re-read first).
                 await safari.afterUnlock(store: store, pro: pro, isUnlocked: isUnlocked)
@@ -366,6 +429,8 @@ struct MainWindow: View {
             showToast(notice)
             safari?.clearNotice()
         }
+        // The App Store rating prompt, when a success made it due: not while "Save from Safari?" asks.
+        .modifier(ReviewPromptPresenter(ready: safari?.pending.isEmpty ?? true))
         .task(id: syncCoordinatorID) {
             syncPage.coordinator?.announce = { showToast($0) }
         }
@@ -407,6 +472,22 @@ struct MainWindow: View {
                     list.reload()
                 }
             }
+            // `LGK_MAC_SAFARI_INDEX_PROBE=1` puts the entry count of the Safari extension's index (`SafariSave/index.json`)
+            // on the "lgk-debug" pasteboard a few seconds after the window opens unlocked: the UI test runner cannot
+            // read the Safari group container (PENDING: unlock with no edit leaves the index not empty).
+            if ProcessInfo.processInfo.environment["LGK_MAC_SAFARI_INDEX_PROBE"] == "1" {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3))
+                    let file = try? SafariSaveFiles.location().appendingPathComponent(SafariSaveFiles.indexFileName)
+                    let text: String
+                    if let file, let data = try? Data(contentsOf: file) {
+                        let count = (try? SafariIndex.decode(Array(data)))?.entries.count
+                        text = "safari-index entries=\(count.map(String.init) ?? "unreadable") bytes=\(data.count)"
+                    } else { text = "safari-index missing" }
+                    let board = NSPasteboard(name: NSPasteboard.Name("lgk-debug"))
+                    board.clearContents(); board.setString(text, forType: .string)
+                }
+            }
             // Debug builds only: `LGK_MAC_SELECT=<title>` opens that item (screenshots).
             if let title = ProcessInfo.processInfo.environment["LGK_MAC_SELECT"] {
                 selectedID = shown.first { $0.title == title }?.id
@@ -429,6 +510,7 @@ struct MainWindow: View {
             if ProcessInfo.processInfo.environment["LGK_MAC_TOOL"] == "settings" { sidebar.selection = .tool(.settings) }
             // `LGK_MAC_TOOL=security` opens the Security centre.
             if ProcessInfo.processInfo.environment["LGK_MAC_TOOL"] == "security" { sidebar.selection = .tool(.securityCentre) }
+            if ProcessInfo.processInfo.environment["LGK_MAC_TOOL"] == "generator" { sidebar.selection = .tool(.generator) }
             // `LGK_MAC_TOOL=cleanup` opens Security centre › Clean-up.
             if ProcessInfo.processInfo.environment["LGK_MAC_TOOL"] == "cleanup" { sidebar.selection = .tool(.cleanUp) }
             if ProcessInfo.processInfo.environment["LGK_MAC_UPGRADE"] == "1" { upgrade.show(.itemLimit) }
@@ -448,8 +530,6 @@ struct MainWindow: View {
         // SSH agent signatures are approved through this window's gate while it is shown (unlocked).
         .onAppear { MacSSHAgent.shared.attach(gate) }
         .onDisappear { MacSSHAgent.shared.detach(gate) }
-        // A lock closes this window: an AI agent's approval on screen is a no.
-        .onDisappear { MacAgentGate.shared.lockReset() }
         .onChange(of: QuickAccessBridge.shared.pending) { _, _ in takeQuickAccess() }
         .onChange(of: QuickAccessBridge.shared.pendingPage) { _, _ in takePage() }
         .onChange(of: QuickAccessBridge.shared.paletteRequests) { _, _ in openPalette() }
@@ -493,6 +573,22 @@ struct MainWindow: View {
                 list.reload(); collections?.reload()
                 if let id = selectedID, !list.items.contains(where: { $0.id == id }) { selectedID = nil }
             }
+            .onChange(of: pro.isPro) { _, _ in settleWaitingItems() }
+            .task { settleWaitingItems() }
+    }
+
+    /// Items waiting for Pro (contract 2026-12-01 L3): the gates learn Pro; once Pro is seen the list is emptied and
+    /// never rebuilt, so the items stay usable whatever happens to Pro later. Without Pro nothing changes here (the
+    /// Mac prunes at unlock, in `MacLockModel`). A failed save leaves the list; the next Pro check or unlock empties
+    /// it. The rule itself is `WaitingListSettle` (shared, tested).
+    private func settleWaitingItems() {
+        let host = local
+        WaitingListSettle.settle(isPro: pro.isPro, prune: false, load: { host?.localData }, snapshot: { nil },
+                                 commit: { data in
+                                     guard let host else { return }
+                                     try host.commitLocalData(data)
+                                 })
+        list.reload()
     }
 
     /// The Passwords app handed over an export: open Import & export and read it into the review.
@@ -563,13 +659,26 @@ struct MainWindow: View {
                 OverviewCards(model: overview,
                               onReminders: reminders == nil ? nil : { sidebar.selection = .tool(.reminders) },
                               onBackup: { openRecoveryCentre(nil) })
-                CodesStrip(model: overview, items: list.items, onCopy: copyCode).padding(.top, 14)
+                CodesStrip(model: overview, items: list.items.filter { !list.waitingIDs.contains($0.id) }, onCopy: copyCode)
+                    .padding(.top, 14)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(sidebar.title).font(.system(size: 19, weight: .semibold)).foregroundStyle(theme.text)
                 Text(countLabel).font(.system(size: 12)).foregroundStyle(theme.textFaint)
+                Spacer()
+                selectToggle
             }
             .padding(.horizontal, 2).padding(.top, showsOverview ? 16 : 6).padding(.bottom, 8)
+            if !pro.isPro, !list.waitingIDs.isEmpty {
+                // Items waiting for Pro (contract 2026-12-01 L8): one line, a click opens the upgrade sheet.
+                Button { upgrade.show(.itemLimit) } label: {
+                    Label(WaitingItems.waitingLine(list.waitingIDs.count), systemImage: "lock.fill")
+                        .font(.system(size: 12)).foregroundStyle(theme.link)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 2).padding(.bottom, 8)
+                .accessibilityIdentifier("list.waitingLine")
+            }
             FilterChips(model: overview, setup: isUnlocked() ? onboarding.cardText : nil,
                         onSetup: { onboarding.showAgain() }, onHideSetup: { onboarding.hideCard() })
                 .padding(.bottom, 8)
@@ -584,19 +693,190 @@ struct MainWindow: View {
         if let error = list.loadError {
             Text(error).foregroundStyle(theme.danger)
         } else {
-            ItemListView(items: shown, selection: guardedSelection, focused: $listFocused, onOpen: { _ in listFocused = true },
-                         tag: { overview.tag(for: $0) }, header: AnyView(listHeader), rowActions: rowActions,
-                         emptyText: list.query.isEmpty && overview.activeChip == nil ? String(localized: "No items here yet.") : String(localized: "No items match your search."))
+            VStack(spacing: 8) {
+                if markedIDs.count > 1 { BulkActionBar(count: markedIDs.count, actions: bulkActions, showDone: !selectingMany) }
+                ItemListView(items: shown, selection: guardedSelection, focused: $listFocused, onOpen: { _ in listFocused = true },
+                             tag: { overview.tag(for: $0) }, header: AnyView(listHeader), rowActions: rowActions,
+                             emptyText: list.query.isEmpty && overview.activeChip == nil ? String(localized: "No items here yet.") : String(localized: "No items match your search."),
+                             marked: editor.isActive ? nil : $markedIDs, selecting: selectingMany && !editor.isActive,
+                             bulk: bulkActions)
+            }
         }
     }
 
+    // MARK: multi-selection
+
+    /// "Select" / "Done" beside the list title: checkboxes on the rows (⌘-click and ⇧-click work without it).
+    private var selectToggle: some View {
+        Button(selectingMany ? String(localized: "Done") : String(localized: "Select")) {
+            selectingMany.toggle()
+            if !selectingMany { markedIDs = [] }
+        }
+        .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(theme.link)
+        .disabled(editor.isActive || shown.isEmpty)
+        .accessibilityLabel(selectingMany ? String(localized: "Stop selecting items") : String(localized: "Select several items"))
+        .accessibilityIdentifier("list.selectToggle")
+    }
+
+    /// The marked items still listed, in list order.
+    private var markedItems: [VaultItem] { shown.filter { markedIDs.contains($0.id) } }
+
+    private var bulkActions: BulkItemActions {
+        let items = markedItems
+        let writable = items.filter { collections?.isReadOnly(itemID: $0.id) != true }
+        let canAct = isUnlocked() && !editor.isActive && !writable.isEmpty
+        return BulkItemActions(
+            delete: canAct && trash != nil ? { confirmingBulkDelete = true } : nil,
+            collections: (collections?.collections ?? []).map { (id: $0.id, name: $0.name) },
+            moveToCollection: canAct && collections != nil ? { id in
+                let name = collections?.collections.first { $0.id == id }?.name ?? ""
+                pendingBulk = .move(id: id, name: name)
+            } : nil,
+            allFavourite: !items.isEmpty && items.allSatisfy(\.favorite),
+            favourite: canAct ? { pendingBulk = .favourite(!items.allSatisfy(\.favorite)) } : nil,
+            export: isUnlocked() && !items.isEmpty ? { pendingBulk = .export } : nil,
+            clear: { markedIDs = []; selectingMany = false })
+    }
+
+    private var pendingBulkTitle: String {
+        let n = markedIDs.count
+        switch pendingBulk {
+        case .move(_, let name): return String(localized: "Move \(n) items to \(name)?")
+        case .favourite(true): return String(localized: "Add \(n) items to Favourites?")
+        case .favourite(false): return String(localized: "Remove \(n) items from Favourites?")
+        case .export: return String(localized: "Export \(n) selected items?")
+        case nil: return ""
+        }
+    }
+
+    private var pendingBulkConfirm: String {
+        switch pendingBulk {
+        case .move: return String(localized: "Move")
+        case .favourite(true): return String(localized: "Add to Favourites")
+        case .favourite(false): return String(localized: "Remove from Favourites")
+        case .export, nil: return String(localized: "Export…")
+        }
+    }
+
+    private func runPendingBulk() {
+        let action = pendingBulk
+        pendingBulk = nil
+        switch action {
+        case .move(let id, _): bulkMove(to: id)
+        case .favourite: bulkFavourite()
+        case .export: exportMarked()
+        case nil: break
+        }
+    }
+
+    /// ⌘A on the list (and Item › Select All Items): every listed item.
+    private func selectAllItems() {
+        guard !editor.isActive, !shown.isEmpty else { return }
+        if shown.count == 1 { markedIDs = []; selectedID = shown[0].id } else { markedIDs = Set(shown.map(\.id)) }
+        listFocused = true
+    }
+
+    /// Moves the marked items to Recently deleted in one go; one Undo banner puts them all back.
+    private func bulkDelete() {
+        guard isUnlocked(), let trash else { return }
+        var moved: [String] = []
+        var failure: String?
+        for item in markedItems {
+            if collections?.isReadOnly(itemID: item.id) == true { failure = EditorModel.readOnlyItemText; continue }
+            do { try trash.moveToTrash(id: item.id); moved.append(item.id) }
+            catch TrashModel.Failure.notFound {}
+            catch TrashModel.Failure.readOnly { failure = EditorModel.readOnlyItemText }
+            catch TrashModel.Failure.compensation { failure = TrashModel.compensationMessage }
+            catch { failure = TrashModel.deleteFailedMessage }
+        }
+        if let id = selectedID, moved.contains(id) { selectedID = nil }
+        markedIDs = []
+        selectingMany = false
+        list.reload()
+        collections?.reload()
+        if let snap = try? store.load() { pro.update(from: snap) }
+        if !moved.isEmpty { showUndoBanner(for: moved) }
+        if let failure { saveError = failure }
+    }
+
+    /// Moves the marked items into one collection (each leaves the other collections this Mac knows).
+    private func bulkMove(to collectionID: String) {
+        guard isUnlocked(), let collections else { return }
+        // One store commit for all of them (a commit per item took about 6 s each with 500 items).
+        let items = markedItems.filter { !collections.isReadOnly(itemID: $0.id) }.map { (id: $0.id, kind: $0.kind) }
+        let refused = collections.setMemberships(of: items, to: [collectionID]) ?? max(items.count, 1)
+        collections.reload()
+        syncCollections()
+        list.reload()
+        if refused > 0 { saveError = collections.message ?? String(localized: "Some items could not be moved.") }
+        else { showToast(String(localized: "Moved to \(collections.name(of: collectionID) ?? "")")) }
+    }
+
+    /// Stars the marked items, or un-stars them when all are starred already.
+    private func bulkFavourite() {
+        let items = markedItems
+        let on = !items.allSatisfy(\.favorite)
+        var failed = false
+        for item in items where collections?.isReadOnly(itemID: item.id) != true {
+            do {
+                try ItemActions.setFavourite(id: item.id, on, store: store, clock: SystemClock())
+                activity?.record(.itemUpdate, itemID: item.id)
+            } catch { failed = true }
+        }
+        list.reload()
+        if failed { saveError = String(localized: "Some items could not be saved on this device.") }
+        else { showToast(on ? String(localized: "Added to favourites") : String(localized: "Removed from favourites")) }
+    }
+
+    /// Export selected: the Import & export page's CXF export with the marked items ticked; its warnings, the master
+    /// password and travel mode (hidden items are never listed there) all apply as for any export.
+    private func exportMarked() {
+        guard isUnlocked() else { return }
+        let ids = Set(markedItems.map(\.id))
+        sidebar.selection = .tool(.importExport)
+        importExport.requestCXFExport(preselect: ids)
+    }
+
+    /// "Export" on an item waiting for Pro (contract 2026-12-01 L4): the same CXF export with this item ticked.
+    private func exportItem(_ item: VaultItem) {
+        guard isUnlocked() else { return }
+        sidebar.selection = .tool(.importExport)
+        importExport.requestCXFExport(preselect: [item.id])
+    }
+
     // MARK: detail panel
+
+    /// "Moved to Recently deleted · Undo" (⌘Z while it shows).
+    private var undoBanner: some View {
+        HStack(spacing: 12) {
+            Text(undoText).font(.system(size: 13)).foregroundStyle(theme.text)
+            Button(String(localized: "Undo")) { undoMoveToTrash() }
+                .buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.link)
+                .keyboardShortcut("z", modifiers: .command)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 9)
+        .macMaterial(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(theme.panelBorder))
+    }
+
+    /// Compact layout only: back from the item (or the editor, which asks before dropping edits) to the list.
+    private var backToList: some View {
+        Button {
+            if editor.isActive { requestCancel() } else { selectedID = nil; listFocused = true }
+        } label: {
+            Label(String(localized: "Back to list"), systemImage: "chevron.left").font(.system(size: 13))
+        }
+        .buttonStyle(.plain).foregroundStyle(theme.link)
+        .padding(.horizontal, 14).padding(.top, 10)
+    }
 
     @ViewBuilder private var detail: some View {
         if let model = editor.model {
             MacEditorView(session: editor, model: model, item: editor.editingID.flatMap { id in list.items.first { $0.id == id } },
                           onSaved: finishedEditing, onCancel: requestCancel)
                 .id(ObjectIdentifier(model))
+        } else if markedIDs.count > 1 {
+            MultiSelectedPanel(count: markedIDs.count, actions: bulkActions)
         } else if let item = selectedItem {
             let readOnly = collections?.isReadOnly(itemID: item.id) ?? false
             DetailPanel(item: item, clipboard: clipboard, gate: gate,
@@ -612,7 +892,8 @@ struct MainWindow: View {
                         onShare: Share.canShare(item.record) ? { shareItem(item) } : nil,
                         onSetExpiry: item.kind == "api_key" && !editor.isActive && !readOnly ? { date in setExpiry(item, date) } : nil,
                         readOnly: readOnly,
-                        pro: pro.isPro, onNeedsPro: { upgrade.show(.access) }, history: history, local: local)
+                        pro: pro.isPro, onNeedsPro: { upgrade.show(.access) }, history: history, local: local,
+                        onExport: { exportItem(item) })
                 .id(item.id)
         } else {
             Text("Select an item")
@@ -681,7 +962,14 @@ struct MainWindow: View {
         guard isUnlocked() else { return }
         if editor.isDirty { pendingDiscard = .scan; return }
         guard pro.isPro else { upgrade.show(.twoFactor); return }
+        // Travel mode: the logins the list hides are not offered for the scanned key (MacScanSheet).
+        scanHidden = (try? store.load()).map { MacAccess.leftOutOfUse($0) } ?? []
         scanning = TwoFactorScanModel(store: store, pro: pro)
+    }
+
+    /// The vault's live items for the scan sheet (it finds the strict logins among a key's targets).
+    private var scanItems: () -> [VaultItem] {
+        { [store] in (try? store.load()).map { VaultItem.items(from: $0) } ?? [] }
     }
 
     /// The new login a scanned code asked for, prefilled and open in the editor (not saved yet).
@@ -746,14 +1034,16 @@ struct MainWindow: View {
 
     // MARK: deleting
 
-    /// "Move {name} to Recently deleted? You can restore it from Trash later." (Windows `trash`).
-    static func deleteConfirmText(_ item: VaultItem?) -> String {
+    /// "Move {name} to Recently deleted?" plus how long it can be restored there (Windows `trash`).
+    static func deleteConfirmText(_ item: VaultItem?, restoreHint: String? = nil) -> String {
         let name = item.map { $0.title.isEmpty ? String(localized: "this item") : $0.title } ?? String(localized: "this item")
-        return String(localized: "Move \(name) to Recently deleted? You can restore it from Trash later.")
+        let ask = String(localized: "Move \(name) to Recently deleted?")
+        return restoreHint.map { ask + " " + $0 } ?? ask
     }
 
     /// ⌫ or the Delete button: asks first (`confirmingDelete`), then moves the item to Recently deleted.
     private func requestDelete() -> Bool {
+        if markedIDs.count > 1, trash != nil, !editor.isActive { confirmingBulkDelete = true; return true }
         guard trash != nil, !editor.isActive, let item = selectedItem else { return false }
         if collections?.isReadOnly(itemID: item.id) == true { saveError = EditorModel.readOnlyItemText; return true }
         confirmingDelete = item
@@ -765,7 +1055,7 @@ struct MainWindow: View {
         do {
             try trash.moveToTrash(id: item.id)
             if selectedID == item.id { selectedID = nil }
-            showToast(String(localized: "Moved to Recently deleted"))
+            showUndoBanner(for: [item.id])
         } catch TrashModel.Failure.notFound {
         } catch TrashModel.Failure.readOnly {
             saveError = EditorModel.readOnlyItemText
@@ -776,6 +1066,48 @@ struct MainWindow: View {
         }
         list.reload()
         if let snap = try? store.load() { pro.update(from: snap) }
+    }
+
+    /// "Moved to Recently deleted · Undo" for a few seconds after a move (replaces the plain toast).
+    private func showUndoBanner(for ids: [String]) {
+        undoTask?.cancel()
+        withAnimation(.easeOut(duration: 0.15)) { undoTrashIDs = ids }
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            NSAccessibility.post(element: window, notification: .announcementRequested,
+                                 userInfo: [.announcement: undoText,
+                                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+        undoTask = Task {
+            try? await Task.sleep(for: .seconds(Self.undoSeconds))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.2)) { undoTrashIDs = [] }
+        }
+    }
+
+    static let undoSeconds: Double = 8
+    private var undoText: String {
+        undoTrashIDs.count > 1 ? String(localized: "Moved \(undoTrashIDs.count) items to Recently deleted") : Self.movedText
+    }
+    static var movedText: String { String(localized: "Moved to Recently deleted") }
+
+    /// Undo: puts the item back through Recently deleted's own restore (the free item limit still applies there).
+    private func undoMoveToTrash() {
+        guard let id = undoTrashIDs.first else { return }
+        let ids = undoTrashIDs
+        undoTask?.cancel()
+        undoTrashIDs = []
+        guard isUnlocked(), let trash else { return }
+        let restored = trash.restoreItems(ids)
+        list.reload()
+        collections?.reload()
+        if let snap = try? store.load() { pro.update(from: snap) }
+        if restored > 0 {
+            if sidebar.selection.isTool { sidebar.selection = .all }
+            if ids.count == 1, shown.contains(where: { $0.id == id }) { selectedID = id }
+            showToast(String(localized: "Restored"))
+        } else if let why = trash.failures.first {
+            saveError = why
+        }
     }
 
     /// Recovery codes or custom fields were saved from the detail panel.
@@ -807,6 +1139,9 @@ struct MainWindow: View {
     /// The selection stays only while its item is listed.
     private func keepSelectionVisible() {
         if let id = selectedID, !shown.contains(where: { $0.id == id }) { selectedID = nil }
+        let visible = Set(shown.map(\.id))
+        let kept = markedIDs.intersection(visible)
+        if kept != markedIDs { markedIDs = kept.count > 1 ? kept : [] }
     }
 
     /// The Safari review sheet's answer: one commit, then the list (and the free-plan count) follow it.
@@ -956,6 +1291,18 @@ struct MainWindow: View {
         if env["LGK_MAC_TOOL"] == "recovery" { sidebar.selection = .tool(.recoveryCentre) }
         if env["LGK_MAC_RECOVERY_PREVIEW"] == "page" { recovery.previewStatus = RecoveryCentrePreview.status() }
         if let p = env["LGK_MAC_IMPORT_PREVIEW"] { importExport.showPreview(p) }
+        // `LGK_MAC_IMPORT_FILE=<path>` or `base64:<name>:<contents>` (UI checks): imports that file through the normal
+        // flow, as if chosen in the open panel (the contents form is written to a temporary file first).
+        if let arg = env["LGK_MAC_IMPORT_FILE"] {
+            sidebar.selection = .tool(.importExport)
+            var url = URL(fileURLWithPath: arg)
+            let parts = arg.split(separator: ":", maxSplits: 2).map(String.init)
+            if parts.count == 3, parts[0] == "base64", let data = Data(base64Encoded: parts[2]) {
+                url = FileManager.default.temporaryDirectory.appendingPathComponent(parts[1])
+                try? data.write(to: url)
+            }
+            Task { await importExport.importFile(url: url) }
+        }
         if let p = env["LGK_MAC_SYNC_PREVIEW"] {
             syncPage.preview = SyncPagePreview.make(p)
             syncPage.showingQR = p == "confirm"
@@ -1077,18 +1424,27 @@ struct MainWindow: View {
 
     @discardableResult private func copyCode() -> Bool {
         guard let item = selectedItem, Self.hasCode(item) else { return false }
-        gate.releaseCopy(item, action: String(localized: "Copy one-time code")) { copyCode(of: item, limit: $0) }
+        gate.releaseCopy(item, action: String(localized: "Copy 2FA code")) { copyCode(of: item, limit: $0) }
         return true
     }
 
     /// A tile of the codes strip: hidden codes ask for the master password first.
     private func copyCode(_ entry: CodeEntry) {
         guard let item = list.items.first(where: { $0.id == entry.id }) else { return }
-        gate.releaseCopy(item, action: String(localized: "Copy one-time code")) { copyCode(of: item, limit: $0) }
+        gate.releaseCopy(item, action: String(localized: "Copy 2FA code")) { copyCode(of: item, limit: $0) }
     }
 
     @discardableResult private func copyCode(of item: VaultItem, limit: TimeInterval? = nil) -> Bool {
-        guard case .object(let t)? = item.record["totp"], let secret = t["secret"]?.stringValue else { return false }
+        guard let t = item.totp else { return false }
+        // 2FA lock: a sealed secret while the codes are locked asks for the 2FA password instead of copying.
+        let secret: String
+        do {
+            guard let plain = try TwoFactorLock.shared.secret(of: t) else { return false }
+            secret = plain
+        } catch {
+            if TOTPLock.isSealed(t) { unlockingTOTP = t; return true }
+            return false
+        }
         func int(_ k: String, _ d: Int) -> Int { if case .int(let n)? = t[k] { return Int(n) }; return d }
         guard let code = try? TOTP.code(secret: secret, algorithm: t["algorithm"]?.stringValue ?? "SHA1", digits: int("digits", 6),
                                         period: int("period", 30), at: SystemClock().now) else { return false }
@@ -1102,19 +1458,20 @@ struct MainWindow: View {
     private var rowActions: ItemRowActions {
         ItemRowActions(
             copyUsername: { item in
-                guard item.isLogin, !item.username.isEmpty else { return nil }
+                guard item.isLogin, !item.username.isEmpty, !LockedItemsBox.shared.isWaiting(item.id) else { return nil }
                 return { gate.release(item, action: String(localized: "Copy username")) { clipboard.copy(item.username, concealed: false); copied(item) } }
             },
             copyPassword: { item in
-                guard let p = Self.password(of: item) else { return nil }
+                guard let p = Self.password(of: item), !LockedItemsBox.shared.isWaiting(item.id) else { return nil }
                 return { gate.releaseCopy(item, action: String(localized: "Copy password"), routine: true) { clipboard.copy(p, concealed: true, limit: $0); copied(item) } }
             },
             copyCode: { item in
-                guard Self.hasCode(item) else { return nil }
-                return { gate.releaseCopy(item, action: String(localized: "Copy one-time code")) { copyCode(of: item, limit: $0) } }
+                guard Self.hasCode(item), !LockedItemsBox.shared.isWaiting(item.id) else { return nil }
+                return { gate.releaseCopy(item, action: String(localized: "Copy 2FA code")) { copyCode(of: item, limit: $0) } }
             },
             edit: { item in
-                guard !editor.isActive, MacEditorSession.canEdit(item), collections?.isReadOnly(itemID: item.id) != true else { return nil }
+                guard !editor.isActive, MacEditorSession.canEdit(item), collections?.isReadOnly(itemID: item.id) != true,
+                      !LockedItemsBox.shared.isWaiting(item.id) else { return nil }
                 return { selectedID = item.id; startEdit(item) }
             },
             moveToTrash: { item in
@@ -1151,7 +1508,7 @@ struct MainWindow: View {
             gate.releaseCopy(item, action: String(localized: "Copy password"), routine: true) { clipboard.copy(p, concealed: true, limit: $0); copied(item) }
         case .code:
             guard Self.hasCode(item) else { return }
-            gate.releaseCopy(item, action: String(localized: "Copy one-time code")) { copyCode(of: item, limit: $0) }
+            gate.releaseCopy(item, action: String(localized: "Copy 2FA code")) { copyCode(of: item, limit: $0) }
         }
         if gate.pending != nil { QuickAccessBridge.activate() }
     }
@@ -1173,14 +1530,25 @@ struct MainWindow: View {
             copyCode: copyAllowed && item.map(Self.hasCode) == true ? { copyCode() } : nil,
             edit: listShown && !editor.isActive && item.map(MacEditorSession.canEdit) == true ? { if let item { startEdit(item) } } : nil,
             save: listShown && editor.isActive ? { saveEditor() } : nil,
-            receiveShare: { palette = nil; if isUnlocked() { receivingShare = true } })
+            receiveShare: { palette = nil; if isUnlocked() { receivingShare = true } },
+            moveToTrash: Self.menuDeleteAllowed(listShown: listShown, listFocused: listFocused, hasTrash: trash != nil,
+                                                editing: editor.isActive, hasItem: item != nil || markedIDs.count > 1)
+                ? { _ = requestDelete() } : nil,
+            selectAll: listShown && listFocused && !editor.isActive && !shown.isEmpty ? { selectAllItems() } : nil,
+            bulk: listShown && markedIDs.count > 1 ? bulkActions : nil,
+            markedCount: markedIDs.count)
+    }
+
+    /// Item › Move to Recently deleted: only from the focused item list, with an item selected, not while editing.
+    static func menuDeleteAllowed(listShown: Bool, listFocused: Bool, hasTrash: Bool, editing: Bool, hasItem: Bool) -> Bool {
+        listShown && listFocused && hasTrash && !editing && hasItem
     }
 
     /// The Item menu's copy entries work only from the focused item list (as the ⌘C/⇧⌘C/⌘T policy).
     static func menuCopyAllowed(listShown: Bool, listFocused: Bool) -> Bool { listShown && listFocused }
 
     static func hasCode(_ item: VaultItem) -> Bool {
-        if case .object(let t)? = item.record["totp"], t["secret"]?.stringValue?.isEmpty == false { return true }
+        if item.hasTOTP { return true }
         return false
     }
 
@@ -1273,9 +1641,15 @@ final class UpgradePrompt {
 struct GeneratorPage: View {
     @Environment(\.macTheme) private var theme
     var body: some View {
-        VStack {
-            GeneratorPopover()
-                .background(theme.card.opacity(0.5), in: RoundedRectangle(cornerRadius: MacTheme.radiusCard, style: .continuous))
+        ScrollView {
+            VStack(spacing: 16) {
+                GeneratorPopover()
+                    .background(theme.card.opacity(0.5), in: RoundedRectangle(cornerRadius: MacTheme.radiusCard, style: .continuous))
+                // Recently generated passwords (contract 2026-12-01), hidden while empty.
+                GeneratedHistoryMacSection()
+            }
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

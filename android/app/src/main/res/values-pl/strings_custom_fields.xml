@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">Pola niestandardowe</string>
+    <string name="custom_fields_add">Dodaj pole</string>
+    <string name="custom_fields_name">Nazwa pola</string>
+    <string name="custom_fields_value">Wartość</string>
+    <string name="custom_fields_value_of">Wartość pola %1$s</string>
+    <string name="custom_fields_hidden">Ukryte</string>
+    <string name="custom_fields_remove">Usuń pole</string>
+    <string name="custom_fields_name_required">Nadaj temu polu nazwę.</string>
+    <string name="custom_fields_name_too_long">Nazwa jest dłuższa niż %1$d znaków.</string>
+    <string name="custom_fields_value_too_long">Wartość jest dłuższa niż %1$d znaków.</string>
+    <string name="custom_fields_limit">Maksymalnie %1$d pól niestandardowych.</string>
+    <string name="editor_check_fields">Sprawdź pola niestandardowe.</string>
+</resources>

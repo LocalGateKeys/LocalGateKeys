@@ -5,13 +5,13 @@ import hashlib
 import json
 from types import SimpleNamespace
 
+from broker_host import BrokerHostBase as RuntimeActions
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from localvault import browser_broker as broker_module
 from localvault.browser_broker import BrowserBroker
 from localvault.passkeys import b64u_decode, b64u_encode
-from broker_host import BrokerHostBase as RuntimeActions
 from localvault.session_guard import SessionGuard
 from localvault.settings import AppSettings
 from localvault.vault import create_vault
@@ -36,6 +36,7 @@ class _Broker(RuntimeActions, BrowserBroker):
         self.prompts: list[dict] = []
         self.answer: tuple[str, str | None] = ("approve", None)
         self.reauths: list[str] = []
+        self.reauth_hello: list[bool] = []
         self.reauth_ok = True
         self.unlock_ok = True
 
@@ -59,6 +60,7 @@ class _Broker(RuntimeActions, BrowserBroker):
     def reauthenticate(self, title, lease, *, allow_hello=False, fresh=False):
         assert fresh is True  # P-02: a passkey's UV never comes from the routine grace
         self.reauths.append(title)
+        self.reauth_hello.append(allow_hello)
         return self.reauth_ok
 
     def request(self, action: str, *, origin: str = ORIGIN, **payload):
@@ -297,6 +299,99 @@ def test_a_late_approval_does_not_store_a_passkey_the_page_gave_up_on(tmp_path, 
     reply = broker.request("passkey_create_browser", options=_create_options())
     assert reply["error"] == "user_cancelled"
     assert broker.session.items.passkey_records("example.test") == []
+
+
+# -- Strict passkeys (owner decision D17, the Mac rule): the master password, never Hello or the session ---------------
+MASTER = "passkey broker master"
+
+
+def _strict_broker(tmp_path, monkeypatch, *, typed: str | None, policy=None):
+    """A broker with one stored passkey whose records carry ``policy``; the master-password check is the vault's own
+    and the typed answer is ``typed`` (None = the user cancelled). Returns (broker, created credential)."""
+    from localvault.item_service import ItemService
+    from localvault.vault_errors import InvalidMasterPassword
+
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    broker = _broker(tmp_path)
+    created = _register(broker)
+    real = ItemService.passkey_records
+
+    def records(self, rp_id):
+        out = real(self, rp_id)
+        if policy is not None:
+            for record in out:
+                record["policy"] = dict(policy)
+        return out
+    monkeypatch.setattr(ItemService, "passkey_records", records)
+    asked: list[dict] = []
+
+    def reauthenticate(title, lease, *, allow_hello=False, fresh=False):
+        asked.append({"title": title, "allow_hello": allow_hello, "fresh": fresh})
+        if allow_hello:
+            return broker.reauth_ok  # Windows Hello / routine verification stands in
+        if typed is None:
+            return False
+        try:
+            return broker.session.verify_master_password(typed)
+        except InvalidMasterPassword:
+            return False
+    broker.reauthenticate = reauthenticate
+    broker.asked = asked
+    record_id = broker.session.item_service.passkey_records("example.test")[0]["id"]
+    broker.prompts.clear()
+    broker.answer = ("approve", record_id)
+    return broker, created
+
+
+def _uv(reply) -> bool:
+    return bool(b64u_decode(reply["credential"]["authenticator_data"], max_bytes=4096)[32] & 0x04)
+
+
+def test_strict_passkey_asks_for_the_master_password_not_hello(tmp_path, monkeypatch) -> None:
+    broker, _created = _strict_broker(tmp_path, monkeypatch, typed=MASTER,
+                                      policy={"require_master_password": True})
+    reply = broker.request("passkey_get_browser", options=_get_options())
+    assert reply["ok"] is True, reply
+    assert broker.asked == [{"title": "Confirm passkey for example.test", "allow_hello": False, "fresh": True}]
+    assert _uv(reply)  # the master password is the user verification: no second prompt
+
+
+def test_strict_passkey_asks_even_when_the_site_discourages_verification(tmp_path, monkeypatch) -> None:
+    broker, _created = _strict_broker(tmp_path, monkeypatch, typed=MASTER,
+                                      policy={"require_master_password": "yes"})  # any value but false is strict
+    reply = broker.request("passkey_get_browser", options=_get_options(userVerification="discouraged"))
+    assert reply["ok"] is True, reply
+    assert [a["allow_hello"] for a in broker.asked] == [False]
+    assert not _uv(reply)  # the flag still follows what the site asked for
+
+
+def test_strict_passkey_refuses_a_wrong_master_password(tmp_path, monkeypatch) -> None:
+    broker, _created = _strict_broker(tmp_path, monkeypatch, typed="not the master password",
+                                      policy={"require_master_password": True})
+    reply = broker.request("passkey_get_browser", options=_get_options())
+    assert reply == {"ok": False, "error": "user_cancelled"}
+    assert [a["allow_hello"] for a in broker.asked] == [False]
+
+
+def test_strict_passkey_refuses_without_confirmation(tmp_path, monkeypatch) -> None:
+    broker, _created = _strict_broker(tmp_path, monkeypatch, typed=None, policy={"require_master_password": True})
+    broker.reauth_ok = True  # an unlocked session or Windows Hello would pass: it is never asked
+    reply = broker.request("passkey_get_browser", options=_get_options(userVerification="discouraged"))
+    assert reply == {"ok": False, "error": "user_cancelled"}
+    assert [a["allow_hello"] for a in broker.asked] == [False]
+
+
+def test_normal_passkey_keeps_hello_and_discouraged_skips_verification(tmp_path, monkeypatch) -> None:
+    for policy in (None, {"require_master_password": False}):
+        broker, _created = _strict_broker(tmp_path / str(bool(policy)), monkeypatch, typed=None, policy=policy)
+        reply = broker.request("passkey_get_browser", options=_get_options())
+        assert reply["ok"] is True, reply
+        assert broker.asked == [{"title": "Confirm passkey for example.test", "allow_hello": True, "fresh": True}]
+        assert _uv(reply)
+        broker._passkey_cooldowns().clear()
+        broker.asked.clear()
+        reply = broker.request("passkey_get_browser", options=_get_options(userVerification="discouraged"))
+        assert reply["ok"] is True and broker.asked == [] and not _uv(reply)
 
 
 # -- Windows passkey provider on: the extension steps aside (Task 7) --------------------------------------------------

@@ -1,7 +1,7 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     # Licence ids to revoke, one per line (every currently revoked id: the list
-    # replaces the previous one). Omit to sign an EMPTY list.
+    # replaces the previous one). Required unless -Empty is given.
     [string]$IdsFile,
     # Release signing key PEM (the key in updates.PUBLISHER_KEYS, never the licence key).
     [string]$Key,
@@ -12,16 +12,19 @@ param(
     [string]$Out = "revocations.json",
     [string]$Bucket = "localgatekeys-releases",
     # Sign and verify only; do not upload.
-    [switch]$NoUpload
+    [switch]$NoUpload,
+    # Sign an EMPTY list (lifts every revocation). Only for the very first publish.
+    [switch]$Empty
 )
 
 # Signs the licence revocation list and uploads it as the R2 object
 # revocations.json, served by cloudflare/update-feed at /revocations.json.
 #
-# Run with no -IdsFile once now so /revocations.json stops returning 404
-# (audit 2026-10-24 L-3). Afterwards build the ids file from the licence
-# Worker's refund records; see cloudflare/license-issuer/README.md,
-# "Refunds and revocation".
+# Usage: publish_revocations.ps1 -IdsFile <ids> -Key <release key PEM>
+# Build the ids file from the licence Worker's refund records; see
+# cloudflare/license-issuer/README.md, "Refunds and revocation". An empty list
+# lifts every revocation, so it needs -Empty (no -IdsFile, or an ids file with
+# no ids, is refused otherwise).
 #
 # Requires `wrangler login` (once) for the upload and the venv. Use -WhatIf for a dry run.
 
@@ -48,11 +51,21 @@ $Python = if (Test-Path -LiteralPath $VenvPython -PathType Leaf) {
 
 $TempIds = $null
 if ([string]::IsNullOrWhiteSpace($IdsFile)) {
+    if (-not $Empty) {
+        throw "Pass -IdsFile <ids> (every revoked id). An empty list lifts every revocation; pass -Empty only if that is what you want."
+    }
     $TempIds = [System.IO.Path]::GetTempFileName()
     $IdsPath = $TempIds
-    Write-Host "No -IdsFile: signing an empty revocation list."
+    Write-Host "-Empty: signing an empty revocation list."
 } else {
     $IdsPath = (Resolve-Path -LiteralPath $IdsFile).Path
+    # The same lines sign_release_manifest.py reads as ids (blank and # lines are skipped).
+    $IdCount = @(Get-Content -LiteralPath $IdsPath -Encoding UTF8 | Where-Object {
+        $t = $_.Trim(); $t -and -not $t.StartsWith("#")
+    }).Count
+    if ($IdCount -eq 0 -and -not $Empty) {
+        throw "$IdsPath holds no licence ids. An empty list lifts every revocation; pass -Empty only if that is what you want."
+    }
 }
 
 try {
@@ -67,19 +80,27 @@ try {
 
 # --- The client must accept it ------------------------------------------------
 $OutPath = (Resolve-Path -LiteralPath $Out).Path
-# Fed on stdin: Windows PowerShell mangles double quotes in native arguments.
-@"
-import json, sys
-sys.path.insert(0, r'$Root\src')
-sys.path.insert(0, r'$Root\scripts')
+# Fed on stdin: Windows PowerShell mangles double quotes in native arguments. The paths go in
+# through the environment, not the Python source (a quote in a path would break the code).
+$env:LGK_REVOCATIONS_ROOT = $Root
+$env:LGK_REVOCATIONS_OUT = $OutPath
+try {
+    @"
+import json, os, sys
+root = os.environ['LGK_REVOCATIONS_ROOT']
+sys.path.insert(0, os.path.join(root, 'src'))
+sys.path.insert(0, os.path.join(root, 'scripts'))
 from localvault import updates
 # Exactly what the app runs on a downloaded list (updates.fetch_revocations).
 keys = updates.revocation_keys()
 if not keys:
     sys.exit("updates.PUBLISHER_KEYS is empty")
-manifest = updates._verified_revocations(open(r'$OutPath', 'rb').read(), keys)
+manifest = updates._verified_revocations(open(os.environ['LGK_REVOCATIONS_OUT'], 'rb').read(), keys)
 print(f"OK: verifies against PUBLISHER_KEYS ({len(manifest['revoked'])} revoked, published {manifest['published']})")
 "@ | & $Python -
+} finally {
+    Remove-Item Env:\LGK_REVOCATIONS_ROOT, Env:\LGK_REVOCATIONS_OUT -ErrorAction SilentlyContinue
+}
 if ($LASTEXITCODE -ne 0) { throw "The signed list does not verify against updates.PUBLISHER_KEYS (wrong key?)." }
 
 if ($NoUpload) {

@@ -208,6 +208,8 @@ class FromAndroidTest {
             File(sync, "keyring.lgkkeys").writeBytes(out.keyring)
             File(sync, "devices/${out.deviceId}.lgksync").writeBytes(out.file)
             File(bak, "backup.lgkm").writeBytes(out.backup)
+            // Comparing with the files just written proves nothing: report the test as skipped, not passed.
+            org.junit.jupiter.api.Assumptions.assumeTrue(false, "LGK_WRITE_FROM_ANDROID=1 rewrote $sync and $bak; run again without it to check")
         }
         // The join writes keyring format 2 (the phone's entry lists its signing key with a proof; the
         // members from the format-1 seed get null signing fields).

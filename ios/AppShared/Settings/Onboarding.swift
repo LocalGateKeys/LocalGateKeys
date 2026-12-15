@@ -58,9 +58,9 @@ public enum SetupStep: String, CaseIterable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .vault: String(localized: "Your vault is ready")
-        case .unlock: String(localized: "Unlock with Face ID")
+        case .unlock: String(localized: "Unlock with \(Biometry.current.name)")
         case .importItems: String(localized: "Import your passwords")
-        case .phrase: String(localized: "Add an app password")
+        case .phrase: String(localized: "Your master password")
         case .autofill: String(localized: "Turn on AutoFill")
         }
     }
@@ -68,9 +68,10 @@ public enum SetupStep: String, CaseIterable, Identifiable, Sendable {
     public var text: String {
         switch self {
         case .vault: DeviceText.isPad ? String(localized: "ipad.onboarding.everythingYouSaveStays", defaultValue: "Everything you save stays encrypted on this iPad.") : String(localized: "Everything you save stays encrypted on this iPhone.")
-        case .unlock: DeviceText.isPad ? String(localized: "ipad.onboarding.localgatekeysOpensWithFace", defaultValue: "LocalGateKeys opens with Face ID, Touch ID or your passcode, the same as your iPad.") : String(localized: "LocalGateKeys opens with Face ID, Touch ID or your passcode, the same as your iPhone.")
+        // UX audit 2026-11-18 #11: the master password opens the app now; the passcode no longer does.
+        case .unlock: String(localized: "onboarding.unlockMaster", defaultValue: "Your master password opens LocalGateKeys. To skip typing it each time, turn on \(Biometry.current.name) in Settings › Lock & security.")
         case .importItems: String(localized: "Bring in Apple Passwords, a CSV or an export file from another password manager.")
-        case .phrase: String(localized: "An optional app password with a recovery phrase. You confirm three words from the phrase when you set it up.")
+        case .phrase: String(localized: "A master password with a recovery phrase protects your vault. Change it, or print an emergency kit, in Settings.")
         case .autofill: String(localized: "Fill your logins in apps and in Safari. Choose LocalGateKeys as the AutoFill provider.")
         }
     }
@@ -80,7 +81,7 @@ public enum SetupStep: String, CaseIterable, Identifiable, Sendable {
         case .vault: String(localized: "Continue")
         case .unlock: String(localized: "Got it")
         case .importItems: String(localized: "Import…")
-        case .phrase: String(localized: "Open Settings")
+        case .phrase: String(localized: "onboarding.openLockSecurity", defaultValue: "Open Lock & security")
         case .autofill: String(localized: "Open AutoFill settings")
         }
     }
@@ -88,7 +89,7 @@ public enum SetupStep: String, CaseIterable, Identifiable, Sendable {
     public var icon: String {
         switch self {
         case .vault: "lock.shield"
-        case .unlock: "faceid"
+        case .unlock: Biometry.current.symbol
         case .importItems: "square.and.arrow.down"
         case .phrase: "key"
         case .autofill: "key.viewfinder"

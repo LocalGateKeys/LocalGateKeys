@@ -12,7 +12,7 @@ import json
 import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -356,12 +356,12 @@ class Manifest:
                       for k, v in ancestry.items()},
             records=tuple(SyncRecord.from_value(row) for row in records),
             attachments=tuple(AttachmentMeta(
-                _id(row.get("id"), "attachment id"), row.get("size"), row.get("sha256"),
+                _id(row.get("id"), "attachment id"), cast(int, row.get("size")), cast(str, row.get("sha256")),
                 Revision.from_value(row.get("revision"))) for row in attachments
                 if isinstance(row, Mapping)),
             acknowledgements=tuple(Acknowledgement(
-                _id(row.get("peer"), "acknowledgement peer"), row.get("counter"),
-                row.get("digest")) for row in acks if isinstance(row, Mapping)),
+                _id(row.get("peer"), "acknowledgement peer"), cast(int, row.get("counter")),
+                cast(str, row.get("digest"))) for row in acks if isinstance(row, Mapping)),
         )
 
     def delta_since(self, remote: Manifest) -> SyncDelta:
@@ -382,7 +382,9 @@ class Manifest:
             group_id=self.group_id, source_device_id=self.device_id,
             base_manifest_digest=remote.digest, target_manifest_digest=self.digest,
             counter=self.counter, ancestry=self.ancestry.copy(), records=records,
-            attachments=attachments, acknowledgements=self.acknowledgements,
+            # Metadata rows only; both row types share the fields to_dict() and apply_delta read.
+            attachments=cast("tuple[AttachmentDelta, ...]", attachments),
+            acknowledgements=self.acknowledgements,
         )
 
 
@@ -443,8 +445,8 @@ class SyncDelta:
             records=tuple(SyncRecord.from_value(row) for row in records),
             attachments=tuple(AttachmentDelta.from_value(row) for row in attachments),
             acknowledgements=tuple(Acknowledgement(
-                _id(row.get("peer"), "acknowledgement peer"), row.get("counter"),
-                row.get("digest")) for row in acks if isinstance(row, Mapping)),
+                _id(row.get("peer"), "acknowledgement peer"), cast(int, row.get("counter")),
+                cast(str, row.get("digest"))) for row in acks if isinstance(row, Mapping)),
         )
 
 
@@ -464,7 +466,7 @@ def build_manifest(group_id: str, device_id: str, counter: int,
         if not isinstance(row, Mapping):
             raise ManifestError("Attachment metadata is malformed")
         normalized_attachments.append(AttachmentMeta(
-            _id(row.get("id"), "attachment id"), row.get("size"), row.get("sha256"),
+            _id(row.get("id"), "attachment id"), cast(int, row.get("size")), cast(str, row.get("sha256")),
             Revision.from_value(row.get("revision"), device_id=device_id, counter=counter)))
     return Manifest(group_id=_id(group_id, "group id"), device_id=_id(device_id, "device id"),
                     counter=_counter(counter), ancestry=dict(ancestry or {}),
@@ -495,9 +497,9 @@ def apply_delta(base: Manifest, delta: SyncDelta, *, allow_rebase: bool = False)
             raise ManifestError("Revision reused for different record ciphertext")
         records[row.record_id] = row
     attachments = {row.attachment_id: row for row in base.attachments}
-    for row in delta.attachments:
-        attachments[row.attachment_id] = AttachmentMeta(
-            row.attachment_id, row.size, row.sha256, row.revision)
+    for att in delta.attachments:
+        attachments[att.attachment_id] = AttachmentMeta(
+            att.attachment_id, att.size, att.sha256, att.revision)
     result = Manifest(
         group_id=base.group_id, device_id=delta.source_device_id, counter=delta.counter,
         ancestry={**base.ancestry, **delta.ancestry}, records=tuple(sorted(records.values(),

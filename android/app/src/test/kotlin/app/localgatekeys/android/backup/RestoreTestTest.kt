@@ -2,9 +2,10 @@ package app.localgatekeys.android.backup
 
 import app.localgatekeys.android.i18n.EnglishTxt
 import app.localgatekeys.android.unlock.CountingRandom
+import app.localgatekeys.android.unlock.tempDir
+import app.localgatekeys.core.backup.ComputerBackup
 import app.localgatekeys.core.backup.PhoneBackupFormat
 import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,7 +16,7 @@ class RestoreTestTest {
     private val now = 1_800_000_000L
     private val created = 1_799_900_000L
     private val password = "correct horse battery staple"
-    private val root: File = Files.createTempDirectory("lgk-restore-test").toFile().also { it.deleteOnExit() }
+    private val root: File = tempDir("lgk-restore-test")
     private val scratch = File(root, "restore-test")
 
     private fun backupFile(): File {
@@ -96,5 +97,14 @@ class RestoreTestTest {
         assertEquals(RestoreTest.OLD_PASSWORD, RestoreTest.run("full.lgkfull", bytes, "not the backup password", scratch, now, masterPassword = masterPw).reason)
         assertEquals(RestoreTest.OLD_PASSWORD, RestoreTest.run("full.lgkfull", bytes, backupPw, scratch, now, masterPassword = "not the master").reason)
         assertEquals(RestoreTest.OLD_PASSWORD, RestoreTest.run("full.lgkfull", bytes, backupPw, scratch, now).reason)
+    }
+
+    /** Only a wrong password is old_password: a key-file/YubiKey vault or a damaged one is unreadable (no new reason). */
+    @Test fun only_a_wrong_password_is_old_password_for_a_computer_backup() {
+        assertEquals(RestoreTest.OLD_PASSWORD, RestoreTest.computerReason(ComputerBackup.WrongBackupPassword()))
+        assertEquals(RestoreTest.OLD_PASSWORD, RestoreTest.computerReason(ComputerBackup.WrongMasterPassword()))
+        assertEquals(RestoreTest.UNREADABLE, RestoreTest.computerReason(ComputerBackup.NeedsFactors()))
+        assertEquals(RestoreTest.UNREADABLE, RestoreTest.computerReason(ComputerBackup.Unreadable("damaged")))
+        assertEquals(RestoreTest.UNREADABLE, RestoreTest.computerReason(IllegalStateException()))
     }
 }

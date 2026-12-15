@@ -28,8 +28,11 @@ final class MacItemHistoryModel {
     /// What changed between `row` and the item now; secrets are "[protected]" unless `reveal`.
     func changes(_ row: ItemHistory.Row, item: VaultItem, reveal: Bool) -> [ItemHistory.FieldChange] {
         let current = current(item)
-        return ItemHistory.diff(before: row.recordObject, after: current, kind: current["kind"]?.stringValue ?? item.kind,
-                                reveal: reveal)
+        // 2FA lock: a revealed sealed 2FA secret is shown opened only while the codes are unlocked.
+        let lock = TwoFactorLock.shared
+        return ItemHistory.diff(before: reveal ? lock.opening(row.recordObject) : row.recordObject,
+                                after: reveal ? lock.opening(current) : current,
+                                kind: current["kind"]?.stringValue ?? item.kind, reveal: reveal)
     }
 
     /// Sets `path` of the live item back to its value in `row` (the iPhone's `ItemHistoryActions.restore`).
@@ -48,6 +51,10 @@ final class MacItemHistoryModel {
             let unchanged = ItemHistory.diff(before: current, after: o, kind: current["kind"]?.stringValue ?? "")
                 .allSatisfy { $0.field == "password_history" }
             if unchanged { return .unchanged }
+            // Setting or tightening an access rule is Pro, from history as from the Access rules section.
+            let before = AccessRules.settings(of: current["scope"]?.objectValue ?? [:])
+            let after = AccessRules.settings(of: o["scope"]?.objectValue ?? [:])
+            if AccessRules.tightens(from: before, to: after), !isPro() { return .needsPro }
             if AccessRules.loosens(from: current, to: o), !ownerConfirmed { return .needsOwner }
             // Stored in its normal form, as before (restoreField returns the record as edited, desktop parity).
             let stored = (try? Normalise.normalForm(ns: ns, record: restored)) ?? restored
@@ -67,7 +74,7 @@ final class MacItemHistoryModel {
         case "username": String(localized: "Username")
         case "password": String(localized: "Password")
         case "notes", "payload.notes": String(localized: "Notes")
-        case "totp": String(localized: "One-time code")
+        case "totp": String(localized: "2FA code")
         case "tags": String(localized: "Tags")
         case "favorite": String(localized: "Favorite")
         case "scope.origin", "scope.urls": String(localized: "Website")
@@ -225,6 +232,7 @@ struct ItemHistorySection: View {
             }
         case .saved: message = nil; onRestored(); tick += 1
         case .unchanged: tick += 1
+        case .needsPro: message = String(localized: "Access rules are part of Pro.")
         case .invalid: message = String(localized: "That earlier value is not valid on this device, so it was not restored.")
         default: message = String(localized: "The field could not be restored. Try again.")
         }

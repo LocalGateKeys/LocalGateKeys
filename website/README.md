@@ -1,8 +1,15 @@
 # LocalGateKeys website
 
-A static site: plain HTML and one stylesheet. The site loads no third-party analytics
-script of its own; `/buy` loads Paddle.js under its own policy. `_headers` allows
-only local site scripts plus Cloudflare Web Analytics (cookieless).
+A static site: plain HTML and one stylesheet. No third-party analytics or trackers;
+`/buy` loads Paddle.js under its own policy. `_headers` allows only local site scripts and
+Cloudflare Web Analytics (cookieless, injected by Cloudflare).
+`dl.js` also counts download-button clicks in our own D1 database (`functions/api/dl.js`): time, store,
+button text, page, country and (for ad visits) a Google Ads click ID; it stores no IP address, cookie or user ID.
+Live counts are at `/api/stats` (HTTP Basic auth: any username, password = the `STATS_KEY` Pages secret; local copy in
+the gitignored `website/.stats-key`). The browser asks for the password; the key is never put in the URL.
+Opt this browser out of the counter once with `?notrack=1` on any page (`?notrack=0` undoes it). An hourly
+scheduled Worker deletes click rows older than 13 months and clears ad click IDs after 90 days, independently
+of website traffic. Its initial deployment and update command are documented below.
 
 ```text
 website/
@@ -53,6 +60,27 @@ The site is live at https://localgatekeys.app (since 2026-10-19). The legal draf
 are not lawyer-reviewed yet (`LEGAL_REVIEW_COMPLETE: false`); `HIDE_DRAFT_NOTES: true`
 hides their DRAFT banners and owner notes without claiming a review.
 
+**Deploy the click-retention schedule before publishing the Pages update**
+
+The Pages Function's old cleanup ran only when clicks arrived. The new hourly Worker replaces it, so
+deploy and confirm the Worker **before** publishing this Pages Function update. This ordering also applies
+when Git integration is enabled: deploy the Worker before pushing the Pages change to `main`. If Worker
+deployment or verification fails, hold the Pages update until it is active.
+
+Cloudflare Pages does not run Cron Triggers, so the click database uses a separate Worker with no HTTP route.
+From the repository root, use the Wrangler version already pinned for the license issuer:
+
+```powershell
+cd cloudflare/license-issuer
+npm ci
+npx wrangler login                  # only if this machine is not already authenticated
+npx wrangler deploy --config ../click-retention/wrangler.jsonc
+```
+
+Confirm `lgk-click-retention` and its hourly Cron Trigger in Cloudflare Workers & Pages. Then publish the
+Pages Function update using Option A or B below. Repeat the Worker deployment after changes under
+`cloudflare/click-retention/`.
+
 **Option A: Git integration (rebuilds on every push)**
 
 1. Cloudflare dashboard > Workers & Pages > Create > Pages > Connect to Git,
@@ -71,7 +99,7 @@ hides their DRAFT banners and owner notes without claiming a review.
 npx wrangler login
 npx wrangler pages project create localgatekeys-site --production-branch main
 python website/build.py --strict
-npx wrangler pages deploy website/public --project-name localgatekeys-site
+cd website && npx wrangler pages deploy --branch main   # uses wrangler.toml; includes functions/
 ```
 
 **After the first deploy**
@@ -79,8 +107,7 @@ npx wrangler pages deploy website/public --project-name localgatekeys-site
 - Add `{{DOMAIN}}` as a custom domain and turn on "Always Use HTTPS".
 - Keep Cloudflare Web Analytics on (automatic setup; cookieless, allowed in
   `_headers` CSP and disclosed in the privacy policy). Leave Zaraz and any other feature that injects
-  scripts or sets cookies **off**. Do not add Google Analytics or other
-  trackers.
+  scripts or sets cookies **off**; add no other trackers.
 - Check the headers: `curl -I https://{{DOMAIN}}/` should show the
   `Content-Security-Policy` from `_headers`.
 - Cloudflare Pages serves `pricing.html` at `/pricing` (and redirects the
@@ -117,6 +144,9 @@ them with the pages that use them.
 | `BUY_URL` | Checkout link for Pro; when set, the header gets a "Buy Pro" link | Pricing, home, header |
 | `PADDLE_CLIENT_TOKEN` | Paddle client-side token for Paddle.js | Buy Pro |
 | `PADDLE_PRICE_ID` | Paddle price of Pro (`pri_...`) | Buy Pro |
+| `SALE_PRICE` | Sale price of Pro, for example `US$14.99`. A sale is shown only when this, `SALE_ENDS` and `PADDLE_DISCOUNT_ID` are all set; empty values mean no sale | Pricing, home, Buy Pro, structured data |
+| `SALE_ENDS` | Last day of the sale, as `2027-01-12` (through the end of that day, UTC). A build after that day leaves the sale out, and the Buy Pro page stops applying the discount by itself | Pricing, home, Buy Pro |
+| `PADDLE_DISCOUNT_ID` | Paddle discount (`dsc_...`) the checkout applies during the sale. Set its expiry in Paddle to the day after `SALE_ENDS`, 00:00 UTC | Buy Pro |
 | `LICENCE_HOST` | Host of the licence Worker, for example `licenses.{{DOMAIN}}` | Buy Pro, licence page |
 | `LICENCE_RETENTION` | How long the licence service keeps issued licences, for example "10 years" | Privacy policy |
 | `ORDER_RETENTION` | How long order records are kept, for example "10 years" | Privacy policy |

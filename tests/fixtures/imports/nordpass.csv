@@ -1,0 +1,7 @@
+name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,pin,expirydate,zipcode,folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields
+Work,,,,,,,,,,,,,,,,,,,,,folder,
+Example mail,https://mail.example.com,"[""https://login.example.com"",""https://mail.example.com""]",alex@example.com,Correct-Horse-1,Main account,,,,,,,Work,,,,,,,,,password,"[{""label"":""Recovery code"",""type"":""hidden"",""value"":""RC-1234""},{""label"":""Plan"",""type"":""text"",""value"":""Family""}]"
+,https://shop.example.test,,shopper,s3cret!,,,,,,,,,,,,,,,,,password,
+Wi-Fi code,,,,,Router: 1234-5678,,,,,,,,,,,,,,,,note,
+Main card,,,,,Monthly bills,Alex Example,4111111111111111,123,9999,08/27,EX1 2PL,Finance,,,,,,,,,credit_card,
+Home,,,,,,,,,,,,,Alex Example,0100 000000,alex@example.com,1 Example Road,,Exampleton,GB,,identity,

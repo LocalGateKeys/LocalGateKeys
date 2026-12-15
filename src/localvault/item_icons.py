@@ -58,6 +58,7 @@ CANONICAL_ICON_BY_KIND = {
     "bank_account": "header.lock",
     "ssh_key": "nav.securityRecovery",
     "api_key": "header.lock",
+    "app_login": "row.desktopLogin",
     "wifi": "nav.devicesConnections",
     "passkey": "nav.securityRecovery",
 }
@@ -445,7 +446,8 @@ def fetch_website_icon(origin: str, *, cancel_event: threading.Event | None = No
         raise UnsafeIconOrigin("Website origin is not eligible for icon download")
     parsed = urlsplit(url)
     host = parsed.hostname
-    assert host is not None
+    if host is None:
+        raise UnsafeIconOrigin("Website origin is not eligible for icon download")
     port = parsed.port or 443
     addresses = _public_addresses(host, port, deadline=deadline, cancel_event=cancel_event)
     if cancel_event is not None and cancel_event.is_set():
@@ -755,7 +757,9 @@ def extract_desktop_icon(path: str | Path, *, size: int = 22) -> Any | None:
             return None
         image = Image.frombuffer("RGBA", (width, height), bytes(pixels), "raw", "BGRA", 0, 1).copy()
         resampling = getattr(Image, "Resampling", None)
-        image.thumbnail((target_size, target_size), getattr(resampling, "LANCZOS", getattr(Image, "LANCZOS", 1)))
+        fallback: Any = getattr(Image, "LANCZOS", 1)
+        lanczos: Any = getattr(resampling, "LANCZOS", fallback)
+        image.thumbnail((target_size, target_size), lanczos)
         return image
     except Exception:
         return None

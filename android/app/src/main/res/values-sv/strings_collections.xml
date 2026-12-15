@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Collections (sub-plan 07 Task 5l): the Collections page, the Vault filter, the picker and the refusals. -->
+<resources>
+    <string name="collections_title">Samlingar</string>
+    <string name="collections_none">Inga samlingar än.</string>
+    <string name="collections_footer">Alla objekt kan läggas till i en samling. I en delad samling stannar inloggningar och dokument på dina enheter och delas inte.</string>
+    <string name="collections_add_starters">Lägg till startsamlingar</string>
+    <string name="collections_new">Ny samling</string>
+    <string name="collections_name">Namn</string>
+    <string name="collections_create">Skapa</string>
+    <string name="collections_delete_title">Ta bort samlingen?</string>
+    <string name="collections_delete_message">Objekten i den behålls.</string>
+    <string name="collections_view_only">Endast visning</string>
+    <string name="collections_shared">Delad</string>
+    <string name="collections_picker_footer">Ett objekt kan finnas i upp till 20 samlingar.</string>
+    <string name="collections_all_items">Alla objekt</string>
+    <string name="collections_manage">Hantera samlingar</string>
+    <string name="collections_filter">Samling: %1$s</string>
+    <string name="collections_filter_clear">Visa alla objekt</string>
+    <string name="collections_filter_empty">Inga objekt i den här samlingen.</string>
+    <string name="collections_read_only_item">Det här objektet finns i en samling som delats med dig som endast visning, så det kan inte ändras på den här enheten.</string>
+    <string name="collections_read_only">Den här samlingen är delad med dig som endast visning, så den kan inte ändras på den här enheten.</string>
+    <string name="collections_shared_delete">En delad samling kan inte tas bort. Sluta dela den eller lämna den först.</string>
+    <string name="collections_limit">Du kan ha högst 500 samlingar.</string>
+    <string name="collections_bad_name">Det här namnet kan inte användas.</string>
+    <string name="collections_gone">Samlingen finns inte längre.</string>
+    <string name="collections_failed">Samlingen kunde inte ändras.</string>
+    <string name="collections_empty_name">Ange ett namn på samlingen.</string>
+    <string name="collections_long_name">Samlingsnamn får vara högst 100 tecken.</string>
+    <string name="collections_duplicate">Det finns redan en samling med det här namnet.</string>
+    <string name="collections_too_many">Ett objekt kan inte tillhöra fler än 20 samlingar.</string>
+    <string name="collections_read_failed">Valvet kunde inte läsas på den här enheten.</string>
+    <!-- Starter collections stay English in the vault; these are only shown on screen. -->
+    <string name="collection_starter_personal">Privat</string>
+    <string name="collection_starter_work">Arbete</string>
+    <string name="collection_starter_travel">Resor</string>
+    <string name="collection_starter_emergency">Nödsituation</string>
+</resources>

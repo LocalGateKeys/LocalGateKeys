@@ -1,7 +1,8 @@
 <script>
   /** Approval dialog for a Python modal.request. Escape and Deny answer false.
    * An optional extra button (extraLabel/onextra) sits between the two, e.g. "Buy Pro".
-   * guardMs > 0 (the popup): Deny takes the focus and the other buttons ignore input until guardMs passed. */
+   * guardMs > 0 (the popup): Deny takes the focus and the other buttons ignore input until guardMs passed.
+   * danger: the approve button is solid red (a delete or reset that cannot be undone); Deny keeps the focus. */
   import { dialog } from '../lib/dialog.js';
   import { t } from '../lib/i18n.svelte.js';
   import Button from './Button.svelte';
@@ -15,6 +16,7 @@
     onextra = undefined,
     onanswer,
     guardMs = 0,
+    danger = false,
   } = $props();
 
   const allow = $derived(allowLabel ?? t('modal.allow'));
@@ -41,7 +43,7 @@
   }
 
   $effect(() => {
-    if (guardMs) denyButton?.querySelector('button')?.focus();
+    if (guardMs || danger) denyButton?.querySelector('button')?.focus();
     else allowButton?.querySelector('button')?.focus();
   });
 </script>
@@ -59,7 +61,7 @@
         <span bind:this={allowButton}><Button label={extraLabel} variant="primary" disabled={!ready}
           onclick={() => { if (ready) onextra?.(); }} /></span>
       {:else}
-        <span bind:this={allowButton}><Button label={allow} variant="primary" disabled={!ready}
+        <span bind:this={allowButton}><Button label={allow} variant={danger ? 'destructive' : 'primary'} disabled={!ready}
           onclick={() => { if (ready) onanswer(true); }} /></span>
       {/if}
     </div>

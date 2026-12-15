@@ -38,7 +38,12 @@ final class BackupScheduleTests: XCTestCase {
         return f.date(from: text)
     }
 
-    func rows(_ key: String) -> [[String: Any]] { vectors[key] as? [[String: Any]] ?? [] }
+    /// A table of schedule.json; a missing, retyped or empty one fails instead of running nothing.
+    func rows(_ key: String, file: StaticString = #filePath, line: UInt = #line) -> [[String: Any]] {
+        let rows = vectors[key] as? [[String: Any]] ?? []
+        XCTAssertFalse(rows.isEmpty, "schedule.json has no \(key) rows", file: file, line: line)
+        return rows
+    }
 
     func testConstantsMatchPython() throws {
         let c = try XCTUnwrap(vectors["constants"] as? [String: Any])

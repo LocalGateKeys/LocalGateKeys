@@ -80,10 +80,11 @@ test("a child frame whose documentId no longer matches is rejected", async () =>
 
 test("navigation nudges are delivered to the navigated frame, never to chrome:// frames", async () => {
   const h = harness();
-  h.navListeners.dom({ tabId: 8, frameId: 3, url: "https://example.test/embed" });
-  h.navListeners.history({ tabId: 8, frameId: 0, url: "https://example.test/app" });
-  h.navListeners.completed({ tabId: 8, frameId: 0, url: "chrome://newtab" });
-  h.navListeners.completed({ tabId: 8, frameId: -1, url: TOP });
+  await h.send(h.sender(0, TOP, "doc-top"), { type: "capture_browser", username: "alice", password: "pw" });
+  await h.navListeners.dom({ tabId: 8, frameId: 3, url: "https://example.test/embed" });
+  await h.navListeners.history({ tabId: 8, frameId: 0, url: "https://example.test/app" });
+  await h.navListeners.completed({ tabId: 8, frameId: 0, url: "chrome://newtab" });
+  await h.navListeners.completed({ tabId: 8, frameId: -1, url: TOP });
   assert.deepEqual(h.nudges.map(n => n.options.frameId), [3, 0]);
   assert.ok(h.nudges.every(n => n.message.command === "check_pending_save" && n.tabId === 8));
 });

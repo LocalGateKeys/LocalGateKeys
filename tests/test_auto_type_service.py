@@ -390,6 +390,11 @@ def _fake_windows_platform(foregrounds):
     return platform, batches, sleeps
 
 
+# Every text and key starts by releasing held modifiers (D13), one event per SendInput call.
+RELEASE = [("down", [0xE8]), ("up", [0xE8])] + [("up", [scan]) for scan in (0x2A, 0x36, 0x1D, 0x1D, 0x38, 0x38,
+                                                                           0x5B, 0x5C)]
+
+
 def test_send_text_types_one_key_event_per_sendinput():
     """Live check 2026-11-15: one SendInput for the whole string reached Windows 11 Notepad as a later character
     repeated ("alice@test.zzzzzzz" and a password of only "z"). Each key down and key up now goes alone, the key
@@ -398,13 +403,14 @@ def test_send_text_types_one_key_event_per_sendinput():
 
     platform, batches, sleeps = _fake_windows_platform([7] * 10)
     platform.send_text("ab\U0001F511")
-    assert batches == [("down", [0x61]), ("up", [0x61]), ("down", [0x62]), ("up", [0x62]),
+    assert batches == [*RELEASE, ("down", [0x61]), ("up", [0x61]), ("down", [0x62]), ("up", [0x62]),
                        ("down", [0xD83D, 0xDD11]), ("up", [0xD83D, 0xDD11])]  # a surrogate pair stays together
-    assert sleeps == [w.KEY_HOLD, w.CHAR_DELAY] * 3 and w.CHAR_DELAY > 0
+    assert sleeps == [w.CHAR_DELAY] + [w.KEY_HOLD, w.CHAR_DELAY] * 3 and w.CHAR_DELAY > 0
     platform.send_text("")
-    assert len(batches) == 6
+    count = len(RELEASE) + 6
+    assert len(batches) == count
     platform.send_key("tab")
-    assert batches[6:] == [("down", [0x09]), ("up", [0x09])]
+    assert batches[count:] == [*RELEASE, ("down", [0x09]), ("up", [0x09])]
 
 
 def test_send_text_stops_when_the_window_changes_mid_text():
@@ -414,7 +420,7 @@ def test_send_text_stops_when_the_window_changes_mid_text():
     with pytest.raises(at.AutoTypeError) as caught:
         platform.send_text("secret")
     assert caught.value.code == "foreground_changed"
-    assert batches == [("down", [ord("s")]), ("up", [ord("s")]), ("down", [ord("e")]), ("up", [ord("e")])]
+    assert batches == [*RELEASE, ("down", [ord("s")]), ("up", [ord("s")]), ("down", [ord("e")]), ("up", [ord("e")])]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

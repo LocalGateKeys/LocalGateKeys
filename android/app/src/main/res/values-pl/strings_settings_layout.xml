@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">Dane</string>
+    <string name="settings_import_export">Import i eksport</string>
+    <string name="settings_import_header">Importuj</string>
+    <string name="settings_export_header">Eksport</string>
+    <string name="settings_restore_backup">Przywróć z kopii zapasowej</string>
+    <string name="settings_export_encrypted">Eksportuj zaszyfrowaną kopię zapasową</string>
+    <string name="settings_export_csv">Eksportuj jako CSV</string>
+    <string name="csv_export_confirm">Wyeksportować jako CSV?</string>
+    <string name="csv_export_warning">Ten plik nie jest zaszyfrowany. Każdy, kto go zdobędzie, może odczytać wszystkie zawarte w nim hasła.</string>
+    <string name="csv_export_spreadsheet_warning">Nie otwieraj tego pliku CSV w arkuszu kalkulacyjnym. Wartości zaczynające się od =, +, - lub @ mogą zostać zinterpretowane jako formuły. Zaimportuj plik bezpośrednio do docelowego menedżera haseł.</string>
+    <string name="csv_export_passkeys">Klucze dostępu nie mogą trafić do pliku CSV. Eksportowane są tylko loginy do stron.</string>
+    <string name="csv_export_failed">Nie udało się utworzyć pliku CSV.</string>
+    <string name="csv_export_totp_left_out">Kody 2FA są zablokowane, więc sekrety 2FA zablokowanych kont zostały pominięte.</string>
+    <string name="csv_export_saved">Plik CSV zapisany. Nie jest zaszyfrowany: usuń go, gdy nie będzie już potrzebny.</string>
+    <string name="duress_advanced_header">Ochrona zaawansowana</string>
+    <string name="totp_lock_row">Zablokuj kody 2FA osobnym hasłem</string>
+</resources>

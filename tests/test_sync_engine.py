@@ -247,10 +247,10 @@ def test_merge_validates_inputs():
 
 def _apply(local, out):
     new = dict(local)
-    for st in out.upserts + out.deletes:
-        new[st.item_id] = st
-    for st in out.copies:
-        new[st.item_id] = st  # merge() already dropped copies that exist
+    for st in out.upserts + out.deletes + out.copies:
+        # A device persists and later sends the wire state, which has no private
+        # in-memory projection or generated-copy evidence.
+        new[st.item_id] = ItemState(st.item_id, st.vv, st.deleted, st.deleted_at, st.item)
     return new
 
 

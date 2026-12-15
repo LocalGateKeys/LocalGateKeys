@@ -11,7 +11,14 @@ from . import (
     enforce_record_limit,
     totp_uri_from_secret,
 )
-from ._source import decode_text, pick, read_csv_table, read_source_bytes, truthy
+from ._source import (
+    decode_text,
+    keep_extra_columns,
+    pick,
+    read_csv_table,
+    read_source_bytes,
+    truthy,
+)
 
 LASTPASS_COLUMNS = ("url", "username", "password", "totp", "extra", "name", "grouping", "fav")
 SECURE_NOTE_URL = "http://sn"
@@ -55,7 +62,7 @@ def parse_secure_note(extra: str) -> tuple[str, dict[str, str], str]:
 def _note_record(title: str, extra: str, folder: str, favorite: bool, number: int) -> ImportedRecord:
     note_type, fields, notes = parse_secure_note(extra)
     if note_type.casefold() == "address":
-        identity = {}
+        identity: dict[str, str] = {}
         for key, value in fields.items():
             target = _ADDRESS_FIELDS.get(key.casefold())
             if target == "username":
@@ -113,6 +120,7 @@ def load_lastpass_csv(source: Path | str | bytes) -> ImportResult:
                                 totp_uri=totp_uri_from_secret(pick(row, "totp"), label=name), folder=folder,
                                 favorite=favorite, source_row=number)
         result.records.append(record)
+    keep_extra_columns(result.records, rows)
     result.records = enforce_record_limit(result.records)
     return result
 

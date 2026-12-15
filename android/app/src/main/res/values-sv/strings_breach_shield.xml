@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lookalike-site warnings (sub-plan 09). Texts follow the desktop and extension catalogs. -->
+<resources>
+    <string name="autofill_site_verified">Verifierad webbplats</string>
+    <string name="autofill_site_related">Relaterad webbplats</string>
+    <string name="autofill_site_lookalike">Webbplats som liknar en annan</string>
+    <string name="autofill_site_new">Ny webbplats</string>
+    <string name="autofill_guard_title">Är det rätt webbplats?</string>
+    <string name="autofill_guard_body">%1$s liknar %2$s, där din inloggning är sparad, men det är en annan webbplats. Fortsätt bara om du är säker.</string>
+    <string name="autofill_guard_body_mixed">%1$s blandar bokstäver från olika alfabet, ett vanligt nätfisketrick. Fortsätt bara om du är säker.</string>
+    <string name="autofill_guard_continue">Fortsätt på %1$s</string>
+    <string name="autofill_guard_go_back">Gå tillbaka</string>
+    <string name="autofill_same_account_title">Är det samma konto som %1$s?</string>
+    <string name="autofill_same_account_body">%1$s har samma namn som %2$s, där din inloggning är sparad, men en annan ändelse. Fortsätt bara om det är samma företag.</string>
+    <string name="autofill_same_account_yes">Samma konto</string>
+    <string name="autofill_pick_other_site_body">Den här inloggningen är sparad för %2$s, inte för %1$s. Fyll i den på %1$s bara om du är säker på att det är rätt webbplats.</string>
+    <string name="autofill_pick_no_site_body">Den här inloggningen har ingen sparad webbplats. Fyll i den på %1$s bara om du är säker på att det är rätt webbplats.</string>
+    <string name="autofill_pick_scheme_unknown_body">Webbläsaren angav inte om %1$s är en säker (https) sida. Fyll i bara om du är säker.</string>
+</resources>

@@ -256,5 +256,69 @@ final class AppPasswordTests: XCTestCase {
         XCTAssertEqual(AppPasswordDelay.remaining(failures: 5, lastFailureAt: 100, now: 110,
                                                   lastFailureUptime: 500, uptime: 600, sameBoot: false), 20)
     }
+
+    // MARK: UX 2026-11: the master password goes live only after it was checked (`writeVerified`)
+
+    func test_write_verified_goes_live_only_after_both_checks_and_the_mark() throws {
+        let p = try store.prepare(localKey: localKey, password: "river otter lantern 42", random: SystemRandomSource())
+        var marked = false
+        try store.writeVerified(p.file, localKey: localKey, password: "river otter lantern 42", phrase: p.phrase) {
+            XCTAssertFalse(self.store.isOn, "the mark comes before the file is live")
+            marked = true
+        }
+        XCTAssertTrue(marked)
+        XCTAssertTrue(store.isOn)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.stagingURL.path), "no staging file left")
+        XCTAssertEqual(try store.open(password: "river otter lantern 42"), localKey)
+        XCTAssertEqual(try store.open(phrase: p.phrase), localKey)
+    }
+
+    func test_write_verified_with_a_wrong_password_phrase_or_key_changes_nothing() throws {
+        let p = try store.prepare(localKey: localKey, password: "river otter lantern 42", random: SystemRandomSource())
+        let otherPhrase = try store.prepare(localKey: localKey, password: "x", random: SystemRandomSource()).phrase
+        let otherKey = [UInt8](repeating: 7, count: 32)
+        let tries: [(password: String, phrase: String, key: [UInt8])] = [
+            ("not the password", p.phrase, localKey), ("river otter lantern 42", otherPhrase, localKey),
+            ("river otter lantern 42", "not a phrase", localKey), ("river otter lantern 42", p.phrase, otherKey),
+        ]
+        for t in tries {
+            var marked = false
+            XCTAssertThrowsError(try store.writeVerified(p.file, localKey: t.key, password: t.password, phrase: t.phrase) {
+                marked = true
+            }) { XCTAssertEqual($0 as? LocalStoreError, AppPasswordStore.sealCheckFailed) }
+            XCTAssertFalse(marked, "the Keychain is never touched")
+            XCTAssertFalse(store.isOn, "the old unlock stays")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: store.stagingURL.path), "the staging file is removed")
+        }
+    }
+
+    func test_write_verified_failing_mark_leaves_no_live_file_and_a_stale_staging_file_is_replaced() throws {
+        let p = try store.prepare(localKey: localKey, password: "river otter lantern 42", random: SystemRandomSource())
+        // A kill during an earlier try left a staging file: it is never read by an unlock and is replaced.
+        try Data("{}".utf8).write(to: store.stagingURL)
+        XCTAssertFalse(store.isOn)
+        XCTAssertThrowsError(try store.writeVerified(p.file, localKey: localKey, password: "river otter lantern 42",
+                                                     phrase: p.phrase) { throw Crash() }) { XCTAssertTrue($0 is Crash) }
+        XCTAssertFalse(store.isOn)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.stagingURL.path))
+        try store.writeVerified(p.file, localKey: localKey, password: "river otter lantern 42", phrase: p.phrase) {}
+        XCTAssertTrue(store.isOn)
+    }
+
+    func test_write_verified_never_replaces_a_live_file() throws {
+        let phrase = try turnOn()
+        let live = try Data(contentsOf: store.url)
+        let p = try store.prepare(localKey: localKey, password: "another long password 7", random: SystemRandomSource())
+        XCTAssertThrowsError(try store.writeVerified(p.file, localKey: localKey, password: "another long password 7",
+                                                     phrase: p.phrase) {}) { XCTAssertEqual($0 as? AppPasswordError, .alreadyOn) }
+        XCTAssertEqual(try Data(contentsOf: store.url), live)
+        XCTAssertEqual(try store.open(phrase: phrase), localKey, "the phrase written down still works")
+    }
+
+    func test_remove_all_also_removes_a_staging_file() throws {
+        try Data("{}".utf8).write(to: store.stagingURL)
+        store.removeAll()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.stagingURL.path))
+    }
 }
 #endif

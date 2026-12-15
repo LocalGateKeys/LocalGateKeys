@@ -144,6 +144,8 @@ public enum ItemHistory {
             guard let old = historyRecord(id, before.records[id], deleted: before.meta[id]?.deleted == true),
                   let new = historyRecord(id, records[id], deleted: meta[id]?.deleted == true) else { continue }
             guard RecordDigest.digest(comparable(old.1)) != RecordDigest.digest(comparable(new.1)) else { continue }
+            // Turning the 2FA lock on or off, or changing its password, is not an edit (2FA lock contract section 4).
+            if TOTPLock.onlyLockSwitch(old.1, new.1) { continue }
             let ns = old.0
             var stored = old.1
             stored["site_icon"] = nil
@@ -189,6 +191,8 @@ public enum ItemHistory {
 
     /// The secret paths of §1.5.
     public static func isSecret(_ path: String, kind: String) -> Bool {
+        // Custom fields on every typed kind are secret, as a note's are (contract 2026-11-18 F3).
+        if kind != "web" && kind != "desktop" && matches(path, "payload.fields") { return true }
         let list: [String]
         switch kind {
         case "web", "desktop": list = ["password", "totp", "recovery_codes", "custom_fields", "notes"]
@@ -200,6 +204,7 @@ public enum ItemHistory {
         case "ssh_key": list = ["payload.private_key", "payload.passphrase"]
         case "api_key": list = ["payload.key", "payload.secret"]
         case "wifi": list = ["payload.password"]
+        case "app_login": list = ["payload.password", "payload.totp"]
         case "passkey": list = ["payload.private_key", "payload.user_handle"]
         case "bookmark": list = ["payload.url", "payload.notes"]
         case "purchase", "warranty", "subscription": list = ["payload.notes"]

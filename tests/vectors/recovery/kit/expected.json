@@ -6,8 +6,8 @@
   "inventory": {
     "attachment_bytes": 96,
     "attachment_count": 2,
-    "backup_bytes": 7821,
-    "backup_sha256": "5a59bebd64979b7072d233f2f2871335de1f6c22055b001404524e4cf79ea8f3",
+    "backup_bytes": 7874,
+    "backup_sha256": "61acb236d45858e3967317db851956028835eccb2cadfbe96fe39bd3a76ee9d7",
     "created_at": 1793000000,
     "entries": 5,
     "manifest_path": "full.lgkfull.sha256.json",

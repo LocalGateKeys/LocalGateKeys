@@ -29,7 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from functools import lru_cache
 import unicodedata
 from pathlib import Path
@@ -72,6 +72,8 @@ LANGUAGES = [
     ("ko", "ko", "ko", "한국어"),
     ("nl", "nl", "nl", "Nederlands"),
     ("fr", "fr", "fr", "Français"),
+    ("sv", "sv", "sv", "Svenska"),
+    ("nb", "nb", "nb", "Norsk bokmål"),
 ]
 # Page text: [[t:page.section.n]] is replaced by that key of website/i18n/<code>.json.
 TEXT_KEY = re.compile(r"\[\[t:([A-Za-z0-9_.-]+)\]\]")
@@ -111,16 +113,42 @@ APP_CONFIG = {
 # Each site wording must still be in its draft, so a later edit of the draft cannot slip a vendor name through.
 APP_REWORDING = {
     "privacy-policy.md": [
-        ("The Chrome Web Store and Microsoft Edge Add-ons may process data about installations under their own "
+        ("The Chrome Web Store, Microsoft Edge Add-ons and Firefox Add-ons may process data about installations under their own "
          "privacy policies.",
          "The browser's add-on store may process data about installations under its own privacy policy."),
         (" (for example Microsoft OneDrive, Dropbox, Google Drive or Proton Drive)", ""),
+        ("one of our Google Ads ads, the page address contains a click code that Google adds (gclid); when you then "
+         "click a download button we also store that code and send it to Google Ads, so Google can count",
+         "one of our search ads, the page address contains a click code that the ad network adds; when you then "
+         "click a download button we also store that code and send it to that ad network, so it can count"),
+        ("and Google processes it under its own privacy policy.",
+         "and the ad network processes it under its own privacy policy."),
+        ("by uploading them to Google Ads as offline conversions.",
+         "by uploading them to that ad network as offline conversions."),
+        ("- Google (Google Ireland Limited, and Google LLC), only the Google Ads click code (gclid) and the time of the "
+         "click from a visit that came from one of our ads, so Google Ads can count ad conversions (section 4);",
+         "- the ad network we advertise with, only its ad click code and the time of the click from a visit that came "
+         "from one of our ads, so it can count ad conversions (section 4);"),
+        ("Cloudflare, {{MERCHANT_OF_RECORD}}, Google, ntfy.sh and our email provider",
+         "Cloudflare, {{MERCHANT_OF_RECORD}}, the ad network, ntfy.sh and our email provider"),
         ("Links to the Microsoft Store, Chrome Web Store, Edge Add-ons, App Store and {{MERCHANT_OF_RECORD}}",
          "Links to the App Store, other app stores and {{MERCHANT_OF_RECORD}}"),
         ("in the App Store or Google Play: the app sends the store's purchase record",
          "in the App Store: the app sends the store's purchase record"),
-        (" The Android app does the same with the Google Play purchase token (Play Data safety: \"Purchase history\", "
-         "app functionality).", ""),
+        ("a Pro licence for an App Store or Google Play purchase (section 7)",
+         "a Pro licence for an App Store purchase (section 7)"),
+        ("The Microsoft Store app then downloads only the licence revocation list",
+         "The Store version then downloads only the licence revocation list"),
+        (" The Android app does the same with the Google Play purchase token and product ID, identifying itself only "
+         "as `LocalGateKeys/<version>` (Play Data safety: \"Purchase history\", app functionality).", ""),
+        ("the Android app sends the titles and current codes of the two-factor codes you pinned, never their secrets, "
+         "to your paired watch through Google Play services' Wearable Data Layer, directly",
+         "the phone app sends the titles and current codes of the two-factor codes you pinned, never their secrets, "
+         "to your paired watch through the phone system's watch connection service, directly"),
+        ("Google Play services provides this connection under Google's privacy policy and, like any app that uses it, "
+         "may send Google its own diagnostic data about the service.",
+         "The maker of the phone's system provides this connection under its own privacy policy and, like any app "
+         "that uses it, may send that company its own diagnostic data about the service."),
     ],
     "eula.md": [
         ("the LocalGateKeys iPhone and Android apps (together", "the LocalGateKeys iPhone and mobile apps (together"),
@@ -146,7 +174,8 @@ BRAND_FILES = {
 
 # Open Graph locale per catalog code.
 OG_LOCALES = {"en": "en_US", "es": "es_ES", "it": "it_IT", "pl": "pl_PL", "zh-Hans": "zh_CN", "ja": "ja_JP",
-              "de": "de_DE", "pt-BR": "pt_BR", "ko": "ko_KR", "nl": "nl_NL", "fr": "fr_FR"}
+              "de": "de_DE", "pt-BR": "pt_BR", "ko": "ko_KR", "nl": "nl_NL", "fr": "fr_FR",
+              "sv": "sv_SE", "nb": "nb_NO"}
 # Search snippet limits, in display width (a CJK character counts as two): Google cuts titles at about 600 px.
 TITLE_MAX = 60
 DESCRIPTION_MAX = 160
@@ -161,6 +190,37 @@ IMG_TAG = re.compile(r'<img src="([^"]*screenshots/[^"]+?)\.webp" width="(\d+)"'
 PLACEHOLDER = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 # <!-- if:NAME -->shown when NAME is set<!-- else -->shown otherwise<!-- /if -->
 IF_BLOCK = re.compile(r"<!-- if:([A-Z0-9_]+) -->(.*?)(?:<!-- else -->(.*?))?<!-- /if -->", re.S)
+
+
+# A sale date as each language writes it: (pattern, month names). {d} day, {m} month name or number, {y} year.
+_MONTHS_EN = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+              "November", "December")
+DATE_FORMATS = {
+    "en": ("{d} {m} {y}", _MONTHS_EN),
+    "es": ("{d} de {m} de {y}", ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+                                  "septiembre", "octubre", "noviembre", "diciembre")),
+    "it": ("{d} {m} {y}", ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+                            "settembre", "ottobre", "novembre", "dicembre")),
+    "pl": ("{d} {m} {y}", ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia",
+                            "września", "października", "listopada", "grudnia")),
+    "zh-Hans": ("{y}年{m}月{d}日", None),
+    "ja": ("{y}年{m}月{d}日", None),
+    "de": ("{d}. {m} {y}", ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
+                             "Oktober", "November", "Dezember")),
+    "pt-BR": ("{d} de {m} de {y}", ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+                                     "setembro", "outubro", "novembro", "dezembro")),
+    "ko": ("{y}년 {m}월 {d}일", None),
+    "nl": ("{d} {m} {y}", ("januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september",
+                            "oktober", "november", "december")),
+    "fr": ("{d} {m} {y}", ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
+                            "octobre", "novembre", "décembre")),
+    "sv": ("{d} {m} {y}", ("januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september",
+                            "oktober", "november", "december")),
+    "nb": ("{d}. {m} {y}", ("januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september",
+                             "oktober", "november", "desember")),
+}
+# Derived from the sale settings by apply_sale(); never read from site.config.json.
+SALE_DERIVED = ("SALE_ACTIVE", "SALE_PERCENT", "SALE_ENDS_TEXT")
 
 
 # --------------------------------------------------------------------------
@@ -190,6 +250,10 @@ def _inline(text: str) -> str:
         for md, page in LEGAL_PAGES:
             if href == md or href.startswith(md + "#"):
                 href = page.split("/", 1)[1] + href[len(md):]
+        # Only web, mail and relative links: a javascript: or data: href would run or embed content.
+        scheme = re.match(r"\s*([A-Za-z][A-Za-z0-9+.-]*):", href)
+        if scheme and scheme.group(1).lower() not in ("http", "https", "mailto"):
+            return label
         return f'<a href="{html.escape(href)}">{label}</a>'
 
     return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, out)
@@ -358,6 +422,55 @@ def fill(doc: str, config: dict, missing: dict[str, set], page: str) -> str:
     return head + "".join(pieces)
 
 
+def _usd(config: dict, name: str) -> str:
+    """"29.99" from a price setting written as US$29.99."""
+    m = re.fullmatch(r"US\$(\d+(?:\.\d{2})?)", str(config.get(name, "")).strip())
+    if not m:
+        raise SystemExit(f"build.py: {name} {config.get(name)!r} is not in the form US$12.34")
+    return m.group(1)
+
+
+def format_date(day: date, code: str) -> str:
+    """The date as the language writes it (12 January 2027, 12. Januar 2027, 2027年1月12日)."""
+    pattern, months = DATE_FORMATS.get(code, DATE_FORMATS["en"])
+    d = "1er" if code == "fr" and day.day == 1 else str(day.day)
+    return pattern.format(d=d, m=months[day.month - 1] if months else day.month, y=day.year)
+
+
+def apply_sale(config: dict, today: "date | None" = None) -> "date | None":
+    """Switch the sale on (SALE_ACTIVE, SALE_PERCENT) and return its last day, or switch it off and return None.
+
+    A sale needs SALE_PRICE (US$14.99), SALE_ENDS (its last day, 2027-01-12) and PADDLE_DISCOUNT_ID (dsc_...): the
+    pages must never promise a price the checkout does not charge. A build after SALE_ENDS leaves the sale out.
+    """
+    for name in SALE_DERIVED:
+        config.pop(name, None)
+    config["PRICE_NOW"] = config.get("PRICE", "")  # what Pro costs today: the sale price during a sale
+    names = ("SALE_PRICE", "SALE_ENDS", "PADDLE_DISCOUNT_ID")
+    unset = [name for name in names if not _is_set(config, name)]
+    if len(unset) == len(names):
+        return None
+    if unset:
+        print(f"Sale not shown: {', '.join(unset)} not set in {CONFIG.name}.")
+        return None
+    price, sale = float(_usd(config, "PRICE")), float(_usd(config, "SALE_PRICE"))
+    if not 0 < sale < price:
+        raise SystemExit(f"build.py: SALE_PRICE {config['SALE_PRICE']} must be below PRICE {config['PRICE']}")
+    try:
+        ends = date.fromisoformat(config["SALE_ENDS"].strip())
+    except ValueError:
+        raise SystemExit(f"build.py: SALE_ENDS {config['SALE_ENDS']!r} is not a date in the form 2027-01-12")
+    if not re.fullmatch(r"dsc_[a-z0-9]+", config["PADDLE_DISCOUNT_ID"].strip()):
+        raise SystemExit(f"build.py: PADDLE_DISCOUNT_ID {config['PADDLE_DISCOUNT_ID']!r} is not a Paddle discount id")
+    if (today or datetime.now(timezone.utc).date()) > ends:
+        print(f"Sale not shown: it ended on {ends.isoformat()}. Clear SALE_PRICE, SALE_ENDS and PADDLE_DISCOUNT_ID.")
+        return None
+    config["SALE_ACTIVE"] = True
+    config["PRICE_NOW"] = config["SALE_PRICE"].strip()
+    config["SALE_PERCENT"] = str(round((1 - sale / price) * 100))
+    return ends
+
+
 def load_catalogs(wanted: "list[str] | None") -> list:
     """The languages to build, in LANGUAGES order: those with a catalog (and in `wanted`, if given)."""
     out = []
@@ -386,11 +499,12 @@ def translate(text: str, catalog: dict, english: dict, page: str) -> str:
     return TEXT_KEY.sub(sub, text)
 
 
-def build(strict: bool, langs: "list[str] | None" = None) -> int:
+def build(strict: bool, langs: "list[str] | None" = None, today: "date | None" = None) -> int:
     languages = load_catalogs(langs)
     english = languages[0][1]
     multi = len(languages) > 1
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
+    sale_ends = apply_sale(config, today)
     review_complete = bool(config.get("LEGAL_REVIEW_COMPLETE") is True)
     # HIDE_DRAFT_NOTES drops the DRAFT banners and owner notes from the public
     # pages without claiming a lawyer has reviewed them.
@@ -429,10 +543,11 @@ def build(strict: bool, langs: "list[str] | None" = None) -> int:
     LENGTH_WARNINGS.clear()
     built = 0
     for (code, _bcp47, folder, _native), catalog in languages:
+        page_config = {**config, "SALE_ENDS_TEXT": format_date(sale_ends, code)} if sale_ends else config
         for rel, meta, body in pages:
             if folder and is_english_only(rel):
                 continue
-            write_page(rel, meta, body, layout, config, missing, languages, code, catalog, english, multi)
+            write_page(rel, meta, body, layout, page_config, missing, languages, code, catalog, english, multi)
             built += 1
     write_sitemap(languages)
 
@@ -486,7 +601,7 @@ def build(strict: bool, langs: "list[str] | None" = None) -> int:
 ENGLISH_ONLY_PAGES = {"buy.html"}
 
 
-SWITCH_FORMATS = {"csv", "cxf", "1pux", "kdbx", "json"}
+SWITCH_FORMATS = {"csv", "zip", "generic", "cxf", "1pux", "kdbx", "json"}
 SWITCH_FIELDS = ("slug", "name", "exportSteps", "importFormat", "importer", "lossList", "whyPeopleLeave", "priceLine")
 
 
@@ -608,7 +723,7 @@ def add_guide_pages(pages: list) -> list:
         items = []
         for slug, key in GUIDE_PLATFORMS:
             here = ' aria-current="page"' if slug == current else ""
-            items.append(f'<li><a class="{css}" href="[[home]]guide/{slug}.html"{here}>[[t:{key}]]</a></li>')
+            items.append(f'<li><a class="{css}" href="[[home]]guide/{slug}.html"{here} data-tab="{slug}">[[t:{key}]]</a></li>')
         return "".join(items)
 
     out = []
@@ -774,6 +889,10 @@ def write_page(rel, meta, body, layout, config, missing, languages, code, catalo
         .replace("[[referrer]]", meta.get("referrer", "no-referrer"))
         .replace("[[content]]", body.strip())
     )
+    if rel == "404.html":
+        # Served at every missing path: no canonical or language alternates, and kept out of search results.
+        doc = re.sub(r'  <link rel="canonical" href="[^"]*">(?:\n  <link rel="alternate"[^>]*>)*',
+                     '  <meta name="robots" content="noindex">', doc, count=1)
     doc = t(doc)
     if meta.get("guide"):
         doc = guide_anchors(doc, meta["guide"])
@@ -812,11 +931,11 @@ def _check_length(page: str, title: str, description: str, config: dict) -> None
 
 
 def _price_parts(config: dict) -> tuple[str, str]:
-    """("29.99", "USD") from PRICE ("US$29.99"), so structured data never drifts from the pages."""
-    m = re.fullmatch(r"US\$(\d+(?:\.\d{2})?)", str(config.get("PRICE", "")).strip())
-    if not m:
-        raise SystemExit(f"build.py: PRICE {config.get('PRICE')!r} is not in the form US$12.34")
-    return m.group(1), "USD"
+    """("29.99", "USD") from PRICE ("US$29.99"), so structured data never drifts from the pages.
+
+    During a sale it is the sale price, which is what the buyer pays.
+    """
+    return _usd(config, "SALE_PRICE" if config.get("SALE_ACTIVE") is True else "PRICE"), "USD"
 
 
 def _text(fragment: str) -> str:
@@ -842,7 +961,7 @@ def structured_data(rel: str, doc: str, config: dict, folder: str, title: str, d
             "@type": "SoftwareApplication",
             "name": "LocalGateKeys",
             "applicationCategory": "SecurityApplication",
-            "operatingSystem": "Windows 10, Windows 11, macOS, iOS",
+            "operatingSystem": "Windows 10, Windows 11, macOS, iOS, Android",
             "url": url,
             "inLanguage": lang,
             "description": _text(description),
@@ -850,7 +969,8 @@ def structured_data(rel: str, doc: str, config: dict, folder: str, title: str, d
             "offers": [
                 {"@type": "Offer", "name": "LocalGateKeys Free", "price": "0", "priceCurrency": currency},
                 {"@type": "Offer", "name": "LocalGateKeys Pro", "price": price, "priceCurrency": currency,
-                 "url": f"{site}pricing"},
+                 "url": f"{site}pricing",
+                 **({"priceValidUntil": config["SALE_ENDS"].strip()} if config.get("SALE_ACTIVE") is True else {})},
             ],
         })
     if rel == "index.html":

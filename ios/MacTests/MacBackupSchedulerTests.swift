@@ -2,6 +2,13 @@ import XCTest
 import LGKCore
 @testable import AppSharedMac
 
+/// A vector (or fixture) that is missing or has another shape: the test fails, never skips, so a renamed field or a
+/// parser regression cannot leave the check silently green (as `BackupKeyTests.VectorShapeError`).
+private struct VectorShapeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 @MainActor
 private final class ScheduleFakeVault: MasterPasswordService {
     var right: String
@@ -27,6 +34,38 @@ private final class ScheduleFakeVault: MasterPasswordService {
 }
 
 /// Bookmarks as plain paths: a folder that is gone no longer resolves (a stale bookmark).
+/// A resolver stuck like a bookmark to an offline network share.
+/// It stays stuck until the test releases it (at most 30 s), so no thread outlives the test.
+private struct HangingBookmarks: BookmarkResolving {
+    let release: DispatchSemaphore
+    func bookmark(for url: URL) throws -> [UInt8] { Array(url.path.utf8) }
+    func resolve(_ bytes: [UInt8]) throws -> (url: URL, refreshed: [UInt8]?) {
+        _ = release.wait(timeout: .now() + 30)
+        return (URL(fileURLWithPath: "/never"), nil)
+    }
+}
+
+final class BackupFolderBookmarkTimeoutTests: XCTestCase {
+    /// PENDING 2026-11-21: an offline network share hung the window at unlock. A slow resolve now gives up after
+    /// `resolveTimeout` with `unavailable`, and the next call fails at once.
+    func testSlowResolveCountsAsUnavailable() throws {
+        let saved = BackupFolderBookmark.resolveTimeout
+        BackupFolderBookmark.resolveTimeout = 0.3
+        let release = DispatchSemaphore(value: 0)
+        defer {
+            BackupFolderBookmark.resolveTimeout = saved; BackupFolderBookmark.recentTimeouts.removeAll()
+            release.signal(); release.signal()
+        }
+        let mark = BackupFolderBookmark(bookmark: Array("slow-share-\(UUID())".utf8), path: "/Volumes/Share")
+        var start = Date()
+        XCTAssertThrowsError(try mark.resolve(with: HangingBookmarks(release: release), slot: .manualBackupFolder, keychain: nil))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        start = Date()
+        XCTAssertThrowsError(try mark.resolve(with: HangingBookmarks(release: release), slot: .manualBackupFolder, keychain: nil))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.2, "a recent timeout fails at once")
+    }
+}
+
 private struct PathBookmarks: BookmarkResolving {
     func bookmark(for url: URL) throws -> [UInt8] { Array(url.path.utf8) }
     func resolve(_ bytes: [UInt8]) throws -> (url: URL, refreshed: [UInt8]?) {
@@ -334,7 +373,8 @@ final class MacBackupSchedulerTests: XCTestCase {
         XCTAssertTrue(s.tick(now: now))
         await s.settled()
         XCTAssertEqual(failing.calls, 1)
-        XCTAssertEqual(model.status.warning, "Scheduled backup failed; the previous backup was kept. See the error log.")
+        XCTAssertEqual(model.status.warning, BackupScheduleModel.failedText)
+        XCTAssertFalse(BackupScheduleModel.failedText.contains("error log"), "the Mac has no error log")
         XCTAssertTrue(FileManager.default.fileExists(atPath: old.path))   // nothing older pruned
         XCTAssertTrue(FileManager.default.fileExists(atPath: ChecksumManifest.url(for: old).path))
         XCTAssertNil(BackupHistory(defaults: defaults).lastBackup)
@@ -509,7 +549,10 @@ final class MacBackupSchedulerTests: XCTestCase {
         model.rememberManualFolder(chosen)
         XCTAssertEqual(makeModel(keychain: keychain).manualFolder()?.path, chosen.path)
         // The next launch's Recovery centre starts there.
-        let recovery = RecoveryCentreModel(backup: nil, passwords: vault, scheduleModel: makeModel(keychain: keychain))
+        // Resolved off the main thread (an offline network share must not block the window), so it arrives shortly.
+        let schedule = makeModel(keychain: keychain)
+        let recovery = RecoveryCentreModel(backup: nil, passwords: vault, scheduleModel: schedule)
+        for _ in 0..<40 where recovery.lastFolder == nil { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(recovery.lastFolder?.path, chosen.path)
         try FileManager.default.removeItem(at: chosen)
         XCTAssertNil(makeModel(keychain: keychain).manualFolder())
@@ -1127,7 +1170,7 @@ final class MacBackupSchedulerTests: XCTestCase {
         let records = try CanonicalJSON.parse(Array(Data(contentsOf: v3.appendingPathComponent("record.json"))))
         guard case .object(let o) = records, case .object(let named)? = o["records"] else { return XCTFail() }
         func record(_ name: String) throws -> BackupKeyRecord {
-            guard case .object(let e)? = named[name], let r = e["record"] else { throw XCTSkip(name) }
+            guard case .object(let e)? = named[name], let r = e["record"] else { throw VectorShapeError("backup key vector shape: \(name)") }
             return try BackupKeyRecord(validating: r)
         }
         let set = try record("set"), changed = try record("changed"), reset = try record("reset")

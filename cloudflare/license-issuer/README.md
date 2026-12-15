@@ -75,11 +75,15 @@ KV keys in `LICENSES`:
 | --- | --- |
 | `order:<provider>:<order id>` | token shown to the buyer (claim or own token) |
 | `order-license:<provider>:<order id>` | the order's `license_id` |
+| `order-own-token:<provider>:<order id>` | the order's own token as issued (no personal data), so retention still finds `license:<own token>` after a licence-key rotation |
 | `claim:<token>` | old deploys only: order key the claim was bound to (now in D1) |
-| `license:<token>` | signed licence bundle (JSON) |
+| `license:<token>` | signed licence bundle (JSON; holds the buyer's name and email). Kept while the licence is valid; once a refund or chargeback revokes it, rewritten to expire after 30 days (privacy policy 5.4/5.5), and rewritten without expiry if reinstated before then |
+| `licence-expiry:<license_id>` | set (30-day expiry) while that licence's `license:` entries are expiring, so a redelivered refund does not restart the 30 days |
 | `adjustment:<provider>:<adjustment id>` | refund / chargeback record (JSON, and as key metadata) |
 | `revoke:<license_id>:<adjustment id>` | same record, listed to build the revocation list |
-| `refund-state:<license_id>` | decisive refund / chargeback events of a web order; while the newest revokes, the licence page and `/recover` answer "refunded" (403) instead of the key |
+| `refund-event:<license_id>:<adjustment id>:<digest>` | one immutable key per refund / chargeback event of a web order (`{a, at, d}`, also as metadata; `d` is `revoke`, `reinstate` or `none`). Per adjustment the newest event counts; while the newest decided adjustment revokes, the licence page and `/recover` answer "refunded" (403) instead of the key. Concurrent events never overwrite each other; another location sees a new event within KV's propagation delay (about 60 s) |
+| `refund-marker:<license_id>` | `1` once the licence has any `refund-event:` key (constant value, written after each event); without it the licence page reads no event list |
+| `refund-state:<license_id>` | the same state as written by older deployments (one read-modify-write record). No longer written; still read, and copied into `refund-event:` keys by the next event for that licence |
 | `play:voided:cursor`, `play:voided:resume` | Play voided-purchases cron: next start time, and where a run that hit its page/time budget stopped (the next run continues; one alert per backlog) |
 | `recover-throttle:<HMAC(email)>` | `/recover` attempts this hour (`{count, reset}`, expires with the window) |
 
@@ -136,7 +140,8 @@ Set the non-secret settings as plain `vars` in `wrangler.jsonc`, not with
 `npx wrangler secret put SALES_NTFY_TOPIC` with that name. Every App Store `ONE_TIME_CHARGE`, `REFUND` and
 `REVOKE` notification, every Play purchase or voided purchase, and every Paddle sale, full refund or
 chargeback of an issued licence then sends a push (price and storefront for Apple, sandbox ones marked; the
-total paid for Paddle). A failed push never fails the webhook.
+total paid for Paddle). Pushes carry no order id or other customer identifier; the optional email copy
+names the Paddle order on refunds. A failed push never fails the webhook.
 
 `POST /appstore/claim` with `{"jws": "<signedTransactionInfo>"}` (StoreKit 2
 `jwsRepresentation`) answers `200 {"licence": "LGK1-..."}`, `400 Invalid`
@@ -239,6 +244,12 @@ Real-time Developer Notifications reach `POST /webhooks/play` through Pub/Sub
    (`projects/<project>/topics/play-rtdn`) and send a test notification
    (answered 200 and ignored).
 
+Steps 1 and 2 are done (2026-12-11): Google Cloud project `localgatekeys`, topic
+`play-rtdn`, push subscription `play-rtdn-push` (exponential backoff, never
+expires, payload unwrapping off) and service account
+`play-rtdn-push@localgatekeys.iam.gserviceaccount.com`, which has no keys and
+no roles. Step 3 is open.
+
 The Worker checks the push's Google-signed OIDC token (Google JWKS, issuer
 accounts.google.com, audience `PLAY_PUSH_AUDIENCE`, `email` equal to
 `PLAY_PUSH_SERVICE_ACCOUNT` with `email_verified` true; 401 otherwise, and
@@ -311,9 +322,10 @@ node cloudflare/license-issuer/scripts/revocation-list.mjs revoke-keys.json --ex
 
 Keep `revoked-new.txt` as the next `revoked.txt`. `publish_revocations.ps1`
 signs with `sign_release_manifest.py revocations` and uploads to the R2 bucket
-`localgatekeys-releases` (use `-WhatIf` for a dry run). With no `-IdsFile` it
-signs an **empty** list; publish one first so `/revocations.json` does not
-404 (this has been done for the live site). Signing needs the release key, which only the owner holds.
+`localgatekeys-releases` (use `-WhatIf` for a dry run). It refuses to run with
+no `-IdsFile`, or with an ids file that holds no ids, because an **empty** list
+lifts every revocation; pass `-Empty` only when that is meant (the first empty
+list, so `/revocations.json` does not 404, has been published for the live site). Signing needs the release key, which only the owner holds.
 
 ## Test orders and products
 

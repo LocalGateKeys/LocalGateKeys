@@ -14,18 +14,27 @@ written out here in plain viewport coordinates. If icon.svg changes, update the 
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "android" / "app" / "src" / "main" / "res" / "drawable"
 
 C = 128.0  # centre of the 256 x 256 logo
-RING_R, RING_W = 84.0, 28.0
-FACE_R = 62.0
-# The arc: stroke-dasharray "180 400" on the r=84 circle, rotated -200 degrees. A circle's stroke starts at 3 o'clock
-# and runs clockwise, so the dash covers 160 deg .. 160 + 180/84 rad.
+RING_R, RING_W = 90.0, 16.0
+FACE_R = 56.0
+# The arc: stroke-dasharray "190 400" on the r=90 circle, rotated -200 degrees. A circle's stroke starts at 3 o'clock
+# and runs clockwise, so the dash covers 160 deg .. 160 + 190/90 rad.
 ARC_START = math.radians(-200.0) % (2 * math.pi)
-ARC_SPAN = 180.0 / RING_R
+ARC_SPAN = 190.0 / RING_R
+# The dial ticks, read from the SVG so the two never drift apart.
+TICKS = [
+    tuple(float(v) for v in m)
+    for m in re.findall(
+        r'<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)"/>',
+        (ROOT / "website" / "public" / "brand" / "icon.svg").read_text(encoding="utf-8"),
+    )
+]
 
 
 def n(v: float) -> str:
@@ -73,6 +82,7 @@ def radial(cx: float, cy: float, r: float, stops: list[tuple[float, str]]) -> st
 TILE_STOPS = [(0, "#FF173A6E"), (1, "#FF050B18")]
 ARC_STOPS = [(0, "#FF67E8F9"), (0.55, "#FF3B82F6"), (1, "#FF1D3FBF")]
 FACE_STOPS = [(0, "#FF2A4E8C"), (1, "#FF0A1630")]
+SILVER_STOPS = [(0, "#FFFFFFFF"), (1, "#FFA9B6C8")]
 
 
 def path(d: str, *, fill: str | None = None, stroke: str | None = None, width: float = 0, cap: str = "") -> str:
@@ -95,7 +105,7 @@ def path(d: str, *, fill: str | None = None, stroke: str | None = None, width: f
 
 
 def dial(o: float) -> str:
-    """Ring, arc, face and keyhole, shifted by o in both directions."""
+    """Ring, arc, ticks, face, marker and keyhole, shifted by o in both directions."""
     cx = cy = C + o
     # Arc gradient: objectBoundingBox (0,0)-(1,1) of the r=84 circle, then the circle's -200 degree rotation.
     gx0, gy0 = rotate(-RING_R, -RING_R, -200)
@@ -105,19 +115,25 @@ def dial(o: float) -> str:
     p1 = (cx + RING_R * math.cos(a1), cy + RING_R * math.sin(a1))
     arc = f"M{n(p0[0])},{n(p0[1])} A{n(RING_R)},{n(RING_R)} 0 0,1 {n(p1[0])},{n(p1[1])}"
     face_box = cx - FACE_R  # radial cx .4, cy .35, r .75 of the face's bounding box
-    # Keyhole: translate(128 125) scale(.48) of a circle (0,-36) r40 and the trapezoid (-24,-8) (24,-8) (40,94) (-40,94).
-    k = 0.48
+    # Keyhole: translate(128 125) scale(.36) of a circle (0,-36) r40 and the trapezoid (-24,-8) (24,-8) (40,94) (-40,94).
+    k = 0.36
     kx, ky = cx, 125.0 + o
 
     def kp(x: float, y: float) -> str:
         return f"{n(kx + k * x)},{n(ky + k * y)}"
 
+    silver = linear(kx + k * -40, ky + k * -76, kx + k * 40, ky + k * 94, SILVER_STOPS)
+
     return (
         path(circle(cx, cy, RING_R), stroke="#FF1B3566", width=RING_W)
         + path(arc, stroke=linear(cx + gx0, cy + gy0, cx + gx1, cy + gy1, ARC_STOPS), width=RING_W, cap="round")
-        + path(circle(cx, cy, FACE_R), fill=radial(face_box + 0.4 * 2 * FACE_R, face_box + 0.35 * 2 * FACE_R, 0.75 * 2 * FACE_R, FACE_STOPS))
-        + path(circle(kx, ky + k * -36, k * 40), fill="#FFF4F8FF")
-        + path(f"M{kp(-24, -8)} L{kp(24, -8)} L{kp(40, 94)} L{kp(-40, 94)} Z", fill="#FFF4F8FF")
+        + path(" ".join(f"M{n(x1 + o)},{n(y1 + o)} L{n(x2 + o)},{n(y2 + o)}" for x1, y1, x2, y2 in TICKS),
+               stroke="#FF6E8BBF", width=3, cap="round")
+        + path(circle(cx, cy, FACE_R), fill=radial(face_box + 0.4 * 2 * FACE_R, face_box + 0.35 * 2 * FACE_R, 0.75 * 2 * FACE_R, FACE_STOPS),
+               stroke="#FF3A63A8", width=2)
+        + path(f"M{n(cx)},{n(72 + o)} V{n(86 + o)}", stroke="#FF7DF3FF", width=5, cap="round")
+        + path(circle(kx, ky + k * -36, k * 40), fill=silver)
+        + path(f"M{kp(-24, -8)} L{kp(24, -8)} L{kp(40, 94)} L{kp(-40, 94)} Z", fill=silver)
     )
 
 
@@ -144,7 +160,7 @@ def brand_mark() -> str:
 
 
 # Adaptive icon: 108 dp, the launcher masks it and shows the middle 72 dp; the logo keeps to the 66 dp safe zone.
-# The ring's outer diameter (2 * (84 + 14) = 196 logo units) becomes 52 dp, so the viewport is 196 * 108 / 52.
+# The ring's outer diameter (2 * (90 + 8) = 196 logo units) becomes 52 dp, so the viewport is 196 * 108 / 52.
 FG_VIEWPORT = round(196 * 108 / 52)
 FG_OFFSET = (FG_VIEWPORT - 256) / 2
 

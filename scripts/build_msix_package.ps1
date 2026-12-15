@@ -29,7 +29,8 @@ param(
     [string]$Python = "",
     # The published Windows passkey provider (LocalGateKeysPasskeyProvider.exe and its self-contained
     # runtime). Relative paths are under -OutputRoot. Published here first when it is missing, and always
-    # with -Build, so a package never carries a stale provider next to freshly built executables.
+    # with -Build or -Channel Store, so a package never carries a stale provider next to freshly built
+    # executables, and a Store package never carries one that was not built from this checkout.
     [string]$ProviderDist = "build\passkey-provider",
     # dotnet.exe of the .NET 10 SDK, for publishing the provider. Defaults to the one on PATH.
     [string]$Dotnet = "",
@@ -176,8 +177,18 @@ if ($Build) {
     if ($LASTEXITCODE -ne 0) { throw "build_personal_installer.ps1 -SkipInstaller failed." }
 }
 # The Windows passkey provider (C#). Task 4's publish command; -Build republishes it from scratch.
+# A Store package always republishes it from source: an existing publish folder is not in the release
+# manifest, so nothing would show that it was built from HEAD and left unchanged.
 $ProviderExe = Join-Path $ProviderDist "LocalGateKeysPasskeyProvider.exe"
-if ($Build -or -not (Test-Path -LiteralPath $ProviderExe -PathType Leaf)) {
+if ($Build -or $Channel -eq "Store" -or -not (Test-Path -LiteralPath $ProviderExe -PathType Leaf)) {
+    if ($Channel -eq "Store") {
+        # Built from the working tree: for a Store package it must be the committed source, like the rest.
+        $providerChanges = & git -C $Root status --porcelain --untracked-files=all -- "windows-passkey-provider"
+        if ($LASTEXITCODE -ne 0) { throw "Store package refused: cannot read the git status of $Root." }
+        if ($providerChanges) {
+            throw "Store package refused: windows-passkey-provider\ has uncommitted changes. Commit or discard them first."
+        }
+    }
     if ([string]::IsNullOrWhiteSpace($Dotnet)) {
         $dotnetCommand = Get-Command dotnet -ErrorAction SilentlyContinue
         if (-not $dotnetCommand) { throw "dotnet.exe was not found. Install the .NET 10 SDK, or pass -Dotnet <path to dotnet.exe>, or -ProviderDist with a published provider." }
@@ -198,15 +209,34 @@ if ($Build -or -not (Test-Path -LiteralPath $ProviderExe -PathType Leaf)) {
         }
         Remove-Item -LiteralPath $ProviderDist -Recurse -Force
     }
-    $publishArgs = @("publish", $ProviderProject, "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-o", $ProviderDist, "--nologo")
-    Invoke-Tool $Dotnet $publishArgs "dotnet publish (passkey provider)"
+    # dotnet looks for global.json from the working directory up: run in the provider folder so its SDK pin applies.
+    Push-Location -LiteralPath (Join-Path $Root "windows-passkey-provider")
+    try {
+        # --locked-mode is a restore switch: restore against packages.lock.json first, then publish without restoring.
+        Invoke-Tool $Dotnet @("restore", $ProviderProject, "-r", "win-x64", "--locked-mode", "--nologo") "dotnet restore (passkey provider)"
+        $publishArgs = @("publish", $ProviderProject, "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-o", $ProviderDist, "--nologo", "--no-restore")
+        Invoke-Tool $Dotnet $publishArgs "dotnet publish (passkey provider)"
+    } finally {
+        Pop-Location
+    }
 }
 $AgentDist = Join-Path $DistRoot "LocalGateKeys"
 $HostDist = Join-Path $DistRoot "LocalGateKeysNativeHost"
+# Another account that can write a folder the package is built from could swap a DLL or an
+# exe before makeappx packs it (and the Store signs it): refuse, as build_personal_installer.ps1 does.
+. (Join-Path $PSScriptRoot "private_build_folder.ps1")
+foreach ($folder in $OutputBase, $DistRoot, $ProviderDist) { Assert-PrivateBuildFolder $folder }
 # lgk.exe is not packaged: a Store package has one app execution alias, the native host's. The host runs the
 # CLI instead (`LocalGateKeysNativeHost.exe lgk ...`, `LocalGateKeysNativeHost.exe mcp`; native_host.py).
 foreach ($required in (Join-Path $AgentDist "LocalGateKeys.exe"), (Join-Path $HostDist "LocalGateKeysNativeHost.exe"), $ProviderExe) {
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing $required. Run with -Build, or build_personal_installer.ps1 -SkipInstaller first." }
+}
+# A Store package goes to every user: without -Build, what is in DistRoot may be a dev or stale
+# build, so its release manifest must show a locked release build of HEAD with unchanged files.
+if ($Channel -eq "Store" -and -not $Build) {
+    . (Join-Path $PSScriptRoot "msix_release_check.ps1")
+    Assert-StoreReleaseBuild -ManifestPath (Join-Path $OutputBase "dist-installer\LocalGateKeys-Setup-Personal.manifest.json") `
+        -DistRoot $DistRoot -Root $Root
 }
 
 # ---------------------------------------------------------------------------
@@ -214,6 +244,7 @@ foreach ($required in (Join-Path $AgentDist "LocalGateKeys.exe"), (Join-Path $Ho
 # ---------------------------------------------------------------------------
 if (Test-Path -LiteralPath $WorkRoot) { Remove-Item -LiteralPath $WorkRoot -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Layout, $PriRoot, $OutDir | Out-Null
+foreach ($folder in (Split-Path $WorkRoot -Parent), $WorkRoot, $Layout, $PriRoot, $OutDir) { Assert-PrivateBuildFolder $folder }
 Copy-Item -Path (Join-Path $AgentDist "*") -Destination $Layout -Recurse -Force
 $HostLayout = Join-Path $Layout "NativeHost"
 New-Item -ItemType Directory -Force -Path $HostLayout | Out-Null
@@ -322,8 +353,14 @@ Invoke-Tool $MakeAppx @("pack", "/d", $Layout, "/p", $PackagePath, "/o") "makeap
 if ($TestSign) {
     if (-not (Test-Path -LiteralPath $SignTool -PathType Leaf)) { throw "signtool.exe was not found next to makeappx.exe." }
     $certDir = Join-Path $OutDir "test-signing"
-    & $Python (Join-Path $Root "scripts\msix_test_certificate.py") $certDir --subject $TestIdentity.Publisher --password $TestPfxPassword
-    if ($LASTEXITCODE -ne 0) { throw "Creating the test certificate failed." }
+    # The password goes through the environment, not the command line (process list).
+    $env:LGK_MSIX_TEST_PFX_PASSWORD = $TestPfxPassword
+    try {
+        & $Python (Join-Path $Root "scripts\msix_test_certificate.py") $certDir --subject $TestIdentity.Publisher
+        if ($LASTEXITCODE -ne 0) { throw "Creating the test certificate failed." }
+    } finally {
+        Remove-Item Env:\LGK_MSIX_TEST_PFX_PASSWORD -ErrorAction SilentlyContinue
+    }
     # No timestamp: a test signature only has to outlive the test.
     $testPfx = Join-Path $certDir "LocalGateKeys-TestSigning.pfx"
     try {

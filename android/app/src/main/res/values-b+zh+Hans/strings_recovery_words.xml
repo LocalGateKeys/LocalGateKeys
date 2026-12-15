@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">恢复词</string>
+    <string name="recovery_words_ask">输入主密码以查看此设备的 24 个恢复词。</string>
+    <string name="recovery_words_show">请抄写或打印这些词。它们只能重置此设备上的主密码。</string>
+    <string name="recovery_words_none">此设备上尚未保存恢复词。生成新词即可查看并保存。旧的恢复词将失效。</string>
+    <string name="recovery_words_new">生成新的恢复词</string>
+    <string name="recovery_words_new_ask">当前的恢复词将失效。输入主密码以生成新的恢复词。</string>
+    <string name="recovery_words_show_button">显示</string>
+    <string name="recovery_words_make_button">生成新词</string>
+</resources>

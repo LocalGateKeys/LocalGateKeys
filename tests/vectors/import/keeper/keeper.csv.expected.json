@@ -1,0 +1,75 @@
+{
+  "format": "keeper",
+  "input": "tests/fixtures/imports/keeper.csv",
+  "python_format": "keeper-csv",
+  "result": {
+    "diagnostics": [],
+    "records": [
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [
+          {
+            "hidden": false,
+            "name": "Security question",
+            "value": "First pet"
+          }
+        ],
+        "favorite": false,
+        "folder": "Personal",
+        "identity": {},
+        "kind": "login",
+        "modified": null,
+        "notes": "Line one\nline two",
+        "password": "K33per-pass",
+        "source_row": 1,
+        "tags": [],
+        "title": "Example",
+        "totp_uri": "otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+        "urls": [
+          "https://www.example.com"
+        ],
+        "username": "alex@example.com"
+      },
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [],
+        "favorite": false,
+        "folder": "Work/Servers",
+        "identity": {},
+        "kind": "login",
+        "modified": null,
+        "notes": "",
+        "password": "db-pass",
+        "source_row": 2,
+        "tags": [],
+        "title": "Database",
+        "totp_uri": "",
+        "urls": [
+          "https://db.example.test"
+        ],
+        "username": "dbadmin"
+      },
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [],
+        "favorite": false,
+        "folder": "Team Shared",
+        "identity": {},
+        "kind": "note",
+        "modified": null,
+        "notes": "12-34-56",
+        "password": "",
+        "source_row": 3,
+        "tags": [],
+        "title": "Locker combination",
+        "totp_uri": "",
+        "urls": [],
+        "username": ""
+      }
+    ],
+    "source_format": "keeper-csv"
+  }
+}

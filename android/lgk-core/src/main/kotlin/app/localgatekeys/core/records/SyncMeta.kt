@@ -17,6 +17,8 @@ import app.localgatekeys.core.sync.CollectionCatalog
 import app.localgatekeys.core.sync.CollectionShares
 import app.localgatekeys.core.sync.CollectionStates
 import app.localgatekeys.core.sync.CollectionSync
+import app.localgatekeys.core.sync.IconStates
+import app.localgatekeys.core.sync.IconSync
 
 /**
  * Per-id sync metadata (desktop `payload["sync_meta"]["items"][id]`): what this device last published.
@@ -125,6 +127,7 @@ data class SyncMeta(
          * never published or tombstoned, their meta untouched (desktop `local_view(collections=False)`, what every peer
          * that does not read them gets). With it (every peer of the run reads them) they are added by
          * [CollectionSync.addStates]; [shares] names the links this device speaks for. Item states are the same either way.
+         * Custom icon states (`ic:`, also reserved) follow the same rule with [icons] ([IconSync.addStates]).
          */
         fun localView(
             records: Map<String, JsonValue>,
@@ -133,6 +136,7 @@ data class SyncMeta(
             now: Long,
             collections: Boolean = false,
             shares: CollectionShares = CollectionShares.NONE,
+            icons: Boolean = false,
         ): LocalViewResult {
             checkCall(device, now)
             val work = LinkedHashMap(prune(meta, now))
@@ -173,7 +177,7 @@ data class SyncMeta(
                 }
                 for ((id, m) in work.entries.toList()) {
                     if (records.containsKey(id)) continue
-                    if (Wrapper.isLicenseId(id) || !Identifier.isValid(id) || CollectionStates.isStateId(id)) continue
+                    if (Wrapper.isLicenseId(id) || !Identifier.isValid(id) || CollectionStates.isStateId(id) || IconStates.isStateId(id)) continue
                     var t = m
                     if (!m.deleted) {
                         // The delete cannot be recorded without an overflow: publish nothing for it.
@@ -184,6 +188,9 @@ data class SyncMeta(
                 }
                 if (collections) {
                     metaOut = CollectionSync.addStates(records, skipped, work, states, device, now, shares)
+                }
+                if (icons) {
+                    metaOut = IconSync.addStates(records, skipped, metaOut, states, device, now)
                 }
             } catch (e: EngineException) {
                 throw RecordException(null, null, "Vault content cannot be synced: ${e.message}")
@@ -220,6 +227,11 @@ data class SyncMeta(
          * A removed item's membership record goes with it (the app's Recently deleted row keeps its collections).
          * [shares] `readOnly`, in every run: a remote edit or delete of an item in a collection this device holds
          * read-only is refused and this device's version is republished above it (desktop `_Applier.protected`).
+         *
+         * Custom icons (contract 2026-11-30): icon states (and their conflict copies) are never stored through the record
+         * paths either. With [icons] they are applied by [IconSync.Applier] after the items (an upsert waits while its
+         * item is not live) and their copies are dropped without being counted; without, they are dropped without a word.
+         * A removed item's icon goes with it.
          */
         fun applyRemote(
             full: MergeOutcome,
@@ -231,6 +243,7 @@ data class SyncMeta(
             documents: ((AttachmentRef) -> Boolean)? = null,
             collections: Boolean = false,
             shares: CollectionShares = CollectionShares.NONE,
+            icons: Boolean = false,
         ): ApplyResult {
             checkCall(device, now)
             val all = full.upserts + full.deletes + full.copies
@@ -252,10 +265,22 @@ data class SyncMeta(
                 }
             }
             val colCopies = if (collections) full.copies.filter(isCol) else emptyList()
-            val conflicts = full.conflicts.count { !isCol(it.second) }
+            // Icon states likewise (their copies are dropped: the newest icon was applied).
+            val isIcon: (ItemState) -> Boolean = IconSync::isIconState
+            val iconUpserts = if (icons) full.upserts.filter(isIcon) else emptyList()
+            val iconDeletes = ArrayList<Pair<ItemState, Long>>()
+            if (icons) {
+                for (s in full.deletes) {
+                    if (!IconStates.isStateId(s.itemId)) continue
+                    val at = minOf(s.deletedAt ?: now, now)
+                    if (at >= cutoff) iconDeletes.add(s to at)
+                }
+            }
+            val conflicts = full.conflicts.count { !isCol(it.second) && !isIcon(it.second) }
             val outcome = MergeOutcome(
-                full.upserts.filter { !isCol(it) }, full.deletes.filter { !CollectionStates.isStateId(it.itemId) },
-                full.conflicts, full.copies.filter { !isCol(it) },
+                full.upserts.filter { !isCol(it) && !isIcon(it) },
+                full.deletes.filter { !CollectionStates.isStateId(it.itemId) && !IconStates.isStateId(it.itemId) },
+                full.conflicts, full.copies.filter { !isCol(it) && !isIcon(it) },
             )
             var deletes = ArrayList<Pair<ItemState, Long>>()
             for (s in outcome.deletes) {
@@ -293,11 +318,20 @@ data class SyncMeta(
                 if (!CollectionStates.isStateId(s.itemId)) continue
                 if (col.unreadable(s.itemId)) colSkipped.add(s.itemId) else col.checkFresh(s.itemId)
             }
+            val ico = IconSync.Applier(recs, metaOut)
+            // A stored icon this device cannot read is left alone too.
+            val iconSkipped = HashSet<String>()
+            for (s in iconUpserts + iconDeletes.map { it.first }) {
+                if (!IconStates.isStateId(s.itemId)) continue
+                if (ico.unreadable(s.itemId)) iconSkipped.add(s.itemId) else ico.checkFresh(s.itemId)
+            }
             var applied = 0
             var deleted = 0
             val received = ArrayList<JsonValue>()
             fun isCatalog(s: ItemState): Boolean = s.itemId.startsWith(CollectionStates.CATALOG_PREFIX)
             // Catalog rows first: memberships below may name a new collection.
+            col.incomingLinks = colUpserts.filter { it.itemId.startsWith(CollectionStates.LINK_PREFIX) }
+                .map { it.itemId.substring(CollectionStates.LINK_PREFIX.length) }.toSet()
             for ((s, at) in colDeletes) {
                 if (!isCatalog(s) || s.itemId in colSkipped) continue
                 if (blame(s.itemId) { col.catalogDelete(s, at) }) applied++
@@ -330,6 +364,7 @@ data class SyncMeta(
                 if (recs.remove(s.itemId) != null) {
                     deleted++
                     recs.remove(CollectionStates.MEMBERSHIP_PREFIX + s.itemId) // the trash row keeps its collections
+                    recs.remove(IconStates.PREFIX + s.itemId) // a restored item has the automatic icon
                 }
                 metaOut[s.itemId] = tomb(s.vv, at)
             }
@@ -449,6 +484,21 @@ data class SyncMeta(
                     val changed = blame(s.itemId) {
                         val record = CollectionStates.unwrap(s, isCopy = true)
                         record["kind"] == JsonValue.Str("membership") && col.membershipUpsert(s, record, union = true)
+                    }
+                    if (changed) applied++
+                }
+            }
+            if (icons) {
+                // After the items: an icon waits (no meta) while its item is not live here.
+                for ((s, at) in iconDeletes) {
+                    if (s.itemId in iconSkipped) continue
+                    if (blame(s.itemId) { ico.delete(s, at) }) applied++
+                }
+                for (s in iconUpserts) {
+                    if (!IconStates.isStateId(s.itemId) || s.itemId in iconSkipped) continue
+                    val changed = blame(s.itemId) {
+                        IconStates.unwrap(s, isCopy = false)
+                        ico.upsert(s)
                     }
                     if (changed) applied++
                 }

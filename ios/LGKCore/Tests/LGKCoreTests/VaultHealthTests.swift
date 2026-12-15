@@ -1,3 +1,4 @@
+import Crypto
 import XCTest
 @testable import LGKCore
 
@@ -57,10 +58,15 @@ final class VaultHealthTests: XCTestCase {
     func testCacheReused() {
         let cache = StrengthCache()
         let logins = (0..<50).map { login("\($0)", strong) }
-        _ = VaultHealth.compute(logins, breached: [], now: now, cache: cache)
-        let start = Date()
-        let h = VaultHealth.compute(logins, breached: [], now: now, cache: cache)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
+        let first = VaultHealth.compute(logins, breached: [], now: now, cache: cache)
+        XCTAssertTrue(first.weak.isEmpty)
+        XCTAssertEqual(first.reused.count, 50)
+        // Plant a weak score under the strong password's digest: a compute that reads the cache (instead of
+        // re-running the estimator) reports every login weak; one that ignores it reports none.
+        let planted = StrengthCache()
+        _ = planted.score(for: "a", digest: Data(SHA256.hash(data: Data(strong.utf8))))
+        let h = VaultHealth.compute(logins, breached: [], now: now, cache: planted)
+        XCTAssertEqual(h.weak.count, 50, "scores come from the cache")
         XCTAssertEqual(h.reused.count, 50)
     }
 }

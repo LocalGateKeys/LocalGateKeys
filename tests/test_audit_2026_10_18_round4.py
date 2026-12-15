@@ -172,12 +172,13 @@ def test_accept_inbound_counter_is_atomic_and_refuses_replays():
 # ------------------------------------------------------------------ "Open file" allow-list additions
 
 NEWLY_ALLOWED = ["photo.heif", "clip.webm", "film.mkv", "old.avi", "clip.m4v", "song.flac",
-                 "song.ogg", "voice.aac", "book.epub", "letter.doc", "sheet.xls", "deck.ppt",
-                 "LETTER.DOC", "Book.EPUB"]
+                 "song.ogg", "voice.aac", "book.epub", "Book.EPUB"]
 STILL_BLOCKED = ["mail.eml", "page.html", "page.xhtml", "image.svg", "style.xsl", "style.xslt",
                  "script.js", "script.vbs", "run.bat", "run.cmd", "app.hta", "archive.zip",
                  "archive.7z", "archive.rar", "macro.docm", "macro.xlsm", "macro.pptm",
-                 "addin.xla", "template.dot", "show.pps"]
+                 "addin.xla", "template.dot", "show.pps",
+                 # Legacy Office files can carry macros like .docm: "Save a copy" only.
+                 "letter.doc", "sheet.xls", "deck.ppt", "LETTER.DOC"]
 
 
 @pytest.mark.parametrize("name", NEWLY_ALLOWED)

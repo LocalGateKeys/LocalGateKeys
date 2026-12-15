@@ -18,6 +18,9 @@ interface ClipboardSink {
     fun current(): String?
 
     fun clear()
+
+    /** Clears a copy a stopped earlier process left on the clipboard, only if it is verifiably still that copy. */
+    fun clearLeftover() {}
 }
 
 /** Seconds that keep counting in deep sleep (`SystemClock.elapsedRealtime`), unlike a Handler's uptime clock. */
@@ -35,7 +38,8 @@ class ElapsedClock : UnixClock {
  * due; [focusChanged] (window focus) and [checkDue] (resume, unlock, lock) run the check later: clear if still ours,
  * otherwise just forget it. The deadline is kept on [clock] (elapsed time, which runs in deep sleep); the [scheduler]
  * timer only covers the app being on screen when it passes, and every focus or check also compares the deadline, so an
- * overdue copy is handled at once.
+ * overdue copy is handled at once. A copy left by a process that was stopped before its expiry is cleared at the next
+ * focus or lock through [ClipboardSink.clearLeftover], with the same "still ours" check.
  *
  * Main thread only.
  */
@@ -74,7 +78,10 @@ class SecretClipboard(
     /** The app's window gained or lost focus; gaining it runs the check of a due or overdue copy. */
     fun focusChanged(hasFocus: Boolean) {
         focused = hasFocus
-        if (hasFocus) checkDue()
+        if (hasFocus) {
+            sink.clearLeftover()
+            checkDue()
+        }
     }
 
     /** Handles our copy if it is due (deadline passed, or a deferred lock): checked and cleared now, or once focused. */
@@ -86,7 +93,10 @@ class SecretClipboard(
     }
 
     /** A lock: clear our copy now if it is still there, or check as soon as the app may look. */
-    override fun clearIfOwned() = expire()
+    override fun clearIfOwned() {
+        sink.clearLeftover()
+        expire()
+    }
 
     private fun expire() {
         if (own == null) return

@@ -11,10 +11,11 @@ enum MacAutoFillRequest: Equatable, Sendable {
     case list(urls: [String])
     /// `prepareOneTimeCodeCredentialList` (macOS 15+): the page's logins with a 2FA secret.
     case oneTimeCodeList(urls: [String])
-    /// A password identity picked in Safari's suggestions; its record identifier is the store item id.
-    case password(recordID: String)
-    /// A one-time code identity (macOS 15+).
-    case oneTimeCode(recordID: String)
+    /// A password identity picked in Safari's suggestions; its record identifier is the store item id, `service` its
+    /// service identifier (nil when it has none, which is refused).
+    case password(recordID: String, service: RequestService?)
+    /// A one-time code identity (macOS 15+); `service` as for passwords.
+    case oneTimeCode(recordID: String, service: RequestService?)
     /// `prepareCredentialList(for:requestParameters:)`: the relying party's usable passkeys (filtered by the
     /// site's allow-list), then the page's logins. With "Offer passkeys" off, the plain login list.
     case passkeyList(urls: [String], rpID: String, allowed: [Data], clientDataHash: Data)
@@ -37,10 +38,12 @@ enum MacAutoFillRequest: Equatable, Sendable {
         }
         if #available(macOS 15.0, *), request.type == .oneTimeCode {
             guard let id = request.credentialIdentity.recordIdentifier else { return .identityNotFound }
-            return .oneTimeCode(recordID: id)
+            let service = (request.credentialIdentity as? ASOneTimeCodeCredentialIdentity).map { RequestService($0.serviceIdentifier) }
+            return .oneTimeCode(recordID: id, service: service)
         }
         guard request.type == .password, let id = request.credentialIdentity.recordIdentifier else { return .identityNotFound }
-        return .password(recordID: id)
+        let service = (request.credentialIdentity as? ASPasswordCredentialIdentity).map { RequestService($0.serviceIdentifier) }
+        return .password(recordID: id, service: service)
     }
 
     /// `prepareInterface(forPasskeyRegistration:)`. No relying-party name or display name is handed over:
@@ -87,6 +90,9 @@ final class MacAutoFillModel {
         case list
         /// A strict login was picked: the master password again, even after a Touch ID unlock.
         case strict(MacAutoFillRow)
+        /// A strict passkey (`PasskeyVault.isStrict`) was picked or requested after a Touch ID unlock: the master
+        /// password before anything is signed.
+        case strictPasskey(PasskeyCandidate)
         /// A passkey registration after the unlock: site and account, Create or Cancel. Nothing is generated
         /// or written before Create.
         case createPasskey(rpID: String, userName: String)
@@ -105,6 +111,8 @@ final class MacAutoFillModel {
     private(set) var textFields: [TextInsertionField] = []
     var isTextInsertion: Bool { request == .textToInsert }
     private(set) var message: String?
+    /// A searched login saved for another site, waiting for the user's confirmation before it is filled.
+    private(set) var otherSite: MacAutoFillRow?
     private(set) var busy = false
     var query = ""
 
@@ -251,9 +259,36 @@ final class MacAutoFillModel {
         sink?.completeText(field.value)
     }
 
-    /// The user picked a row.
+    /// The user picked a row. A login found by search that is not saved for the requesting page waits in
+    /// `otherSite` until the user confirms (the page may be a look-alike), as on iPhone.
     func select(_ row: MacAutoFillRow) {
         guard screen == .list else { return }
+        if isListRequest && !matches.contains(where: { $0.id == row.id }) {
+            otherSite = row
+            return
+        }
+        proceed(row)
+    }
+
+    /// "Fill anyway" on the other-site confirmation.
+    func confirmOtherSite() {
+        guard screen == .list, let row = otherSite else { return }
+        otherSite = nil
+        proceed(row)
+    }
+
+    /// Cancel on the other-site confirmation: back to the list, nothing filled.
+    func cancelOtherSite() { otherSite = nil }
+
+    /// A request that shows the page's list (a QuickType pick names its record and has no list).
+    private var isListRequest: Bool {
+        switch request {
+        case .list?, .oneTimeCodeList?, .passkeyList?: return true
+        default: return false
+        }
+    }
+
+    private func proceed(_ row: MacAutoFillRow) {
         if row.strict && !unlockedWithPassword {
             message = nil
             screen = .strict(row)
@@ -262,15 +297,27 @@ final class MacAutoFillModel {
         fill(row.login)
     }
 
-    /// The master password for a strict login; the shared throttle applies.
+    /// The master password for a strict login or passkey; the shared throttle applies. Nothing is filled or signed
+    /// unless the prompt it answers is still the one on screen.
     func confirmStrict(password: String) async {
-        guard case .strict(let row) = screen, !busy, !password.isEmpty else { return }
+        let pending = screen
+        switch pending {
+        case .strict, .strictPasskey: break
+        default: return
+        }
+        guard !busy, !password.isEmpty else { return }
         busy = true; defer { busy = false }
         let gen = generation
         do {
             try await opener.verifyMasterPassword(password)
-            guard gen == generation else { return }
-            fill(row.login)
+            guard gen == generation, screen == pending else { return }
+            switch pending {
+            case .strict(let row): fill(row.login)
+            case .strictPasskey(let c):
+                guard let req = passkeyRequest else { return finish(.failed) }
+                sign(recordID: c.itemID, rpID: req.rpID, clientDataHash: req.clientDataHash)
+            default: return
+            }
         } catch where gen != generation {
             return
         } catch {
@@ -280,18 +327,30 @@ final class MacAutoFillModel {
 
     /// Back from the strict prompt to the list.
     func cancelStrict() {
-        guard case .strict = screen else { return }
+        switch screen {
+        case .strict, .strictPasskey: break
+        default: return
+        }
         message = nil
         screen = .list
+    }
+
+    /// The relying party and client data hash of this request's passkey sign-in, if it is one.
+    private var passkeyRequest: (rpID: String, clientDataHash: Data)? {
+        switch request {
+        case .passkey(_, let rpID, let hash)?: return (rpID, hash)
+        case .passkeyList(_, let rpID, _, let hash)?: return (rpID, hash)
+        default: return nil
+        }
     }
 
     func cancel() { finish(.userCanceled) }
 
     /// The user picked a passkey in the list: signed with UV (Touch ID or the master password ran for this
-    /// request).
+    /// request); a strict passkey asks for the master password first (`signOrAsk`).
     func selectPasskey(_ c: PasskeyCandidate) {
         guard screen == .list, case .passkeyList(_, let rpID, _, let hash)? = request else { return }
-        sign(recordID: c.itemID, rpID: rpID, clientDataHash: hash)
+        signOrAsk(recordID: c.itemID, rpID: rpID, clientDataHash: hash)
     }
 
     /// Create on the registration sheet: the free-plan check again on each commit base, the key, one commit
@@ -349,7 +408,10 @@ final class MacAutoFillModel {
         // offered; the master password is asked again for logins with `require_master_password` or an expired rule.
         let travel = travelMode(store)
         TravelModeBox.shared.current = travel
-        let omitted = AutoFillGate.omitted(s, travel: travel, today: today(), device: .computer)
+        // Items waiting for Pro are never offered (contract 2026-12-01 L3: every listed id, no Pro check here).
+        let locked = lockedIDs(store)
+        LockedItemsBox.shared.ids = locked
+        let omitted = AutoFillGate.omitted(s, travel: travel, today: today(), device: .computer, locked: locked)
         let strictIDs = Set(AutoFillMatcher.logins(s).filter { Self.isStrict($0.record, today: today()) }.map(\.login.id))
         func row(_ l: AutoFillLogin) -> MacAutoFillRow { MacAutoFillRow(login: l, strict: strictIDs.contains(l.id)) }
         let offered: (AutoFillLogin) -> Bool = { !omitted.contains($0.id) }
@@ -357,14 +419,30 @@ final class MacAutoFillModel {
         case .list(let urls), .oneTimeCodeList(let urls):
             let codes = isOneTimeCode
             let keep: (AutoFillLogin) -> Bool = { (!codes || $0.totp != nil) && offered($0) }
-            matches = matcher.matches(s, urls: urls).filter(keep).map(row)
+            let found = matcher.matches(s, urls: urls)
+            matches = found.filter(keep).map(row)
             all = AutoFillMatcher.logins(s).map(\.login).filter(keep)
                 .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }.map(row)
+            // 2FA lock: this website's 2FA secrets are all locked (the extension never holds the 2FA key): say so.
+            if codes, matches.isEmpty, found.contains(where: { $0.totpLocked && offered($0) }) {
+                message = AutoFillLogin.totpLockedMessage
+            }
             screen = .list
-        case .password(let id), .oneTimeCode(let id):
-            guard let l = matcher.login(id: id, in: s), !isOneTimeCode || l.totp != nil, offered(l) else {
+        case .password(let id, let service), .oneTimeCode(let id, let service):
+            // Only the identity's own service may receive it: the list path's matcher and the published domains
+            // under "Include exact-site logins" (`AutoFillMatcher.recordRequestAllows`).
+            guard let entry = matcher.entry(id: id, in: s), offered(entry.login),
+                  matcher.recordRequestAllows(entry.record, service: service, exactSites: settings.quickTypeExactSites) else {
                 return finish(.credentialIdentityNotFound)
             }
+            let l = entry.login
+            if isOneTimeCode, l.totp == nil, l.totpLocked {
+                // 2FA lock: a sealed 2FA secret gives no code here (no 2FA key); the list says why.
+                message = AutoFillLogin.totpLockedMessage
+                screen = .list
+                return
+            }
+            guard !isOneTimeCode || l.totp != nil else { return finish(.credentialIdentityNotFound) }
             screen = .list
             select(row(l))
         case .passkeyList(let urls, let rpID, let allowed, _):
@@ -376,7 +454,7 @@ final class MacAutoFillModel {
         case .passkey(let id, let rpID, let hash):
             screen = .list
             guard !omitted.contains(id) else { return finish(.credentialIdentityNotFound) }
-            sign(recordID: id, rpID: rpID, clientDataHash: hash)
+            signOrAsk(recordID: id, rpID: rpID, clientDataHash: hash)
         case .passkeyRegistration(let r):
             screen = .createPasskey(rpID: PasskeyRecord.normaliseRPID(r.rpID), userName: r.userName)
         case .textToInsert:
@@ -401,6 +479,25 @@ final class MacAutoFillModel {
     /// The vault's travel mode on this Mac (off when the Mac-local data is missing, everything hidden when it exists but
     /// can't be read: scan 2026-11-15 S-L4). Tests replace it.
     @ObservationIgnored var travelMode: (LocalStore) -> TravelMode = { MacLocalDataFile.travel(for: $0) }
+    /// The vault's items waiting for Pro on this Mac (the Mac-local data's list). Tests replace it.
+    @ObservationIgnored var lockedIDs: (LocalStore) -> Set<String> = { MacLocalDataFile.lockedIDs(for: $0) }
+
+    /// Signs with a passkey, unless it is strict (owner decision D17: its own policy, or a strict website login for
+    /// the same site, `PasskeyVault.isStrict`) and this request was unlocked with Touch ID: then the master password
+    /// is asked first (`confirmStrict`), never Touch ID.
+    private func signOrAsk(recordID: String, rpID: String, clientDataHash: Data) {
+        guard let s = snapshot else { return finish(.failed) }
+        guard let r = PasskeyVault.live(s, recordID), PasskeyVault.matches(r, rpID: rpID) else {
+            return finish(.credentialIdentityNotFound)
+        }
+        if !unlockedWithPassword, PasskeyVault.isStrict(s, recordID: recordID, matcher: matcher.matcher) {
+            message = nil
+            screen = .strictPasskey(PasskeyCandidate(itemID: r.itemID, title: r.title, rpID: r.rpID, userName: r.userName,
+                                                     credentialID: Data(r.credentialID)))
+            return
+        }
+        sign(recordID: recordID, rpID: rpID, clientDataHash: clientDataHash)
+    }
 
     private func sign(recordID: String, rpID: String, clientDataHash: Data) {
         guard let s = snapshot else { return finish(.failed) }
@@ -428,6 +525,8 @@ final class MacAutoFillModel {
             guard screen != .finished else { return }
             screen = .finished; reset()
             sink?.completePassword(user: login.username, password: login.password)
+            // One more fill toward the rating prompt (the vault never opens here in a duress session).
+            ReviewPrompt.noteFill(settings: settings)
         }
     }
 
@@ -440,7 +539,7 @@ final class MacAutoFillModel {
     /// Forgets the decrypted vault.
     private func reset() {
         snapshot = nil; store = nil; matches = []; all = []; passkeys = []; textFields = []; query = ""; unlockedWithPassword = false
-        entitled = nil; preflight = nil
+        entitled = nil; preflight = nil; otherSite = nil
     }
 
     private func fail(_ error: Error) {
@@ -462,6 +561,9 @@ final class MacAutoFillModel {
     }
 
     static func throttleMessage(until: Date, now: Date) -> String {
-        String(localized: "Too many attempts. Try again in \(max(1, Int(until.timeIntervalSince(now).rounded(.up)))) s.")
+        // Worded as the iPhone's `AppLockModel.waitMessage`: seconds, then whole minutes from 120 s.
+        let seconds = max(1, Int(until.timeIntervalSince(now).rounded(.up)))
+        return seconds >= 120 ? String(localized: "Too many wrong tries. Try again in \((seconds + 59) / 60) minutes.")
+            : String(localized: "Too many wrong tries. Try again in \(seconds) seconds.")
     }
 }

@@ -15,6 +15,9 @@ class MemoryFolder : FolderAccess {
     /** When set, writeAtomic to a path containing this text throws an IO error (nothing is stored). */
     @Volatile var failWritesContaining: String? = null
 
+    /** Called after each successful writeAtomic with its path (a test can change the folder meanwhile). */
+    @Volatile var afterWrite: ((String) -> Unit)? = null
+
     /** Contents as comparable values (ByteArray has no structural equality). */
     fun image(): Map<String, List<Byte>> = files.mapValues { it.value.toList() }
 
@@ -38,6 +41,7 @@ class MemoryFolder : FolderAccess {
         if (bad != null && path.contains(bad)) throw FolderAccessException(FolderAccessException.Kind.IO, "disk full: $path")
         files[path] = data.copyOf()
         writes.add(path)
+        afterWrite?.invoke(path)
     }
 
     @Synchronized

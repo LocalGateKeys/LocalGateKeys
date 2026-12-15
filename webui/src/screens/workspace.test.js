@@ -68,6 +68,13 @@ describe('Set up LocalGateKeys', () => {
     const onclose = vi.fn();
     render(OnboardingPage, { onclose, onroute: vi.fn() });
     await fireEvent.click(await screen.findByRole('button', { name: 'Skip setup' }));
+    // The recovery phrase step is still open: skipping it needs a deliberate, warned choice (audit H2).
+    expect(await screen.findByRole('alertdialog', { name: 'Skip the recovery phrase?' })).toBeInTheDocument();
+    const confirm = screen.getByRole('button', { name: 'Skip anyway' });
+    expect(confirm).toBeDisabled();
+    expect(api.onboarding_skip_all).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'I understand that I could lose everything in my vault' }));
+    await fireEvent.click(confirm);
     await waitFor(() => expect(onclose).toHaveBeenCalled());
     expect(api.onboarding_skip_all).toHaveBeenCalled();
   });

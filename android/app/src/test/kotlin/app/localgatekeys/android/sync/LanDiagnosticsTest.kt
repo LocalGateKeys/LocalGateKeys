@@ -154,16 +154,24 @@ class LanDiagnosticsTest {
     // MARK: a real closed port fails fast (Swift test_closed_local_port_fails_fast_as_refused)
 
     @Test fun closed_local_port_fails_fast_as_refused() {
-        // Bind then close a listener so the port is known to be closed.
-        val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-        val endpoint = LanEndpoint("127.0.0.1", port)
-        val started = System.nanoTime()
-        try {
-            ChannelLanDialer(timeoutMs = 5000).dial(endpoint).close()
-            fail("connected to a closed port")
-        } catch (e: LanSocketException) {
-            assertEquals(e.message, LanFailure.REFUSED, e.kind)
+        // Bind then close a listener so the port is known to be closed. Another process may take that port in between:
+        // then the dial connects, and the check runs again on a new port (never passes on a connection).
+        var refused: LanSocketException? = null
+        var tookMs = 0L
+        for (attempt in 1..3) {
+            val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            val started = System.nanoTime()
+            try {
+                ChannelLanDialer(timeoutMs = 5000).dial(LanEndpoint("127.0.0.1", port)).close()
+                continue // the port was taken meanwhile
+            } catch (e: LanSocketException) {
+                refused = e
+                tookMs = (System.nanoTime() - started) / 1_000_000
+                break
+            }
         }
-        assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
+        val e = refused ?: return fail("connected to a closed port three times")
+        assertEquals(e.message, LanFailure.REFUSED, e.kind)
+        assertTrue("took $tookMs ms", tookMs < 5_000)
     }
 }

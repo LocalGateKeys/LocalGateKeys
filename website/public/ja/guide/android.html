@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/android">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/android">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/android">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/android">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/android">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/android">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone 用のパスワード管理アプリ。">
+  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone・Android 用のパスワード管理アプリ。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys Android 版ユーザーガイド">
   <meta name="twitter:description" content="LocalGateKeys Android アプリの使い方：設定、自動入力、2 要素認証コード、インポート、バックアップ、同期。">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../../brand/icon-256.png">
-  <link rel="stylesheet" href="../../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../../styles.css?v=b63991d72a">
+  <script src="../../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">コンテンツへスキップ</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>言語</span></summary>
-        <ul class="lang-menu-list"><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/android" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/android" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="プラットフォーム">
-    <ul><li><a class="help-tab" href="../../ja/guide/windows">Windows</a></li><li><a class="help-tab" href="../../ja/guide/mac">Mac</a></li><li><a class="help-tab" href="../../ja/guide/iphone">iPhone と iPad</a></li><li><a class="help-tab" href="../../ja/guide/android" aria-current="page">Android</a></li><li><a class="help-tab" href="../../ja/guide/extension">ブラウザ拡張機能</a></li></ul>
+    <ul><li><a class="help-tab" href="../../ja/guide/windows" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../../ja/guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../../ja/guide/iphone" data-tab="iphone">iPhone と iPad</a></li><li><a class="help-tab" href="../../ja/guide/android" aria-current="page" data-tab="android">Android</a></li><li><a class="help-tab" href="../../ja/guide/extension" data-tab="extension">ブラウザ拡張機能</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -103,8 +106,7 @@
 
   <section class="help-panel" id="android" aria-labelledby="android-title">
     <h2 class="panel-title" id="android-title">Android のトピック</h2>
-    <p class="callout-soon"><strong>近日公開。</strong>Android アプリはまだ Google Play にありません。このガイドでは、どのように動作する予定かを説明します。</p>
-    <p class="panel-lead"><a href="../../ja/download#android-beta">Android アプリを今すぐ使いたい方はベータへ。</a></p>
+
     <p class="panel-lead">アプリには<strong>保管庫</strong>、<strong>同期</strong>、<strong>セキュリティ</strong>、<strong>設定</strong>の 4 つのタブがあります。検索は保管庫タブ上部の虫めがねです。</p>
 
     <div class="help-layout">
@@ -141,7 +143,7 @@
           <h3><a href="#and-apppw">アプリのパスワードとリカバリーフレーズ</a></h3>
           <ol>
             <li>設定 › ロックとセキュリティ › <strong>アプリパスワードを使う</strong>をオンにし、パスワードを決めて<strong>続ける</strong>をタップします。以後は画面ロックではなく、このパスワードで LocalGateKeys を開きます。</li>
-            <li>24 語のリカバリーフレーズを書き留め、<strong>書き留めました</strong>をタップして、求められた単語を入力し、<strong>アプリパスワードをオンにする</strong>をタップします。</li>
+            <li>24 語のリカバリーフレーズを書き留め、<strong>書き留めました</strong>をタップします。</li>
           </ol>
           <p>忘れた場合は、<strong>アプリパスワードを忘れた場合</strong>をタップし、24 語を入力して新しいパスワードを決めます。<strong>アプリパスワードを変更</strong>と、オフにするための<strong>アプリパスワードを使う</strong>スイッチは、設定 › ロックとセキュリティにあります。</p>
           <p class="note">Google のバックアップからスマートフォンを復元した後は、保管庫を開けません(鍵はバックアップされないためです)。<strong>最初から始める</strong>を選び、PC と同期してすべてを取り戻してください。</p>
@@ -156,6 +158,9 @@
             <li><strong>ファイルを追加</strong>(Pro):写真を撮る、写真やファイルを選ぶ。それぞれ最大 25 MB です。</li>
             <li>タイトル順や日付順、お気に入りを先頭に<strong>並べ替え</strong>できます。</li>
           </ul>
+          <p>タブレットや横幅の広い画面では、保管庫が下部バーなしの 3 列(サイドバー、リスト、開いている項目)で表示されます。</p>
+          <p><strong>カスタムアイコン</strong>:項目を開いて<strong>アイコンを変更</strong>を選ぶと、画像(5 MB 未満の PNG または JPEG)、付属のロゴ、シンボルから選べます。<strong>自動アイコンを使う</strong>で初期状態に戻ります。アイコンは、ほかのデバイスが最新バージョンになると同期されます。</p>
+          <p>保管庫リストのログイン行にあるコピーボタンを押すと、<strong>ユーザー名</strong>と<strong>パスワード</strong>のどちらをコピーするか確認されます。</p>
         </article>
 
         <article class="topic" id="and-search">
@@ -166,11 +171,21 @@
         <article class="topic" id="and-generator">
           <h3><a href="#and-generator">パスワード生成</a></h3>
           <p><strong>パスワード</strong>(長さ、大文字と小文字、数字、記号、紛らわしい文字を避ける)または<strong>パスフレーズ</strong>(単語数、大文字化、数字を追加、区切り文字)。<strong>再生成</strong>してから<strong>コピー</strong>します。</p>
+          <p><strong>最近生成したパスワード</strong>:ジェネレーターは、過去 30 日に使ったパスワードをこのデバイスにだけ保存します。ログインを保存しなかった場合でも、新しいパスワードを失いません。各パスワードを表示、コピー、削除でき、<strong>すべて消去</strong>も選べます。ログインに保存したパスワードはリストから消えます。このリストが同期やエクスポートされることはありません。</p>
         </article>
 
         <article class="topic" id="and-2fa">
           <h3><a href="#and-2fa">2 要素コード</a> <span class="badge-pro">Pro</span></h3>
           <p>ログインを編集し、2FA フィールドの横の<strong>QR コードをスキャン</strong>をタップするか、セットアップキーを入力します。コードは項目内と<strong>コード</strong>行に表示され、タップするとコピーされます。</p>
+          <p>アプリのログインにも 2FA キーを保存できます(Pro)。</p>
+          <h4>2FAコードを別のパスワードでロックする</h4>
+          <ol>
+            <li>設定で<strong>2FAコードを別のパスワードでロックする</strong>を選びます(Windows では 設定 › ロック)。マスターパスワードとは別の 2FA パスワードを決めてください。以後は、保管庫のロックを解除していても、それを入力するまで 2FA コードはロックされたままです。</li>
+            <li><strong>リカバリーコード</strong>(英数字 25 文字)を LocalGateKeys の外に保存してください。表示されるのは 1 回だけで、2FA パスワードを忘れたときに新しいパスワードを決めるのに使います。</li>
+            <li><strong>2FAコードのロック解除を維持する時間</strong>では、ロックを解除したあとコードを開いたままにする時間を、30 秒から保管庫がロックされるまでの間で選べます。<strong>2FAを今すぐロック</strong>を押すと、すぐにロックされます。</li>
+          </ol>
+          <p>共有コレクション:コレクションを共有した人は、共有設定で<strong>このコレクションの2FAコードをロック</strong>をオンにし、その 2FA パスワードを共有相手に伝えます。ここでは自分の 2FA パスワードを使い回さないでください。</p>
+          <p class="note">ロックをオンにする前に、すべてのデバイスで LocalGateKeys を更新してください。2FA パスワードとリカバリーコードの両方をなくした場合は、<strong>2FAキーを削除</strong>でロックされた 2FA キーが削除されます。ログインとパスワードは残り、2FA は各ウェブサイトで設定し直します。</p>
         </article>
 
         <article class="topic" id="and-autofill">
@@ -190,6 +205,7 @@
         <article class="topic" id="and-import">
           <h3><a href="#and-import">インポート</a></h3>
           <p>設定 › 同期とデータ › <strong>ファイルからインポート</strong> › <strong>エクスポートファイルを選択</strong>:Chrome、Edge、Brave、Firefox、Apple パスワード、Bitwarden の <code>.json</code>(パスワード保護付きも可)、1Password の <code>.1pux</code>、または任意の CSV。すべて確認してからインポートします。その後、エクスポートファイルを削除してください。</p>
+          <p><strong>Pro 待ちの項目</strong>:無料プランでも、無料枠より多い項目数のファイルをインポートしたり、スマートフォンのバックアップを復元したりできます。超過分の項目は保管庫に残り、ぼかして<strong>Proが必要</strong>と表示され、Pro を入手すると使えるようになります。削除やエクスポートは引き続きできます。</p>
         </article>
 
         <article class="topic" id="and-backups">
@@ -206,6 +222,9 @@
           </ol>
           <p>または、同期パスワードを使って Dropbox や Nextcloud で<strong>フォルダーに参加…</strong>します。PC にも Pro が必要です。</p>
           <p class="note">OneDrive と Google Drive は、Apple 側の問題が解決するまで、現在同期に使えません。Dropbox、Nextcloud、または Wi-Fi 同期を使ってください。</p>
+          <p>2 台のデバイスが同じ項目の別々のフィールドを変更した場合(たとえば一方でパスワード、もう一方でメモ)、同期は「(sync conflict)」付きのコピーを作らず、両方の変更をまとめます。以前の値は暗号化されたまま保管庫に最大 90 日間残ります。すべてのデバイスが最新バージョンである必要があります。共有コレクションの項目では、引き続きコピーができることがあります。</p>
+          <p>デバイスの削除に、新しい同期パスワードは不要になりました。ほかのデバイスは Wi-Fi か次の同期で削除を知ります。</p>
+          <p>設定で、このスマートフォンの<strong>デバイス名</strong>(ほかのデバイスに表示される名前)を決めたり、ほかのデバイスに、このスマートフォンだけで使うニックネームを付けたりできます。<strong>ペアリング先</strong>には PC の名前が表示されます。</p>
         </article>
 
         <article class="topic" id="and-share">
@@ -222,6 +241,9 @@
             <li><strong>強要時パスワード</strong>(Pro):誰かにロック解除を強要されたときのための 2 つ目のアプリパスワードです。選んだ項目だけが入った別の保管庫が開き、本物の保管庫は設定した時間のあいだアプリパスワードを受け付けなくなります。先にアプリパスワードをオンにしてから、設定の<strong>強要時パスワード</strong>で設定します。</li>
             <li><strong>CXF ファイルに書き出す…</strong>は、選んだログイン、メモ、パスキーを、ほかのパスワードマネージャーが読み込める Credential Exchange ファイルに書き出します。ファイルは暗号化されません。</li>
           </ul>
+          <p>ウェブサイトのアイコンは任意で、初期設定ではオフです: 設定 › プライバシー。</p>
+          <p>リカバリーワードは保管庫に封印して保存されます。もう一度見るにはマスターパスワードを入力してください。マスターパスワードを変更すると新しいワードになります。セットアップで入力し直す必要はなくなりました。</p>
+          <p>リカバリーフレーズを入力するとき、印刷した一覧からコピーしたカンマや単語番号が含まれていても問題ありません。</p>
         </article>
 
       </div>
@@ -238,8 +260,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone向けのパスワードマネージャーです。</p>
-        <p class="quiet">本サイトはCookieを使わないCloudflare Web Analyticsでページの閲覧数を計測しています。広告トラッカーは使用せず、Cookieも設定しません。</p>
+        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone、Android向けのパスワードマネージャーです。</p>
       </div>
       <nav aria-label="製品">
         <h2>製品</h2>
@@ -278,7 +299,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas。お問い合わせ: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windowsは Microsoft グループ企業の商標です。Chromeは Google LLC の商標です。Apple、iPhone、Apple Watch、Face ID、Touch ID、Safariは、米国およびその他の国で登録されたApple Inc.の商標です。</p>
-      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/android" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/android" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

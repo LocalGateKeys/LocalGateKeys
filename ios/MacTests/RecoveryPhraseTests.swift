@@ -76,6 +76,20 @@ final class RecoveryPhraseTests: XCTestCase {
         _ = try await makeVault().unlock(password: "third password")
     }
 
+    func testRecoverAcceptsCommasNumbersAndLines() async throws {
+        let (v, phrase) = try await enrolled()
+        let model = MacLockModel(vault: v, settings: settings, events: FakeSystemEvents(),
+                                 clock: { [unowned self] in self.now }, startTimer: false)
+        // Written as the setup screen numbers them, with commas and one line per six words.
+        let words = phrase.split(separator: " ")
+        let written = words.enumerated().map { i, w in "\(i + 1). \(w)," + (i % 6 == 5 ? "\n" : " ") }.joined()
+        let recovered = await model.recover(phrase: written, newPassword: "battery staple", confirm: "battery staple")
+        XCTAssertTrue(recovered, model.message ?? "")
+        XCTAssertEqual(model.state, .unlocked)
+        model.lock()
+        _ = try await makeVault().unlock(password: "battery staple")
+    }
+
     func testRecoverMismatchAndShortPasswordRefused() async throws {
         let (v, phrase) = try await enrolled()
         let model = MacLockModel(vault: v, settings: settings, events: FakeSystemEvents(),
@@ -143,7 +157,8 @@ final class RecoveryPhraseTests: XCTestCase {
         XCTAssertFalse(v.hasRecoveryPhrase)
         // A password change in between makes the prepared file stale; it is refused, not written over the new one.
         try await v.changePassword(old: master, new: "battery staple")
-        do { try await v.confirmRecovery(prepared); XCTFail("stale prepared phrase written") } catch {}
+        do { try await v.confirmRecovery(prepared); XCTFail("stale prepared phrase written") }
+        catch { XCTAssertTrue(error is RecoveryPhraseError, "refused by the changed-key-file check, not another error: \(error)") }
         _ = try await v.unlock(password: "battery staple")
         let fresh = try await v.prepareRecovery(password: "battery staple")
         try await v.confirmRecovery(fresh)

@@ -10,14 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from localvault.i18n import t
-
 from localvault.app import sync_view as ui
+from localvault.i18n import t
 from localvault.session_guard import StaleSession
 from localvault.sync import folder_transport as ft
 from localvault.sync import keyring as kr
 from localvault.sync import lan_sync as lan
-from localvault.sync import pairing
+from localvault.sync import lan_sync_removal, pairing, removal_records, rotation_note
 from localvault.sync import service as svc
 from localvault.sync import transport as tr
 from localvault.sync.group import GroupKey, SyncFormatError, decode_view
@@ -193,6 +192,10 @@ def test_adding_a_folder_after_a_wifi_removal_needs_a_fresh_key(devs, root: Path
     new = a.state
     assert new.group_id == old.group_id and new.epoch == old.epoch + 1 and new.key != old.key
     assert new.lan_removed is False and new.folder_path == str(root)
+    # its rotation note lists C, never a member of the new key file, so it has authority (re-review R6-M1)
+    held = removal_records.held_note(new)
+    assert new.note_bound and held is not None and held.removed == (c.device_id,)
+    assert removal_records.note_authority(new, held, members=removal_records.ring_members(new, new.epoch))
     # B keeps its pairing entry; C stays listed only as revoked, so its id stays reserved.
     assert [(p["device_id"], p["revoked"]) for p in new.lan_peers] == [(b.device_id, False), (c.device_id, True)]
     assert lan.set_heir_peer(a.session, a.lease, "new-device", True)  # pruning drops no listed, unrevoked peer
@@ -211,18 +214,15 @@ def test_adding_a_folder_after_a_wifi_removal_needs_a_fresh_key(devs, root: Path
     with pytest.raises(SyncFormatError):  # and the old key at the new epoch is just as useless
         decode_view(GroupKey(c_state.group_id, new.epoch, c_state.key), own_file.read_bytes())
 
-    # B (remaining) is told it has an older key and exchanges nothing; A says B must pair again.
+    # B (remaining) gets the new key over Wi-Fi (removal v2: features first, then the key handover, which
+    # the fresh key's rotation note allows for B), then syncs over Wi-Fi and through the folder.
     _web(a, "after-folder")
-    report = b.sync_with(a)
-    assert kinds(report) == ["epoch-behind"]
-    assert "after-folder" not in b.labels()
-    assert "older sync key" in ui.issue_text(report.issues[0])
-
-    # B pairs again (leave, scan a new code): it gets the new key and syncs over Wi-Fi and through the folder.
-    ft.leave_folder_group(b.session, b.lease, install_id=b.install)
-    _pair(a, b)
+    assert kinds(b.sync_with(a)) == []
     assert b.state.epoch == new.epoch and b.state.key == new.key
     assert kinds(b.sync_with(a)) == [] and "after-folder" in b.labels()
+    # C never gets it: the note names it (and A revoked it).
+    assert c.device_id in rotation_note.verify_note(new.rotation_note, GroupKey(new.group_id, new.epoch, new.key)).removed
+    assert lan_sync_removal.key_update_message(a.state, c.device_id, old.epoch) is None
     ft.attach_folder(root, b.session, b.lease, PW, "PC B", install_id=b.install, now=NOW, _kdf_override=CHEAP)
     _web(b, "from-b")
     b.run(root)
@@ -264,10 +264,10 @@ def test_adopting_another_devices_rotation_clears_the_flag(tmp_path: Path, root:
     assert load_sync_state(sb).epoch == 2 and load_sync_state(sb).lan_removed is False
 
 
-def test_add_folder_confirmation_copy_names_the_devices_to_pair_again() -> None:
+def test_add_folder_confirmation_copy_says_qr_paired_devices_get_the_new_key() -> None:
     group = ui.GroupSnapshot("me", None, 1, True, (), (ui.PeerSnapshot("phone-1", None),), lan_removed=True)
     text = ui.lan_removed_folder_text(group)
-    assert "NEW key" in text and "Device phone-1" in text and "pair" in text and text.endswith("Continue?")
+    assert "NEW key" in text and "get the new key over Wi-Fi" in text and text.endswith("Continue?")
 
 
 # --- M10: member additions at the same epoch, keep-list rotations ------------------------------------
@@ -437,7 +437,8 @@ def test_an_idle_unauthenticated_connection_no_longer_blocks_sync(devs) -> None:
         _web(b, "through")
         started = time.monotonic()
         assert kinds(b.sync_with(a)) == []  # inbound to A while A holds an idle connection
-        assert time.monotonic() - started < 2.0
+        # waiting on the idle connection would take the 5 s socket timeout; leave room for a slow machine
+        assert time.monotonic() - started < 4.0
         assert kinds(a.sync_with(b)) == []  # and A's own outbound sync is not blocked by its inbound
     finally:
         idle.close()

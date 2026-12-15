@@ -14,8 +14,9 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..api.result import ApiError
 from ..i18n import t
@@ -154,7 +155,7 @@ class OnboardingWebService:
                        "state": "done" if s in state["done"] else "skipped" if s in state["skipped"]
                        else "current" if s == current else "todo"} for s in STEPS],
             "current": current, "done": done, "total": len(STEPS),
-            "progress": f"{done} of {len(STEPS)}",
+            "progress": t("onboarding.progressOf", done=done, total=len(STEPS)),
             "message": self._message,
             "complete": not remaining,
             "card": bool(remaining) and not state["hidden"],

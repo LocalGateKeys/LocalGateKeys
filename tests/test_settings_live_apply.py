@@ -6,16 +6,17 @@ test_app_settings.
 from __future__ import annotations
 
 import pytest
+from test_app_settings import env  # noqa: F401 - pytest fixture
 
 from localvault.api.result import ApiError
-from test_app_settings import env  # noqa: F401 - pytest fixture
 
 
 def test_a_policy_change_is_saved_and_applied_without_locking(env):  # noqa: F811
     service, controller, _port, _bus, saved, _ = env
-    service.apply("clipboard_clear_seconds", 60)
-    assert controller.settings.clipboard_clear_seconds == 60
-    assert controller.clipboard.timeout_seconds == 60
+    # 20 is shorter than the default 30: a longer time asks for the master password first (test_scanfix2_app_guards).
+    service.apply("clipboard_clear_seconds", 20)
+    assert controller.settings.clipboard_clear_seconds == 20
+    assert controller.clipboard.timeout_seconds == 20
     assert saved == [controller.settings]
     assert controller.is_unlocked()
     assert controller.guard.valid(controller.guard.lease())

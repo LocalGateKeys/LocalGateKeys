@@ -57,7 +57,7 @@ final class MacRemovalGuardTests: XCTestCase {
     }
 
     func testRemovalNoticeWordingNamesTheMac() {
-        XCTAssertEqual(SyncWording.removalNoticeCopy(here: true), "Another of your devices removed this Mac from sync. “Erase this device if it is removed from sync” is off, so the vault stays on this Mac. Leave sync, or join the folder again.")
+        XCTAssertEqual(SyncWording.removalNoticeCopy(here: true), "Another of your devices removed this Mac from sync. “Erase this device if it is removed from sync” is off, so the vault stays on this Mac. Choose Stop syncing this Mac, or join the folder again.")
         let views = SyncWording.views([SyncIssue("busy"), SyncIssue(RemovalNotice.issueKind, "phone")])
         XCTAssertEqual(views.map(\.kind), [RemovalNotice.issueKind, "busy"])
         XCTAssertEqual(views.first?.resetOffered, false)

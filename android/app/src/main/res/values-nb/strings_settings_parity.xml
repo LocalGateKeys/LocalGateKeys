@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Nytt</string>
+    <string name="settings_rate">Vurder LocalGateKeys</string>
+    <string name="whats_new_title">Nytt i LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Hovedpassord</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys åpnes nå med et hovedpassord du velger, støttet av en gjenopprettingsfrase på 24 ord. Opplåsing med fingeravtrykk eller ansikt blir en snarvei.</string>
+    <string name="whats_new_select_title">Velg mange elementer</string>
+    <string name="whats_new_select_detail">Slett, flytt til en samling, merk som favoritt eller eksporter mange elementer samtidig: Velg i Hvelvet.</string>
+    <string name="whats_new_history_title">Elementhistorikk</string>
+    <string name="whats_new_history_detail">Se og gjenopprett tidligere versjoner av et element.</string>
+    <string name="whats_new_rules_title">Tilgangsregler</string>
+    <string name="whats_new_rules_detail">For hver pålogging: bekreft at det er deg før du viser eller kopierer, kopier bare én gang, eller bare visning.</string>
+    <string name="whats_new_travel_title">Reisemodus</string>
+    <string name="whats_new_travel_detail">Skjul samlingene og etikettene du velger, fra denne telefonen til du slår det av.</string>
+    <string name="whats_new_cleanup_title">Opprydding</string>
+    <string name="whats_new_cleanup_detail">Finn dupliserte pålogginger og slå dem sammen, eller slett mange samtidig.</string>
+    <string name="whats_new_codes_title">2FA-koder ved utfylling</string>
+    <string name="whats_new_codes_detail">Når autofyll har fylt ut en pålogging, kopieres 2FA-koden slik at du kan lime den inn på neste skjerm.</string>
+    <string name="whats_new_import_title">Bedre import</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass og RoboForm, et valg når én pålogging har forskjellige passord, og Angre denne importen. Opptil 20 000 elementer, mye raskere.</string>
+    <string name="whats_new_sync_title">Synk etter navn</string>
+    <string name="whats_new_sync_detail">Enheter vises med navn, en enhet beholder plassen sin når den blir med igjen, og Synkroniser automatisk kan slås av. Oppdater LocalGateKeys på alle enhetene dine.</string>
+    <string name="autofill_setup_title">Sett opp autofyll</string>
+    <string name="autofill_setup_on">Autofyll er på</string>
+    <string name="autofill_setup_checking">Sjekker autofyll</string>
+    <string name="autofill_setup_step_open">Trykk på Åpne autofyll-innstillinger nedenfor.</string>
+    <string name="autofill_setup_step_choose">Velg LocalGateKeys som autofylltjeneste. På nyere telefoner er dette den foretrukne tjenesten under Passord, passnøkler og kontoer.</string>
+    <string name="autofill_setup_step_return">Kom tilbake hit. Et hakemerke vises når det er på.</string>
+    <string name="autofill_setup_done">LocalGateKeys tilbyr nå påloggingene og passnøklene dine når du trykker på et påloggingsfelt.</string>
+    <string name="autofill_setup_chrome_title">Fyll ut i Chrome</string>
+    <string name="autofill_setup_chrome_step1">Åpne Innstillinger › Autofylltjenester i Chrome.</string>
+    <string name="autofill_setup_chrome_step2">Velg Autofyll med en annen tjeneste, og start Chrome på nytt når du blir bedt om det.</string>
+</resources>

@@ -79,7 +79,7 @@ def _date_stamp(text: str) -> int | None:
         day = _dt.date.fromisoformat(text)
     except (TypeError, ValueError):
         return None
-    return int(_dt.datetime(day.year, day.month, day.day, tzinfo=_dt.timezone.utc).timestamp())
+    return int(_dt.datetime(day.year, day.month, day.day, tzinfo=_dt.UTC).timestamp())
 
 
 def _item(record: ImportedRecord, now: int) -> dict[str, Any]:
@@ -131,7 +131,8 @@ def build_cxf(records: Iterable[ImportedRecord], *, exporter_name: str = "LocalG
 
 # --------------------------------------------------------------------------- vault -> records
 def _entry_urls(entry: dict[str, Any]) -> list[str]:
-    scope = entry.get("scope") if isinstance(entry.get("scope"), dict) else {}
+    raw_scope = entry.get("scope")
+    scope: dict[str, Any] = raw_scope if isinstance(raw_scope, dict) else {}
     rows = scope.get("urls")
     urls = [str(row.get("url")) for row in rows if isinstance(row, dict) and row.get("url")] if isinstance(rows, list) else []
     if not urls and scope.get("origin"):
@@ -165,10 +166,11 @@ def _login_record(entry: dict[str, Any], include_totp: bool) -> tuple[ImportedRe
 
 def _passkey_record(item: dict[str, Any]) -> ImportedRecord:
     """The passkey without its private key (added after release)."""
-    payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    raw_payload = item.get("payload")
+    payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
     values = {key: str(payload.get(key) or "") for key in PASSKEY_KEYS if key != "private_key"}
     if not values["created"] and item.get("created_at"):
-        values["created"] = _dt.datetime.fromtimestamp(int(item["created_at"]), _dt.timezone.utc).date().isoformat()
+        values["created"] = _dt.datetime.fromtimestamp(int(item["created_at"]), _dt.UTC).date().isoformat()
     rp_id = values["relying_party_id"]
     return ImportedRecord(kind="passkey", title=str(item.get("title") or rp_id), username=values["user_name"],
                           urls=[f"https://{rp_id}"] if rp_id else [],
@@ -194,50 +196,62 @@ def export_cxf(session: Any, ids: list[str], path: Path | str, *,
     written.  Any exception it raises (``PermissionError`` when the user
     declines) propagates and no file is created.
     """
-    from ..export import ExportError, _summary, atomic_write, item_to_record
+    from ..export import ExportError, _open_totp, _summary, atomic_write, item_to_record
 
     if hasattr(session, "is_unlocked") and not session.is_unlocked:
         raise ExportError("Vault is locked")
     wanted = list(dict.fromkeys(str(item_id) for item_id in ids or ()))
     if not wanted:
         raise ExportError(t("export.cxfChooseItems"))
-    entries = {str(entry.get("id")): entry for entry in session.all_entries()}
-    items = getattr(session, "items", None)
+    from .. import waiting_items
+
+    # Items waiting for Pro are exported like any other (L4: export is always allowed).
+    opt_in = waiting_items.opt_in(session)
+    entries = {str(entry.get("id")): entry for entry in session.all_entries(**opt_in)}
+    items: Any = getattr(session, "items", None)
     records: list[ImportedRecord] = []
     passkeys: dict[str, ImportedRecord] = {}
     diagnostics: list[str] = []
+    left_out: dict[str, int] = {}
     try:
         for item_id in wanted:
             entry = entries.get(item_id)
             if entry is not None and entry.get("kind") in {"web", "desktop"}:
+                if include_totp:
+                    _open_totp(session, entry, left_out)  # a sealed key while 2FA is locked is left out
                 record, dropped = _login_record(entry, include_totp)
                 records.append(record)
                 if dropped:
                     diagnostics.append(t("export.cxfFieldsLeftOut", title=record.title))
                 continue
-            item = items.get_item(item_id) if items is not None else None
+            item: Any = items.get_item(item_id) if items is not None else None
             kind = str(item.get("kind") or "") if item else ""
             if kind == "passkey":
                 record = _passkey_record(item)
-                payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+                raw_payload = item.get("payload")
+                payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
                 if str(payload.get("notes") or "").strip():
                     diagnostics.append(t("export.cxfPasskeyNotesLeftOut", title=record.title))
                 payload.clear()
                 passkeys[item_id] = record
                 records.append(record)
-            elif kind == "note":
-                full = items.get_item(item_id, include_protected=True) or {}
+            elif kind in ("note", "app_login"):
+                full = items.get_item(item_id, include_protected=True, **opt_in) or {}
                 try:
-                    record = item_to_record(full)
-                    if record is not None and record.custom_fields:
-                        diagnostics.append(t("export.cxfFieldsLeftOut", title=record.title))
-                        record.custom_fields = []
-                    if record is not None:
-                        records.append(record)
+                    if include_totp and isinstance(full.get("payload"), dict):
+                        _open_totp(session, full["payload"], left_out)
+                    note_record = item_to_record(full)
+                    if note_record is not None and not include_totp:
+                        note_record.totp_uri = ""
+                    if note_record is not None and note_record.custom_fields:
+                        diagnostics.append(t("export.cxfFieldsLeftOut", title=note_record.title))
+                        note_record.custom_fields = []
+                    if note_record is not None:
+                        records.append(note_record)
                 finally:
-                    payload = full.get("payload")
-                    if isinstance(payload, dict):
-                        payload.clear()
+                    full_payload = full.get("payload")
+                    if isinstance(full_payload, dict):
+                        full_payload.clear()
             else:
                 title = str((item or entry or {}).get("title") or (entry or {}).get("label") or "")
                 diagnostics.append(t("export.cxfKindSkipped", title=title or item_id))
@@ -254,13 +268,13 @@ def export_cxf(session: Any, ids: list[str], path: Path | str, *,
                     released.clear()
         if not records:
             raise ExportError(t("export.cxfNothingToExport"))
-        data = build_cxf(records, exporter_name=exporter_name, now=_dt.datetime.now(_dt.timezone.utc))
+        data = build_cxf(records, exporter_name=exporter_name, now=_dt.datetime.now(_dt.UTC))
         try:
             restricted = atomic_write(path, data, overwrite=overwrite, restrict=restrict_permissions)
         finally:
             data = b""
         return _summary(Path(path), "cxf", records, diagnostics, include_totp=include_totp, restricted=restricted,
-                        restrict_requested=restrict_permissions, encrypted=False)
+                        restrict_requested=restrict_permissions, encrypted=False, left_out=left_out)
     finally:
         for record in records:
             record.wipe()

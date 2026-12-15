@@ -16,17 +16,26 @@ in it is trusted.  Each plan has its own subfolder, ``<folder>/LocalGateKeys Eme
 * ``backup-<time>-<rand>.lgk`` + ``.lgkheirbackup`` - the owner's full backup (format v3) locked to the plan's
   backup key (``heir.backup_private_key`` of the entropy, so only the recovered entropy opens it), and its
   descriptor signed by the plan key (file name, size, SHA-256, time written).  The newest two are kept.
+* ``seen-<id>.lgkheirseen`` - when the owner's app first saw a request (``first_seen``, the owner device's clock),
+  signed by the plan key.  The owner's vault remembers that time (``heir.seen_times``), adopts an earlier one
+  from another of the owner's devices, and writes the file again if it goes missing.  The waiting period counts
+  from the later of the request's own time and this one, so a backdated request does not shorten the owner's
+  warning once the owner's app has seen it.
 
 Combining (``combine_and_restore``): the requester's newest request must exist and have no deny; then either a
-grant for it, or ``k`` shards once the waiting period (from the request's time) is over.  The entropy is checked
+grant for it, or ``k`` shards once the waiting period (from the request's time, or the owner's first sight when
+later) is over.  The entropy is checked
 with the plan's HKDF check before anything else uses it.  The backup must be newer than the plan ("no recent
 backup" otherwise: Review Focus 2), match its signed digest and be locked to the backup key of this entropy.  It
 is restored as a new profile opened with the recovery phrase, under the heir's new master password.
 
-Limits: honest apps only (see ``heir.py``); the requester's clock decides the waiting period; anyone with write
-access to the folder can delete files (a deleted request or grant only delays, a deleted deny is written again
-by the owner's app on its next look).  Times: integer Unix seconds; ``LGK_HEIR_NOW`` overrides the clock for
-tests and manual checks.
+Limits: honest apps only (see ``heir.py``).  The waiting period counts from the later of the request's own time
+and the owner's first sight once the owner's app has seen the request; a request the owner's app never saw
+counts from its own time.  The requester's device clock still decides when the waiting period is over.  Anyone
+with write access to the folder can delete files (a deleted request or grant only delays; a deleted deny or seen
+file is written again by the owner's app on its next look, and until then a requester's app counts from the
+request's own time).  Times: integer Unix seconds; ``LGK_HEIR_NOW`` overrides the clock for tests and manual
+checks.
 """
 from __future__ import annotations
 
@@ -69,8 +78,10 @@ DENY_SUFFIX = ".lgkheirdeny"
 GRANT_SUFFIX = ".lgkheirgrant"
 DESCRIPTOR_SUFFIX = ".lgkheirbackup"
 BACKUP_SUFFIX = ".lgk"
-HEIR_SUFFIXES = (".lgkheir", REQUEST_SUFFIX, DENY_SUFFIX, GRANT_SUFFIX, DESCRIPTOR_SUFFIX)
+SEEN_SUFFIX = ".lgkheirseen"
+HEIR_SUFFIXES = (".lgkheir", REQUEST_SUFFIX, DENY_SUFFIX, GRANT_SUFFIX, DESCRIPTOR_SUFFIX, SEEN_SUFFIX)
 REQUEST_KIND, DENY_KIND, GRANT_KIND, BACKUP_KIND = "heir-request", "heir-deny", "heir-grant", "heir-backup"
+SEEN_KIND = "heir-seen"
 MAX_FILE = 8192
 MAX_SCAN = 512
 #: Requests are all read and checked (signature, holder proof) up to this many well-named files, so junk
@@ -84,13 +95,15 @@ IDENTITY_VERSION = 1
 _BACKUP_NAME = re.compile(r"backup-\d{8}-\d{6}-[0-9a-f]{8}")
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 #: The names each scan reads, checked before the ``MAX_SCAN`` cap so junk names cannot push real files out.
-#: Denies and grants also match a provider's conflict copy of the name (" (1)", "-DESKTOP-ABC").
+#: Denies, grants and seen files also match a provider's conflict copy of the name (" (1)", "-DESKTOP-ABC").
 _REQUEST_NAME = re.compile(rf"request-{_UUID}\{REQUEST_SUFFIX}")
 _DENY_NAME = re.compile(rf"deny-({_UUID})[ ()A-Za-z0-9_-]{{0,40}}\{DENY_SUFFIX}")
 _GRANT_NAME = re.compile(rf"grant-({_UUID})[ ()A-Za-z0-9_-]{{0,40}}\{GRANT_SUFFIX}")
 _DESCRIPTOR_NAME = re.compile(rf"backup-\d{{8}}-\d{{6}}-[0-9a-f]{{8}}\{DESCRIPTOR_SUFFIX}")
+_SEEN_NAME = re.compile(rf"seen-({_UUID})[ ()A-Za-z0-9_-]{{0,40}}\{SEEN_SUFFIX}")
 _REQUEST_FIELDS = {"kind", "plan_id", "holder_index", "box_public", "created", "proof"}
 _DENY_FIELDS = {"kind", "plan_id", "request_id", "created"}
+_SEEN_FIELDS = {"kind", "plan_id", "request_id", "first_seen"}
 _GRANT_FIELDS = {"kind", "plan_id", "request_id", "box_public", "ephemeral", "wrapped", "created"}
 _BACKUP_FIELDS = {"kind", "plan_id", "file", "size", "sha256", "written_at", "backup_public"}
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -421,6 +434,50 @@ def _grants(directory: Path, signer: bytes, plan_id: str, request_id: str,
     return _grant_index(directory, signer, plan_id).get((request_id, envelope.b64e(box_public)), [])
 
 
+# ------------------------------------------------------------------------------------------- seen files
+def _valid_seen(path: Path, signer: bytes, plan_id: str) -> tuple[str, int] | None:
+    """``(request id, first_seen)`` of a seen file of this plan by the plan key, else ``None``."""
+    opened = _open(_read_small(path), SEEN_KIND, _SEEN_FIELDS)
+    if opened is None or not hmac.compare_digest(opened.signer, signer) or opened.payload["plan_id"] != plan_id:
+        return None
+    request_id, first_seen = opened.payload["request_id"], opened.payload["first_seen"]
+    if not isinstance(request_id, str) or not _time(first_seen):
+        return None
+    return request_id, first_seen
+
+
+def _seen_index(directory: Path, signer: bytes, plan_id: str) -> dict[str, int]:
+    """Request id -> the earliest ``first_seen`` of the valid seen files in the folder (one read of each)."""
+    out: dict[str, int] = {}
+    for path in _entries(directory, _SEEN_NAME):
+        found = _valid_seen(path, signer, plan_id)
+        if found is not None:
+            request_id, first_seen = found
+            out[request_id] = min(first_seen, out.get(request_id, first_seen))
+    return out
+
+
+def _own_seen(directory: Path, signer: bytes, plan_id: str, request_id: str) -> int | None:
+    """``first_seen`` of the seen file under the request's own name, when it is a valid one for this request."""
+    found = _valid_seen(directory / f"seen-{request_id}{SEEN_SUFFIX}", signer, plan_id)
+    return found[1] if found is not None and found[0] == request_id else None
+
+
+def _first_seen(directory: Path, signer: bytes, plan_id: str, request_id: str,
+                index: dict[str, int] | None = None) -> int | None:
+    """The earliest valid ``first_seen`` for a request, ``None`` without one.  The file under its own name is read
+    first, so junk names in the folder cannot push it out of the scan cap."""
+    found = [value for value in (_own_seen(directory, signer, plan_id, request_id),
+                                 (index if index is not None else _seen_index(directory, signer, plan_id))
+                                 .get(request_id)) if value is not None]
+    return min(found) if found else None
+
+
+def _wait_start(created: int, first_seen: int | None) -> int:
+    """When a request's waiting period starts: its own time, or the owner's first sight when that is later."""
+    return created if first_seen is None else max(created, first_seen)
+
+
 def _grant_aad(plan_id: str, request_id: str, box_public: bytes) -> bytes:
     return GRANT_INFO + envelope.canonical({"plan_id": plan_id, "request_id": request_id,
                                             "box_public": envelope.b64e(box_public)})
@@ -484,27 +541,73 @@ def _write_deny(directory: Path, plan: heir.HeirPlan, key: ed25519.Ed25519Privat
     return path
 
 
+def _write_seen(directory: Path, plan: heir.HeirPlan, key: ed25519.Ed25519PrivateKey, request_id: str,
+                first_seen: int) -> Path:
+    payload = {"kind": SEEN_KIND, "plan_id": plan.plan_id, "request_id": request_id, "first_seen": first_seen}
+    path = directory / f"seen-{request_id}{SEEN_SUFFIX}"
+    _atomic_write(path, _signed(payload, key))
+    return path
+
+
+def _note_seen(directory: Path, plan: heir.HeirPlan, key: ed25519.Ed25519PrivateKey, request_id: str,
+               seen: dict[str, int], index: dict[str, int], current: int) -> int:
+    """The owner's first sight of a verified request, kept in ``seen``: the remembered time (never a later one),
+    or an earlier valid seen file's (another of the owner's devices saw it first), else now.  The seen file under
+    the request's own name is written when it is missing or says something else (best effort)."""
+    own = _own_seen(directory, plan.signer, plan.plan_id, request_id)
+    known = seen.get(request_id, current)
+    first = min(value for value in (known, own, index.get(request_id)) if value is not None)
+    seen[request_id] = first
+    if own != first:
+        try:
+            _write_seen(directory, plan, key, request_id, first)
+        except HeirFlowError:
+            pass  # the folder is read-only or gone: the next look tries again
+    return first
+
+
 def pending_requests(session: Any, folder: Path | str | None = None, *, now: int | None = None) -> list[Request]:
     """The owner's open requests (newest first): only those that prove a shard of this plan, not denied.
 
-    A request the owner refused whose deny file is missing gets it written again (best effort).
+    A request the owner refused whose deny file is missing gets it written again (best effort).  Each request's
+    first sight is remembered in the vault (``heir.remember_seen``) and its seen file written if missing.
     """
     material = heir.owner_material(session)
     if material is None:
         return []
-    return pending_for(material, folder, now=now)
+    plan_id = material[0].plan_id
+    out = pending_for(material, folder, now=now, seen=heir.seen_times(session, plan_id))
+    if out.seen_changed:
+        try:
+            heir.remember_seen(session, plan_id, out.seen)
+        except Exception:  # noqa: BLE001 - not saved now: the seen file keeps the time and the next look saves it
+            pass
+    return out
 
 
 class Pending(list):
-    """``pending_for`` result: the open requests, plus ``flooded`` (too many request files to read them all)."""
+    """``pending_for`` result: the open requests, plus ``flooded`` (too many request files to read them all), and
+    ``seen`` (request id -> the owner's first sight, for ``heir.remember_seen``) with ``seen_changed``."""
 
     flooded: bool = False
+    seen: dict[str, int]
+    seen_changed: bool = False
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self.seen = {}
 
 
 def pending_for(material: tuple[heir.HeirPlan, ed25519.Ed25519PrivateKey, tuple[bytes, ...]],
-                folder: Path | str | None = None, *, now: int | None = None) -> Pending:
-    """``pending_requests`` from the plan material taken on the vault's thread (for a worker thread)."""
+                folder: Path | str | None = None, *, now: int | None = None,
+                seen: dict[str, int] | None = None) -> Pending:
+    """``pending_requests`` from the plan material taken on the vault's thread (for a worker thread).
+
+    ``seen`` is the remembered first sights (``heir.seen_times``); the result's ``seen`` is what to remember
+    now (an entry whose request file is gone is dropped) and the caller stores it when ``seen_changed``.
+    """
     plan, key, holder_keys = material
+    known = dict(seen or {})
     folder = folder if folder is not None else plan.folder
     if folder is None:
         return Pending()
@@ -517,11 +620,14 @@ def pending_for(material: tuple[heir.HeirPlan, ed25519.Ed25519PrivateKey, tuple[
     current = _clock(now)
     denials = _denials(directory, plan.signer, plan.plan_id)
     grants = _grant_index(directory, plan.signer, plan.plan_id)
+    index = _seen_index(directory, plan.signer, plan.plan_id)
     out = Pending()
     out.flooded = _flooded(directory)
+    remembered = dict(known)
     for request in _requests(directory, plan.plan_id):
         if not _verified(request, plan, holder_keys):
             continue
+        first_seen = _note_seen(directory, plan, key, request.request_id, remembered, index, current)
         if request.request_id in denials:
             continue
         if request.request_id in plan.denied:
@@ -531,10 +637,31 @@ def pending_for(material: tuple[heir.HeirPlan, ed25519.Ed25519PrivateKey, tuple[
                 pass  # the folder is read-only or gone: the next look tries again
             continue
         granted = (request.request_id, envelope.b64e(request.box_public)) in grants
+        start = _wait_start(request.created, first_seen)
         out.append(Request(**{**request.__dict__, "holder": plan.holders[request.holder_index - 1].nickname,
-                              "days_left": _days_left(request.created + plan.wait_days * DAY, current),
+                              "days_left": _days_left(start + plan.wait_days * DAY, current),
                               "granted": granted}))
+    out.seen = _kept_seen(directory, remembered)
+    out.seen_changed = out.seen != known or list(out.seen) != list(known)
     return out
+
+
+def _kept_seen(directory: Path, seen: dict[str, int]) -> dict[str, int]:
+    """The first sights still worth keeping: those whose request file is still in the folder (all of them when the
+    folder cannot be read), the newest ``heir.SEEN_LIMIT``."""
+    try:
+        readable = directory.is_dir()
+    except OSError:
+        readable = False
+    kept = {}
+    for request_id, first_seen in seen.items():
+        try:
+            gone = readable and not (directory / f"request-{request_id}{REQUEST_SUFFIX}").exists()
+        except OSError:
+            gone = False
+        if not gone:
+            kept[request_id] = first_seen
+    return dict(list(kept.items())[-heir.SEEN_LIMIT:])
 
 
 def _find_request(session: Any, request: Request) -> tuple[heir.HeirPlan, ed25519.Ed25519PrivateKey, Path,
@@ -792,7 +919,7 @@ def _evaluate(folder: Path | str, packages: Sequence[bytes], identity: Requester
     base = shards[0]
     directory = plan_dir(_root(folder), base.plan_id)
     current = _clock(now)
-    facts = {"plan_id": base.plan_id, "owner": base.owner, "k": base.k, "have": len(shards)}
+    facts: dict[str, Any] = {"plan_id": base.plan_id, "owner": base.owner, "k": base.k, "have": len(shards)}
     mine = [r for r in _requests(directory, base.plan_id)
             if hmac.compare_digest(r.signer, identity.signer) and hmac.compare_digest(r.box_public,
                                                                                       identity.box_public)]
@@ -808,7 +935,10 @@ def _evaluate(folder: Path | str, packages: Sequence[bytes], identity: Requester
         if len(shards) < base.k:
             return _Evaluation(Status("need-more", missing=base.k - len(shards), **facts), shards, directory,
                                request)
-        left = _days_left(request.created + base.wait_days * DAY, current)
+        # From the owner's first sight when the owner's app signed a later one than the request's own time.
+        start = _wait_start(request.created,
+                            _first_seen(directory, base.signer, base.plan_id, request.request_id))
+        left = _days_left(start + base.wait_days * DAY, current)
         if left > 0:
             return _Evaluation(Status("waiting", days_left=left, **facts), shards, directory, request)
     if not any(b.written_at >= base.created for b in _backups(directory, base.signer, base.plan_id)):
@@ -874,6 +1004,7 @@ def _heirs_copy(stage: Path, new_password: str | SecretText) -> None:
     try:
         if session.heir_plan_record() is not None:
             session.set_heir_plan_record(None)
+        heir.forget_seen(session)
     finally:
         session.lock()
 

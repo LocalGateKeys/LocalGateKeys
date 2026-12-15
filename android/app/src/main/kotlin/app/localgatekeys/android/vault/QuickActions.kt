@@ -15,6 +15,8 @@ data class QuickAction(val kind: Kind, @StringRes val label: Int, @StringRes val
 object QuickActions {
     /** Copy what the item holds without opening it, and open its website. */
     fun forItem(item: VaultItem, today: String = AccessGate.today()): List<QuickAction> = buildList {
+        // An item waiting for Pro offers nothing to copy or open, not even its username (contract 2026-12-01 L4).
+        if (item.locked || AccessGate.isWaiting(item.record)) return@buildList
         // Secrets of a login with access rules are copied from its detail screen only (owner check, copy once).
         val secrets = AccessGate.mayQuickCopy(item.record, today)
         // View only on phones: nothing is copied from it, the username neither (as the detail screen and the iPhone).

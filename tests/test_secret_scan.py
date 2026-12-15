@@ -129,7 +129,8 @@ def test_cancel_stops(tmp_path):
     many = tmp_path / "many"
     for n in range(450):
         _write(many / "x" / f"f{n}.txt", "x")
-    assert len(scan([tmp_path], cancel=later, progress=progress)) <= 6
+    # Six .env files exist; a scan that ignored the cancel would find all of them.
+    assert len(scan([tmp_path], cancel=later, progress=progress)) < 6
     assert seen  # progress was reported, then the scan noticed the cancel
 
 

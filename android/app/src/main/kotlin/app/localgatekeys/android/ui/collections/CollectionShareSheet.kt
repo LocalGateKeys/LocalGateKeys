@@ -150,6 +150,10 @@ fun CollectionShareSheet(collectionId: String?, seams: CollectionShareSeams, onC
                 } else {
                     ShareSections(model, state, fields, seams.picker, busy = state.busy) { act { model.share() } }
                 }
+                // 2FA lock spec section 8: the collection's share lock (the owner manages it, members unlock).
+                if (summary.shared || summary.linked != null) {
+                    state.collectionId?.let { app.localgatekeys.android.ui.settings.TotpShareLockSection(it) }
+                }
             }
             state.message?.let { Text(it, color = c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("collection-share-message")) }
             state.error?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("collection-share-error")) }
@@ -179,7 +183,11 @@ fun CollectionShareSheet(collectionId: String?, seams: CollectionShareSeams, onC
             },
             dismissButton = { TextButton({ confirmingLeave = false }) { Text(txt.s(R.string.common_cancel)) } },
             title = { Text(txt.s(if (summary.isOwner) R.string.collection_share_stop_title else R.string.collection_share_leave_title)) },
-            text = { Text(txt.s(if (summary.isOwner) R.string.collection_share_stop_text else R.string.collection_share_leave_text, name)) },
+            text = {
+                val base = txt.s(if (summary.isOwner) R.string.collection_share_stop_text else R.string.collection_share_leave_text, name)
+                val locked = remember(summary) { model.lockedCodesOnLeave() }
+                Text(if (locked > 0) base + "\n\n" + txt.plural(R.plurals.totp_lock_leave_locked, locked, locked) else base)
+            },
         )
     }
     if (confirmingForget && summary != null) {

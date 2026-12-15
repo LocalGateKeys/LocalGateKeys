@@ -1,5 +1,88 @@
-# OSV-Scanner (.github/workflows/security.yml). Each ignore needs a reason and an expiry.
-[[IgnoredVulns]]
-id = "GHSA-fc5q-39xc-vjpf"
-ignoreUntil = 2026-12-31T00:00:00Z
-reason = "picomatch ReDoS: only a dev dependency of the web UI build (vite, vitest, tinyglobby); never bundled, no fixed release on 2026-11-18. Same entry as scripts/security_ignore.txt."
+# OSV-Scanner (.github/workflows/security.yml and scripts/supply_chain_scan.py). Each ignore needs a reason and an expiry.
+
+# android/gradle/verification-metadata.xml lists every artifact Gradle resolves, including the Android build toolchain
+# (AGP, lint, R8, Kotlin: SC-04) and POMs that conflict resolution reads but replaces. None of these versions is in the
+# APK (checked with :app:dependencies --configuration releaseRuntimeClasspath on 2026-11-26). They move with AGP
+# updates; re-check after each AGP bump and drop the entries that are gone. A new version is not covered.
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "com.google.guava:guava"
+version = "32.0.1-android"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Build toolchain, and the POM camera-view asks for; app/build.gradle.kts forces 33.7.2-android into the APK (SC-03)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "com.google.guava:guava"
+version = "33.3.1-android"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "POM only: camera-view asks for it, app/build.gradle.kts forces 33.7.2-android into the APK (SC-03)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "com.google.guava:guava"
+version = "33.4.0-jre"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "com.google.protobuf:protobuf-javalite"
+version = "3.19.1"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.apache.commons:commons-lang3"
+version = "3.16.0"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.apache.httpcomponents:httpclient"
+version = "4.5.6"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.bitbucket.b_c:jose4j"
+version = "0.9.5"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.bouncycastle:bcpkix-jdk18on"
+version = "1.80.2"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only; lgk-core ships BouncyCastle 1.86 (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.bouncycastle:bcprov-jdk18on"
+version = "1.80.2"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only; lgk-core ships BouncyCastle 1.86 (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.jdom:jdom2"
+version = "2.0.6"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only (SC-04)."
+[[PackageOverrides]]
+ecosystem = "Maven"
+name = "org.jsoup:jsoup"
+version = "1.15.1"
+ignore = true
+effectiveUntil = 2027-02-28T00:00:00Z
+reason = "Android build toolchain only (SC-04)."
+
+# package-lock.json (repo root): css-what 6.2.2 comes only from web-ext (addons-linter -> cheerio -> cheerio-select and
+# css-select), the extension lint and packaging tool. It is a dev dependency, runs over the repo's own extension files
+# and is never shipped. cheerio-select 2.1.0 (latest on 2026-12-10) asks for css-what ^6.1.0 and the fix is 8.1.0, so
+# it cannot be installed with it. Drop these when a web-ext release moves to cheerio-select with css-what 8.

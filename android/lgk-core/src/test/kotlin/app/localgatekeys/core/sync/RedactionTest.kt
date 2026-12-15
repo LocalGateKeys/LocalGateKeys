@@ -85,11 +85,15 @@ class RedactionTest {
         assertRedacted(report.toString(), "RunReport")
         assertEquals(
             "RunReport(applied=1, deleted=0, conflicts=0, skipped=1, issues=1, ownStates=1, wrote=false, licenses=1, " +
-                "records=1, meta=1)",
+                "records=1, meta=1, merged=0)",
             report.toString(),
         )
         // Key bytes never show either.
-        assertFalse(g.toString().contains(g.key.contentToString()))
+        val shown = g.toString()
+        for (form in listOf(
+            g.key.contentToString(), Vectors.hexString(g.key), Vectors.hexString(g.key).uppercase(),
+            java.util.Base64.getEncoder().encodeToString(g.key), java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(g.key),
+        )) assertFalse(shown.contains(form), "key bytes shown as $form")
     }
 
     @Test

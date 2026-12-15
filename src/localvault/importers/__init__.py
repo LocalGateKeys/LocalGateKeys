@@ -13,10 +13,10 @@ from typing import Any
 from urllib.parse import quote
 
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
-MAX_RECORDS = 5_000
+MAX_RECORDS = 20_000  # the vault limit; the CSV reader stops at the same count
 # Decompressed JSON documents (Proton Pass data.json, 1PUX export.data,
-# Bitwarden JSON) are parsed whole; 16 MiB is far above a 5,000-item export
-# and keeps a crafted document's object graph to a few hundred MiB.
+# Bitwarden JSON) are parsed whole; 16 MiB keeps a crafted document's object
+# graph to a few hundred MiB (a 20,000-item export with notes can be larger).
 MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_DIAGNOSTICS = 50
 RECORD_KINDS = ("login", "note", "identity", "card", "passkey", "other")
@@ -80,10 +80,12 @@ class ImportedRecord:
         if self.kind not in RECORD_KINDS:
             raise ImporterError(f"Unsupported record kind {self.kind!r}")
         self.urls = [str(url) for url in self.urls if url]
+        # A field with a value but no name keeps its value under a placeholder name (never dropped silently).
         self.custom_fields = [
-            {"name": str(item.get("name", "")), "value": str(item.get("value", "")),
+            {"name": str(item.get("name") or "") or UNNAMED_FIELD, "value": str(item.get("value", "")),
              "hidden": bool(item.get("hidden", False))}
-            for item in self.custom_fields if isinstance(item, dict) and item.get("name")
+            for item in self.custom_fields
+            if isinstance(item, dict) and (item.get("name") or item.get("value") not in (None, ""))
         ]
         self.card = {key: str(value).strip() for key, value in self.card.items() if key in CARD_KEYS and value}
 
@@ -130,6 +132,11 @@ class ImportResult:
 # fields into the notes, and reports each case.  Nothing is cut here.
 MAX_IMPORTED_FIELDS = 1000
 MAX_IMPORTED_FIELD_VALUE = 1024 * 1024
+#: Name given to an imported custom field whose source had a value but no name.
+UNNAMED_FIELD = "Field"
+#: Hidden field that keeps a one-time password secret on a row imported as a secure note (the name the import
+#: workflow already uses when it keeps a login as a note).
+TOTP_NOTE_FIELD = "One-time password (otpauth)"
 
 
 def add_custom_field(record: ImportedRecord, name: str, value: Any, *, hidden: bool = False) -> None:
@@ -137,8 +144,9 @@ def add_custom_field(record: ImportedRecord, name: str, value: Any, *, hidden: b
     if value is None:
         return
     text = str(value)
-    if not name or not text:
+    if not text:
         return
+    name = name or UNNAMED_FIELD  # a value without a name is kept, as protonpass and kdbx already do
     if len(record.custom_fields) >= MAX_IMPORTED_FIELDS or len(text) > MAX_IMPORTED_FIELD_VALUE:
         record.dropped_fields += 1
         return
@@ -160,13 +168,13 @@ def totp_uri_from_secret(secret: str, *, label: str = "", issuer: str = "", digi
     compact = "".join(value.replace("-", "").split()).upper().rstrip("=")
     if not compact:
         return ""
-    name = quote(label or "account", safe="@:")
+    name = quote(label or "account", safe="@:", errors="replace")  # a lone surrogate must not fail the file
     # Quoted, so a damaged export value such as ``ABC&digits=8`` cannot add otpauth parameters: it stays one
     # (invalid) secret, which the import workflow reports and keeps as a hidden field (scan core 3, L2).
     # A valid Base32 secret (A-Z, 2-7) is unchanged by quoting.
-    query = [f"secret={quote(compact, safe='')}"]
+    query = [f"secret={quote(compact, safe='', errors='replace')}"]
     if issuer:
-        query.append(f"issuer={quote(issuer, safe='')}")
+        query.append(f"issuer={quote(issuer, safe='', errors='replace')}")
     if int(digits) != 6:
         query.append(f"digits={int(digits)}")
     if int(period) != 30:

@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/android">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/android">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/android">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/android">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/android">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/android">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="LocalGateKeys 로고: Windows, Mac, iPhone용 비밀번호 관리자.">
+  <meta property="og:image:alt" content="LocalGateKeys 로고: Windows, Mac, iPhone, Android용 비밀번호 관리자.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys Android용 사용자 가이드">
   <meta name="twitter:description" content="LocalGateKeys Android 앱의 작동 방식: 설정, 자동 입력, 2단계 인증 코드, 가져오기, 백업, 동기화.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../../brand/icon-256.png">
-  <link rel="stylesheet" href="../../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../../styles.css?v=b63991d72a">
+  <script src="../../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>언어</span></summary>
-        <ul class="lang-menu-list"><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/android" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/android" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="플랫폼">
-    <ul><li><a class="help-tab" href="../../ko/guide/windows">Windows</a></li><li><a class="help-tab" href="../../ko/guide/mac">Mac</a></li><li><a class="help-tab" href="../../ko/guide/iphone">iPhone 및 iPad</a></li><li><a class="help-tab" href="../../ko/guide/android" aria-current="page">Android</a></li><li><a class="help-tab" href="../../ko/guide/extension">브라우저 확장 프로그램</a></li></ul>
+    <ul><li><a class="help-tab" href="../../ko/guide/windows" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../../ko/guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../../ko/guide/iphone" data-tab="iphone">iPhone 및 iPad</a></li><li><a class="help-tab" href="../../ko/guide/android" aria-current="page" data-tab="android">Android</a></li><li><a class="help-tab" href="../../ko/guide/extension" data-tab="extension">브라우저 확장 프로그램</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -103,8 +106,7 @@
 
   <section class="help-panel" id="android" aria-labelledby="android-title">
     <h2 class="panel-title" id="android-title">Android 주제</h2>
-    <p class="callout-soon"><strong>출시 예정.</strong> Android 앱은 아직 Google Play에 없습니다. 이 가이드는 앱이 어떻게 작동할지 보여 줍니다.</p>
-    <p class="panel-lead"><a href="../../ko/download#android-beta">지금 Android 앱을 쓰고 싶다면 베타에 참여하세요.</a></p>
+
     <p class="panel-lead">앱에는 <strong>보관함</strong>, <strong>동기화</strong>, <strong>보안</strong>, <strong>설정</strong>의 네 가지 탭이 있습니다. 검색은 보관함 탭 상단의 돋보기입니다.</p>
 
     <div class="help-layout">
@@ -141,7 +143,7 @@
           <h3><a href="#and-apppw">앱 비밀번호와 복구 문구</a></h3>
           <ol>
             <li>설정 › 잠금 및 보안 › <strong>앱 비밀번호 사용</strong>을 켜고 비밀번호를 정한 다음 <strong>계속</strong>을 탭합니다. 그때부터는 화면 잠금이 아니라 이 비밀번호로 LocalGateKeys를 엽니다.</li>
-            <li>24단어 복구 문구를 적어 두고 <strong>적어 두었습니다</strong>를 탭한 다음, 요청한 단어를 입력하고 <strong>앱 비밀번호 켜기</strong>를 탭합니다.</li>
+            <li>24단어 복구 문구를 적어 두고 <strong>적어 두었습니다</strong>를 탭합니다.</li>
           </ol>
           <p>잊으셨습니까? <strong>앱 비밀번호를 잊으셨나요?</strong>를 탭하고 24단어를 입력한 다음 새 비밀번호를 정합니다. <strong>앱 비밀번호 변경</strong>과, 끄기 위한 <strong>앱 비밀번호 사용</strong> 스위치는 설정 › 잠금 및 보안에 있습니다.</p>
           <p class="note">Google 백업에서 휴대폰을 복원한 후에는 보관함을 열 수 없습니다(키가 백업되지 않기 때문입니다). <strong>새로 시작</strong>을 선택한 다음 PC와 동기화하여 모든 것을 되찾으십시오.</p>
@@ -156,6 +158,9 @@
             <li><strong>파일 추가</strong>(Pro): 사진을 찍거나 사진 또는 파일을 선택합니다. 각각 최대 25MB입니다.</li>
             <li>제목이나 날짜순, 즐겨찾기 우선으로 <strong>정렬</strong>합니다.</li>
           </ul>
+          <p>태블릿과 넓은 화면에서는 보관함이 하단 바 없이 세 열(사이드바, 목록, 열린 항목)로 표시됩니다.</p>
+          <p><strong>사용자 지정 아이콘</strong>: 항목을 열고 <strong>아이콘 변경</strong>을 선택하면 사진(5 MB 미만의 PNG 또는 JPEG), 기본 제공 로고, 기호 중에서 고를 수 있습니다. <strong>자동 아이콘 사용</strong>을 선택하면 기본값으로 돌아갑니다. 아이콘은 다른 기기가 최신 버전이 되면 동기화됩니다.</p>
+          <p>보관함 목록의 로그인 행에 있는 복사 버튼을 누르면 <strong>사용자 이름</strong>과 <strong>비밀번호</strong> 중 무엇을 복사할지 묻습니다.</p>
         </article>
 
         <article class="topic" id="and-search">
@@ -166,11 +171,21 @@
         <article class="topic" id="and-generator">
           <h3><a href="#and-generator">비밀번호 생성기</a></h3>
           <p><strong>비밀번호</strong>(길이, 대문자와 소문자, 숫자, 기호, 비슷한 문자 피하기) 또는 <strong>암호 문구</strong>(단어, 대문자 사용, 숫자 추가, 구분자). <strong>다시 생성</strong>한 다음 <strong>복사</strong>합니다.</p>
+          <p><strong>최근 생성한 비밀번호</strong>: 생성기는 최근 30일 동안 사용한 비밀번호를 이 기기에만 보관하므로, 로그인을 저장하지 않았어도 새 비밀번호를 잃지 않습니다. 각 비밀번호를 표시, 복사, 삭제할 수 있고 <strong>모두 지우기</strong>도 선택할 수 있습니다. 로그인에 저장한 비밀번호는 목록에서 사라집니다. 이 목록은 동기화되거나 내보내지지 않습니다.</p>
         </article>
 
         <article class="topic" id="and-2fa">
           <h3><a href="#and-2fa">2단계 인증 코드</a> <span class="badge-pro">Pro</span></h3>
           <p>로그인을 편집하고 2FA 필드 옆의 <strong>QR 코드 스캔</strong>을 탭하거나 설정 키를 입력합니다. 코드는 항목과 <strong>코드</strong> 행에 표시되며, 탭하면 복사됩니다.</p>
+          <p>앱 로그인에도 2FA 키를 저장할 수 있습니다(Pro).</p>
+          <h4>2FA 코드를 별도 비밀번호로 잠금</h4>
+          <ol>
+            <li>설정에서 <strong>2FA 코드를 별도 비밀번호로 잠금</strong>을 선택하세요(Windows에서는 설정 › 잠금). 마스터 비밀번호와 다른 2FA 비밀번호를 정하세요. 그 뒤로는 보관함이 잠금 해제된 상태에서도 2FA 비밀번호를 입력하기 전까지 2FA 코드가 잠긴 채로 유지됩니다.</li>
+            <li><strong>복구 코드</strong>(영문자와 숫자 25자)를 LocalGateKeys 밖에 저장하세요. 한 번만 표시되며, 2FA 비밀번호를 잊었을 때 새 2FA 비밀번호를 정하는 데 쓰입니다.</li>
+            <li><strong>2FA 코드 잠금 해제 유지 시간</strong>은 잠금을 푼 뒤 코드가 열려 있는 시간을 30초부터 보관함이 잠길 때까지로 정합니다. <strong>지금 2FA 잠금</strong>을 누르면 즉시 잠깁니다.</li>
+          </ol>
+          <p>공유 컬렉션: 컬렉션을 공유한 사람은 공유 설정에서 <strong>이 컬렉션의 2FA 코드 잠금</strong>을 켠 다음, 그 2FA 비밀번호를 공유 대상에게 알려 줄 수 있습니다. 여기에는 자신의 2FA 비밀번호를 다시 쓰지 마세요.</p>
+          <p class="note">잠금을 켜기 전에 모든 기기에서 LocalGateKeys를 업데이트하세요. 2FA 비밀번호와 복구 코드를 모두 잃어버리면 <strong>2FA 키 제거</strong>가 잠긴 2FA 키를 삭제합니다. 로그인과 비밀번호는 그대로 남고, 각 웹사이트에서 2FA를 다시 설정하면 됩니다.</p>
         </article>
 
         <article class="topic" id="and-autofill">
@@ -190,6 +205,7 @@
         <article class="topic" id="and-import">
           <h3><a href="#and-import">가져오기</a></h3>
           <p>설정 › 동기화 및 데이터 › <strong>파일에서 가져오기</strong> › <strong>내보내기 파일 선택</strong>: Chrome, Edge, Brave, Firefox, Apple 암호, Bitwarden <code>.json</code>(비밀번호로 보호된 파일 포함), 1Password <code>.1pux</code> 또는 모든 CSV. 모두 검토한 다음 가져옵니다. 그 후 내보낸 파일을 삭제하십시오.</p>
+          <p><strong>Pro를 기다리는 항목</strong>: 무료 플랜에서도 무료 허용 개수보다 많은 항목이 든 파일을 가져오거나 휴대폰 백업을 복원할 수 있습니다. 초과 항목은 보관함에 남아 흐리게 표시되고 <strong>Pro 필요</strong> 라벨이 붙으며, Pro를 구매하면 잠금이 풀립니다. 삭제와 내보내기는 계속 할 수 있습니다.</p>
         </article>
 
         <article class="topic" id="and-backups">
@@ -206,6 +222,9 @@
           </ol>
           <p>또는 동기화 비밀번호로 Dropbox나 Nextcloud에서 <strong>폴더에 참여…</strong>합니다. PC에도 Pro가 필요합니다.</p>
           <p class="note">OneDrive와 Google Drive는 Apple 관련 문제가 해결될 때까지 현재 동기화에 사용할 수 없습니다. Dropbox, Nextcloud 또는 Wi-Fi 동기화를 사용하십시오.</p>
+          <p>두 기기가 같은 항목의 서로 다른 필드를 바꾸면(예: 한 기기에서는 비밀번호, 다른 기기에서는 메모) 동기화가 "(sync conflict)" 사본을 만드는 대신 두 변경을 합칩니다. 이전 값은 암호화된 채 보관함에 최대 90일 동안 남습니다. 모든 기기가 최신 버전이어야 하며, 공유 컬렉션의 항목은 여전히 사본이 생길 수 있습니다.</p>
+          <p>기기를 제거할 때 더 이상 새 동기화 비밀번호가 필요하지 않습니다. 다른 기기는 Wi-Fi 또는 다음 동기화 때 제거 사실을 알게 됩니다.</p>
+          <p>설정에서 이 휴대폰의 <strong>기기 이름</strong>(다른 기기에 보이는 이름)을 정하고, 다른 기기에 이 휴대폰에서만 쓰는 별명을 붙일 수 있습니다. <strong>페어링됨</strong>에는 PC 이름이 표시됩니다.</p>
         </article>
 
         <article class="topic" id="and-share">
@@ -222,6 +241,9 @@
             <li><strong>강요 대비 비밀번호</strong>(Pro): 누군가 잠금 해제를 강요할 때 쓰는 두 번째 앱 비밀번호입니다. 고른 항목만 있는 별도의 보관함이 열리고, 내 보관함은 설정한 시간 동안 앱 비밀번호를 거부합니다. 먼저 앱 비밀번호를 켠 다음 설정의 <strong>강요 대비 비밀번호</strong>에서 설정하세요.</li>
             <li><strong>CXF 파일로 내보내기…</strong>는 고른 로그인, 메모, 패스키를 다른 비밀번호 관리자가 가져올 수 있는 Credential Exchange 파일로 저장합니다. 파일은 암호화되지 않습니다.</li>
           </ul>
+          <p>웹사이트 아이콘은 선택 사항이며 기본적으로 꺼져 있습니다: 설정 › 개인정보 보호.</p>
+          <p>복구 단어는 보관함에 봉인된 상태로 저장됩니다. 다시 보려면 마스터 비밀번호를 입력하세요. 마스터 비밀번호를 바꾸면 새 단어가 만들어집니다. 설정 중에 단어를 다시 입력하라고 하지 않습니다.</p>
+          <p>복구 문구를 입력할 때 인쇄된 목록에서 복사한 쉼표와 단어 번호가 있어도 괜찮습니다.</p>
         </article>
 
       </div>
@@ -238,8 +260,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>보관함을 내 기기에 두는 Windows, Mac 및 iPhone용 비밀번호 관리자입니다.</p>
-        <p class="quiet">이 웹사이트는 쿠키를 사용하지 않는 Cloudflare Web Analytics로 페이지 방문 수를 집계합니다. 광고 추적기를 사용하지 않으며 쿠키를 설정하지 않습니다.</p>
+        <p>보관함을 내 기기에 두는 Windows, Mac, iPhone 및 Android용 비밀번호 관리자입니다.</p>
       </div>
       <nav aria-label="제품">
         <h2>제품</h2>
@@ -278,7 +299,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. 문의: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows는 Microsoft 그룹 회사의 상표입니다. Chrome은 Google LLC의 상표입니다. Apple, iPhone, Apple Watch, Face ID, Touch ID, Safari는 미국 및 기타 국가에 등록된 Apple Inc.의 상표입니다.</p>
-      <nav class="lang-switch" aria-label="언어"><ul><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="언어"><ul><li><a href="../../guide/android" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/android" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/android" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/android" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/android" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/android" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/android" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/android" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/android" hreflang="ko" lang="ko" aria-current="true">한국어</a></li><li><a href="../../nl/guide/android" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/android" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/android" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/android" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

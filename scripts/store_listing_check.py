@@ -169,6 +169,7 @@ def check_all(root: Path = ROOT) -> list[str]:
     problems += check_release_notes(root / "docs" / "store" / "listings" / "play")
     problems += check_appstore(root / "ios" / "appstore")
     problems += check_appstore(root / "ios" / "appstore", "1.2")
+    problems += check_appstore(root / "ios" / "appstore", "1.5")
     return problems
 
 

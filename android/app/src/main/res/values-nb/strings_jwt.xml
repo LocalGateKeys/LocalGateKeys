@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JWT decode on API-key items (Developer Pack Task 10). -->
+<resources>
+    <string name="jwt_title">Token</string>
+    <string name="jwt_alg">Algoritme</string>
+    <string name="jwt_iss">Utsteder</string>
+    <string name="jwt_sub">Emne</string>
+    <string name="jwt_aud">Målgruppe</string>
+    <string name="jwt_iat">Utstedt</string>
+    <string name="jwt_nbf">Ikke før</string>
+    <string name="jwt_exp">Utløper</string>
+    <string name="jwt_expired">Utløpt</string>
+    <string name="jwt_unchecked">Signaturen er ikke kontrollert</string>
+    <string name="jwt_setExpiry">Sett utløp fra token</string>
+    <string name="jwt_expirySet">Utløp satt til %1$s.</string>
+    <string name="jwt_notSaved">Kunne ikke sette utløp.</string>
+</resources>

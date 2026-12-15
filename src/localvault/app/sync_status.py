@@ -10,7 +10,9 @@ in ``sync/state.py``; when the status object carries ``peer_synced_at`` it is us
 from __future__ import annotations
 
 import time as _time
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
+
 from ..i18n import t
 
 DAY = 86400
@@ -30,7 +32,7 @@ def _ago(seconds: int) -> str:
 
 def _last_text(ts: int | None, now: float) -> str:
     if not ts:
-        return "Never"
+        return t("syncStatus.never")
     clock = _time.strftime("%H:%M", _time.localtime(ts)) if now - ts < DAY else \
         _time.strftime("%d %b %H:%M", _time.localtime(ts))
     return t("syncStatus.lastSynced", clock=clock, v2=_ago(max(0, int(now) - int(ts))))

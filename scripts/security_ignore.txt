@@ -10,4 +10,3 @@
 # Nothing is ignored on 2026-10-30. (The two bandit HIGH findings of that day,
 # B324 in breach_check.py and B613 in passkeys.py, were fixed in the source.)
 
-npm GHSA-FC5Q-39XC-VJPF  picomatch ReDoS, webui dev-only via vite, vitest, tinyglobby, never bundled; no fixed release on 2026-11-18; accepted by the owner (revisit 2026-12)

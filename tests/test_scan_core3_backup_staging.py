@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from localvault import backup as backup_module
+from localvault import config as config_module
 from localvault import restore_test
 from localvault.attachments import DocumentService
 from localvault.backup import (
@@ -20,7 +21,12 @@ from localvault.backup import (
     restore_verified_backup,
 )
 from localvault.config import atomic_write_json
-from localvault.recovery import RecoveryError, inspect_recovery_backup, restore_as_new_profile, verify_recovery_backup
+from localvault.recovery import (
+    RecoveryError,
+    inspect_recovery_backup,
+    restore_as_new_profile,
+    verify_recovery_backup,
+)
 from localvault.vault import create_vault, unlock_vault
 
 MASTER = "synthetic staging master password"
@@ -148,8 +154,22 @@ def test_a_read_only_backup_folder_does_not_break_the_checks(mirror_backup: Path
             refuse(dir)
         return real_mkdtemp(*args, dir=dir, **kwargs)
 
+    real_atomic_bytes = backup_module._full_atomic_bytes
+    real_atomic_json = config_module.atomic_write_json
+
+    def atomic_bytes(path, data):
+        refuse(Path(path).parent)
+        return real_atomic_bytes(path, data)
+
+    def atomic_json(path, *args, **kwargs):
+        refuse(Path(path).parent)
+        return real_atomic_json(path, *args, **kwargs)
+
     monkeypatch.setattr(backup_module, "_full_temp_dir", temp_dir)
     monkeypatch.setattr(tempfile, "mkdtemp", mkdtemp)
+    monkeypatch.setattr(backup_module, "_full_atomic_bytes", atomic_bytes)
+    monkeypatch.setattr(backup_module, "atomic_write_json", atomic_json)
+    monkeypatch.setattr(config_module, "atomic_write_json", atomic_json)
     assert inspect_recovery_backup(mirror_backup, backup_password=BACKUP_PASSWORD)["dry_run"] is True
     assert restore_test.run(None, 2_000_000_000, backup_path=mirror_backup, backup_password=BACKUP_PASSWORD,
                             vault_password=MASTER).ok

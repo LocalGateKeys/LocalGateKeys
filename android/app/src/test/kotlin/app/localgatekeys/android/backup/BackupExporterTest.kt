@@ -6,6 +6,7 @@ import app.localgatekeys.android.editor.syncState
 import app.localgatekeys.android.sync.GatedStore
 import app.localgatekeys.android.sync.LockedStore
 import app.localgatekeys.android.sync.SessionGate
+import app.localgatekeys.android.sync.SyncActionException
 import app.localgatekeys.android.unlock.CountingRandom
 import app.localgatekeys.android.unlock.TestClock
 import app.localgatekeys.core.backup.PhoneBackupFormat
@@ -15,8 +16,8 @@ import app.localgatekeys.core.sync.StoreSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 class BackupExporterTest {
@@ -110,12 +111,9 @@ class BackupExporterTest {
         val gate = SessionGate()
         val base = LockedStore(store(joined = true).snapshot)
         base.onLoad = { gate.close() } // the vault locks while the export reads
-        try {
-            exporter(GatedStore(base, gate)).export(password)
-            fail("a locked export must not finish")
-        } catch (e: Exception) {
-            // refused
-        }
+        // Refused as a lock (not any other failure on the way).
+        val e = assertThrows(SyncActionException::class.java) { exporter(GatedStore(base, gate)).export(password) }
+        assertEquals("locked", e.reason)
         assertEquals(0, base.commits)
     }
 }

@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Remember this key file on this phone</string>
     <string name="factors_prompt_yubikey">Hold your YubiKey to the back of the phone, or plug it in and touch it (slot %1$d).</string>
     <string name="factors_sheet_title">Open LocalGateKeys to unlock</string>
-    <string name="factors_sheet_text">The app password needs its key file or YubiKey, which only the app can ask for.</string>
+    <string name="factors_sheet_text">The master password needs its key file or YubiKey, which only the app can ask for.</string>
     <string name="factors_sheet_open">Open LocalGateKeys</string>
-    <string name="factors_needs_app_password">Turn on the app password to add a key file or YubiKey</string>
-    <string name="factors_footer">A key file or YubiKey is then needed together with the app password. The recovery phrase still unlocks without them.</string>
+    <string name="factors_needs_app_password">Turn on the master password to add a key file or YubiKey</string>
+    <string name="factors_footer">A key file or YubiKey is then needed together with the master password. The recovery phrase still unlocks without them.</string>
     <string name="factors_always_ask_note">Turns off fingerprint or face unlock while a key file or YubiKey is set.</string>
-    <string name="factors_remember">Remember the key file location on this phone</string>
-    <string name="factors_password_text">Enter the app password. A key file or YubiKey that is already set is asked for too.</string>
-    <string name="factors_add_confirm">From now on the app password and this factor are needed to unlock. The recovery phrase still unlocks without it.</string>
+    <string name="factors_remember">Remember key file location</string>
+    <string name="factors_password_text">Enter the master password. A key file or YubiKey that is already set is asked for too.</string>
+    <string name="factors_add_confirm">From now on the master password and this factor are needed to unlock. The recovery phrase still unlocks without it.</string>
 </resources>

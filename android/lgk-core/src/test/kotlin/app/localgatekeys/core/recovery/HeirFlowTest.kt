@@ -210,7 +210,7 @@ class HeirFlowTest {
         folder.files[file] = ByteArray(8)
         folder.files["$dir/backup-notes.txt"] = ByteArray(1)
         assertContentEquals(hex("entropy"), HeirFlow.recoverEntropy(f, packages.take(2), identity, after))
-        HeirFlow.pendingFor(fresh, f, after, random) // a current plan keeps its backups
+        HeirFlow.pendingFor(fresh, f, created + 100, random) // a current plan keeps its backups (the owner's first sight: no later wait)
         assertTrue(file in folder.files)
         val stale = planWith { it["stale"] = JsonValue.Bool(true); it["denied"] = JsonValue.Arr(emptyList()) }
         HeirFlow.pendingFor(stale, f, after, random)

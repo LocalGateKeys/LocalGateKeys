@@ -178,7 +178,7 @@ def test_totp_format_and_strict_refusal(env):
 def test_copy_totp_message(env):
     service, controller, _port, _clock, refs = env
     message = service.copy(refs["plain"], "totp")["message"]
-    assert message.startswith("Two-factor code copied; it changes in ")
+    assert message.startswith("2FA code copied; it changes in ")
     assert len(controller.clipboard.value) == 6
 
 
@@ -190,9 +190,9 @@ def test_trash_confirm_text_and_cancel(env):
     assert cancelled.value.code == "cancelled"
     port.confirms = [True]
     moved = service.trash(refs["plain"])
-    assert moved["message"].startswith("Moved ") and moved["message"].endswith(" to Trash.")
+    assert moved["message"].startswith("Moved ") and moved["message"].endswith(" to Recently deleted.")
     assert moved["undo"] == {"ids": [refs["plain"]["id"]]}
-    assert port.asked[-1] == "Move to trash?"
+    assert port.asked[-1] == "Delete this item?"
     assert all(e["id"] != refs["plain"]["id"] for e in controller.session.all_entries())
 
 

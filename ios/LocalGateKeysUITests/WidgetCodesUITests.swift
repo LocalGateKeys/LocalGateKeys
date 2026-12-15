@@ -55,7 +55,13 @@ final class WidgetCodesUITests: XCTestCase {
         app.launch()
         let pin = app.buttons["Show in widgets and on Apple Watch"]
         let unpin = app.buttons["Remove from widgets and Apple Watch"]
-        XCTAssertTrue(pin.waitForExistence(timeout: 60) || unpin.exists, "the item opened after Face ID")
+        // A Face ID match from the Mac can land badly ("Could not unlock (authentication error -1.000)", seen on the
+        // iPad simulator): Unlock is tapped again.
+        let retry = app.buttons["Unlock"]
+        for _ in 0..<12 where !(pin.waitForExistence(timeout: 5) || unpin.exists) {
+            if retry.exists, retry.isHittable { retry.tap() }
+        }
+        XCTAssertTrue(pin.exists || unpin.exists, "the item opened after Face ID")
         if pin.exists { pin.tap() }
         XCTAssertTrue(unpin.waitForExistence(timeout: 5), "github.com's code is pinned")
         return app
@@ -77,8 +83,13 @@ final class WidgetCodesUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5), "widget gallery")
         search.tap()
         search.typeText("LocalGateKeys\n")
-        let app = springboard.descendants(matching: .any).matching(NSPredicate(format: "label == 'LocalGateKeys'")).element(boundBy: 1)
-        if app.waitForExistence(timeout: 3), app.isHittable { app.tap() } else {
+        sleep(2)
+        // The gallery's app entry: the last hittable "LocalGateKeys" element that is not the search field (its index
+        // differs between iPhone and iPad).
+        let entries = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == 'LocalGateKeys' AND elementType != %d", XCUIElement.ElementType.searchField.rawValue))
+            .allElementsBoundByIndex.filter(\.isHittable)
+        if let app = entries.last { app.tap() } else {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.282)).tap()
         }
         XCTAssertTrue(springboard.staticTexts["Pinned codes"].waitForExistence(timeout: 5), "the Pinned codes widget is offered")
@@ -100,7 +111,11 @@ final class WidgetCodesUITests: XCTestCase {
         for _ in 0..<2 where !matched {
             let app = XCUIApplication()
             app.activate()
-            sleep(2)   // the app may ask Face ID again after the home screen
+            // The app may ask Face ID again after the home screen: wait for the unlock (slow on a loaded Mac).
+            // Under the Face ID cover the tree still holds the code from before the home screen, so wait until the item
+            // itself is hittable again before reading it.
+            let unpin = app.buttons["Remove from widgets and Apple Watch"]
+            for _ in 0..<10 where !(unpin.exists && unpin.isHittable) { sleep(2) }
             let inApp = code(in: app)
             XCUIDevice.shared.press(.home)
             let onWidget = widgetCode()

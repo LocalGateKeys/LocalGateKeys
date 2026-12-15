@@ -7,6 +7,8 @@
   import PasswordModal from './components/PasswordModal.svelte';
   import AgentApproval from './components/AgentApproval.svelte';
   import ItemTile from './components/ItemTile.svelte';
+  import TotpUnlockPrompt from './components/TotpUnlockPrompt.svelte';
+  import { isTotpLocked, lockTarget } from './lib/totpLock.js';
   import { call, on } from './lib/api.js';
   import ProfileChooser from './screens/ProfileChooser.svelte';
   import Unlock from './screens/Unlock.svelte';
@@ -23,6 +25,8 @@
   let input = $state();
   let timer = null;
   let generation = 0;
+  // A code copy refused because 2FA codes are locked: the 2FA password prompt, then the copy again.
+  let unlockingFor = $state(null);
 
   const unlocked = $derived(vault?.state === 'unlocked');
 
@@ -38,6 +42,7 @@
     rows = [];
     selected = 0;
     message = '';
+    unlockingFor = null;
   }
 
   async function search() {
@@ -101,6 +106,17 @@
     const row = rows[selected];
     if (!row) return;
     const result = await call('palette_copy', row.ref, field);
+    if (field === 'totp' && isTotpLocked(result)) { message = ''; unlockingFor = { ref: row.ref, ...lockTarget(result.error?.collection_id ? result : row) }; return; }
+    if (result.ok) hide();
+    else if (result.error?.code !== 'cancelled') message = result.error?.message ?? '';
+  }
+
+  async function totpUnlocked(ok) {
+    const ref = unlockingFor?.ref;
+    unlockingFor = null;
+    focusBox();
+    if (!ok || !ref) return;
+    const result = await call('palette_copy', ref, 'totp');
     if (result.ok) hide();
     else if (result.error?.code !== 'cancelled') message = result.error?.message ?? '';
   }
@@ -176,7 +192,8 @@
       {:else if modal.kind === 'password'}
         <PasswordModal title={modal.title} message={modal.message} onanswer={(value) => answer(modal.id, value)} />
       {:else}
-        <Modal title={modal.title} message={modal.message} guardMs={GUARD_MS} onanswer={(value) => answer(modal.id, value)} />
+        <Modal title={modal.title} message={modal.message} guardMs={GUARD_MS} allowLabel={modal.confirm_label || undefined}
+        denyLabel={modal.cancel_label || undefined} danger={modal.danger === true} onanswer={(value) => answer(modal.id, value)} />
       {/if}
     {/key}
   {:else if vault && !unlocked}
@@ -205,6 +222,8 @@
     <p class="hint">{t('quickPalette.hint')}</p>
   {/if}
 </main>
+
+{#if unlockingFor}<TotpUnlockPrompt collectionId={unlockingFor.collectionId} collectionName={unlockingFor.collectionName} onclose={totpUnlocked} />{/if}
 
 <style>
   .palette { height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; overflow: hidden; }

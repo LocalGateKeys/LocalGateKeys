@@ -10,14 +10,24 @@ enum AppPasswordRules {
         [String(localized: "Very weak"), String(localized: "Weak"), String(localized: "Fair"), String(localized: "Strong"),
          String(localized: "Very strong")]
     }
+    /// Settings without a master password yet (UX 2026-11: only until the one-time screen has set it).
     static var footerOff: String {
-        DeviceText.isPad ? String(localized: "ipad.appPasswordSettings.offAnyoneWhoKnows", defaultValue: "Off: anyone who knows this iPad's passcode can open LocalGateKeys. An app password closes that: the passcode alone can no longer open the vault.") : String(localized: "Off: anyone who knows this iPhone's passcode can open LocalGateKeys. An app password closes that: the passcode alone can no longer open the vault.")
+        DeviceText.isPad ? String(localized: "ipad.appPasswordSettings.masterNotSet", defaultValue: "No master password is set yet, so anyone who knows this iPad's passcode can open LocalGateKeys. Set one to close that.") : String(localized: "appPasswordSettings.masterNotSet", defaultValue: "No master password is set yet, so anyone who knows this iPhone's passcode can open LocalGateKeys. Set one to close that.")
     }
     static var footerOn: String {
-        DeviceText.isPad ? String(localized: "ipad.appPasswordSettings.localgatekeysOpensOnlyWith", defaultValue: "On: LocalGateKeys opens only with the app password, your recovery phrase, or (if on) Face ID. The iPad passcode cannot open it.") : String(localized: "On: LocalGateKeys opens only with the app password, your recovery phrase, or (if on) Face ID. The iPhone passcode cannot open it.")
+        let name = Biometry.current.name
+        return DeviceText.isPad ? String(localized: "ipad.appPasswordSettings.masterOpensOnlyWith", defaultValue: "LocalGateKeys opens only with this iPad's master password, your recovery phrase, or (if on) \(name). The iPad passcode cannot open it. This password is separate from your PC's master password.") : String(localized: "appPasswordSettings.masterOpensOnlyWith", defaultValue: "LocalGateKeys opens only with this iPhone's master password, your recovery phrase, or (if on) \(name). The iPhone passcode cannot open it. This password is separate from your PC's master password.")
     }
     static var phraseWarning: String {
-        String(localized: "Write these 24 words down and keep them somewhere safe. They are the only way back in if you forget the app password. No password and no phrase means no way in: nobody, including us, can open the vault for you.")
+        String(localized: "Write these 24 words down and keep them somewhere safe. They are the only way back in if you forget the master password. No password and no phrase means no way in: nobody, including us, can open the vault for you.")
+    }
+    /// The one-time "Create your master password" screen: why it is asked for (new installs and updates alike).
+    static var whyText: String {
+        DeviceText.isPad ? String(localized: "ipad.appPasswordSettings.masterWhy", defaultValue: "Choose a master password for your vault. From now on it opens LocalGateKeys on this iPad, so knowing the iPad's passcode is no longer enough. It is separate from your PC's master password.") : String(localized: "appPasswordSettings.masterWhy", defaultValue: "Choose a master password for your vault. From now on it opens LocalGateKeys on this iPhone, so knowing the iPhone's passcode is no longer enough. It is separate from your PC's master password.")
+    }
+    /// The last setup step on a device with biometrics: the shortcut is turned on with the password (owner, UX 2026-11).
+    static var biometricOnText: String {
+        String(localized: "\(Biometry.current.name) unlock is turned on too, so you don't have to type the password every time. You can turn it off in Settings.")
     }
 
     /// The desktop sync/backup password rule (12+ characters, `estimate_strength` score 3+, both entries equal).
@@ -80,18 +90,36 @@ struct AppPasswordController {
         }.value
     }
 
-    /// After the phrase was confirmed: the file (password mode from here on), the Face ID item if asked, the sync
-    /// slots without `.userPresence`, and last the passcode item of the local key is deleted. Never over a file that
-    /// is already there (that would replace the phrase the person wrote down). A crash or error after the file was
-    /// written is finished by the next unlock (`SystemUnlocker`: `repairAtUnlock` and the passcode item delete).
-    func commit(_ file: MasterKeyFile, faceID: Bool) throws {
+    /// After the phrase was confirmed (UX 2026-11, the master password every install gets). Nothing about the
+    /// passcode unlock changes until the new file was written beside the live one, read back from disk and opened
+    /// with `password` and with `phrase` to this vault's local key (`AppPasswordStore.writeVerified`); only then does
+    /// it move into place (password mode from here on). Then the biometric shortcut when `biometric` (on by default
+    /// when the device has biometrics enrolled; storing the item needs no prompt, and a failure only leaves it off),
+    /// the sync slots without `.userPresence`, and last the passcode item of the local key is deleted. Never over a
+    /// file that is already there (that would replace the phrase the person wrote down). An error or a kill before the
+    /// move leaves the passcode unlock as it was; after it, the next unlock finishes the rest (`SystemUnlocker`:
+    /// `repairAtUnlock` and the passcode item delete).
+    func commit(_ file: MasterKeyFile, password: String, phrase: String, biometric: Bool) async throws {
         guard !store.isOn else { throw AppPasswordError.alreadyOn }
         let key = try localKey()
-        try AppPasswordKeychainMigration.begin(journal: journal)
-        try store.write(file)
-        if faceID { try? store.biometric.store(key) }
+        let store = self.store, journal = self.journal
+        try await Task.detached(priority: .userInitiated) {
+            try Self.goLive(store: store, file: file, localKey: key, password: password, phrase: phrase, journal: journal)
+        }.value
+        if biometric { try? store.biometric.store(key) }
         try AppPasswordKeychainMigration.reprotect(keychain, journal: journal)
         try SystemKeychainVault().delete(.localKey)
+    }
+
+    /// `commit`'s first step, off the main actor: the checked file goes live (`writeVerified`, the journal's mark
+    /// first), then the words are kept so Settings can show them again (owner 2026-11-27). A failure to keep them is
+    /// ignored: Settings then offers new words.
+    nonisolated static func goLive(store: AppPasswordStore, file: MasterKeyFile, localKey: [UInt8], password: String,
+                                   phrase: String, journal: any AppPasswordReprotectJournal) throws {
+        try store.writeVerified(file, localKey: localKey, password: password, phrase: phrase) {
+            try AppPasswordKeychainMigration.begin(journal: journal)
+        }
+        try? store.writeWords(localKey: localKey, phrase: phrase, random: SystemRandomSource())
     }
 
     /// A new password (Task 8: the factors stay; a YubiKey answers a new challenge, one more tap). Verify before
@@ -109,9 +137,53 @@ struct AppPasswordController {
                 defer { opened.clear() }
                 try duress?.checkNewPassword(realKey: opened.key, newPassword: new, decoySession: false)
                 try await store.rewrap(opened, password: new, random: SystemRandomSource())
+                // New words with every new password, so words someone read before the change stop working
+                // (owner 2026-11-27). Only in the real session: this closure never runs in a duress session.
+                _ = try store.renewWords(localKey: opened.key, random: SystemRandomSource())
             }.value
             rememberPicked(keyFile)
         }
+    }
+
+    /// Settings › Recovery words: the current password (and its key file / YubiKey) must open the file to the open
+    /// vault's local key, a counted try; then the kept words, or nil when none are kept (Settings then offers
+    /// `newWords`). Refused in a duress session, as the Face ID shortcut is.
+    func words(current: String, keyFile: URL? = nil) async throws -> String? {
+        try refuseInSecondSession()
+        let input = try await factorInput(keyFile: keyFile)
+        var key = try localKey()
+        defer { for i in key.indices { key[i] = 0 } }
+        // The task gets its own buffer in a box (as `verify`), zeroed here once it ends.
+        let store = self.store, session = KeyBytes(Array(key))
+        defer { session.zero() }
+        let phrase = try await Task.detached(priority: .userInitiated) { () async throws -> String? in
+            var opened = try await store.openKeepingFactors(password: current, factors: input)
+            defer { opened.clear() }
+            guard Envelope.same(opened.key, session.bytes) else { throw AppPasswordError.wrongPassword }
+            return store.readWords(localKey: opened.key)
+        }.value
+        rememberPicked(keyFile)
+        return phrase
+    }
+
+    /// After the current password (as `words`): a new 24-word phrase replaces the old one, which stops working. The
+    /// password wrapper stays. Returns the new phrase.
+    func newWords(current: String, keyFile: URL? = nil) async throws -> String {
+        try refuseInSecondSession()
+        let input = try await factorInput(keyFile: keyFile)
+        var key = try localKey()
+        defer { for i in key.indices { key[i] = 0 } }
+        // The task gets its own buffer in a box (as `verify`), zeroed here once it ends.
+        let store = self.store, session = KeyBytes(Array(key))
+        defer { session.zero() }
+        let phrase = try await Task.detached(priority: .userInitiated) { () async throws -> String in
+            var opened = try await store.openKeepingFactors(password: current, factors: input)
+            defer { opened.clear() }
+            guard Envelope.same(opened.key, session.bytes) else { throw AppPasswordError.wrongPassword }
+            return try store.renewWords(localKey: opened.key, random: SystemRandomSource())
+        }.value
+        rememberPicked(keyFile)
+        return phrase
     }
 
     /// The current password (and its factors), then the local key goes back into the Keychain with `.userPresence`,
@@ -197,15 +269,16 @@ struct AppPasswordController {
 
     /// A key file picked for a change is remembered once the change succeeded.
     private func rememberPicked(_ url: URL?) {
-        guard let url, let spec = keyFileSpec else { return }
+        guard settings.rememberKeyFile, let url, let spec = keyFileSpec else { return }
         factors?.rememberKeyFile(url, check: spec.check)
     }
 
-    /// Adds the key file `file` (opened in place by the picker; read within `KeyFile.maxBytes`, never copied). The
-    /// password and today's factors open the file first; a YubiKey that stays answers a new challenge.
+    /// Adds the key file `file` (opened in place by the picker; read within `KeyFile.maxBytes`, never copied), or
+    /// replaces the one that is set (as Android: `rewrap` drops the old key file for the added one). The password and
+    /// today's factors (the current key file included) open the file first; a YubiKey that stays answers a new
+    /// challenge. `remember`: the setting "Remember the key file location"; off forgets any bookmark.
     func addKeyFile(current: String, file: URL, remember: Bool, keyFile: URL? = nil) async throws {
         try refuseInSecondSession()
-        guard keyFileSpec == nil else { throw PhoneFactors.alreadySet }
         guard let factors else { throw FactorError.required([.keyFile]) }
         let input = try await factorInput(keyFile: keyFile)
         let data = try await factors.readKeyFile(file)
@@ -253,6 +326,14 @@ struct AppPasswordController {
         if kind == .keyFile { factors?.forgetKeyFile() } else { rememberPicked(keyFile) }
     }
 
+    /// "Remember the key file location on this phone" (Android `setRemember`, on by default): off forgets the
+    /// remembered key file and none is remembered (unlock and Settings ask for it each time); on remembers the next
+    /// one picked.
+    func setRememberKeyFile(_ on: Bool) {
+        settings.rememberKeyFile = on
+        if !on { factors?.forgetKeyFile() }
+    }
+
     /// "Always ask for the key file / YubiKey": on deletes the Face ID shortcut item (less access, no password
     /// needed); the unlock enforces it too (`SystemUnlocker`).
     func setAlwaysAsk(_ on: Bool) throws {
@@ -283,16 +364,18 @@ struct AppPasswordController {
         guard let duress else { throw DuressError("generic") }
         var session = try localKey()
         defer { for i in session.indices { session[i] = 0 } }
-        let store = self.store, key = session
+        // The task gets its own buffer in a box (as `verify`), zeroed here once it ends.
+        let store = self.store, key = KeyBytes(Array(session))
+        defer { key.zero() }
         if secondSession {
             try await Task.detached(priority: .userInitiated) {
                 let wait = store.waitSeconds()
                 if wait > 0 { throw AppPasswordError.wait(seconds: wait) }
                 var opened = duress.tryOpen(password: current) ?? []
                 defer { for i in opened.indices { opened[i] = 0 } }
-                guard !opened.isEmpty, Envelope.same(opened, key) else { store.noteWrongTry(); throw AppPasswordError.wrongPassword }
+                guard !opened.isEmpty, Envelope.same(opened, key.bytes) else { store.noteWrongTry(); throw AppPasswordError.wrongPassword }
                 store.clearFailures()
-                try duress.setup(realKey: key, appPassword: current, duressPassword: password, hours: hours,
+                try duress.setup(realKey: key.bytes, appPassword: current, duressPassword: password, hours: hours,
                                  decoySession: true) { _ in }
             }.value
             return
@@ -320,14 +403,19 @@ struct AppPasswordController {
     }
 }
 
-/// Settings › Security › App password.
+/// Settings › Lock & security › Master password (UX 2026-11: no on/off switch; the password is set once, on the
+/// one-time screen, and can then only be changed).
 struct AppPasswordSection: View {
     let lock: AppLockModel
     @State private var on = AppPasswordStore.shared()?.isOn ?? false
     @State private var faceID = AppPasswordStore.shared()?.biometricOn ?? false
     /// The setup sheet, presented by SettingsView (see there).
     @Binding var showSetup: Bool
-    @State private var dialog: String?   // "off" or "change"
+    @State private var dialog: String?   // "change"
+    /// Recovery words (owner 2026-11-27): 1 asks the password to show them, 2 says none are kept, 3 asks the password
+    /// to make new ones. The shown words live only in `shownWords` and go when the sheet closes.
+    @State private var wordsStep = 0
+    @State private var shownWords: [String]?
     @State private var current = ""
     @State private var new = ""
     @State private var confirm = ""
@@ -342,15 +430,28 @@ struct AppPasswordSection: View {
         return AppPasswordController(store: store, keychain: kc, factors: lock.factors, secondSession: lock.secondSession)
     }
 
-    /// Opens the "off" or "change" dialog, after the key-file picker when today's key file is needed and not
-    /// remembered.
+    /// Opens the "change" dialog (or a recovery-words password prompt: "words", "newWords"), after the key-file
+    /// picker when today's key file is needed and not remembered.
     private func start(_ kind: String) {
         if controller?.needsKeyFilePick == true {
             afterPick = kind
             pickingKeyFile = true
         } else {
-            dialog = kind
+            showDialog(kind)
         }
+    }
+
+    private func showDialog(_ kind: String) {
+        switch kind {
+        case "words": wordsStep = 1
+        case "newWords": wordsStep = 3
+        default: dialog = kind
+        }
+    }
+
+    /// A recovery-words alert's binding: dismissing it never resets a step another alert has already moved to.
+    private func wordsBinding(_ step: Int) -> Binding<Bool> {
+        Binding(get: { wordsStep == step }, set: { if !$0, wordsStep == step { wordsStep = 0; current = "" } })
     }
 
     private func reload() {
@@ -365,62 +466,177 @@ struct AppPasswordSection: View {
 
     private var mainSection: some View {
         Section {
-            Toggle("Use an app password", isOn: Binding(get: { on }, set: { want in
-                reload()   // the file decides: a half-done turn-on must not be turned on again (a new phrase)
-                if want && !on { showSetup = true } else if !want && on { start("off") }
-            }))
             if on {
                 if AppPasswordController.faceIDAvailable || faceID {
-                    Toggle("Unlock with Face ID", isOn: Binding(get: { faceID }, set: { want in
+                    Toggle(String(localized: "Unlock with \(Biometry.current.name)"), isOn: Binding(get: { faceID }, set: { want in
                         do { try controller?.setFaceID(want); message = nil } catch { message = AppLockModel.message(for: error) }
                         reload()
                     }))
                 }
-                Button("Change app password") { start("change") }.foregroundStyle(Palette.accentText)
-                // The phrase is not kept anywhere after setup, so this kit has blank phrase boxes.
+                // Open point 1 (UX audit 2026-11-18): AutoFill cannot ask for the master password, so say so while
+                // the biometric shortcut is off.
+                if !faceID {
+                    Text(AutoFillBiometryText.settingsNote(biometry: Biometry.current, setUp: Biometry.isSetUp))
+                        .font(.footnote).foregroundStyle(Palette.secondaryText)
+                        .accessibilityIdentifier("autofill-needs-biometry")
+                }
+                Button("Change master password") { start("change") }.foregroundStyle(Palette.accentText)
+                recoveryWordsRow
+                newWordsRow
                 Button("Print emergency kit (phrase boxes blank)") { EmergencyKitDocument.print(EmergencyKitDocument.phoneFacts(), words: nil) }
                     .foregroundStyle(Palette.accentText)
+            } else {
+                Button("Set up master password") {
+                    reload()   // the file decides: a half-done setup must not start again over a live file (a new phrase)
+                    if !on { showSetup = true }
+                }
+                .foregroundStyle(Palette.accentText)
             }
         } header: {
-            Text("App password")
+            Text("Master password")
         } footer: {
             Text(message ?? (on ? AppPasswordRules.footerOn : AppPasswordRules.footerOff))
         }
         .listRowBackground(Palette.groupSurface)
         .onChange(of: showSetup) { _, open in if !open { reload() } }
         .sheet(isPresented: $pickingKeyFile, onDismiss: {
-            if keyFile != nil, let next = afterPick { dialog = next }
+            if keyFile != nil, let next = afterPick { showDialog(next) }
             afterPick = nil
         }) {
             KeyFilePicker { url in keyFile = url }.ignoresSafeArea()
         }
-        .alert(dialog == "off" ? String(localized: "Turn off the app password?") : String(localized: "Change app password"), isPresented: Binding(
+        .alert(String(localized: "Change master password"), isPresented: Binding(
             get: { dialog != nil }, set: { if !$0 { dialog = nil; current = ""; new = ""; confirm = "" } })) {
-            SecureField("Current app password", text: $current)
-            if dialog == "change" {
-                SecureField("New app password", text: $new)
-                SecureField("Confirm new app password", text: $confirm)
-            }
-            Button(dialog == "off" ? String(localized: "Turn off") : String(localized: "Change")) { submit() }
+            SecureField("Current master password", text: $current)
+            SecureField("New master password", text: $new)
+            SecureField("Confirm new master password", text: $confirm)
+            Button(String(localized: "Change")) { submit() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(dialog == "off" ? (DeviceText.isPad ? String(localized: "ipad.appPasswordSettings.afterwardsPasscodeOpensLocalgatekeys", defaultValue: "Afterwards the iPad passcode opens LocalGateKeys again.") : String(localized: "Afterwards the iPhone passcode opens LocalGateKeys again.")) : String(localized: "Your recovery phrase stays the same."))
+            Text(String(localized: "appPasswordSettings.changeNewWords", defaultValue: "You also get new recovery words. The old ones stop working."))
         }
     }
 
-    private func submit() {
-        let (kind, cur, n, c, picked) = (dialog, current, new, confirm, keyFile)
-        current = ""; new = ""; confirm = ""; keyFile = nil
+    /// "Recovery words": its password prompt and the words themselves; "Make new recovery words": the "none kept"
+    /// explanation and its password prompt (each row carries its own modifiers, so the two sheets never share a view).
+    private var recoveryWordsRow: some View {
+        Button(RecoveryWordsText.button) { start("words") }
+            .foregroundStyle(Palette.accentText)
+            .accessibilityIdentifier("settings-recovery-words")
+            .alert(RecoveryWordsText.button, isPresented: wordsBinding(1)) {
+                SecureField("Current master password", text: $current)
+                Button(String(localized: "Show")) { submitWords(new: false) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(RecoveryWordsText.ask)
+            }
+            .sheet(isPresented: Binding(get: { shownWords != nil }, set: { if !$0 { shownWords = nil } })) {
+                RecoveryWordsSheet(words: shownWords ?? []) { shownWords = nil }
+            }
+    }
+
+    private var newWordsRow: some View {
+        Button(RecoveryWordsText.new) { start("newWords") }
+            .foregroundStyle(Palette.accentText)
+            .accessibilityIdentifier("settings-recovery-words-new")
+            .alert(RecoveryWordsText.button, isPresented: wordsBinding(2)) {
+                Button(RecoveryWordsText.makeButton) { wordsStep = 0; start("newWords") }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(RecoveryWordsText.none)
+            }
+            .alert(RecoveryWordsText.new, isPresented: wordsBinding(3)) {
+                SecureField("Current master password", text: $current)
+                Button(RecoveryWordsText.makeButton) { submitWords(new: true) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(RecoveryWordsText.newAsk)
+            }
+    }
+
+    /// Shows the kept words (`new`: makes new ones first) after the current master password.
+    private func submitWords(new: Bool) {
+        let (cur, picked) = (current, keyFile)
+        current = ""; keyFile = nil
+        wordsStep = 0
         guard let controller else { return }
-        if kind == "change", let p = AppPasswordRules.problem(n, confirm: c) { message = p; return }
         Task {
             do {
-                if kind == "off" { try await controller.turnOff(current: cur, keyFile: picked); message = nil }
-                else { try await controller.change(current: cur, new: n, keyFile: picked); message = String(localized: "App password changed.") }
+                let phrase: String?
+                if new {
+                    phrase = try await controller.newWords(current: cur, keyFile: picked)
+                } else {
+                    phrase = try await controller.words(current: cur, keyFile: picked)
+                }
+                if let phrase {
+                    message = nil
+                    shownWords = phrase.split(separator: " ").map(String.init)
+                } else {
+                    wordsStep = 2
+                }
             } catch {
                 message = AppLockModel.message(for: error) ?? String(localized: "Cancelled.")
             }
             reload()
+        }
+    }
+
+    /// "Change master password" (the only dialog: UX 2026-11 removed turning it off).
+    private func submit() {
+        let (cur, n, c, picked) = (current, new, confirm, keyFile)
+        current = ""; new = ""; confirm = ""; keyFile = nil
+        guard let controller else { return }
+        if let p = AppPasswordRules.problem(n, confirm: c) { message = p; return }
+        Task {
+            do {
+                try await controller.change(current: cur, new: n, keyFile: picked)
+                message = String(localized: "appPasswordSettings.changedNewWords", defaultValue: "Master password changed. Open Recovery words to save your new words.")
+            } catch {
+                message = AppLockModel.message(for: error) ?? String(localized: "Cancelled.")
+            }
+            reload()
+        }
+    }
+}
+
+/// Settings › Master password › Recovery words (owner decision 2026-11-27, Android `strings_recovery_words.xml`).
+enum RecoveryWordsText {
+    static var button: String { String(localized: "appPasswordSettings.recoveryWords", defaultValue: "Recovery words") }
+    static var ask: String { String(localized: "appPasswordSettings.recoveryWordsAsk", defaultValue: "Enter your master password to see this device's 24 recovery words.") }
+    static var show: String { String(localized: "appPasswordSettings.recoveryWordsShow", defaultValue: "Write these words down or print them. They reset the master password on this device only.") }
+    static var none: String { String(localized: "appPasswordSettings.recoveryWordsNone", defaultValue: "No recovery words are kept on this device yet. Make new words to see and save them. Your old words will stop working.") }
+    static var new: String { String(localized: "appPasswordSettings.recoveryWordsNew", defaultValue: "Make new recovery words") }
+    static var newAsk: String { String(localized: "appPasswordSettings.recoveryWordsNewAsk", defaultValue: "Your current recovery words will stop working. Enter your master password to make new ones.") }
+    static var makeButton: String { String(localized: "appPasswordSettings.recoveryWordsMake", defaultValue: "Make new words") }
+}
+
+/// The kept recovery words, shown after the master password. They live only in the presenting view's state, which
+/// drops them when this sheet closes; printing hands them straight to the print job, as at setup.
+struct RecoveryWordsSheet: View {
+    let words: [String]
+    let close: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(RecoveryWordsText.show).foregroundStyle(Palette.secondaryText)
+                    ForEach(Array(words.enumerated()), id: \.offset) { i, w in
+                        Text("\(i + 1). \(w)").font(.body.monospaced())
+                    }
+                }
+                .accessibilityIdentifier("recovery-words-list")
+                Button("Print emergency kit with this phrase") {
+                    EmergencyKitDocument.print(EmergencyKitDocument.phoneFacts(), words: words)
+                }
+                .foregroundStyle(Palette.accentText)
+                .accessibilityIdentifier("recovery-words-print")
+            }
+            .navigationTitle(String(localized: "Your recovery phrase"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Close") { close() } }
+            }
         }
     }
 }
@@ -433,7 +649,11 @@ struct AppPasswordFactorSection: View {
     /// The parent reloads its Face ID switch (Always ask removes the shortcut).
     let changed: @MainActor () -> Void
 
-    enum Action: String, Identifiable { case addKeyFile, addYubiKey, removeKeyFile, removeYubiKey; var id: String { rawValue } }
+    enum Action: String, Identifiable {
+        case addKeyFile, createKeyFile, addYubiKey, removeKeyFile, removeYubiKey
+        var id: String { rawValue }
+        var adds: Bool { self == .addKeyFile || self == .createKeyFile || self == .addYubiKey }
+    }
     enum Pick: String, Identifiable { case newKeyFile, todaysKeyFile; var id: String { rawValue } }
 
     @State private var revision = 0
@@ -443,7 +663,13 @@ struct AppPasswordFactorSection: View {
     /// The key file being added, and today's key file when it must be picked for a change.
     @State private var newKeyFile: URL?
     @State private var todaysKeyFile: URL?
-    @State private var dontRemember = false
+    /// Which picker is (or was last) on screen, so its dismissal knows what comes next.
+    @State private var pickStep: Pick?
+    /// "Create key file…": the new KeePass XML 2.0 key file on its way to Files (dropped once saved or cancelled).
+    @State private var newKeyFileContent: ExportedFile?
+    @State private var savingKeyFile = false
+    /// The slot "Add YubiKey" uses (2 by default, 1 selectable), as on Android and the Mac.
+    @State private var slot = PhoneFactors.defaultSlot
     @State private var current = ""
     @State private var message: String?
     @State private var busy = false
@@ -462,28 +688,46 @@ struct AppPasswordFactorSection: View {
             } else {
                 let keySpec = specs.first { $0.kind == .keyFile }
                 let yubiSpec = specs.first { $0.kind == .yubiKeyHMAC }
+                // Android's order (canonical layout 2026-12-02): the key file's status, Add, Create (or Remove), then the
+                // YubiKey's status, its slot and Add (or Remove), then "Always ask".
+                LabeledContent(PhoneFactors.keyFile, value: keySpec != nil ? PhoneFactors.keyFileOn : PhoneFactors.keyFileNone)
+                // As on Android, "Add key file…" also replaces a key file that is set.
+                Button(PhoneFactors.addKeyFile) {
+                    afterPick = .addKeyFile
+                    pick(.newKeyFile)
+                }
+                .foregroundStyle(Palette.accentText).disabled(busy)
                 if keySpec != nil {
-                    LabeledContent(PhoneFactors.keyFile, value: PhoneFactors.keyFileOn)
                     Button(PhoneFactors.removeKeyFileTitle, role: .destructive) { begin(.removeKeyFile) }.disabled(busy)
                 } else {
-                    Button(PhoneFactors.addKeyFile) {
-                        afterPick = .addKeyFile
-                        picking = .newKeyFile
-                    }
-                    .foregroundStyle(Palette.accentText).disabled(busy)
-                    Toggle(PhoneFactors.dontRemember, isOn: $dontRemember)
+                    Button(PhoneFactors.createKeyFile) { createKeyFile() }
+                        .foregroundStyle(Palette.accentText).disabled(busy || savingKeyFile)
                 }
-                if let yubiSpec {
-                    LabeledContent(PhoneFactors.yubiKey, value: PhoneFactors.yubiKeyOn(slot: yubiSpec.slot ?? PhoneFactors.defaultSlot))
+                LabeledContent(PhoneFactors.yubiKey, value: yubiSpec.map { PhoneFactors.yubiKeyOn(slot: $0.slot ?? PhoneFactors.defaultSlot) }
+                                                         ?? PhoneFactors.yubiKeyNone)
+                if yubiSpec != nil {
                     Button(PhoneFactors.removeYubiKeyTitle, role: .destructive) { begin(.removeYubiKey) }.disabled(busy)
                 } else {
+                    LabeledContent(PhoneFactors.slot) {
+                        Picker(PhoneFactors.slot, selection: $slot) {
+                            Text(verbatim: "1").tag(1)
+                            Text(verbatim: "2").tag(2)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    .disabled(busy)
                     Button(PhoneFactors.addYubiKey) { begin(.addYubiKey) }
                         .foregroundStyle(Palette.accentText).disabled(busy || !YubiKeyNFCReader.isAvailable)
                 }
-                if !specs.isEmpty {
-                    Toggle(PhoneFactors.alwaysAskTitle, isOn: Binding(get: { _ = revision; return AppSettings.shared.factorsAlwaysAsk },
-                                                                      set: { setAlwaysAsk($0) }))
-                }
+                let alwaysAsk = AppSettings.shared.factorsAlwaysAsk
+                Toggle(PhoneFactors.alwaysAskTitle, isOn: Binding(get: { _ = revision; return AppSettings.shared.factorsAlwaysAsk },
+                                                                  set: { setAlwaysAsk($0) }))
+                    .disabled(specs.isEmpty && !alwaysAsk)
+                Toggle(PhoneFactors.rememberLocation, isOn: Binding(get: { _ = revision; return AppSettings.shared.rememberKeyFile },
+                                                                    set: { setRemember($0) }))
+                    .disabled(busy)
                 if busy { ProgressView() }
             }
         } header: {
@@ -498,20 +742,51 @@ struct AppPasswordFactorSection: View {
             }
             .ignoresSafeArea()
         }
+        // "Create key file…": Save to Files first (KeePass's `.keyx` name, as Android and the Mac suggest); the saved
+        // copy is then read back and added, so the factor is exactly the file the person keeps.
+        .fileExporter(isPresented: $savingKeyFile, document: newKeyFileContent, contentType: .data,
+                      defaultFilename: PhoneFactors.newKeyFileName) { result in
+            newKeyFileContent = nil
+            switch result {
+            case .success(let url):
+                newKeyFile = url
+                // The password dialog only once the Files sheet has gone (an alert over a closing sheet is dropped).
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if newKeyFile == url { action = .createKeyFile }
+                }
+            case .failure(let error):
+                // Cancel in the Files sheet saves nothing and says nothing.
+                if (error as? CocoaError)?.code != .userCancelled { message = PhoneFactors.keyFileUnwritable }
+            }
+        }
+        .onChange(of: savingKeyFile) { _, saving in if !saving { newKeyFileContent = nil } }
         .alert(title(action), isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil; current = "" } }),
                presenting: action) { a in
-            SecureField("Current app password", text: $current)
-            Button(a == .addKeyFile || a == .addYubiKey ? String(localized: "Add") : String(localized: "Remove"),
-                   role: a == .addKeyFile || a == .addYubiKey ? nil : .destructive) { run(a) }
+            SecureField("Current master password", text: $current)
+            Button(a.adds ? String(localized: "Add") : String(localized: "Remove"), role: a.adds ? nil : .destructive) { run(a) }
             Button("Cancel", role: .cancel) { newKeyFile = nil; todaysKeyFile = nil }
         } message: { a in
-            Text(a == .addKeyFile || a == .addYubiKey ? PhoneFactors.addConfirm : PhoneFactors.removeConfirm)
+            Text(a.adds ? PhoneFactors.addConfirm : PhoneFactors.removeConfirm)
+        }
+    }
+
+    /// A new random KeePass XML 2.0 key file (`KeyFile.newKeepassXMLv2`, the same as Android, Windows and the Mac),
+    /// handed to Save to Files. Only the file holds it: the bytes are dropped once the exporter closes.
+    private func createKeyFile() {
+        message = nil
+        do {
+            newKeyFileContent = ExportedFile(data: try KeyFile.newKeepassXMLv2(random: SystemRandomSource()))
+            savingKeyFile = true
+        } catch {
+            message = PhoneFactors.keyFileUnwritable
         }
     }
 
     private func title(_ a: Action?) -> String {
         switch a {
         case .addKeyFile: return PhoneFactors.addKeyFileTitle
+        case .createKeyFile: return PhoneFactors.createKeyFileTitle
         case .addYubiKey: return PhoneFactors.addYubiKeyTitle
         case .removeKeyFile: return PhoneFactors.removeKeyFileTitle
         case .removeYubiKey: return PhoneFactors.removeYubiKeyTitle
@@ -521,27 +796,44 @@ struct AppPasswordFactorSection: View {
 
     /// The password dialog for `a`, after the picker when today's key file is needed and not remembered.
     private func begin(_ a: Action) {
-        if a != .addKeyFile, todaysKeyFile == nil, controller?.needsKeyFilePick == true {
+        if a != .addKeyFile, a != .createKeyFile, todaysKeyFile == nil, controller?.needsKeyFilePick == true {
             afterPick = a
-            picking = .todaysKeyFile
+            pick(.todaysKeyFile)
         } else {
             action = a
         }
     }
 
+    private func pick(_ step: Pick) {
+        pickStep = step
+        picking = step
+    }
+
+    /// After the new key file, today's key file when one is set and not remembered (Android's "Choose key file…" in
+    /// the password dialog); then the password dialog. A cancelled picker ends the change.
     private func pickDismissed() {
+        let step = pickStep
+        pickStep = nil
         guard let next = afterPick else { return }
         afterPick = nil
-        if next == .addKeyFile {
+        if next == .addKeyFile, step == .newKeyFile {
             guard newKeyFile != nil else { return }
+            if todaysKeyFile == nil, controller?.needsKeyFilePick == true {
+                afterPick = .addKeyFile
+                // The next sheet once this one has gone.
+                Task { @MainActor in pick(.todaysKeyFile) }
+                return
+            }
         } else if todaysKeyFile == nil {
+            newKeyFile = nil
             return
         }
         action = next
     }
 
     private func run(_ a: Action) {
-        let cur = current, picked = todaysKeyFile, file = newKeyFile, remember = !dontRemember
+        let cur = current, picked = todaysKeyFile, file = newKeyFile, chosenSlot = slot
+        let remember = AppSettings.shared.rememberKeyFile
         current = ""
         guard let controller else { return }
         busy = true; message = nil
@@ -552,9 +844,13 @@ struct AppPasswordFactorSection: View {
                     guard let file else { break }
                     try await controller.addKeyFile(current: cur, file: file, remember: remember, keyFile: picked)
                     message = PhoneFactors.keyFileAdded(file.lastPathComponent)
+                case .createKeyFile:
+                    guard let file else { break }
+                    try await controller.addKeyFile(current: cur, file: file, remember: remember, keyFile: picked)
+                    message = PhoneFactors.keyFileCreated(file.lastPathComponent)
                 case .addYubiKey:
-                    try await controller.addYubiKey(current: cur, keyFile: picked)
-                    message = PhoneFactors.yubiKeyAdded(slot: PhoneFactors.defaultSlot)
+                    try await controller.addYubiKey(current: cur, slot: chosenSlot, keyFile: picked)
+                    message = PhoneFactors.yubiKeyAdded(slot: chosenSlot)
                 case .removeKeyFile:
                     try await controller.removeFactor(.keyFile, current: cur, keyFile: picked)
                     message = PhoneFactors.keyFileRemoved
@@ -571,6 +867,12 @@ struct AppPasswordFactorSection: View {
         }
     }
 
+    private func setRemember(_ on: Bool) {
+        controller?.setRememberKeyFile(on)
+        message = nil
+        revision += 1
+    }
+
     private func setAlwaysAsk(_ on: Bool) {
         do {
             try controller?.setAlwaysAsk(on)
@@ -583,33 +885,48 @@ struct AppPasswordFactorSection: View {
     }
 }
 
-/// Turning it on: the password twice with the strength check, the 24 words, then three of them typed back.
-/// Nothing changes on disk until the last step.
+/// Setting the master password (UX 2026-11): the password twice with the strength check, the 24 words, then
+/// "I wrote them down" sets it. Nothing changes on disk until the last step, and then only after the new file was checked
+/// with the password and the phrase (`AppPasswordController.commit`). The biometric shortcut is turned on with it
+/// when the device has biometrics enrolled and the first page's switch is on (no prompt needed; it stays off if that
+/// fails, and Settings has the switch). `required`: the one-time screen after unlocking the old way (`RootView`), with no Cancel.
 struct AppPasswordSetupView: View {
     let controller: AppPasswordController
+    var required = false
+    /// Typing and each step count as activity for the idle lock (the required screen is not inside the vault's
+    /// views, which report it).
+    var onActivity: () -> Void = {}
     /// The app locks once the password is on: the open session still holds the old Keychain view.
     let onTurnedOn: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var step = 0
     @State private var password = ""
     @State private var confirm = ""
-    @State private var faceID = AppPasswordController.faceIDAvailable
     @State private var prepared: (file: MasterKeyFile, phrase: String)?
-    @State private var positions = AppPasswordRules.confirmPositions(random: SystemRandomSource())
-    @State private var typed = ["", "", ""]
     @State private var problem: String?
     @State private var busy = false
+    /// The biometric shortcut, chosen under the password fields as on the Mac (on by default, owner UX 2026-11).
+    @State private var useBiometric = true
+    private let biometricAvailable = AppPasswordController.faceIDAvailable
 
     var body: some View {
         NavigationStack {
             Form {
                 switch step {
                 case 0:
+                    if required {
+                        Section {
+                            Text(AppPasswordRules.whyText).foregroundStyle(Palette.secondaryText)
+                        }
+                    }
                     Section {
-                        SecureField("App password", text: $password).textContentType(.newPassword)
-                        SecureField("Confirm app password", text: $confirm).textContentType(.newPassword)
+                        SecureField("Master password", text: $password).textContentType(.newPassword)
+                        SecureField("Confirm master password", text: $confirm).textContentType(.newPassword)
                         if !password.isEmpty { LabeledContent("Strength", value: AppPasswordRules.label(password)) }
-                        if AppPasswordController.faceIDAvailable { Toggle("Unlock with Face ID", isOn: $faceID) }
+                        if biometricAvailable {
+                            Toggle(String(localized: "Unlock with \(Biometry.current.name)"), isOn: $useBiometric)
+                                .accessibilityIdentifier("setup-biometric-toggle")
+                        }
                     } footer: {
                         Text(DeviceText.isPad ? String(localized: "ipad.appPasswordSettings.fromNowPasswordNot", defaultValue: "From now on this password, not the iPad passcode, opens LocalGateKeys.") : String(localized: "From now on this password, not the iPhone passcode, opens LocalGateKeys."))
                     }
@@ -628,26 +945,29 @@ struct AppPasswordSetupView: View {
                                                    words: prepared?.phrase.split(separator: " ").map(String.init))
                     }
                     .foregroundStyle(Palette.accentText)
-                    Button("I wrote them down") { step = 2 }
-                default:
-                    Section {
-                        ForEach(0..<3, id: \.self) { i in
-                            TextField("Word \(positions[i] + 1)", text: $typed[i])
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        }
-                    } footer: {
-                        Text("Type these words from your phrase to confirm you saved it.")
+                    if biometricAvailable && useBiometric {
+                        Text(AppPasswordRules.biometricOnText).font(.footnote).foregroundStyle(Palette.secondaryText)
                     }
-                    Button("Turn on app password") { commit() }.disabled(busy)
+                    // No words typed back (owner UX 2026-11-27): saving the words sets the password.
+                    Button("I wrote them down") { commit() }.disabled(busy)
+                default:
+                    EmptyView()
                 }
                 if busy { ProgressView() }
                 if let problem { Text(problem).foregroundStyle(Palette.danger) }
             }
-            .navigationTitle("App password")
+            .navigationTitle(required ? String(localized: "Create your master password") : String(localized: "Master password"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { prepared = nil; dismiss() }.disabled(busy) } }
+            .toolbar {
+                if !required {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { clear(); dismiss() }.disabled(busy) }
+                }
+            }
         }
-        .interactiveDismissDisabled(busy || step > 0)
+        .interactiveDismissDisabled(required || busy || step > 0)
+        .onChange(of: step) { onActivity() }
+        .onChange(of: password) { onActivity() }
+        .onChange(of: confirm) { onActivity() }
     }
 
     private func prepare() {
@@ -657,37 +977,49 @@ struct AppPasswordSetupView: View {
         Task {
             do {
                 prepared = try await controller.prepare(password: pw)
-                password = ""; confirm = ""
+                // The password stays until the last step: the new file is checked with it before it is used.
+                confirm = ""
                 step = 1
             } catch {
-                problem = AppLockModel.message(for: error) ?? String(localized: "Could not prepare the app password.")
+                problem = AppLockModel.message(for: error) ?? String(localized: "Could not prepare the master password.")
             }
             busy = false
         }
     }
 
     private func commit() {
-        guard let prepared else { return }
-        guard AppPasswordRules.confirms(phrase: prepared.phrase, positions: positions, typed: typed) else {
-            problem = String(localized: "Those words do not match your phrase. Check the numbers and try again.")
-            return
-        }
-        do {
-            try controller.commit(prepared.file, faceID: faceID)
-            self.prepared = nil
-            dismiss()
-            onTurnedOn()
-        } catch {
-            if controller.store.isOn {
-                // The file was written: the password is on (the phrase shown is the one that works) and the next
-                // unlock finishes the rest. Never offer to turn it on again, which would replace the phrase.
-                self.prepared = nil
-                dismiss()
-                onTurnedOn()
-            } else {
-                problem = AppLockModel.message(for: error) ?? String(localized: "Could not turn on the app password.")
+        guard let prepared, !busy else { return }
+        busy = true; problem = nil
+        let pw = password
+        // The first page's switch (on by default) when the device has biometrics enrolled; Settings can change it later.
+        let biometric = biometricAvailable && useBiometric
+        Task {
+            do {
+                try await controller.commit(prepared.file, password: pw, phrase: prepared.phrase, biometric: biometric)
+                finish()
+            } catch {
+                if controller.store.isOn {
+                    // The file is in place: the password is on (the phrase shown is the one that works) and the next
+                    // unlock finishes the rest. Never offer to set it again, which would replace the phrase.
+                    finish()
+                } else {
+                    // Nothing changed: the old unlock still works, and the same words can be tried again.
+                    problem = String(localized: "Could not set the master password. Nothing was changed. Try again.")
+                }
             }
+            busy = false
         }
+    }
+
+    private func clear() {
+        prepared = nil
+        password = ""; confirm = ""
+    }
+
+    private func finish() {
+        clear()
+        dismiss()
+        onTurnedOn()
     }
 }
 

@@ -3,6 +3,13 @@ import UIKit
 import AppShared
 @testable import LocalGateKeys
 
+/// A vector (or fixture) that is missing or has another shape: the test fails, never skips, so a renamed field or a
+/// parser regression cannot leave the check silently green (as `BackupKeyTests.VectorShapeError`).
+private struct VectorShapeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 @MainActor
 final class EditorTOTPAndInputTests: XCTestCase {
     let clock = TestClock(1_800_000_000)
@@ -15,7 +22,7 @@ final class EditorTOTPAndInputTests: XCTestCase {
 
     func storedRecord(_ store: MemoryStore) throws -> [String: JSONValue] {
         guard case .object(let w)? = store.snapshot.records.values.first, case .object(let r)? = w["record"] else {
-            throw XCTSkip("unreachable")
+            throw VectorShapeError("no stored login record")
         }
         return r
     }
@@ -77,8 +84,11 @@ final class EditorTOTPAndInputTests: XCTestCase {
         // The record passes the desktop's validation rules (LGKCore Normalise mirrors item_schema) unchanged.
         let again = try Normalise.normalForm(ns: .entry, record: .object(r))
         XCTAssertTrue(EditorModel.same(again, .object(r)))
-        // And the detail screen can now produce a code.
-        XCTAssertNotNil(try TOTP.code(secret: "JBSWY3DPEHPK3PXP", algorithm: "SHA1", digits: 6, period: 30, at: clock.now))
+        // And the stored secret produces a code (what the detail screen reads).
+        guard case .object(let totp)? = r["totp"], case .string(let secret)? = totp["secret"] else {
+            return XCTFail("no stored TOTP secret")
+        }
+        XCTAssertNotNil(try TOTP.code(secret: secret, algorithm: "SHA1", digits: 6, period: 30, at: clock.now))
     }
 
     func test_otpauth_uri_is_parsed_into_its_parameters() throws {

@@ -13,7 +13,7 @@ import org.junit.Test
 /** strings_security.xml: every language has every string, with the same placeholders; the status text follows the language. */
 class SecurityStringsTest {
     private val res = File(checkNotNull(System.getProperty("lgk.repoRoot")), "android/app/src/main/res")
-    private val locales = listOf("de", "es", "it", "ja", "ko", "nl", "pl", "pt-rBR", "b+zh+Hans", "fr")
+    private val locales = listOf("de", "es", "it", "ja", "ko", "nl", "pl", "pt-rBR", "b+zh+Hans", "fr", "sv", "nb")
 
     private fun read(dir: String): Map<String, String> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(res, "$dir/strings_security.xml"))

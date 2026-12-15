@@ -3,7 +3,7 @@
 // returns; calls this file does not model resolve to {ok: true} and are logged once to the console.
 // Dev-only: used by screenshot.html, never by index.html or popup.html.
 import {
-  COLLECTIONS, EXPIRING, KIND_LABELS, LOGINS, OTHER_PROFILES, PROFILE, SSH_KEYS, TYPED, TYPE_NAV, WIFI_QR, WORDS, ageSeconds,
+  COLLECTIONS, EXPIRING, GENERATED_HISTORY, KIND_LABELS, LOGINS, OTHER_PROFILES, PROFILE, SSH_KEYS, TYPED, TYPE_NAV, WAITING, WIFI_QR, WORDS, ageSeconds,
 } from './demoData.js';
 import { flags, healthReport, overviewHealth, reminders, securityCenter, settingsPage, syncView } from './snapshots.js';
 
@@ -55,12 +55,38 @@ async function totp(secret, period = 30) {
 }
 
 // ------------------------------------------------------------------ the vault
-export function createMockApi({ unlocked = true, appearance = 'dark', factors = false } = {}) {
+// waiting: the vault holds the WAITING logins (items waiting for Pro, metadata only) and one free place is left.
+// 2FA lock for ?screen=totplock (&totplock=on|locked). Not tied to the items' codes.
+const totpLock = { enabled: false, unlocked: false, unlock_seconds: 300, shared_plain: 0, recovery: true };
+// One shared collection's 2FA lock for ?screen=totpshare (&totpshare=owner|owner-off|member).
+const shareLock = { enabled: true, unlocked: false, owner: true, plain: 2, recovery: true };
+export const MOCK_RECOVERY_CODE = 'K7QMR-W2XPA-9HDZT-B4NCE-6YGFU';
+function shareLockStatus() {
+  return { ...shareLock, remaining: shareLock.unlocked ? 300 : null,
+    leave_locked: !shareLock.owner && shareLock.enabled && !shareLock.unlocked ? 3 : 0 };
+}
+export function mockShareLock(mode) {
+  if (mode === 'owner-off') Object.assign(shareLock, { enabled: false, plain: 4 });
+  if (mode === 'member') Object.assign(shareLock, { owner: false, plain: 0 });
+}
+function totpLockStatus() {
+  return { enabled: totpLock.enabled, unlocked: totpLock.unlocked, unlock_seconds: totpLock.unlock_seconds,
+    remaining: totpLock.unlocked && totpLock.unlock_seconds ? totpLock.unlock_seconds : null, mixed: false,
+    shared_plain: totpLock.shared_plain, recovery: totpLock.recovery, shared_locked: 0 };
+}
+export function mockTotpLock(mode) {
+  if (mode === 'on' || mode === 'locked') Object.assign(totpLock, { enabled: true, unlocked: mode === 'on', shared_plain: 2 });
+}
+
+export function createMockApi({ unlocked = true, appearance = 'dark', factors = false, waiting = false } = {}) {
   const state = {
     sort: { option: 'title_asc', favorites_first: true },
     codesCollapsed: false,
+    overviewCollapsed: false,
     unlocked,
     appearance,
+    // Item id -> the user's icon choice ({type:'image', url} | {type:'logo', slug} | {type:'glyph', name}).
+    icons: new Map(),
     favorites: new Set([...LOGINS, ...TYPED].filter((i) => i.favorite).map((i) => i.id)),
     trashed: new Map(), // id -> deleted_at
     settings: clone(settingsPage),
@@ -70,7 +96,11 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
     developer: { agent: true, cli: true, env: false, git: false, offered: new Set(['ssh-laptop']),
       cliItems: new Set(['github', 'api-deploy']) },
     scan: { imported: new Set(['f4']) },
+    waiting: new Set(waiting ? WAITING.map((w) => w.id) : []),
+    freePlaces: waiting ? 1 : 0,
   };
+  const waitingLine = (count) => (count === 1 ? '1 item is waiting. Get Pro to use it.'
+    : `${count} items are waiting. Get Pro to use them.`);
   // The plain-secrets scan result: names and folders only, never a value.
   const scanRows = () => [
     { id: 'f1', name: 'id_ed25519', folder: 'C:\\Users\\alex\\.ssh', path: 'C:\\Users\\alex\\.ssh\\id_ed25519', kind: 'ssh_private_key', var_count: 0, key_format: 'openssh' },
@@ -79,6 +109,7 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
     { id: 'f4', name: '.env.production', folder: 'C:\\Users\\alex\\Projects\\blog', path: 'C:\\Users\\alex\\Projects\\blog\\.env.production', kind: 'env_file', var_count: 3, key_format: '' },
   ].map((r) => ({ ...r, imported: state.scan.imported.has(r.id) }));
   const all = () => [...LOGINS.map((l) => ({ ...l, kind: 'web', source: 'credential' })),
+    ...(waiting ? WAITING.map((l) => ({ ...l, kind: 'web', source: 'credential', locked: state.waiting.has(l.id) })) : []),
     ...TYPED.map((t) => ({ ...t, source: 'typed' }))].filter((i) => !state.trashed.has(i.id));
   const find = (ref) => all().find((i) => i.id === ref?.id);
   const refOf = (item) => ({ source: item.source, id: item.id, kind: item.kind });
@@ -103,8 +134,15 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       target: item.source === 'credential' ? item.origin : item.target,
       favorite: state.favorites.has(item.id),
       origin: item.source === 'credential' ? item.origin : null,
-      icon: null,
+      icon: state.icons.get(item.id)?.type === 'image' ? state.icons.get(item.id).url : null,
+      icon_choice: iconChoiceOf(item.id),
+      ...(item.locked ? { locked: true } : {}),
     };
+  }
+
+  function iconChoiceOf(id) {
+    const choice = state.icons.get(id);
+    return choice && choice.type !== 'image' ? choice : null;
   }
 
   function vaultState() {
@@ -202,9 +240,9 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
             { label: 'Security center', icon: 'nav.securityRecovery', token: null, count: null, action: 'security_health_clicked' },
             { label: 'Generator', icon: 'nav.tools', token: null, count: null, action: 'password_generator_clicked' },
             { label: 'Sync & devices', icon: 'nav.devicesConnections', token: null, count: null, action: 'sync_clicked' },
-            { label: 'Devices & connections', icon: 'nav.devicesConnections', token: null, count: null, action: 'connections_clicked' },
+            { label: 'Browser extension', icon: 'nav.devicesConnections', token: null, count: null, action: 'connections_clicked' },
             { label: 'Import & export', icon: 'nav.tools', token: null, count: null, action: 'import_export_clicked' },
-            { label: 'Trash', icon: 'nav.trash', token: null, count: null, action: 'trash_clicked' },
+            { label: 'Recently deleted', icon: 'nav.trash', token: null, count: null, action: 'trash_clicked' },
           ] },
         ],
         settings: { label: 'Settings', action: 'settings_clicked' },
@@ -230,8 +268,10 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       const text = CONTEXT[key] ?? `${KIND_LABELS[token] ?? 'Item'} items within All items.`;
       const empty = rows.length ? null : (query || token || chip)
         ? { title: 'No matching items', text: 'Try another name, username or tag, or clear your filters.', action: 'Clear filters', action_id: 'clear_filters' }
-        : { title: 'No items yet', text: 'Add a website login, desktop login, or typed item to get started.', action: 'New item', action_id: 'new_item' };
+        : { title: 'No items yet', text: 'Add your first login, card or note, or import your passwords from a browser or another password manager.', action: 'New item', action_id: 'new_item', action2: 'Import', action2_id: 'import' };
+      const waitingCount = items.filter((i) => i.locked).length;
       return ok({ items: rows, count: rows.length, chips, context: { title, text }, empty,
+        waiting: waitingCount, waiting_line: waitingCount ? waitingLine(waitingCount) : '',
         sort: { ...state.sort, options: SORT_OPTIONS } });
     },
     items_sort_set: (option, favoritesFirst) => {
@@ -247,7 +287,13 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       health: { ...overviewHealth },
       reminders: clone(reminders),
       backup: { last_at: NOW() - 3 * 3600, count: 14, warning: '', stale: false },
-    }) : ok({ health: null, reminders: [], backup: null })),
+      collapsed: state.overviewCollapsed,
+    }) : ok({ health: null, reminders: [], backup: null, collapsed: state.overviewCollapsed })),
+    overview_collapsed_set: (collapsed) => {
+      if (typeof collapsed !== 'boolean') return fail('invalid', 'Invalid collapsed.');
+      state.overviewCollapsed = collapsed;
+      return ok({ collapsed });
+    },
     codes_list: async () => {
       if (!state.unlocked) return ok({ codes: [], collapsed: state.codesCollapsed });
       const logins = LOGINS.filter((l) => l.totp && !state.trashed.has(l.id))
@@ -255,7 +301,7 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       const codes = [];
       for (const login of logins) {
         const r = row({ ...login, kind: 'web', source: 'credential' });
-        codes.push({ ref: r.ref, title: r.title, username: r.username, origin: r.origin, icon: null, ...(await totp(login.totp)) });
+        codes.push({ ref: r.ref, title: r.title, username: r.username, origin: r.origin, icon: r.icon, icon_choice: r.icon_choice, ...(await totp(login.totp)) });
       }
       return ok({ codes, collapsed: state.codesCollapsed });
     },
@@ -275,6 +321,17 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       if (!state.unlocked) return locked();
       if (!item) return fail('not_found', 'This item no longer exists.');
       const subtitle = [KIND_LABELS[item.kind], collectionName(item), `updated ${ageText(ageSeconds(item.age))}`].filter(Boolean).join(' · ');
+      if (item.locked) {
+        const canUse = state.freePlaces > 0;
+        return ok({ kind: 'web', title: item.title, subtitle, locked: true, username: item.username, target: item.origin,
+          origin: item.origin, tags: item.tags ?? [], favorite: state.favorites.has(item.id), fields: [], has_password: false,
+          has_totp: false, notes: null,
+          waiting: { banner: 'This item is in your vault and waits for Pro. With Pro you can see, copy and fill it. You can delete or export it at any time.',
+            free_places: state.freePlaces, can_use: canUse,
+            free_line: canUse ? `${state.freePlaces} free place left` : '',
+            no_place: canUse ? '' : 'All free places are in use. Delete an item you use to free a place, or get Pro to use everything.' },
+          actions: canUse ? ['use_free_place', 'get_pro', 'export', 'trash'] : ['get_pro', 'export', 'trash'] });
+      }
       if (item.source === 'typed') {
         return ok({ kind: item.kind, title: item.title, subtitle, fields: item.fields.filter((f) => !f.protected && f.value !== null)
           .map((f) => [f.label, String(f.value)]), tags: item.tags ?? [], favorite: state.favorites.has(item.id) });
@@ -283,9 +340,42 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
         strict: false, notes: item.notes ?? '', tags: item.tags ?? [], target: item.origin, origin: item.origin,
         favorite: state.favorites.has(item.id), actions: ['open_website', 'edit'] });
     },
-    item_reveal: (ref) => ok({ password: find(ref)?.password ?? '', mask_after: 30 }),
-    item_copy: (ref, field) => ok({ message: field === 'totp' ? '2FA code copied. Clipboard clears in 30 seconds.'
+    item_use_free_place: (ref) => {
+      const item = find(ref);
+      if (!item?.locked) return fail('invalid', 'This item is already ready to use.');
+      if (state.freePlaces < 1) {
+        return fail('no_free_place', 'All free places are in use. Delete an item you use to free a place, or get Pro to use everything.');
+      }
+      state.freePlaces -= 1;
+      state.waiting.delete(item.id);
+      setTimeout(() => emit('items.changed'), 0);
+      return ok({ message: `${item.title} is ready to use.`, notes: [] });
+    },
+    item_reveal: (ref) => find(ref)?.locked ? fail('item_locked', 'This item waits for LocalGateKeys Pro.') : ok({ password: find(ref)?.password ?? '', mask_after: 30 }),
+    item_copy: (ref, field) => find(ref)?.locked ? fail('item_locked', 'This item waits for LocalGateKeys Pro.') : ok({ message: field === 'totp' ? '2FA code copied. Clipboard clears in 30 seconds.'
       : field === 'username' ? 'Username copied.' : 'Password copied. Clipboard clears in 30 seconds.' }),
+    totp_lock_status: () => ok(totpLockStatus()),
+    totp_lock_enable: (password, seconds) => { Object.assign(totpLock, { enabled: true, unlocked: true, unlock_seconds: Number(seconds ?? 300) }); return ok({ ...totpLockStatus(), recovery_code: MOCK_RECOVERY_CODE }); },
+    totp_lock_recover: (code, password) => String(code).replace(/[\s-]/g, '').length !== 25 ? fail('totp_recovery_format', 'That is not a recovery code.')
+      : (Object.assign(totpLock, { unlocked: true }), ok(totpLockStatus())),
+    totp_lock_new_recovery_code: () => (totpLock.recovery = true, ok({ recovery_code: MOCK_RECOVERY_CODE })),
+    totp_lock_copy_recovery: () => ok({ message: 'Recovery code copied. Clipboard clears in 30 seconds.', clear_seconds: 30 }),
+    totp_share_lock_status: () => ok(shareLockStatus()),
+    totp_share_lock_enable: () => { const fresh = !shareLock.enabled; Object.assign(shareLock, { enabled: true, unlocked: true, plain: 0 });
+      return ok(fresh ? { recovery_code: MOCK_RECOVERY_CODE } : {}); },
+    totp_share_lock_disable: () => { shareLock.enabled = false; return ok({}); },
+    totp_share_lock_change: () => ok({}),
+    totp_share_lock_recover: () => { shareLock.unlocked = true; return ok({}); },
+    totp_share_lock_new_recovery_code: () => shareLock.owner ? ok({ recovery_code: MOCK_RECOVERY_CODE }) : fail('totp_share_owner', 'Only the owner.'),
+    totp_share_lock_unlock: (id, password) => password === 'wrong' ? fail('totp_password', 'Wrong 2FA password.') : (shareLock.unlocked = true, ok({})),
+    totp_share_lock_lock: () => { shareLock.unlocked = false; return ok({}); },
+    totp_lock_disable: () => { Object.assign(totpLock, { enabled: false, unlocked: false }); return ok(totpLockStatus()); },
+    totp_lock_change: () => ok(totpLockStatus()),
+    totp_lock_unlock: (password) => password === 'wrong' ? fail('totp_password', 'Wrong 2FA password.')
+      : (Object.assign(totpLock, { unlocked: true }), ok(totpLockStatus())),
+    totp_lock_lock: () => { totpLock.unlocked = false; return ok(totpLockStatus()); },
+    totp_lock_set_unlock_seconds: (seconds) => { totpLock.unlock_seconds = Number(seconds); return ok(totpLockStatus()); },
+    totp_lock_forget: () => { Object.assign(totpLock, { enabled: false, unlocked: false }); return ok(totpLockStatus()); },
     item_totp: async (ref) => {
       const item = find(ref);
       return item?.totp ? ok(await totp(item.totp)) : fail('invalid_totp', 'Invalid setup key');
@@ -301,6 +391,37 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       return ok({ message: 'Moved to Recently deleted. Use Tools to restore it.', undo: { ids: [ref.id] } });
     },
     item_open_website: () => ok({ message: '' }),
+    // Bulk calls: one vault save per action in the app; per-item results so the page can report "N of M".
+    items_favorite: (refs, value) => {
+      const results = refs.map((ref) => {
+        if (!find(ref)) return { id: ref.id, ok: false, code: 'not_found', error: 'This item no longer exists.' };
+        if (value) state.favorites.add(ref.id); else state.favorites.delete(ref.id);
+        return { id: ref.id, ok: true };
+      });
+      setTimeout(() => emit('items.changed'), 0);
+      return ok({ results, done: results.filter((row) => row.ok).length });
+    },
+    items_trash: (refs) => {
+      const results = refs.map((ref) => {
+        if (!find(ref)) return { id: ref.id, ok: false, code: 'not_found', error: 'This item no longer exists.' };
+        state.trashed.set(ref.id, NOW());
+        return { id: ref.id, ok: true };
+      });
+      const ids = results.filter((row) => row.ok).map((row) => row.id);
+      setTimeout(() => emit('items.changed'), 0);
+      return ok({ results, done: ids.length, undo: ids.length ? { ids } : null });
+    },
+    items_collections_move: (refs, collectionId) => {
+      if (!COLLECTIONS.some((c) => c.id === collectionId)) return fail('invalid', 'That collection is not available.');
+      const results = refs.map((ref) => {
+        const item = find(ref);
+        if (!item) return { id: ref.id, ok: false, code: 'not_found', error: 'This item no longer exists.' };
+        item.collection = collectionId;
+        return { id: ref.id, ok: true };
+      });
+      setTimeout(() => emit('items.changed'), 0);
+      return ok({ results, done: results.filter((row) => row.ok).length });
+    },
     typed_detail: (ref) => {
       const item = find(ref);
       if (!item) return fail('not_found', 'This item no longer exists.');
@@ -322,6 +443,30 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       for (const f of item.fields) if (f.protected) present[f.name] = f.present;
       return ok({ kind: item.kind, title: item.title, tags: item.tags ?? [], favorite: state.favorites.has(item.id),
         collection_ids: item.collection ? [item.collection] : [], revision: 3, values, protected_present: present });
+    },
+    // The per-item custom icon (kept in memory; a picture comes back as a data URL).
+    item_icon_get: (ref) => {
+      if (!find(ref)) return fail('not_found', 'This item no longer exists.');
+      return ok({ choice: state.icons.get(ref.id) ?? null });
+    },
+    item_icon_set: (ref, choice) => {
+      if (!find(ref)) return fail('not_found', 'This item no longer exists.');
+      if (!choice) state.icons.delete(ref.id);
+      else if (choice.type === 'image') state.icons.set(ref.id, { type: 'image', url: `data:image/png;base64,${choice.data}` });
+      else if (choice.type === 'logo') state.icons.set(ref.id, { type: 'logo', slug: choice.slug });
+      else if (choice.type === 'glyph') state.icons.set(ref.id, { type: 'glyph', name: choice.name });
+      else return fail('unknown', 'That icon is not available.');
+      return ok({ choice: state.icons.get(ref.id) ?? null });
+    },
+    // Same shape as app/item_collections.ItemCollectionsService.get (the detail pane reads names).
+    item_collections_get: (ref) => {
+      const item = find(ref);
+      if (!item) return fail('not_found', 'This item no longer exists.');
+      const ids = item.collection ? [item.collection] : [];
+      const rows = COLLECTIONS.map((c) => ({ id: c.id, label: c.name, read_only: false, archived: false }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      return ok({ collection_ids: ids, names: ids.map((id) => rows.find((r) => r.id === id)?.label).filter(Boolean),
+        collections: rows, limit: 20, can_change: true, revision: 'mock-3' });
     },
     typed_schema: () => ok({ kinds: [
       { kind: 'note', label: 'Note', note: '', fields: [{ name: 'body', label: 'Note body', type: 'multiline', protected: false }] },
@@ -410,7 +555,24 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       }
       return ok({ value, health, options: { ...o } });
     },
-    generator_copy: () => ok({ message: 'Generated password copied. Clipboard clears in 30 seconds.' }),
+    generator_copy: () => ok({ message: 'Generated password copied. Clipboard clears in 30 seconds.', clear_seconds: 30 }),
+    // "Recently generated": rows never carry values; reveal and copy take one by id.
+    generator_history: () => ok({ entries: state.generatedHistory.map(({ value: _value, ...row }) => ({ ...row })) }),
+    generator_history_reveal: (id) => {
+      const entry = state.generatedHistory.find((e) => e.id === id);
+      return entry ? ok({ value: entry.value }) : fail('not_found', 'This password is no longer in the list.');
+    },
+    generator_history_copy: (id) => (state.generatedHistory.some((e) => e.id === id)
+      ? ok({ message: 'Generated password copied. Clipboard clears in 30 seconds.', clear_seconds: 30 })
+      : fail('not_found', 'This password is no longer in the list.')),
+    generator_history_delete: (id) => {
+      state.generatedHistory = state.generatedHistory.filter((e) => e.id !== id);
+      return ok();
+    },
+    generator_history_clear: () => {
+      state.generatedHistory = [];
+      return ok();
+    },
     generator_username: () => ok({ value: `${WORDS[3]}-${WORDS[17]}-${Math.floor(Math.random() * 90 + 10)}` }),
 
     // ---- palette
@@ -468,7 +630,7 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
     }),
     // Recorded from app/connections.ConnectionsService.view (bridge installed, extension not seen yet).
     connections_view: () => ok({
-      headline: 'Bridge is ready', summary: 'The native bridge is installed. Open the browser extension once to connect it.',
+      headline: 'Ready for the browser extension', summary: 'LocalGateKeys is ready. Open a website and click the LocalGateKeys icon in your browser to check the connection.',
       status: 'Waiting for extension', tone: 'warning',
       browsers: [{ browser: 'Chrome', state: 'Ready', ok: true }, { browser: 'Edge', state: 'Ready', ok: true },
         { browser: 'Firefox', state: 'Not registered', ok: false }],
@@ -505,7 +667,7 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
     },
 
     backup_status: () => ok({ can_create: true, phrase_enrolled: true, trial: false, kit_ready: true,
-      intro: 'Backups are encrypted files saved on this computer or a location you choose. To restore one, you need its backup password and the vault password in use when it was created.',
+      intro: 'Backups are encrypted files saved on this computer or a location you choose. To restore one, you need its backup password and the master password you used when it was made.',
       phrase_intro: 'A 24-word recovery phrase can replace a forgotten vault password. It is shown once, never stored by LocalGateKeys, and replaces any earlier phrase.' }),
     // ---- feature pack: emergency kit (non-secret facts only; the phrase never passes through here)
     recovery_kit_facts: () => ok({ profile: PROFILE.name,
@@ -613,8 +775,26 @@ export function createMockApi({ unlocked = true, appearance = 'dark', factors = 
       return ok({ ...clone(syncView), message: 'Synced.' });
     },
     sync_firewall_status: () => ok({ supported: false }),
+    // Device names: this PC's name and local nicknames for the others (kept in the mock view).
+    sync_set_device_name: (name) => {
+      syncView.device_name.value = String(name ?? '').trim();
+      return ok({ ...clone(syncView), message: 'Saved.' });
+    },
+    sync_rename_device: (id, nickname) => {
+      const nick = String(nickname ?? '').trim();
+      for (const card of syncView.cards) {
+        for (const m of card.members) {
+          if (m.id !== id) continue;
+          m.sent ??= m.name;
+          m.nickname = nick;
+          m.name = nick || m.sent;
+        }
+      }
+      return ok({ ...clone(syncView), message: nick ? 'Device renamed on this PC.' : "Showing the device's own name again." });
+    },
   };
 
+  state.generatedHistory = GENERATED_HISTORY.map(({ age, ...row }) => ({ ...row, created_at: Math.round(NOW() - age) }));
   state.generator = { mode: 'password', length: 20, lowercase: true, uppercase: true, digits: true, symbols: true,
     avoid_ambiguous: true, symbol_set: '!@#$%^&*()-_=+[]{}:,.?', exclude: '', min_digits: 1, min_symbols: 1, words: 6,
     separator: '-', capitalize: false, append_number: false, answer_words: 3 };

@@ -29,6 +29,11 @@ import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.core.totp.Totp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import org.junit.Rule
 import org.junit.Test
 
@@ -87,7 +92,7 @@ class VaultScreenTest {
         rule.onNodeWithText("Cards and notes").assertIsDisplayed()
         rule.onAllNodesWithText("Example account").onFirst().assertIsDisplayed()
         rule.onNodeWithTag("codes-row").assertIsDisplayed()
-        rule.onAllNodesWithText("Codes").onFirst().assertIsDisplayed()
+        rule.onAllNodesWithText("2FA codes").onFirst().assertIsDisplayed()
         rule.onAllNodesWithTag("code-tile").assertCountEquals(2)
         rule.onAllNodesWithTag("code-text", useUnmergedTree = true)[0].assertTextEquals(expectedCode())
     }
@@ -153,5 +158,22 @@ class VaultScreenTest {
         rule.onNodeWithTag("search-field").performTextInput("zzzzqq")
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("search-empty").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("No matches.").assertIsDisplayed()
+    }
+
+    @Test fun at_twice_the_font_size_a_code_stays_on_one_line() {
+        val model = VaultListModel(store(web, authenticator), appTxt())
+        rule.setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale = 2f)) {
+                LgkTheme { VaultScreen(model, showCodesRow = true, seams = seams) }
+            }
+        }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("code-tile").fetchSemanticsNodes().isNotEmpty() }
+        val node = rule.onAllNodesWithTag("code-text", useUnmergedTree = true)[0].fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals(1, layouts.single().lineCount)
+        val l = layouts.single()
+        assertTrue("the code is wider than its tile: ${l.size} in ${l.layoutInput.constraints}", l.size.width <= l.layoutInput.constraints.maxWidth)
     }
 }

@@ -10,7 +10,17 @@ import app.localgatekeys.core.sync.AttachmentSyncException
 
 /** The item wrapper `{"ns", "schema", "updated_at", "record"}` (vectors README "Item wrapper"). */
 object Wrapper {
+    /** The schema of every wrapper but a typed item with custom fields; the only one `entry`, licence and plan states take. */
     const val SCHEMA = 1L
+
+    /**
+     * The schema of a typed item (not a note) whose payload carries a non-empty `fields` list (custom fields on every
+     * kind, contract 2026-11-18 F2): older builds answer `update-needed` for that item alone instead of `bad-remote`.
+     */
+    const val FIELDS_SCHEMA = 2L
+
+    /** The newest schema an `item` state may carry; anything above is `update-needed`. */
+    const val ITEM_SCHEMA_MAX = FIELDS_SCHEMA
     private val entryKinds = setOf("web", "desktop")
     private val unsyncedItemKinds = setOf("document")
 
@@ -20,11 +30,24 @@ object Wrapper {
         return if (n in 0..VersionVector.MAX_COUNTER) n else 0L
     }
 
-    /** Wraps a record; a licence always ranks 0, the emergency access plan by its `created`. */
+    /**
+     * The wrapper schema of [record] under [ns] (F2): [FIELDS_SCHEMA] for an `item` whose kind is not `note` and whose
+     * `payload.fields` is a non-empty list, else [SCHEMA]. It depends only on the record, so every device writes the
+     * same wrapper for the same record.
+     */
+    fun schemaOf(ns: Namespace, record: JsonValue): Long {
+        if (ns != Namespace.ITEM) return SCHEMA
+        val r = (record as? JsonValue.Obj)?.fields ?: return SCHEMA
+        if ((r["kind"] as? JsonValue.Str)?.v == "note") return SCHEMA
+        val rows = ((r["payload"] as? JsonValue.Obj)?.fields?.get("fields") as? JsonValue.Arr)?.items
+        return if (rows.isNullOrEmpty()) SCHEMA else FIELDS_SCHEMA
+    }
+
+    /** Wraps a record; a licence always ranks 0, the emergency access plan by its `created`. The schema is [schemaOf]. */
     fun make(ns: Namespace, record: JsonValue): JsonValue = JsonValue.Obj(
         mapOf(
             "ns" to JsonValue.Str(ns.wire),
-            "schema" to JsonValue.Int(SCHEMA),
+            "schema" to JsonValue.Int(schemaOf(ns, record)),
             "updated_at" to JsonValue.Int(
                 when (ns) {
                     Namespace.LICENSE -> 0L
@@ -83,9 +106,11 @@ object Wrapper {
         val id = state.itemId
         fun bad(d: String) = RecordException("bad-remote", id, d)
         val item = (state.item as? JsonValue.Obj)?.fields
-        // The schema comes first: a newer schema may add wrapper fields.
+        // The schema comes first: a newer schema may add wrapper fields. Only `item` states take schema 2 (custom fields
+        // on every kind); a schema-2 item is accepted whatever its record holds and is stored as received.
         val s0 = (item?.get("schema") as? JsonValue.Int)?.v
-        if (s0 != null && s0 > SCHEMA) throw RecordException("update-needed", id, "written by a newer LocalGateKeys")
+        val newest = if (item?.get("ns") == JsonValue.Str(Namespace.ITEM.wire)) ITEM_SCHEMA_MAX else SCHEMA
+        if (s0 != null && s0 > newest) throw RecordException("update-needed", id, "written by a newer LocalGateKeys")
         val required = setOf("ns", "schema", "updated_at", "record")
         val isDocument = documents != null && item?.get("ns") == JsonValue.Str(Namespace.ITEM.wire) &&
             ((item["record"] as? JsonValue.Obj)?.fields?.get("kind") as? JsonValue.Str)?.v in unsyncedItemKinds
@@ -106,6 +131,8 @@ object Wrapper {
         }
         // Personal collection states (`col:`, `cm:`, `csl:`) are reserved ids: no entry or item may use one.
         if (app.localgatekeys.core.sync.CollectionStates.isStateId(id)) throw bad("reserved id")
+        // Custom icon states (`ic:`) likewise.
+        if (app.localgatekeys.core.sync.IconStates.isStateId(id)) throw bad("reserved id")
         val record = LinkedHashMap(recordObj.fields)
         val u = (item["updated_at"] as? JsonValue.Int)?.v
         if (u == null || u != rank(JsonValue.Obj(record))) throw bad("rank does not match its record")

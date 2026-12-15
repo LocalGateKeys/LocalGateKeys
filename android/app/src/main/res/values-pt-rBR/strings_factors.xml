@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Lembrar este arquivo de chave neste telefone</string>
     <string name="factors_prompt_yubikey">Encoste sua YubiKey na parte de trás do telefone, ou conecte-a e toque nela (slot %1$d).</string>
     <string name="factors_sheet_title">Abra o LocalGateKeys para desbloquear</string>
-    <string name="factors_sheet_text">A senha do app precisa do arquivo de chave ou da YubiKey, que só o app pode pedir.</string>
+    <string name="factors_sheet_text">A senha mestra precisa do arquivo de chave ou da YubiKey, que só o app pode pedir.</string>
     <string name="factors_sheet_open">Abrir o LocalGateKeys</string>
-    <string name="factors_needs_app_password">Ative a senha do app para adicionar um arquivo de chave ou uma YubiKey</string>
-    <string name="factors_footer">Será então necessário um arquivo de chave ou uma YubiKey, além da senha do app. A frase de recuperação continua desbloqueando sem eles.</string>
+    <string name="factors_needs_app_password">Ative a senha mestra para adicionar um arquivo de chave ou uma YubiKey</string>
+    <string name="factors_footer">Será então necessário um arquivo de chave ou uma YubiKey, além da senha mestra. A frase de recuperação continua desbloqueando sem eles.</string>
     <string name="factors_always_ask_note">Desativa o desbloqueio por impressão digital ou rosto enquanto houver um arquivo de chave ou uma YubiKey.</string>
     <string name="factors_remember">Lembrar o local do arquivo de chave neste telefone</string>
-    <string name="factors_password_text">Digite a senha do app. O arquivo de chave ou a YubiKey já configurados também serão pedidos.</string>
-    <string name="factors_add_confirm">A partir de agora, a senha do app e este fator são necessários para desbloquear. A frase de recuperação continua desbloqueando sem ele.</string>
+    <string name="factors_password_text">Digite a senha mestra. O arquivo de chave ou a YubiKey já configurados também serão pedidos.</string>
+    <string name="factors_add_confirm">A partir de agora, a senha mestra e este fator são necessários para desbloquear. A frase de recuperação continua desbloqueando sem ele.</string>
 </resources>

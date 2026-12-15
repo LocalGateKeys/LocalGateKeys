@@ -42,10 +42,17 @@ class WatchCodesStore(private val prefs: WatchPrefs, private val clock: WatchClo
         val receivedElapsed: Long,
     )
 
-    /** Applies [message] if the ordering rules allow it. True when the state changed. */
-    fun apply(message: WearCodes.Message): Boolean = synchronized(LOCK) {
+    /**
+     * Applies [message] if the ordering rules allow it. True when the state changed. [nearby] false (a forget relayed
+     * from a node that is not nearby, possibly late): it still clears, but never lowers the stored order, so an older
+     * replace is not accepted again after it.
+     */
+    fun apply(message: WearCodes.Message, nearby: Boolean = true): Boolean = synchronized(LOCK) {
         val now = clock.wallMillis()
-        val (accept, last) = WearCodes.ordering(message, prefs.getLong(KEY_SEQ), now)
+        val stored = prefs.getLong(KEY_SEQ)
+        val (accept, ordered) = WearCodes.ordering(message, stored, now)
+        val keptStored = stored?.takeIf { WearCodes.plausible(it, now) }
+        val last = if (!nearby && message is WearCodes.Forget && keptStored != null && ordered != null) maxOf(keptStored, ordered) else ordered
         if (!accept) {
             // Ignored, but a dropped (implausible) stored order is repaired at once.
             prefs.edit(emptyMap(), mapOf(KEY_SEQ to last))
@@ -146,11 +153,13 @@ class WatchCodesStore(private val prefs: WatchPrefs, private val clock: WatchClo
 
 private class SharedWatchPrefs(context: Context) : WatchPrefs {
     private val prefs = context.applicationContext.getSharedPreferences("codes", Context.MODE_PRIVATE)
-    override fun getString(key: String): String? = prefs.getString(key, null)
+    // Every string on disk (the pinned titles) is sealed with a non-exportable Keystore key: a copy of the app's
+    // files shows no title. A value that does not open (key lost, old plain format) reads as missing.
+    override fun getString(key: String): String? = prefs.getString(key, null)?.let { TitleSeal.open(it) }
     override fun getLong(key: String): Long? = if (prefs.contains(key)) prefs.getLong(key, 0) else null
     override fun edit(strings: Map<String, String?>, longs: Map<String, Long?>) {
         val e = prefs.edit()
-        strings.forEach { (k, v) -> if (v == null) e.remove(k) else e.putString(k, v) }
+        strings.forEach { (k, v) -> if (v == null) e.remove(k) else e.putString(k, TitleSeal.seal(v)) }
         longs.forEach { (k, v) -> if (v == null) e.remove(k) else e.putLong(k, v) }
         e.commit()
     }
@@ -159,4 +168,43 @@ private class SharedWatchPrefs(context: Context) : WatchPrefs {
 private object SystemWatchClock : WatchClock {
     override fun wallMillis(): Long = System.currentTimeMillis()
     override fun elapsedMillis(): Long = android.os.SystemClock.elapsedRealtime()
+}
+
+/** AES-256-GCM under an Android Keystore key that never leaves the watch's secure hardware. */
+internal object TitleSeal {
+    private const val ALIAS = "lgk-wear-titles"
+    private const val PREFIX = "g1:"
+
+    private fun key(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? javax.crypto.SecretKey)?.let { return it }
+        val gen = javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                ALIAS,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+
+    fun seal(plain: String): String {
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
+        val out = c.iv + c.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return PREFIX + android.util.Base64.encodeToString(out, android.util.Base64.NO_WRAP)
+    }
+
+    fun open(stored: String): String? = try {
+        if (!stored.startsWith(PREFIX)) null else {
+            val raw = android.util.Base64.decode(stored.substring(PREFIX.length), android.util.Base64.NO_WRAP)
+            val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, raw, 0, 12))
+            String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+        }
+    } catch (e: Exception) { null }
 }

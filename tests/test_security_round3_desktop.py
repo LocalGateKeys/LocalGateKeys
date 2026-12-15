@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import uuid
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -30,19 +29,24 @@ def clean_throttle():
 
 
 @pytest.fixture
-def case_dir(request: pytest.FixtureRequest) -> Path:
-    root = Path(__file__).parents[1] / ".pytest-tmp" / f"round3-{uuid.uuid4().hex}"
-    root.mkdir(parents=True)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def case_dir(tmp_path: Path) -> Path:
+    # Outside the repository: one test applies a real owner-only ACL here.
+    return tmp_path
 
 
 # ------------------------------------------------------------- R-2 / R-3 data folder ACL
 
+class _NtOs:
+    """config's view of os with os.name == "nt"; the real os module (seen by every other module) is untouched."""
+
+    name = "nt"
+
+    def __getattr__(self, attr):
+        return getattr(os, attr)
+
+
 def _fake_windows(monkeypatch, applied: list, *, already: bool = False) -> None:
-    monkeypatch.setattr(config.os, "name", "nt")
+    monkeypatch.setattr(config, "os", _NtOs())
     monkeypatch.setattr(config, "apply_owner_only_acl", applied.append)
     monkeypatch.setattr(config, "has_owner_only_acl", lambda path: already)
 

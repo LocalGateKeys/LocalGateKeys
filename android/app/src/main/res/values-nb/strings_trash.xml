@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recently deleted and Undo (UX workstream 3, Android parity Task 3). -->
+<resources>
+    <string name="trash_title">Nylig slettet</string>
+    <string name="trash_empty">Nylig slettet er tomt.</string>
+    <string name="trash_save_failed">Nylig slettet kunne ikke lagres på denne telefonen.</string>
+    <string name="trash_reset">Nylig slettet på denne telefonen kunne ikke leses og ble tilbakestilt.</string>
+    <string name="trash_moved">Flyttet til Nylig slettet</string>
+    <string name="trash_item_restored">Elementet ble gjenopprettet</string>
+    <string name="trash_restore_needs_pro">Oppgrader til Pro for å gjenopprette flere elementer</string>
+    <string name="trash_gone">Det er ikke lenger i Nylig slettet.</string>
+    <string name="trash_cannot_restore">Denne oppføringen kan ikke gjenopprettes.</string>
+    <string name="trash_vault_unreadable">Hvelvet kunne ikke leses.</string>
+    <string name="trash_same_id">Et element med samme ID finnes allerede.</string>
+    <string name="trash_restore_save_failed">Elementet kunne ikke lagres på denne enheten.</string>
+    <string name="trash_delete_forever">Slett for godt</string>
+    <string name="trash_keep_for">Behold slettede elementer i</string>
+    <string name="trash_empty_all">Tøm Nylig slettet</string>
+    <string name="trash_footer">Slettede elementer forblir kryptert på denne telefonen og fjernes for godt etter denne tiden. De teller ikke med i elementene i gratisplanen. Eldre sikkerhetskopier kan fortsatt inneholde dem.</string>
+    <string name="trash_empty_all_title">Tømme Nylig slettet?</string>
+    <string name="trash_empty_all_message">Alle elementer her slettes for godt. Dette kan ikke angres.</string>
+    <string name="trash_delete_forever_title">Slette for godt?</string>
+    <string name="trash_delete_forever_message">«%1$s» slettes for godt. Dette kan ikke angres.</string>
+    <string name="trash_removed_soon">fjernes snart</string>
+    <string name="trash_undo">Angre</string>
+    <string name="trash_undo_hint">Gjenoppretter det slettede elementet</string>
+    <string name="trash_undo_announcement">%1$s. Angre er tilgjengelig.</string>
+    <plurals name="trash_days_left">
+        <item quantity="one">%1$d dag igjen</item>
+        <item quantity="other">%1$d dager igjen</item>
+    </plurals>
+    <plurals name="trash_days">
+        <item quantity="one">%1$d dag</item>
+        <item quantity="other">%1$d dager</item>
+    </plurals>
+</resources>

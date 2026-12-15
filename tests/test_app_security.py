@@ -5,7 +5,6 @@ import json
 
 import pytest
 
-
 from localvault.api.result import ApiError
 from localvault.app import health
 from localvault.app.controller import WebController
@@ -125,20 +124,35 @@ def test_set_setting_saves_privacy_switches_only(env):
         env["security"].set_setting("auto_lock_seconds", 0)
 
 
+def test_set_setting_turns_a_failed_save_into_a_clear_message(env, monkeypatch):
+    def locked(self, path=None):
+        raise PermissionError("settings.json is locked")
+
+    monkeypatch.setattr(AppSettings, "save", locked)
+    with pytest.raises(ApiError) as failed:
+        env["security"].set_setting("strict_offline_mode", True)
+    from localvault.i18n import t
+
+    assert failed.value.code == "invalid" and failed.value.message == t("settings.error.notSaved")
+    assert env["controller"].settings.strict_offline_mode is False
+
+
 def test_network_activity_lists_the_ledger_and_needs_an_unlocked_vault(env):
     from localvault import net_ledger
 
     net_ledger._reset_for_tests()
-    net_ledger.record(net_ledger.UPDATE_CHECK, "updates.localgatekeys.app", "ok")
-    net_ledger.record(net_ledger.WEBSITE_ICON, "weak.test", "ok")
-    view = env["security"].network_activity()
-    assert {(e["purpose"], e["host"]) for e in view["entries"]} == {
-        ("update_check", "updates.localgatekeys.app"), ("website_icon", "weak.test")}
-    env["controller"].lock()
-    with pytest.raises(ApiError):
-        env["security"].network_activity()
-    net_ledger.flush()
-    net_ledger._reset_for_tests()
+    try:
+        net_ledger.record(net_ledger.UPDATE_CHECK, "updates.localgatekeys.app", "ok")
+        net_ledger.record(net_ledger.WEBSITE_ICON, "weak.test", "ok")
+        view = env["security"].network_activity()
+        assert {(e["purpose"], e["host"]) for e in view["entries"]} == {
+            ("update_check", "updates.localgatekeys.app"), ("website_icon", "weak.test")}
+        env["controller"].lock()
+        with pytest.raises(ApiError):
+            env["security"].network_activity()
+    finally:
+        net_ledger.flush()
+        net_ledger._reset_for_tests()
 
 
 def test_report_summary_and_rows_hold_no_passwords(env):

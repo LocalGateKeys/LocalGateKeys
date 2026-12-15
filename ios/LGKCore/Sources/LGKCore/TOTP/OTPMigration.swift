@@ -177,8 +177,9 @@ public enum OTPMigration {
         var batchIndex: UInt64 = 0, batchSize: UInt64 = 1
         for (number, value) in try fields(Array(raw)) {
             switch (number, value) {
-            case (2, .int(let n)): batchSize = n
-            case (3, .int(let n)): batchIndex = n
+            // Google's MigrationPayload: 1 otp_parameters, 2 version, 3 batch_size, 4 batch_index, 5 batch_id.
+            case (3, .int(let n)): batchSize = n
+            case (4, .int(let n)): batchIndex = n
             case (1, .bytes(let entry)):
                 var secret: [UInt8] = [], name = "", issuer = ""
                 var algorithm: UInt64 = 0, digits: UInt64 = 0, type: UInt64 = 0
@@ -244,7 +245,7 @@ public enum OTPMigration {
                 + int(4, e.algorithm) + int(5, e.digits) + int(6, e.type)
             payload += bytes(1, body)
         }
-        payload += int(2, batchSize) + int(3, batchIndex) + int(4, 1) + int(5, 7)
+        payload += int(2, 1) + int(3, batchSize) + int(4, batchIndex) + int(5, 7)
         let b64 = Data(payload).base64EncodedString()
         return "otpauth-migration://offline?data=" + (b64.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
     }

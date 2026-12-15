@@ -15,7 +15,7 @@ async function openRestore(api) {
   await fireEvent.click(await screen.findByRole('button', { name: /Restore/ }));
   await waitFor(() => expect(api.backup_choose).toHaveBeenCalledWith('restore'));
   await fireEvent.input(await screen.findByLabelText('Backup password'), { target: { value: 'backup pw' } });
-  await fireEvent.input(screen.getByLabelText('Vault password from when the backup was made'), { target: { value: 'vault pw' } });
+  await fireEvent.input(screen.getByLabelText('Master password from when the backup was made'), { target: { value: 'vault pw' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 }
 
@@ -34,12 +34,12 @@ describe('restoring a backup whose vault has a key file / YubiKey', () => {
     expect(screen.getByText("This backup's vault also needs its key file or YubiKey")).toBeInTheDocument();
     // Not kept for the retry: the page holds no password while it waits or asks for the factor.
     expect(screen.getByLabelText('Backup password')).toHaveValue('');
-    expect(screen.getByLabelText('Vault password from when the backup was made')).toHaveValue('');
+    expect(screen.getByLabelText('Master password from when the backup was made')).toHaveValue('');
     expect(screen.getByText('The passwords were cleared for safety. Type both again, then continue.')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Choose key file…' }));
     expect(await screen.findByText('Key file: vault.keyx')).toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText('Backup password'), { target: { value: 'backup pw' } });
-    await fireEvent.input(screen.getByLabelText('Vault password from when the backup was made'), { target: { value: 'vault pw' } });
+    await fireEvent.input(screen.getByLabelText('Master password from when the backup was made'), { target: { value: 'vault pw' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(api.backup_restore).toHaveBeenCalledTimes(2));
     expect(api.backup_restore).toHaveBeenLastCalledWith('Restored profile', 'backup pw', 'vault pw');

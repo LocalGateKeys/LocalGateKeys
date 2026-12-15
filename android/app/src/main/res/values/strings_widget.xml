@@ -2,7 +2,7 @@
 <resources>
     <!-- Sub-plan 06: the pinned-codes home-screen widget and the detail screen's "Show in widget" switch. -->
     <string name="widget_codes_name">Pinned codes</string>
-    <string name="widget_codes_description">Your pinned two-factor codes.</string>
+    <string name="widget_codes_description">Your pinned 2FA codes.</string>
     <string name="widget_codes_locked">Unlock to show codes</string>
     <string name="widget_codes_empty">Pin a code in LocalGateKeys</string>
     <string name="detail_pin_code">Show in widget</string>

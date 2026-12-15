@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Nieuw</string>
+    <string name="settings_rate">LocalGateKeys beoordelen</string>
+    <string name="whats_new_title">Nieuw in LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Hoofdwachtwoord</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys opent nu met een hoofdwachtwoord dat je zelf kiest, beschermd door een herstelzin van 24 woorden. Ontgrendelen met vingerafdruk of gezicht blijft een snelkoppeling.</string>
+    <string name="whats_new_select_title">Meerdere items selecteren</string>
+    <string name="whats_new_select_detail">Verwijder, verplaats naar een verzameling, markeer als favoriet of exporteer veel items tegelijk: Selecteren in de kluis.</string>
+    <string name="whats_new_history_title">Onderdeelgeschiedenis</string>
+    <string name="whats_new_history_detail">Bekijk en herstel eerdere versies van een item.</string>
+    <string name="whats_new_rules_title">Toegangsregels</string>
+    <string name="whats_new_rules_detail">Per login: bevestig dat jij het bent voor tonen of kopiëren, maar één keer kopiëren, of alleen bekijken.</string>
+    <string name="whats_new_travel_title">Reismodus</string>
+    <string name="whats_new_travel_detail">Verbergt de verzamelingen en tags die je kiest op deze telefoon tot je hem uitzet.</string>
+    <string name="whats_new_cleanup_title">Opruimen</string>
+    <string name="whats_new_cleanup_detail">Vind dubbele logins en voeg ze samen, of verwijder er veel tegelijk.</string>
+    <string name="whats_new_codes_title">2FA-codes bij invullen</string>
+    <string name="whats_new_codes_detail">Nadat automatisch invullen een login heeft ingevuld, wordt de 2FA-code gekopieerd, zodat je die op het volgende scherm kunt plakken.</string>
+    <string name="whats_new_import_title">Betere imports</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass en RoboForm, een keuze als één login verschillende wachtwoorden heeft, en Deze import ongedaan maken. Tot 20.000 items, veel sneller.</string>
+    <string name="whats_new_sync_title">Synchroniseren op naam</string>
+    <string name="whats_new_sync_detail">Apparaten verschijnen met hun naam, een apparaat houdt zijn plek als het weer meedoet, en Automatisch synchroniseren kan uit. Werk LocalGateKeys bij op al je apparaten.</string>
+    <string name="autofill_setup_title">Automatisch invullen instellen</string>
+    <string name="autofill_setup_on">Automatisch invullen staat aan</string>
+    <string name="autofill_setup_checking">Automatisch invullen controleren</string>
+    <string name="autofill_setup_step_open">Tik hieronder op ‘Instellingen voor automatisch invullen openen’.</string>
+    <string name="autofill_setup_step_choose">Kies LocalGateKeys als service voor automatisch invullen. Op nieuwere telefoons is dit de voorkeursservice onder Wachtwoorden, toegangssleutels en accounts.</string>
+    <string name="autofill_setup_step_return">Kom hier terug. Zodra het aan staat, verschijnt een vinkje.</string>
+    <string name="autofill_setup_done">LocalGateKeys biedt nu je logins en toegangssleutels aan als je op een inlogveld tikt.</string>
+    <string name="autofill_setup_chrome_title">Invullen in Chrome</string>
+    <string name="autofill_setup_chrome_step1">Open in Chrome Instellingen › Services voor automatisch invullen.</string>
+    <string name="autofill_setup_chrome_step2">Kies Automatisch invullen met een andere service en start Chrome opnieuw als daarom wordt gevraagd.</string>
+</resources>

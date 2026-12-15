@@ -210,6 +210,27 @@
             </intent-filter>
         </service>
 
+        <!-- Sub-plan 06: the Wear OS tile asks for the current codes. Exported because Google Play services binds it (the
+             base class accepts only Play services as the caller); the Data Layer delivers only this app's own watch
+             app's messages, and the request carries nothing. -->
+        <service
+            android:name=".wear.WearCodesListener"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:path="/lgk/codes/request"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+
+        <!-- Play services base (needed by the Wear Data Layer) brings its error-resolution screen; the app never asks
+             Play services to resolve anything (a failed call only means no watch), so it is not merged in (Ruling 23). -->
+        <activity
+            android:name="com.google.android.gms.common.api.GoogleApiActivity"
+            tools:node="remove" />
+
         <!-- Library receivers that would be exported: the app has exactly one exported component, MainActivity. -->
         <receiver
             android:name="androidx.profileinstaller.ProfileInstallReceiver"

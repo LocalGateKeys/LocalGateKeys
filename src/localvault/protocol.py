@@ -59,7 +59,7 @@ def write_native_message(stream: BinaryIO, value: dict[str, Any]) -> None:
 def configure_windows_binary_stdio() -> None:
     if sys.platform != "win32":
         return
-    import msvcrt  # type: ignore[import-not-found]
+    import msvcrt  # type: ignore[import-not-found, unused-ignore]
 
     msvcrt.setmode(sys.stdin.fileno(), 0x8000)  # os.O_BINARY
     msvcrt.setmode(sys.stdout.fileno(), 0x8000)

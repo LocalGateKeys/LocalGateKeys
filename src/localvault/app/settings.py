@@ -8,15 +8,17 @@ action. ``apply()`` ports ``FeatureUI.apply_settings_change``.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..api.result import ApiError
 from ..i18n import t
 from ..secret_text import SecretText
 from ..startup import set_start_with_windows
 from ..vault import VaultError
+from .ui_port import confirm_action
 
 SCHEDULE_SETTINGS = frozenset({
     "scheduled_backup_frequency", "scheduled_backup_time",
@@ -28,6 +30,9 @@ WEBVIEW_SWITCHES = {
     "website_icons": ("settings.websiteIcons.title", "settings.websiteIcons.desc"),
 }
 WEBVIEW_SWITCH_AFTER = {"strict_offline_mode": "website_icons"}
+# Settings that keep an open vault (and a copied secret) from staying exposed: loosening one asks again.
+LOCK_TIMEOUTS = ("auto_lock_seconds", "max_session_seconds", "clipboard_clear_seconds")  # 0 = never
+LOCK_SWITCHES = ("lock_on_session_lock", "lock_on_sleep")
 # Classic Tk command -> WebView page route.
 ROUTES = {
     "hello_settings_clicked": "hello", "face_settings_clicked": "face", "change_master_clicked": "master",
@@ -39,6 +44,16 @@ ROUTES = {
 }
 
 
+def loosens_locking(previous: Any, candidate: Any) -> bool:
+    """Whether ``candidate`` keeps the vault open or a copied secret on the clipboard longer than ``previous``."""
+    for name in LOCK_TIMEOUTS:
+        old, new = int(getattr(previous, name, 0) or 0), int(getattr(candidate, name, 0) or 0)
+        if old and (new == 0 or new > old):
+            return True
+    return any(getattr(previous, name, False) is True and getattr(candidate, name, False) is not True
+               for name in LOCK_SWITCHES)
+
+
 def _jsonable(value: Any) -> Any:
     return value if isinstance(value, (str, int, float, bool)) or value is None else str(value)
 
@@ -46,7 +61,7 @@ def _jsonable(value: Any) -> Any:
 class _Adapter:
     """The ``form.app`` the builders see: secret-free statuses, and routes instead of actions."""
 
-    def __init__(self, service: "SettingsService") -> None:
+    def __init__(self, service: SettingsService) -> None:
         self._service = service
 
     @property
@@ -61,6 +76,15 @@ class _Adapter:
 
     def _settings_backup_password_action(self, _window: Any = None, *, mode: str = "set") -> dict[str, Any]:
         return {"route": "backup_password", "params": {"mode": str(mode)}}
+
+    def _settings_totp_lock_action(self, _window: Any = None) -> dict[str, Any]:
+        return {"route": "totp_lock", "params": {}}
+
+    def _settings_totp_lock_state(self) -> dict[str, Any] | None:
+        """``totp_lock_status()`` of the open vault (2FA lock spec section 5), None while it is locked."""
+        session = self.session
+        status = getattr(session, "totp_lock_status", None) if session is not None else None
+        return status() if callable(status) else None
 
     def _unlock_methods(self) -> Any:
         from .security import SecurityService
@@ -137,8 +161,13 @@ class _Recorder:
                           "value": self._value(key), "options": self._options(key)})
 
     def text(self, key: str, title: str, description: str = "") -> None:
-        self.rows.append({"type": "text", "key": key, "title": title, "description": description,
-                          "value": str(getattr(self.settings, key, "") or "")})
+        row = {"type": "text", "key": key, "title": title, "description": description,
+               "value": str(getattr(self.settings, key, "") or "")}
+        if key == "device_name":  # empty: the computer's name is used, shown greyed in the box
+            from ..sync.pairing import computer_device_name
+
+            row["placeholder"] = computer_device_name()
+        self.rows.append(row)
 
     def button(self, title: str, description: str, label: str, command: Callable[[], Any], *,
                refresh: bool = False, primary: bool = False) -> None:
@@ -229,7 +258,8 @@ class SettingsService:
             if key in WEBVIEW_SWITCHES:
                 if type(value) is not bool:
                     raise ValueError(t("settings.error.invalidSwitch", setting=key))
-                candidate = replace(settings_candidate(previous, {}), **{key: value})
+                switch: dict[str, Any] = {key: value}
+                candidate = replace(settings_candidate(previous, {}), **switch)
             else:
                 candidate = settings_candidate(previous, {key: value})
         except ValueError as exc:
@@ -237,6 +267,13 @@ class SettingsService:
         changed = {name for name, old in asdict(previous).items() if getattr(candidate, name) != old}
         if not changed:
             return {"message": t("settings.saved"), "value": _jsonable(getattr(candidate, key, None))}
+        if loosens_locking(previous, candidate):
+            from .secrets import SecretService
+
+            # Windows Hello or the master password, as for revealing a password.
+            SecretService(controller, self._port).reauthenticate(t("settings.confirmLooserLock"), lease,
+                                                                 allow_hello=True)
+            controller.require_lease(lease)
         if candidate.fill_and_sign_in and not previous.fill_and_sign_in:
             if not self._port.confirm(t("settings.fillSignIn.confirmTitle"), t("settings.fillSignIn.confirmText")):
                 raise ApiError("cancelled", t("error.cancelled"))
@@ -258,6 +295,8 @@ class SettingsService:
         controller.settings = candidate
         session.trash_retention_days = candidate.trash_retention_days
         session.trash_auto_purge = candidate.trash_auto_purge
+        if "totp_unlock_seconds" in changed and callable(getattr(session, "totp_set_unlock_seconds", None)):
+            session.totp_set_unlock_seconds(candidate.totp_unlock_seconds)
         if "max_session_seconds" in changed:
             controller.guard.set_max_seconds(candidate.max_session_seconds)
         if "clipboard_clear_seconds" in changed:
@@ -375,7 +414,7 @@ class SettingsService:
 
     def remove_backup_key(self, password: str | SecretText | None = None, phrase: str | None = None) -> dict[str, Any]:
         lease = self._lease()
-        if not self._port.confirm(t("backupKey.removeConfirmTitle"), t("backupKey.removeConfirmText")):
+        if not confirm_action(self._port, t("backupKey.removeConfirmTitle"), t("backupKey.removeConfirmText"), confirm_label=t("confirm.remove"), cancel_label=t("confirm.keep")):
             raise ApiError("cancelled", t("error.cancelled"))
         self._controller.require_lease(lease)
         result = self.keys.remove(password=password, phrase=phrase)

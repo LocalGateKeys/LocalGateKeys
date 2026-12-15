@@ -21,29 +21,55 @@ final class StoreKitPurchaseTests: XCTestCase {
 
     override func tearDown() async throws { session?.clearTransactions() }
 
+    /// Runs one StoreKit call with a time limit. The local StoreKit daemon has stalled under load (a full parallel
+    /// run, 2026-11-15 and 2026-11-21: a call never returned and the whole run waited 20+ minutes); without
+    /// `-test-timeouts-enabled` `executionTimeAllowance` does not apply, so the test fails here instead.
+    /// Returns false after a timeout: the caller then stops the test (`guard await within(...) else { return }`), and the
+    /// stalled call's task is cancelled so it does not go on writing to this test's locals after it ended.
+    @discardableResult
+    private func within(_ what: String, seconds: Double = 30, _ body: @escaping @MainActor () async -> Void) async -> Bool {
+        // An unstructured task and a flag: a task group would wait for the stalled call before returning.
+        final class Flag: @unchecked Sendable { var done = false }
+        let flag = Flag()
+        let task = Task { @MainActor in await body(); flag.done = true }
+        let deadline = Date().addingTimeInterval(seconds)
+        while !flag.done && Date() < deadline { try? await Task.sleep(for: .milliseconds(100)) }
+        let done = flag.done
+        if !done {
+            task.cancel()
+            XCTFail("StoreKit did not answer \(what) within \(Int(seconds)) s (local StoreKit daemon stalled)")
+        }
+        return done
+    }
+
     func test_storekit_purchase_and_restore() async throws {
         let store = StoreKitPurchases()
-        let entitledAtStart = await store.isEntitled()
+        var entitledAtStart = true, offer = ProOffer.unavailable, outcome: PurchaseOutcome?, entitledAfterBuy = false
+        guard await within("isEntitled", { entitledAtStart = await store.isEntitled() }) else { return }
         XCTAssertFalse(entitledAtStart)
-        let offer = await store.offer()
+        guard await within("offer", { offer = await store.offer() }) else { return }
         guard case .available = offer else { return XCTFail("\(offer)") }
-        let outcome = try await store.purchase()
+        guard await within("purchase", { outcome = try? await store.purchase() }) else { return }
         XCTAssertEqual(outcome, .purchased)
-        let entitledAfterBuy = await store.isEntitled()
+        guard await within("isEntitled after buy", { entitledAfterBuy = await store.isEntitled() }) else { return }
         XCTAssertTrue(entitledAfterBuy)
 
         let p = ProModel(purchases: store, licenseKeys: [:])
-        await p.restore()
+        guard await within("restore", { await p.restore() }) else { return }
         XCTAssertTrue(p.isPro)
 
         session.clearTransactions()
-        let entitledAfterClear = await store.isEntitled()
+        var entitledAfterClear = true
+        guard await within("isEntitled after clearing", { entitledAfterClear = await store.isEntitled() }) else { return }
         XCTAssertFalse(entitledAfterClear)
     }
 
     func test_storekit_product_is_a_non_consumable_without_family_sharing() async throws {
-        let products = try await Product.products(for: [StoreKitPurchases.productID])
-        let product = try XCTUnwrap(products.first)
+        var fetched: Result<[Product], Error> = .success([])
+        guard await within("products", {
+            do { fetched = .success(try await Product.products(for: [StoreKitPurchases.productID])) } catch { fetched = .failure(error) }
+        }) else { return }
+        let product = try XCTUnwrap(try fetched.get().first)
         XCTAssertEqual(product.type, .nonConsumable)
         XCTAssertFalse(product.isFamilyShareable)
         XCTAssertTrue(product.displayPrice.contains("29.99"), product.displayPrice)
@@ -66,7 +92,7 @@ final class StoreKitPurchaseTests: XCTestCase {
     func test_gate_end_to_end_buy_then_restore() async throws {
         let store = MemoryStore(snapshot(numberedNotes(ItemLimit.freeItems)))
         let pro = ProModel(purchases: StoreKitPurchases(), licenseKeys: [:])
-        await pro.refresh()
+        guard await within("refresh", { await pro.refresh() }) else { return }
         XCTAssertFalse(pro.isPro)
         func newNote(_ p: ProModel) -> EditorModel {
             let e = EditorModel(store: store, pro: p, editing: nil, kind: .note, clock: TestClock(1_800_000_000),
@@ -77,14 +103,14 @@ final class StoreKitPurchaseTests: XCTestCase {
         let blocked = newNote(pro)
         XCTAssertEqual(blocked.save(), .needsPro)
         XCTAssertTrue(blocked.showUpgrade)
-        await pro.buy()
+        guard await within("buy", { await pro.buy() }) else { return }
         XCTAssertNil(pro.message)
         XCTAssertTrue(pro.isPro)
         XCTAssertEqual(newNote(pro).save(), .saved)
 
         let fresh = ProModel(purchases: StoreKitPurchases(), licenseKeys: [:])
         XCTAssertFalse(fresh.isPro)
-        await fresh.restore()
+        guard await within("restore", { await fresh.restore() }) else { return }
         XCTAssertTrue(fresh.isPro)
         XCTAssertEqual(newNote(fresh).save(), .saved)
         XCTAssertEqual(store.commits, 2)
@@ -93,7 +119,7 @@ final class StoreKitPurchaseTests: XCTestCase {
         // reading the store, not from a model already holding it.
         session.clearTransactions()
         let cleared = ProModel(purchases: StoreKitPurchases(), licenseKeys: [:])
-        await cleared.restore()
+        guard await within("restore after clearing", { await cleared.restore() }) else { return }
         XCTAssertFalse(cleared.isPro)
         XCTAssertEqual(newNote(cleared).save(), .needsPro)
     }
@@ -102,16 +128,21 @@ final class StoreKitPurchaseTests: XCTestCase {
 
     func test_missing_product_is_unavailable_and_buy_never_reaches_storekit() async throws {
         let store = StoreKitPurchases(productID: "pro_not_configured")
-        let offer = await store.offer()
+        var offer = ProOffer.unavailable, bought: Result<PurchaseOutcome, Error>?
+        guard await within("offer", { offer = await store.offer() }) else { return }
         XCTAssertEqual(offer, .unavailable)
-        do { _ = try await store.purchase(); XCTFail("bought a missing product") } catch {
-            XCTAssertEqual(error as? ProPurchaseError, .unavailable)
+        guard await within("purchase", {
+            do { bought = .success(try await store.purchase()) } catch { bought = .failure(error) }
+        }) else { return }
+        switch bought {
+        case .failure(let error)?: XCTAssertEqual(error as? ProPurchaseError, .unavailable)
+        default: XCTFail("bought a missing product")
         }
         let p = ProModel(purchases: store, licenseKeys: [:])
-        await p.loadPrice()
+        guard await within("loadPrice", { await p.loadPrice() }) else { return }
         XCTAssertFalse(p.canBuy)
         XCTAssertEqual(p.message, "Pro isn't available yet")
-        await p.buy()
+        guard await within("buy", { await p.buy() }) else { return }
         XCTAssertEqual(p.message, "Pro isn't available yet")
         XCTAssertFalse(p.isPro)
     }

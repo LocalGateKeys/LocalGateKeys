@@ -20,18 +20,18 @@ import zlib
 from types import SimpleNamespace as NS
 
 import pytest
+from broker_host import BrokerHostBase as RuntimeActions
 
 import localvault.browser_ancestry as ancestry
 import localvault.native_host as host
 import localvault.pipe_transport as pipe
 from localvault.browser_broker import BrowserBroker
 from localvault.config import EXTENSION_ORIGINS
-from localvault.site_icon import IconDecodeError, normalize_site_icon
 from localvault.origin import base_domain, canonicalize_origin
 from localvault.protocol import ProtocolError
-from broker_host import BrokerHostBase as RuntimeActions
 from localvault.session_guard import SessionGuard
 from localvault.settings import AppSettings
+from localvault.site_icon import IconDecodeError, normalize_site_icon
 from localvault.uia import (
     ControlDescriptor,
     UIAutomationError,

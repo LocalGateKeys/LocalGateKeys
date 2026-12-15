@@ -18,7 +18,16 @@ from pathlib import Path
 
 import pytest
 
-from localvault import backup, bridge_diagnostics, config, native_host, origin, protocol, transfer, vault
+from localvault import (
+    backup,
+    bridge_diagnostics,
+    config,
+    native_host,
+    origin,
+    protocol,
+    transfer,
+    vault,
+)
 from localvault.sync.engine import ItemState, merge
 
 DEEP = b"[" * 60000

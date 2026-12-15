@@ -35,7 +35,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from .access_policy import enforced_policy
 from .cli.run import (
@@ -58,10 +58,12 @@ from .cli.run import (
 )
 from .lgk_refs import Ref, RefError, RefItem, find, parse
 from .origin import OriginError, _is_loopback, base_domain, canonicalize_origin, entry_urls, host_of
+from .settings import prompt_hinted
 
 GRANT_TTL = 300.0
 ARM_TTL = 60.0
 LOCKED_WAIT = 30.0
+SWITCHES_WAIT = 5.0  # after an unlock: the longest wait for its hooks to load the vault's switches
 FILL_WAIT = 60.0
 MAX_PURPOSE = 300
 MAX_SITE = 253
@@ -98,7 +100,7 @@ def secret_value(item: Mapping[str, Any], name: str) -> str | None:
     """The value of one field an agent may use (non-empty text), else None. A note's custom field wins over its
     body, the last of a name first (the secret scan stores each .env variable as a custom field)."""
     kind = item.get("kind")
-    payload = item.get("payload") if isinstance(item.get("payload"), Mapping) else {}
+    payload = cast(Mapping[str, Any], item.get("payload") if isinstance(item.get("payload"), Mapping) else {})
     value: Any = None
     if kind == "note":
         custom = payload.get("fields")
@@ -119,7 +121,7 @@ def secret_fields(item: Mapping[str, Any]) -> list[str]:
     kind = item.get("kind")
     if kind not in AGENT_SECRET_KINDS:
         return []
-    payload = item.get("payload") if isinstance(item.get("payload"), Mapping) else {}
+    payload = cast(Mapping[str, Any], item.get("payload") if isinstance(item.get("payload"), Mapping) else {})
     names: set[str] = set()
     if kind == "note":
         custom = payload.get("fields")
@@ -347,6 +349,7 @@ def origin_domain(origin: str) -> str | None:
 def _hidden_ids(session: Any) -> frozenset[str]:
     """Travel-hidden ids of ``session``: the app's locked wrapper answers ``hidden_ids()``; a plain session is
     read directly. Unknown → empty (the wrapper's reads leave hidden items out as well)."""
+    from . import waiting_items
     from .travel import hidden_id_set
 
     read = getattr(session, "hidden_ids", None)
@@ -355,7 +358,8 @@ def _hidden_ids(session: Any) -> frozenset[str]:
             return frozenset(str(value) for value in read())
         except Exception:  # noqa: BLE001 - the wrapper's own reads still filter
             return frozenset()
-    return hidden_id_set(session)
+    # Items waiting for Pro do not exist for an agent (L4), like travel-hidden ones.
+    return frozenset(hidden_id_set(session)) | waiting_items.waiting_set(session)
 
 
 class AgentGate:
@@ -365,8 +369,11 @@ class AgentGate:
                  request_unlock: Callable[[], None] | None = None,
                  run_log: Callable[[dict[str, Any]], None] | None = None,
                  clock: Callable[[], float] = time.monotonic,
-                 locked_wait: float = LOCKED_WAIT, fill_wait: float = FILL_WAIT) -> None:
+                 locked_wait: float = LOCKED_WAIT, fill_wait: float = FILL_WAIT,
+                 await_switches: Callable[[float], Any] | None = None) -> None:
         self._session = session
+        # Waits (seconds) until an unlock's hooks loaded the vault's switches into the settings.
+        self._await_switches = await_switches
         self._settings = settings if callable(settings) else (lambda: settings)
         self._ui = ui
         self._activity = activity
@@ -392,8 +399,9 @@ class AgentGate:
                 self._activity(event, result)
             else:
                 self._activity(event, result, item_id=item_id)
-        except Exception:  # noqa: BLE001 - a log failure never releases or blocks anything by itself
-            pass
+        except Exception as exc:  # noqa: BLE001 - a log failure never releases or blocks anything by itself
+            from .error_log import log_exception
+            log_exception("agent activity log", exc)
 
     def _record_run(self, record: Mapping[str, Any], stage: str, **extra: Any) -> None:
         """One run-log row (agent, command line, folder, item ids and field names, outcome); never a value."""
@@ -406,7 +414,13 @@ class AgentGate:
 
     def _gate(self) -> Refusal | None:
         if getattr(self._settings(), "agents_enabled", False) is not True:
-            return Refusal("disabled")
+            # The switch is kept in the vault and reads as off while it is locked: "locked", and no unlock prompt
+            # (``_ready`` alone may open one, when this device's unlock prompt hint is set).
+            try:
+                locked = self._session() is None
+            except Exception:  # noqa: BLE001 - unknown: the plain refusal
+                locked = False
+            return Refusal("locked" if locked else "disabled")
         if not self._is_pro():
             return Refusal("pro")
         return None
@@ -429,15 +443,37 @@ class AgentGate:
                 return session
         return None
 
+    def _hinted(self) -> bool:
+        """This device's "agents" unlock prompt hint: lets a locked-vault request open the unlock prompt only."""
+        try:
+            return prompt_hinted(self._settings(), "agents")
+        except Exception:  # noqa: BLE001 - unknown: no prompt
+            return False
+
     def _ready(self, event: str) -> tuple[Any, Refusal | None]:
         refused = self._gate()
-        if refused is not None:
+        # Locked with the hint set: the checks the switch allows before the prompt (Pro), then the unlock prompt.
+        hinted = refused is not None and refused.reason == "locked" and self._hinted()
+        if hinted and not self._is_pro():
+            refused, hinted = Refusal("pro"), False
+        if refused is not None and not hinted:
             self._log(event, "denied")
             return None, refused
         session = self._unlocked()
         if session is None:
             self._log(event, "locked")
             return None, Refusal("locked")
+        if hinted:
+            # The hint only opened the prompt: from here the switches loaded from the vault decide.
+            if self._await_switches is not None:
+                try:
+                    self._await_switches(SWITCHES_WAIT)
+                except Exception:  # noqa: BLE001, S110 - the check below still reads the switches as they are
+                    pass
+            refused = self._gate()
+            if refused is not None:
+                self._log(event, "denied")
+                return None, refused
         return session, None
 
     # ------------------------------------------------------------------ vault reads (no secrets)

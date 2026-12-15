@@ -1,48 +1,30 @@
 {
   "bg_err_agent_access_denied": {
-    "message": "Windows 拒绝访问桥接。请以相同的 Windows 用户运行浏览器和 LocalGateKeys，且不要使用管理员模式，然后修复当前用户的桥接。"
+    "message": "Windows 阻止了与 LocalGateKeys 的连接。请让浏览器和 LocalGateKeys 以同一个 Windows 用户运行（不要用管理员身份），然后再试一次。"
   },
   "bg_err_agent_busy": {
-    "message": "桥接正忙。请先完成所有打开的 LocalGateKeys 对话框，然后再试一次。"
-  },
-  "bg_err_agent_connection_changed": {
-    "message": "该连接指向另一个应用实例。请从用于修复桥接的存储库重新启动 LocalGateKeys。"
-  },
-  "bg_err_agent_connection_lost": {
-    "message": "本地桥接在回复之前断开了连接。如果反复出现，请修复桥接。未进行自动重试。"
+    "message": "LocalGateKeys 正忙。请先完成已打开的 LocalGateKeys 窗口中的操作，然后再试一次。"
   },
   "bg_err_agent_offline": {
-    "message": "较旧的原生主机无法连接到应用。如果 LocalGateKeys 已打开，请更新桌面应用、修复桥接并重新启动它。"
-  },
-  "bg_err_agent_state_invalid": {
-    "message": "已保存的桥接连接无效或已过期。请完全退出 LocalGateKeys（包括托盘），然后重新启动存储库中的副本。"
+    "message": "无法连接到 LocalGateKeys。请打开应用，然后再试一次。如果应用已经打开，请从 Microsoft Store 更新它。"
   },
   "bg_err_agent_state_missing": {
-    "message": "未找到正在运行的连接。请在 LocalGateKeys 中完成配置文件的选择。如果主窗口已打开，请从与桥接相同的存储库重新启动应用。"
+    "message": "LocalGateKeys 没有打开，或其中没有打开保管库。请打开应用和您的保管库，然后再试一次。"
   },
   "bg_err_agent_unavailable": {
-    "message": "应用连接不接受请求。请完全退出 LocalGateKeys（包括托盘），然后从用于修复桥接的存储库重新启动它。"
-  },
-  "bg_err_bridge_dependencies_missing": {
-    "message": "原生主机缺少所需的 Python 包。请刷新存储库环境，然后运行 scripts/repair_browser_bridge.ps1。"
-  },
-  "bg_err_bridge_internal_error": {
-    "message": "原生桥接遇到错误。请运行 scripts/test_browser_bridge.ps1 并分享其脱敏后的报告。"
-  },
-  "bg_err_bridge_protocol_error": {
-    "message": "本地桥接返回了无效的响应。请同时更新所有桥接文件，并重新启动 LocalGateKeys。"
+    "message": "LocalGateKeys 没有响应。请打开它，然后再试一次。如果它已经打开，请将它完全关闭（也要从时钟附近的图标中退出），再重新打开。"
   },
   "bg_err_busy": {
     "message": "请先完成已打开的 LocalGateKeys 提示。"
   },
   "bg_err_caller_not_browser": {
-    "message": "LocalGateKeys 只接受由已签名浏览器启动的原生主机发出的请求。请重新启动浏览器；如果反复出现，请在 LocalGateKeys 的“连接”中修复桥接。"
+    "message": "LocalGateKeys 无法识别此浏览器。请重启浏览器，然后再试一次。如果问题反复出现，请在 LocalGateKeys 中打开“浏览器扩展”，点击其中的“修复连接”。"
+  },
+  "bg_err_caller_not_allowed": {
+    "message": "LocalGateKeys 未接受此扩展副本。请从浏览器的扩展商店安装扩展，重启浏览器后重试。如果仍然出现，请在 LocalGateKeys 中打开“浏览器扩展”，然后点击“修复连接”。"
   },
   "bg_err_card_not_found": {
     "message": "此配置文件中没有保存支付卡。"
-  },
-  "bg_err_client_not_allowed": {
-    "message": "LocalGateKeys 拒绝了该原生主机的身份。请退出应用，从存储库运行 scripts/repair_browser_bridge.ps1，然后重新启动 LocalGateKeys。"
   },
   "bg_err_destination_changed": {
     "message": "页面或活动标签页已更改。请在目标登录表单上再次点击该图标。"
@@ -51,7 +33,7 @@
     "message": "点击已过期，或属于另一个页面。请再点击一次。"
   },
   "bg_err_gesture_nonce_required": {
-    "message": "请更新浏览器扩展：此操作需要新的手势随机数。"
+    "message": "请更新 LocalGateKeys 扩展，然后刷新此页面。"
   },
   "bg_err_identity_not_found": {
     "message": "此配置文件中没有可用的身份资料。"
@@ -63,19 +45,19 @@
     "message": "身份批准无效或已过期。请重新开始。"
   },
   "bg_err_invalid_card_fields": {
-    "message": "请只选择已检查的卡片字段。"
+    "message": "只能填写您勾选的银行卡字段。请重新开始。"
   },
   "bg_err_invalid_identity_fields": {
-    "message": "请只选择已检查的联系方式或地址字段。"
+    "message": "只能填写您勾选的联系方式或地址字段。请重新开始。"
   },
   "bg_err_invalid_request": {
-    "message": "身份请求被拒绝，因为其页面上下文已更改。"
+    "message": "页面已发生变化。请在您想填写的表单上重新开始。"
   },
   "bg_err_not_found": {
-    "message": "此确切网站没有获准的已保存登录。请保存一个登录，或检查其填充策略。"
+    "message": "此网站上没有可填写的已保存登录信息。如果您还没有保存过，请先登录一次，LocalGateKeys 会提示您保存。"
   },
   "bg_err_origin_mismatch": {
-    "message": "页面来源已更改。请在目标页面上重新开始身份填充。"
+    "message": "页面已发生变化。请在您想填写的表单上重新打开 LocalGateKeys。"
   },
   "bg_err_rate_limited": {
     "message": "此网站在短时间内发起了过多的密码检查。请等待一分钟后再试。"
@@ -84,37 +66,34 @@
     "message": "保管库已锁定、配置文件已更改，或此请求已过期。请再次点击该图标。"
   },
   "bg_err_totp_not_found": {
-    "message": "此确切网站没有任何已保存的登录带有 2FA 设置密钥。"
+    "message": "您在此网站的登录信息中，没有一个在 LocalGateKeys 中设置了两步验证码。"
   },
-  "bg_err_unauthorized": {
-    "message": "桥接令牌与应用不再匹配。请完全退出 LocalGateKeys，重新启动存储库中的副本，并重新加载此页面。"
+  "bg_err_totp_locked": {
+    "message": "双重验证码已锁定。请在 LocalGateKeys 中解锁，然后再次点击。"
   },
   "bg_err_unsupported_request": {
-    "message": "当前桥接不支持此扩展操作。"
+    "message": "这需要更新版本的 LocalGateKeys 应用。请从 Microsoft Store 更新，然后再试一次。"
   },
   "bg_err_user_cancelled": {
-    "message": "在释放任何字段之前，身份填充已被取消。"
+    "message": "已取消。没有填写或更改任何内容。"
   },
   "bg_err_user_gesture_required": {
     "message": "请从扩展或页面内的 LocalGateKeys 按钮发起此操作。"
   },
   "bg_err_version_mismatch": {
-    "message": "请更新或重新加载扩展并重新启动 LocalGateKeys。它们的版本不匹配。"
+    "message": "LocalGateKeys 应用与此扩展的版本不一致。请同时更新两者并重启 LocalGateKeys，然后再试一次。"
   },
   "bg_full_notice": {
     "message": "您的免费保管库已满。请在 LocalGateKeys 中升级以保存更多。"
   },
-  "bg_host_exited": {
-    "message": "原生主机意外停止。请在 LocalGateKeys 中打开“连接”查看诊断信息。"
-  },
-  "bg_host_failed": {
-    "message": "浏览器连接失败。请在 LocalGateKeys 中打开“连接”。"
-  },
   "bg_host_forbidden": {
-    "message": "扩展 ID 不被原生主机注册所允许。请修复桥接。"
+    "message": "LocalGateKeys 暂时不接受此扩展。请从 Microsoft Store 更新 LocalGateKeys，然后在其中打开“浏览器扩展”，点击其中的“修复连接”。"
   },
   "bg_host_not_registered": {
-    "message": "原生主机未注册。请在 LocalGateKeys 中修复浏览器连接。"
+    "message": "扩展找不到 LocalGateKeys 应用。请获取适用于 Windows 的应用；如果已经安装，请打开一次并解锁。仍然无法连接？请在 LocalGateKeys 中打开“浏览器扩展”，点击其中的“修复连接”。"
+  },
+  "bg_host_not_registered_mac": {
+    "message": "扩展找不到 LocalGateKeys 应用。请从 Mac App Store 获取 Mac 版；如果已经安装，请打开一次并解锁。在 Safari 中，LocalGateKeys 使用自己的 Safari 扩展填充。仍未连接？请在 LocalGateKeys 中打开“浏览器扩展”，然后点击“修复连接”。"
   },
   "bg_not_waiting": {
     "message": "此登录已不再等待保存。"
@@ -178,7 +157,7 @@
     "message": "卡号"
   },
   "content_card_origin": {
-    "message": "卡片：$CARD$\n来源：$ORIGIN$",
+    "message": "卡片：$CARD$\n网站：$ORIGIN$",
     "placeholders": {
       "card": {
         "content": "$1"
@@ -219,7 +198,7 @@
     "message": "此登录已禁用填充。"
   },
   "content_err_generic": {
-    "message": "无法完成此请求。请在 LocalGateKeys 中打开“连接”。"
+    "message": "出了点问题。请再试一次。如果问题反复出现，请完全关闭 LocalGateKeys，然后重新打开。"
   },
   "content_err_gesture_required": {
     "message": "请从扩展或页面内的 LocalGateKeys 按钮发起此操作。"
@@ -228,13 +207,13 @@
     "message": "批准无效或已过期。请重新开始。"
   },
   "content_err_invalid_card_fields": {
-    "message": "请只选择已检查的卡片字段。"
+    "message": "只能填写您勾选的银行卡字段。请重新开始。"
   },
   "content_err_nonce_invalid": {
     "message": "点击已过期，或属于另一个页面。请再点击一次。"
   },
   "content_err_nonce_required": {
-    "message": "请更新浏览器扩展并重新加载此页面。"
+    "message": "请更新 LocalGateKeys 扩展，然后刷新此页面。"
   },
   "content_err_not_found": {
     "message": "此网站没有已保存的登录。"
@@ -249,7 +228,10 @@
     "message": "保管库或配置文件已更改。请再次点击该图标。"
   },
   "content_err_totp_not_found": {
-    "message": "此确切网站没有任何已保存的登录带有 2FA 设置密钥。"
+    "message": "您在此网站的登录信息中，没有一个在 LocalGateKeys 中设置了两步验证码。"
+  },
+  "content_err_totp_locked": {
+    "message": "双重验证码已锁定。请在 LocalGateKeys 中解锁，然后再次点击。"
   },
   "content_err_user_cancelled": {
     "message": "解锁或确认已取消。"
@@ -283,19 +265,22 @@
     }
   },
   "content_match_domain": {
-    "message": "匹配域名"
+    "message": "已为整个网站保存"
   },
   "content_match_host": {
-    "message": "匹配主机"
+    "message": "已为此地址保存"
   },
   "content_match_prefix": {
-    "message": "匹配 URL 前缀"
+    "message": "已为此网页保存"
   },
   "content_never_site": {
     "message": "在此网站上不再提示"
   },
   "content_no_new_password": {
-    "message": "未找到明确的新密码字段。"
+    "message": "在此表单中没有找到新密码输入框。"
+  },
+  "content_generated_not_filled": {
+    "message": "无法填入此密码。请生成一个新密码，然后重试。"
   },
   "content_no_username": {
     "message": "无用户名"
@@ -315,7 +300,7 @@
     }
   },
   "content_profile_origin": {
-    "message": "配置文件：$PROFILE$\n来源：$ORIGIN$",
+    "message": "资料：$PROFILE$\n网站：$ORIGIN$",
     "placeholders": {
       "profile": {
         "content": "$1"
@@ -329,7 +314,7 @@
     "message": "密码已生成"
   },
   "content_pw_generated_body": {
-    "message": "已填充新密码字段。离开页面之前请保存此密码。"
+    "message": "密码已填写。完成注册后，LocalGateKeys 会提示您保存。为稳妥起见，您也可以现在就保存。"
   },
   "content_reload_extension_and_page": {
     "message": "请重新加载扩展和此页面。"
@@ -344,10 +329,10 @@
     "message": "保存"
   },
   "content_save_deferred": {
-    "message": "该登录是在 LocalGateKeys 锁定时捕获的。请解锁桌面应用，查看它是否与已保存的登录相符。"
+    "message": "您登录时 LocalGateKeys 处于锁定状态。请解锁它，以检查并保存此登录信息。"
   },
   "content_save_exists": {
-    "message": "此账户已在 LocalGateKeys 中。要将此次登录发送到应用吗？保存之前，它会显示是否有任何更改。"
+    "message": "您已经保存过此登录信息。如果您更改了密码，请点击“更新”。保存之前，LocalGateKeys 会显示有哪些变化。"
   },
   "content_save_in_vault": {
     "message": "保存到保管库"
@@ -362,13 +347,13 @@
     "message": "要保存此登录吗？"
   },
   "content_save_uncertain": {
-    "message": "LocalGateKeys 捕获到一次登录尝试，但无法确认该网站的成功状态。只有在登录成功时才保存。"
+    "message": "您登录成功了吗？只有成功时才保存。"
   },
   "content_save_update": {
-    "message": "保存 / 更新"
+    "message": "更新"
   },
   "content_save_update_title": {
-    "message": "要在 LocalGateKeys 中保存或更新吗？"
+    "message": "更新已保存的登录信息？"
   },
   "content_signin_question": {
     "message": "您刚刚登录了吗？"
@@ -464,7 +449,7 @@
     "message": "目标字段被隐藏、被遮盖，或已不再是登录字段。"
   },
   "ext_description": {
-    "message": "使用适用于 Windows 的 LocalGateKeys 密码管理器填充并保存登录。该扩展只与您自己电脑上的应用通信。"
+    "message": "通过适用于 Windows 的 LocalGateKeys 应用，填写并保存密码、通行密钥和两步验证码。您的密码只保存在您的电脑上。"
   },
   "ext_description_ios": {
     "message": "提示将您在 Safari 中登录所用的登录保存到此设备 上的 LocalGateKeys。"
@@ -476,7 +461,7 @@
     "message": "LocalGateKeys"
   },
   "popup_actions_unavailable": {
-    "message": "字段操作不可用。请打开 LocalGateKeys 并修复浏览器连接，然后刷新。"
+    "message": "未连接到 LocalGateKeys。请打开应用，然后点击“重新检查”。"
   },
   "popup_auto_need_page": {
     "message": "更改自动保存之前，请先打开 http 或 https 页面。"
@@ -488,7 +473,7 @@
     "message": "自动保存已开启。保存登录之前会先询问您。"
   },
   "popup_auto_off_hint": {
-    "message": "关闭：LocalGateKeys 不会在此网站上提示保存"
+    "message": "已关闭：此网站上不再提示保存，也不显示图标"
   },
   "popup_auto_on_hint": {
     "message": "开启：在此成功登录后会询问您"
@@ -515,7 +500,7 @@
     "message": "请先完成已打开的 LocalGateKeys 提示，然后再试一次。"
   },
   "popup_cmd_cancelled": {
-    "message": "在释放任何字段之前，填充已被取消。"
+    "message": "已取消。没有填写或更改任何内容。"
   },
   "popup_cmd_card_form_not_found": {
     "message": "此页面上未找到支付表单。请打开带有卡号字段的结账表单后再试。"
@@ -539,16 +524,16 @@
     "message": "点击已过期，或属于另一个页面。请重新选择该操作。"
   },
   "popup_cmd_nonce_required": {
-    "message": "请更新并重新加载扩展：此操作需要新的手势随机数。"
+    "message": "请更新 LocalGateKeys 扩展，然后刷新此页面。"
   },
   "popup_cmd_not_found": {
-    "message": "未找到此网站的已保存登录。请先保存一个登录，或检查其填充策略。"
+    "message": "此网站上没有可填写的已保存登录信息。如果您还没有保存过，请先登录一次，LocalGateKeys 会提示您保存。"
   },
   "popup_cmd_offline": {
-    "message": "LocalGateKeys 处于离线状态。请打开桌面应用并修复浏览器连接。"
+    "message": "LocalGateKeys 没有打开。请打开应用，然后再试一次。"
   },
   "popup_cmd_origin_mismatch": {
-    "message": "此页面的来源已更改。请在目标页面上再次打开扩展。"
+    "message": "页面已发生变化。请在您想填写的表单上重新打开 LocalGateKeys。"
   },
   "popup_cmd_session_changed": {
     "message": "保管库已锁定或配置文件已更改。请再次点击“填充登录”以继续。"
@@ -557,51 +542,31 @@
     "message": "填充身份字段之前，请更新并重新加载扩展和 LocalGateKeys。"
   },
   "popup_connection_unavailable": {
-    "message": "连接不可用。$DETAIL$",
-    "placeholders": {
-      "detail": {
-        "content": "$1"
-      }
-    }
+    "message": "仍未连接。请按上面的步骤操作。"
   },
   "popup_diag_agent_offline": {
-    "message": "请打开 LocalGateKeys，修复浏览器连接，然后再试一次。"
-  },
-  "popup_diag_connection_lost": {
-    "message": "桥接已断开。请修复浏览器连接后再试。"
+    "message": "请打开 LocalGateKeys 应用，然后点击“重新检查”。如果它已经打开，请在其中打开您的保管库，或将它完全关闭（也要从时钟附近的图标中退出），再重新打开。"
   },
   "popup_diag_default": {
-    "message": "请打开 LocalGateKeys 并修复浏览器连接，然后再试一次。"
-  },
-  "popup_diag_native_host": {
-    "message": "无法连接到原生主机。请在 LocalGateKeys 中修复浏览器连接。"
-  },
-  "popup_diag_state_invalid": {
-    "message": "请重新启动 LocalGateKeys 并修复浏览器连接。"
-  },
-  "popup_diag_state_missing": {
-    "message": "请在 LocalGateKeys 中完成配置文件的选择，然后再试一次。"
+    "message": "LocalGateKeys 需要快速重启。请将它完全关闭（也要从时钟附近的图标中退出），重新打开后点击“重新检查”。如果仍然失败，请在 LocalGateKeys 中打开“浏览器扩展”，点击其中的“修复连接”，或从 Microsoft Store 重新安装 LocalGateKeys。"
   },
   "popup_diag_timeout": {
-    "message": "桥接响应耗时过长。请关闭任何桌面提示后再试。"
-  },
-  "popup_diag_unavailable": {
-    "message": "请重新启动 LocalGateKeys，然后刷新连接。"
+    "message": "LocalGateKeys 响应时间过长。请关闭已打开的 LocalGateKeys 窗口，然后再试一次。"
   },
   "popup_diag_version_mismatch": {
-    "message": "请更新扩展和 LocalGateKeys，然后将两者都重新启动。"
+    "message": "LocalGateKeys 应用与此扩展的版本不一致。请同时更新两者并重启 LocalGateKeys，然后点击“重新检查”。"
   },
   "popup_fb_generate": {
-    "message": "未找到明确的新密码字段。请打开注册或更改密码的表单后再试。"
+    "message": "没有找到新密码输入框。请打开注册或修改密码的表单，然后再试一次。"
   },
   "popup_fb_identity": {
-    "message": "未找到受支持的联系方式或地址字段。请打开身份表单后再试。"
+    "message": "在此页面上没有找到联系方式或地址表单。请点击其中的一个输入框，然后再试一次。"
   },
   "popup_fb_login": {
-    "message": "未找到受支持的登录字段。请打开登录表单后再试。"
+    "message": "在此页面上没有找到登录表单。请点击邮箱或密码输入框，然后再试一次。"
   },
   "popup_fb_save": {
-    "message": "未找到当前的登录字段。请输入登录信息后再试。"
+    "message": "请先在页面上输入您的用户名和密码，然后点击“保存此登录信息”。"
   },
   "popup_fill_card": {
     "message": "填充卡片"
@@ -625,7 +590,7 @@
     "message": "为此页面选择一个已保存的登录"
   },
   "popup_finish_setup_refresh": {
-    "message": "请先完成 LocalGateKeys 设置，然后刷新连接，再使用字段操作。"
+    "message": "请先在这台电脑上完成 LocalGateKeys 的设置（创建或打开您的保管库），然后点击“重新检查”。"
   },
   "popup_footer": {
     "message": "在此设备上本地加密"
@@ -640,10 +605,10 @@
     "message": "浏览器集成已暂停。请在 LocalGateKeys 设置中重新启用。"
   },
   "popup_locked_desc": {
-    "message": "选择一个操作以继续；桌面应用会在解锁之前询问。"
+    "message": "LocalGateKeys 已锁定。请选择一个操作；应用会先要求您解锁。"
   },
   "popup_looking": {
-    "message": "$ACTION$正在查找受支持的字段…",
+    "message": "$ACTION$：正在此页面上查找表单…",
     "placeholders": {
       "action": {
         "content": "$1"
@@ -663,7 +628,7 @@
     "message": "无法访问此页面。请重新加载页面后再试。"
   },
   "popup_ready_version": {
-    "message": "LocalGateKeys 已就绪$VERSION$。在您选择操作之前不会解锁任何内容。",
+    "message": "LocalGateKeys$VERSION$ 已打开，随时可用。",
     "placeholders": {
       "version": {
         "content": "$1"
@@ -671,13 +636,13 @@
     }
   },
   "popup_refreshed_locked": {
-    "message": "连接已刷新。只有在您选择操作之后才会解锁。"
+    "message": "已连接。LocalGateKeys 已锁定；请选择一个操作，应用会要求您解锁。"
   },
   "popup_refreshed_ready": {
-    "message": "连接已刷新。LocalGateKeys 已就绪。"
+    "message": "已连接。LocalGateKeys 已就绪。"
   },
   "popup_refreshed_setup": {
-    "message": "连接已刷新。请先完成 LocalGateKeys 设置，然后刷新。"
+    "message": "已连接，但 LocalGateKeys 还没有设置好。请在其中创建或打开您的保管库，然后点击“重新检查”。"
   },
   "popup_save_login": {
     "message": "保存此登录信息"
@@ -686,7 +651,7 @@
     "message": "保存这些登录字段"
   },
   "popup_setup_desc": {
-    "message": "LocalGateKeys 未报告已就绪的浏览器配置文件。请完成设置，然后刷新。"
+    "message": "请先在这台电脑上完成 LocalGateKeys 的设置（创建或打开您的保管库），然后点击“重新检查”。"
   },
   "popup_started": {
     "message": "$ACTION$已在此页面上开始。",
@@ -700,13 +665,13 @@
     "message": "已锁定"
   },
   "popup_state_offline": {
-    "message": "离线"
+    "message": "未连接"
   },
   "popup_state_setup": {
     "message": "需要设置"
   },
   "popup_unlock_on_action": {
-    "message": "只有在您选择字段操作之后才会请求解锁。"
+    "message": "请选择一个操作；LocalGateKeys 会先要求您解锁。"
   },
   "popup_version_suffix": {
     "message": " （LocalGateKeys $VERSION$）",
@@ -777,7 +742,7 @@
     "message": "请至少选择一种字符类型。"
   },
   "site_verified": {
-    "message": "已验证的网站"
+    "message": "已保存的网站"
   },
   "site_related": {
     "message": "相关网站"
@@ -786,7 +751,7 @@
     "message": "仿冒网站"
   },
   "site_new": {
-    "message": "新网站"
+    "message": "此处还没有已保存的登录信息"
   },
   "content_guard_title": {
     "message": "这是正确的网站吗？"
@@ -855,7 +820,7 @@
     }
   },
   "popup_chip_unlocked": {
-    "message": "已解锁"
+    "message": "已就绪"
   },
   "popup_chip_checking": {
     "message": "正在检查"
@@ -870,10 +835,10 @@
     "message": "此网站已保存的登录信息会在页面上打开，绝不会显示在此弹出窗口中。按 Enter 键填充。"
   },
   "popup_unlock_button": {
-    "message": "在桌面应用中解锁"
+    "message": "解锁并填写登录信息"
   },
   "popup_unlock_explain": {
-    "message": "解锁之前，不会填充或显示任何内容。"
+    "message": "LocalGateKeys 已锁定。在应用中解锁之前，不会填写或显示任何内容。您也可以在下方选择其他操作；应用会先要求您解锁。"
   },
   "popup_check_again": {
     "message": "重新检查"
@@ -932,13 +897,13 @@
     "message": "此网站尚无已保存的登录。"
   },
   "popup_popup_only_label": {
-    "message": "在此网站上始终使用此弹出窗口"
+    "message": "在此网站的页面上显示 LocalGateKeys"
   },
   "popup_popup_only_on_hint": {
-    "message": "开启：此网站的页面上不显示 LocalGateKeys 图标或菜单；请从这里填写"
+    "message": "已关闭：此网站的页面上不显示任何内容；请在此窗口中填写"
   },
   "popup_popup_only_off_hint": {
-    "message": "关闭：图标和菜单会显示在此网站的登录字段旁"
+    "message": "已开启：此网站的登录输入框旁边可能会出现图标和菜单"
   },
   "popup_why_no_icon": {
     "message": "为什么页面上没有图标？"
@@ -955,7 +920,7 @@
     }
   },
   "popup_clipboard_clears": {
-    "message": "已复制。如果此弹出窗口保持打开，剪贴板将在 $SECONDS$ 秒后清除。",
+    "message": "已复制。请立即粘贴。仅当此窗口保持打开时，才会在 $SECONDS$ 秒后清除；关闭窗口后将保持复制状态。",
     "placeholders": {
       "seconds": {
         "content": "$1"
@@ -1008,5 +973,132 @@
   },
   "safari_popup_loading": {
     "message": "正在载入…"
+  },
+  "get_app_button": {
+    "message": "获取 Windows 应用"
+  },
+  "welcome_title": {
+    "message": "欢迎使用 LocalGateKeys"
+  },
+  "welcome_intro": {
+    "message": "此扩展与你 Windows 电脑上的 LocalGateKeys 应用配合使用。你的密码只保存在你的电脑上。"
+  },
+  "welcome_step_get": {
+    "message": "获取适用于 Windows 的 LocalGateKeys 应用。"
+  },
+  "welcome_step_open": {
+    "message": "打开应用并解锁。"
+  },
+  "welcome_step_connect": {
+    "message": "扩展会自动连接，无需其他设置。"
+  },
+  "welcome_checking": {
+    "message": "正在检查…"
+  },
+  "welcome_connected": {
+    "message": "已连接。LocalGateKeys 可以填写你的登录信息了。"
+  },
+  "welcome_locked": {
+    "message": "应用正在运行。解锁即可完成。"
+  },
+  "bg_err_restart": {
+    "message": "LocalGateKeys 需要快速重启。请将它完全关闭（也要从时钟附近的图标中退出），重新打开后再试一次。如果问题反复出现，请在 LocalGateKeys 中打开“浏览器扩展”，点击其中的“修复连接”，或从 Microsoft Store 重新安装 LocalGateKeys。"
+  },
+  "content_pw_generated_save_now": {
+    "message": "密码已填写。此网站已关闭保存提示，请在离开页面之前现在就保存。"
+  },
+  "popup_state_closed": {
+    "message": "应用已关闭"
+  },
+  "popup_popup_only_now_shown": {
+    "message": "LocalGateKeys 可以再次在此网站的页面上显示图标和菜单。"
+  },
+  "popup_popup_only_now_hidden": {
+    "message": "LocalGateKeys 不会在此网站的页面上显示任何内容。请在此窗口中填写。"
+  },
+  "popup_popup_only_failed": {
+    "message": "无法更改此设置。请再试一次。"
+  },
+  "popup_popup_only_trimmed": {
+    "message": "LocalGateKeys 最多为 1,000 个网站保留此设置，因此您最早设置的那个网站已被重新开启。"
+  },
+  "popup_site_lookalike_explain": {
+    "message": "请注意：此地址看起来像您保存过登录信息的网站，但它是另一个网站。除非您确定，否则请不要在这里输入密码。"
+  },
+  "popup_filter_logins": {
+    "message": "搜索登录信息"
+  },
+  "popup_copy_username": {
+    "message": "复制用户名"
+  },
+  "popup_username_copied": {
+    "message": "已复制用户名。"
+  },
+  "popup_more_logins": {
+    "message": "还有 $COUNT$ 个。请搜索查找。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "get_mac_app_button": {
+    "message": "获取 Mac 版应用"
+  },
+  "welcome_intro_mac": {
+    "message": "此扩展与你 Mac 上的 LocalGateKeys 应用配合使用。你的密码保存在你的电脑上。"
+  },
+  "welcome_step_get_mac": {
+    "message": "从 Mac App Store 获取 LocalGateKeys for Mac，并打开一次。"
+  },
+  "popup_gen_copied_app_clears": {
+    "message": "已复制。LocalGateKeys 将在 $SECONDS$ 秒后清除。",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_gen_copied_app": {
+    "message": "已复制。"
+  },
+  "popup_gen_not_kept": {
+    "message": "应用未打开，因此无法保留此密码。"
+  },
+  "popup_gen_kept_later": {
+    "message": "打开 LocalGateKeys 以保留此密码。"
+  },
+  "popup_gen_old_app": {
+    "message": "应用无法保留它。"
+  },
+  "popup_gen_offer_title": {
+    "message": "保存在此生成的密码"
+  },
+  "popup_gen_offer_button": {
+    "message": "保存登录信息"
+  },
+  "popup_gen_offer_failed": {
+    "message": "无法保存此登录信息。"
+  },
+  "popup_gen_offer_saved": {
+    "message": "登录信息已保存。"
+  },
+  "popup_unlock_app_button": {
+    "message": "解锁"
+  },
+  "popup_unlock_app_label": {
+    "message": "在桌面应用中解锁 LocalGateKeys"
+  },
+  "popup_unlock_waiting": {
+    "message": "正在等待 LocalGateKeys…"
+  },
+  "popup_unlock_wait_retry": {
+    "message": "请等几秒钟，然后再试一次。"
+  },
+  "popup_unlock_unavailable": {
+    "message": "LocalGateKeys 现在无法显示解锁提示。请打开应用并在其中解锁。"
+  },
+  "popup_unlocked_now": {
+    "message": "已解锁。LocalGateKeys 已就绪。"
   }
 }

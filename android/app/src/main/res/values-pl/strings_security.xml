@@ -10,7 +10,7 @@
     <string name="security_expl_reused">Te hasła są używane w więcej niż jednym loginie. Jeśli jedna witryna wycieknie, pozostałe są narażone.</string>
     <string name="security_expl_weak">Te hasła są krótkie lub łatwe do odgadnięcia.</string>
     <string name="security_expl_old">Te hasła nie były zmieniane od ponad roku. Sam wiek nie jest powodem do zmiany.</string>
-    <string name="security_expl_no_2fa">Ta witryna oferuje kody dwuskładnikowe, ale ten login ich nie ma.</string>
+    <string name="security_expl_no_2fa">Ta witryna oferuje kody 2FA, ale ten login ich nie ma.</string>
     <string name="security_blocked_offline">Ścisły tryb offline jest włączony, więc sprawdzanie wycieków jest zablokowane. Wyłącz go w Ustawienia › Sprawdzanie wycieków.</string>
     <string name="security_blocked_disabled">Sprawdzanie wycieków jest wyłączone. Włącz je w Ustawienia › Sprawdzanie wycieków.</string>
     <string name="security_status_cancelled">Sprawdzanie wycieków anulowano.</string>

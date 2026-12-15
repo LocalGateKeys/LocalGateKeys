@@ -1,0 +1,1 @@
+{"ciphertext":"57SCXZFmRrR71lk2QDNIr66M","format":"localgatekeys-share","id":"12b3093f-e5bc-45b3-bea9-09d7ddfe84a0","kdf":{"memory_cost_kib":19456,"name":"argon2id","parallelism":1,"salt":"iGYySZHFuOAxwIETZT7rWw==","time_cost":2},"nonce":"WSwMrvUVKWW4KFRG","sender":"\ud800","version":1}

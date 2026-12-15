@@ -1,12 +1,13 @@
 package app.localgatekeys.android.ui.settings
 
-import app.localgatekeys.android.i18n.rememberTxt
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,14 +36,12 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.IconButton
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -59,10 +58,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
@@ -77,42 +79,48 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.localgatekeys.android.reminders.ReminderPrefs
-import app.localgatekeys.android.settings.FactorSeams
-import app.localgatekeys.android.reminders.Reminders
-import app.localgatekeys.android.security.SecurityPrefs
-import app.localgatekeys.android.ui.reminders.ReminderSettingsSection
-import app.localgatekeys.android.ui.shell.Overlay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localgatekeys.android.R
 import app.localgatekeys.android.backup.BackupText
-import app.localgatekeys.android.i18n.LanguageOptions
-import app.localgatekeys.android.importing.ImportText
 import app.localgatekeys.android.generator.GeneratorDefaults
 import app.localgatekeys.android.generator.GeneratorOptions
 import app.localgatekeys.android.generator.GeneratorStrength
+import app.localgatekeys.android.i18n.LanguageOptions
+import app.localgatekeys.android.i18n.rememberTxt
+import app.localgatekeys.android.importing.ImportText
 import app.localgatekeys.android.pro.ProModel
+import app.localgatekeys.android.reminders.ReminderPrefs
+import app.localgatekeys.android.reminders.Reminders
+import app.localgatekeys.android.security.SecurityPrefs
 import app.localgatekeys.android.settings.Acknowledgement
-import app.localgatekeys.android.settings.AppSettings
 import app.localgatekeys.android.settings.AppPasswordSeams
-import app.localgatekeys.android.settings.Onboarding
+import app.localgatekeys.android.settings.AppSettings
 import app.localgatekeys.android.settings.Appearance
 import app.localgatekeys.android.settings.AutoLockDelay
 import app.localgatekeys.android.settings.AutofillStatusModel
 import app.localgatekeys.android.settings.ClipboardExpiry
+import app.localgatekeys.android.settings.FactorSeams
 import app.localgatekeys.android.settings.IdleLock
 import app.localgatekeys.android.settings.InitialsField
+import app.localgatekeys.android.settings.Onboarding
 import app.localgatekeys.android.settings.SettingsText
+import app.localgatekeys.android.sync.DeviceNames
 import app.localgatekeys.android.sync.SyncCoordinator
 import app.localgatekeys.android.ui.generator.StrengthMeter
+import app.localgatekeys.android.ui.reminders.ReminderSettingsSection
+import app.localgatekeys.android.ui.shell.Overlay
+import app.localgatekeys.android.ui.sync.DeviceNameDialog
+import app.localgatekeys.android.ui.sync.DeviceNameRow
 import app.localgatekeys.android.ui.theme.AuroraBackground
 import app.localgatekeys.android.ui.theme.GlassBackdropHost
 import app.localgatekeys.android.ui.theme.LgkTheme
 import app.localgatekeys.android.ui.theme.lgkGroupSurface
 import app.localgatekeys.android.ui.theme.lgkSwitchColors
+import app.localgatekeys.android.ui.vault.LocalSiteIcons
 import app.localgatekeys.android.unlock.LocalActivityMonitor
 import app.localgatekeys.android.unlock.VaultEraser
 import java.text.DateFormat
@@ -149,6 +157,8 @@ class SettingsSeams(
     val duress: app.localgatekeys.android.duress.DuressSeams? = null,
     /** Sub-plan 08: emergency access; null hides the row (tests). */
     val emergency: app.localgatekeys.android.ui.recovery.EmergencySeams? = null,
+    /** About › Rate LocalGateKeys: the Play Store listing (MainActivity: the store app, else the web page). */
+    val rateApp: () -> Unit = { openUrl(app.localgatekeys.android.settings.StoreListing.WEB_URL) },
 ) {
     override fun toString(): String = "SettingsSeams(version=$version)"
 }
@@ -190,8 +200,14 @@ fun SettingsScreen(
     onGenerate: (() -> Unit)? = null,
     /** True while that sheet is up; its closing reloads the options summary. */
     generatorOpen: Boolean = false,
-    /** Feature pack 2026-11-15 rows (label, test tag, action): Travel mode, Clean up, Privacy proof, Passkey doctor. */
+    /** Feature pack rows of Sync & data › Data (label, test tag, action): Travel mode and Privacy proof. */
     featureRows: List<Triple<String, String, () -> Unit>> = emptyList(),
+    /** Lock & security's restore test block (backup restore test, weekly switch, health report). Null: none (tests). */
+    restoreTest: (@Composable () -> Unit)? = null,
+    /** Autofill › Passkey check. Null: no row. */
+    onPasskeyCheck: (() -> Unit)? = null,
+    /** Import & Export › Export as CSV. Null: no row. */
+    csvExport: CsvExportSeams? = null,
     /** Room under the last section (the floating tab bar's clearance in the tab). */
     bottomPadding: Dp = 32.dp,
 ) {
@@ -202,10 +218,16 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val initials = remember { InitialsField(settings) }
     var initialsText by remember { mutableStateOf(initials.text) }
+    // Shared by Privacy (the website icons note) and Breach checks (the switch).
+    var strictOffline by remember { mutableStateOf(security?.strictOfflineMode ?: false) }
     var ack by remember { mutableStateOf<Acknowledgement?>(null) }
     var showAcks by remember { mutableStateOf(false) }
+    var showWhatsNew by remember { mutableStateOf(false) }
+    var showAutofillSetup by remember { mutableStateOf(false) }
+    // Sub-pages that a page over the tabs (Export, Import...) may replace for a while: kept across that.
+    var showImportExport by rememberSaveable { mutableStateOf(false) }
+    var showTotpLock by rememberSaveable { mutableStateOf(false) }
     var eraseStep by remember { mutableIntStateOf(0) }
-    var appPasswordSetup by remember { mutableStateOf(false) }
     var showEmergency by remember { mutableStateOf(false) }
     var appPasswordRefresh by remember { mutableIntStateOf(0) }
     // The category page open (null: the category list), kept across rotation.
@@ -234,10 +256,19 @@ fun SettingsScreen(
     seams.factors?.let { YubiKeyTouchDialog(it) }
     when {
         opened != null -> Overlay { LicenceText(opened) { ack = null } }
-        appPasswordSetup && appPassword != null -> Overlay {
-            AppPasswordSetup(appPassword, onDone = { appPasswordSetup = false; appPasswordRefresh++ })
-        }
         showAcks -> Overlay { Acknowledgements(seams.acknowledgements(), onOpen = { ack = it }, onBack = { showAcks = false }) }
+        showWhatsNew -> Overlay { WhatsNewPage(onClose = { showWhatsNew = false }) }
+        showAutofillSetup -> Overlay { AutofillSetupPage(seams.autofill, onBack = { showAutofillSetup = false }) }
+        showImportExport -> Overlay {
+            ImportExportPage(
+                onImport = onImport, onRestore = onRestore, onExport = onExport, csv = csvExport,
+                importFooter = txt.s(ImportText.FOOTER), exportFooter = backupText.footer,
+                onBack = { showImportExport = false },
+            )
+        }
+        showTotpLock && app.localgatekeys.android.vault.TotpLockVault.current != null -> Overlay {
+            TotpLockPage(settings, onBack = { showTotpLock = false })
+        }
         showEmergency && seams.emergency != null -> Overlay {
             app.localgatekeys.android.ui.recovery.EmergencyAccessPage(seams.emergency, onBack = { showEmergency = false })
         }
@@ -267,17 +298,37 @@ fun SettingsScreen(
         val inSecurity = category == SettingsCategory.LOCK
         val inPrivacy = category == SettingsCategory.PRIVACY
         val inSync = category == SettingsCategory.SYNC
+        // Lock & security, in the iPhone's order: Lock, Master password, Key file and YubiKey, 2FA lock ›, the restore test
+        // block, Emergency access, then Advanced protection (the duress password) last.
         if (inSecurity) item(key = "security") { Security(settings, seams, onLock = { seams.lockNow() }) }
         if (inSecurity && appPassword != null) {
-            item(key = "app-password") { AppPasswordSection(appPassword, appPasswordRefresh, onSetup = { appPasswordSetup = true }, onTurnedOff = { appPasswordRefresh++ }) }
+            item(key = "app-password") { AppPasswordSection(appPassword, appPasswordRefresh) }
         }
         val factors = seams.factors
         if (inSecurity && factors != null) item(key = "factors") { FactorSection(factors, appPasswordRefresh) }
+        // 2FA lock (spec 2026-12-02): a page of its own, shown while a vault is open.
+        if (inSecurity && app.localgatekeys.android.vault.TotpLockVault.current != null) item(key = "totp-lock") {
+            Section(null, tag = "settings-totp-lock-entry") {
+                NavRow(stringResource(R.string.totp_lock_row), "settings-totp-lock-row") { showTotpLock = true }
+            }
+        }
+        if (inSecurity && restoreTest != null) item(key = "restore-test") { restoreTest() }
+        if (inSecurity && seams.emergency != null) {
+            item(key = "emergency") {
+                Section(null, footer = stringResource(R.string.heir_settings_footer), tag = "settings-emergency") {
+                    NavRow(stringResource(R.string.heir_title), "settings-emergency-row") { showEmergency = true }
+                }
+            }
+        }
         if (inSecurity) seams.duress?.let { d -> item(key = "duress") { DuressSection(d, appPasswordRefresh) } }
-        if (inPrivacy) item(key = "privacy") { PrivacyOptions(settings) }
-        if (inPrivacy && security != null) item(key = "breach-checks") { BreachChecks(security) }
+        if (inPrivacy) item(key = "privacy") { PrivacyOptions(settings, strictOffline) }
+        if (inPrivacy && security != null) item(key = "breach-checks") {
+            BreachChecks(security, strictOffline) { security.strictOfflineMode = it; strictOffline = it }
+        }
         if (inPrivacy && reminders != null) item(key = "reminders") { ReminderSettingsSection(reminders.prefs, reminders.reminders) }
-        if (category == SettingsCategory.AUTOFILL) item(key = "autofill") { Autofill(settings, seams.autofill) }
+        if (category == SettingsCategory.AUTOFILL) item(key = "autofill") {
+            Autofill(settings, seams.autofill, onSetUp = { showAutofillSetup = true }, onPasskeyCheck = onPasskeyCheck)
+        }
         if (category == SettingsCategory.APPEARANCE) item(key = "appearance") {
             Appearance(settings, seams, initialsText, onInitials = { initialsText = it }, onSubmit = {
                 initials.text = initialsText
@@ -286,24 +337,19 @@ fun SettingsScreen(
             })
         }
         if (category == SettingsCategory.GENERATOR) item(key = "generator") { Generator(settings, onGenerate, generatorOpen) }
+        // Sync & data, as the iPhone: Sync, Data (Import & Export ›, Recently deleted, Travel mode, Privacy proof), Export for
+        // another password manager, Receive a shared item ›, then Erase.
         if (inSync) item(key = "sync") { SyncRow(settings, sync, onOpen = onOpenSync) }
-        if (inSecurity && seams.emergency != null) {
-            item(key = "emergency") {
-                Section(null, footer = stringResource(R.string.heir_settings_footer), tag = "settings-emergency") {
-                    NavRow(stringResource(R.string.heir_title), "settings-emergency-row") { showEmergency = true }
+        if (inSync) item(key = "data") {
+            Section(stringResource(R.string.settings_data), tag = "settings-data") {
+                NavRow(stringResource(R.string.settings_import_export), "settings-import-export") { showImportExport = true }
+                if (onRecentlyDeleted != null) {
+                    HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+                    NavRow(stringResource(R.string.trash_title), "settings-recently-deleted", onClick = onRecentlyDeleted)
                 }
-            }
-        }
-        if (inSync) item(key = "backup") {
-            Section(backupText.section, footer = backupText.footer, tag = "settings-backup") {
-                RowButton(backupText.export, "settings-export", divider = false, onClick = onExport)
-                RowButton(backupText.restore, "settings-restore", onClick = onRestore)
-            }
-        }
-        if (inSync && onImport != null) {
-            item(key = "import") {
-                Section(txt.s(ImportText.SECTION), footer = txt.s(ImportText.FOOTER), tag = "settings-import") {
-                    RowButton(txt.s(ImportText.BUTTON), "settings-import-file", divider = false, onClick = onImport)
+                for ((label, tag, action) in featureRows) {
+                    HorizontalDivider(thickness = 0.5.dp, color = c.separator)
+                    NavRow(label, tag, onClick = action)
                 }
             }
         }
@@ -320,26 +366,11 @@ fun SettingsScreen(
                     txt.s(app.localgatekeys.android.share.ShareText.RECEIVE),
                     footer = txt.s(app.localgatekeys.android.share.ShareText.RECEIVE_FOOTER), tag = "settings-receive-share",
                 ) {
-                    RowButton(txt.s(app.localgatekeys.android.share.ShareText.RECEIVE), "settings-receive", divider = false, onClick = onReceiveShare)
+                    NavRow(txt.s(app.localgatekeys.android.share.ShareText.RECEIVE), "settings-receive", onClick = onReceiveShare)
                 }
             }
         }
-        if (inSync && onRecentlyDeleted != null) {
-            item(key = "recently-deleted") {
-                Section(null, tag = "settings-trash") {
-                    NavRow(stringResource(R.string.trash_title), "settings-recently-deleted", onClick = onRecentlyDeleted)
-                }
-            }
-        }
-        if (inSync && featureRows.isNotEmpty()) {
-            item(key = "feature-pack") {
-                Section(null, tag = "settings-feature-pack") {
-                    featureRows.forEachIndexed { i, (label, tag, action) ->
-                        RowButton(label, tag, divider = i < featureRows.lastIndex, onClick = action)
-                    }
-                }
-            }
-        }
+        if (category == SettingsCategory.ABOUT) item(key = "about") { About(seams, onAcknowledgements = { showAcks = true }, onWhatsNew = { showWhatsNew = true }) }
         if (category == SettingsCategory.ABOUT && onShowSetup != null) {
             item(key = "setup") {
                 Section(null, tag = "settings-setup") {
@@ -347,7 +378,6 @@ fun SettingsScreen(
                 }
             }
         }
-        if (category == SettingsCategory.ABOUT) item(key = "about") { About(seams, onAcknowledgements = { showAcks = true }) }
         if (inSync) item(key = "erase") {
             Section(null, footer = settingsText.eraseFooter, tag = "settings-erase") {
                 RowButton(settingsText.eraseButton, "settings-erase-button", destructive = true, divider = false) { eraseStep = 1 }
@@ -426,8 +456,7 @@ class ReminderSettings(val prefs: ReminderPrefs, val reminders: Reminders?)
 
 /** Breach checks (workstream 2): off by default, and blocked while strict offline mode is on (the iPhone's section). */
 @Composable
-private fun BreachChecks(prefs: SecurityPrefs) {
-    var strict by remember { mutableStateOf(prefs.strictOfflineMode) }
+private fun BreachChecks(prefs: SecurityPrefs, strict: Boolean, onStrict: (Boolean) -> Unit) {
     var allowed by remember { mutableStateOf(prefs.breachCheckEnabled) }
     Section(
         stringResource(R.string.settings_breach_title),
@@ -436,7 +465,7 @@ private fun BreachChecks(prefs: SecurityPrefs) {
     ) {
         Toggle(stringResource(R.string.settings_strict_offline), strict, divider = false, tag = "settings-strict-offline",
             info = stringResource(R.string.settings_info_strict_offline)) {
-            prefs.strictOfflineMode = it; strict = it
+            onStrict(it)
         }
         Toggle(stringResource(R.string.settings_allow_breach), allowed, enabled = !strict, tag = "settings-allow-breach",
             info = stringResource(R.string.security_consent)) {
@@ -468,17 +497,26 @@ private fun Security(settings: AppSettings, seams: SettingsSeams, onLock: () -> 
 
 /** What shows on screen (the iPhone's Privacy section). */
 @Composable
-private fun PrivacyOptions(settings: AppSettings) {
+private fun PrivacyOptions(settings: AppSettings, strictOffline: Boolean) {
     var conceal by remember { mutableStateOf(settings.concealSecretsInDetail) }
+    val icons = LocalSiteIcons.current
     Section(stringResource(R.string.settings_category_privacy), tag = "settings-privacy-options") {
         Toggle(stringResource(R.string.settings_conceal), conceal, divider = false, info = stringResource(R.string.settings_info_conceal)) {
             settings.concealSecretsInDetail = it; conceal = it
+        }
+        // Off by default; turning it off deletes the saved icons. Strict offline mode blocks new downloads.
+        if (icons != null) {
+            Toggle(
+                stringResource(R.string.settings_website_icons), icons.enabled, tag = "settings-website-icons",
+                description = if (icons.enabled && strictOffline) stringResource(R.string.settings_website_icons_offline) else null,
+                info = stringResource(R.string.settings_info_website_icons),
+            ) { icons.switchTo(it) }
         }
     }
 }
 
 @Composable
-private fun Autofill(settings: AppSettings, model: AutofillStatusModel) {
+private fun Autofill(settings: AppSettings, model: AutofillStatusModel, onSetUp: () -> Unit, onPasskeyCheck: (() -> Unit)?) {
     val scope = rememberCoroutineScope()
     val enabled by model.enabled.collectAsStateWithLifecycle()
     val error by model.openError.collectAsStateWithLifecycle()
@@ -490,8 +528,18 @@ private fun Autofill(settings: AppSettings, model: AutofillStatusModel) {
     Section(stringResource(R.string.settings_section_autofill), tag = "settings-autofill") {
         Value(stringResource(R.string.settings_autofill_service), model.statusText(enabled), divider = false,
             info = stringResource(R.string.settings_info_autofill_service))
+        // The step-by-step guide, only while Autofill is off (as the iPhone's "Set up AutoFill").
+        if (enabled == false) {
+            HorizontalDivider(thickness = 0.5.dp, color = LgkTheme.colors.separator)
+            NavRow(stringResource(R.string.autofill_setup_title), "settings-autofill-setup", onClick = onSetUp)
+        }
         RowButton(stringResource(R.string.settings_open_autofill), "settings-open-autofill") { scope.launch { model.openSettings() } }
         error?.let { Text(it, color = LgkTheme.colors.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
+        // The iPhone's place for Passkey check: right after the system setting.
+        if (onPasskeyCheck != null) {
+            HorizontalDivider(thickness = 0.5.dp, color = LgkTheme.colors.separator)
+            NavRow(stringResource(R.string.passkey_doctor_title), "settings-passkey-doctor", onClick = onPasskeyCheck)
+        }
         Toggle(stringResource(R.string.settings_copy_code_on_fill), copyCode, info = stringResource(R.string.settings_info_copy_code)) { settings.copyCodeOnFill = it; copyCode = it }
         Toggle(stringResource(R.string.settings_show_logins), suggestions, info = stringResource(R.string.settings_info_show_logins)) { settings.autofillSuggestions = it; suggestions = it }
         // Review 2026-11-15 UX 2: the keyboard's suggestion strip (Android 11+), on by default.
@@ -526,22 +574,6 @@ private fun Appearance(
                 ) { Text(a.label(rememberTxt())) }
             }
         }
-        // Per-app language: AppCompat stores it and recreates the activity, so the screen reopens in the new language.
-        val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-        var language by remember { mutableStateOf(LanguageOptions.currentTag(LanguageOptions.applied())) }
-        val systemLabel = stringResource(R.string.settings_language_system)
-        Picker(
-            label = stringResource(R.string.settings_language),
-            choices = LanguageOptions.all.map { it.tag },
-            selected = language,
-            text = { tag -> LanguageOptions.all.first { it.tag == tag }.nativeName ?: systemLabel },
-            info = stringResource(R.string.settings_info_language),
-        ) { tag ->
-            language = tag; LanguageOptions.apply(tag)
-            // The widget and the tile render outside the activity: redraw them in the new language now.
-            (appContext as? app.localgatekeys.android.LgkApp)?.codesWidget?.request()
-            app.localgatekeys.android.widget.CopyCodeTileService.requestRefresh(appContext)
-        }
         Toggle(stringResource(R.string.settings_show_codes), codes, info = stringResource(R.string.settings_info_codes_row)) {
             settings.showCodesRow = it; codes = it
         }
@@ -563,6 +595,23 @@ private fun Appearance(
                 }
             },
         )
+        // Language last, as on the iPhone.
+        // Per-app language: AppCompat stores it and recreates the activity, so the screen reopens in the new language.
+        val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        var language by remember { mutableStateOf(LanguageOptions.currentTag(LanguageOptions.applied())) }
+        val systemLabel = stringResource(R.string.settings_language_system)
+        Picker(
+            label = stringResource(R.string.settings_language),
+            choices = LanguageOptions.all.map { it.tag },
+            selected = language,
+            text = { tag -> LanguageOptions.all.first { it.tag == tag }.nativeName ?: systemLabel },
+            info = stringResource(R.string.settings_info_language),
+        ) { tag ->
+            language = tag; LanguageOptions.apply(tag)
+            // The widget and the tile render outside the activity: redraw them in the new language now.
+            (appContext as? app.localgatekeys.android.LgkApp)?.codesWidget?.request()
+            app.localgatekeys.android.widget.CopyCodeTileService.requestRefresh(appContext)
+        }
     }
 }
 
@@ -599,6 +648,10 @@ private fun SyncRow(settings: AppSettings, sync: SyncCoordinator?, onOpen: () ->
     val settingsText = SettingsText(rememberTxt())
     var eraseOnRemoval by remember { mutableStateOf(settings.eraseOnSyncRemoval) }
     var autoSync by remember { mutableStateOf(settings.autoSync) }
+    // "Device name" (design 2026-11-27 A): stored in settings; unset: the model name.
+    val defaultName = remember { DeviceNames.effective(null, android.os.Build.MODEL) }
+    var deviceName by remember { mutableStateOf(settings.deviceName) }
+    var nameOpen by remember { mutableStateOf(false) }
     val membership = sync?.membership?.collectAsStateWithLifecycle()?.value
     val last = sync?.lastSyncedAt?.collectAsStateWithLifecycle()?.value
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
@@ -618,11 +671,26 @@ private fun SyncRow(settings: AppSettings, sync: SyncCoordinator?, onOpen: () ->
             stringResource(R.string.settings_auto_sync_title), autoSync,
             info = stringResource(R.string.settings_auto_sync_desc),
         ) { settings.autoSync = it; autoSync = it }
+        DeviceNameRow(deviceName ?: defaultName, "settings-device-name") { nameOpen = true }
         // Desktop `erase_on_sync_removal` (default on): a verified removal notice erases this phone's vault.
         Toggle(
             stringResource(R.string.settings_erase_on_sync_removal_title), eraseOnRemoval,
             info = stringResource(R.string.settings_erase_on_sync_removal_desc),
         ) { settings.eraseOnSyncRemoval = it; eraseOnRemoval = it }
+    }
+    if (nameOpen) {
+        DeviceNameDialog(
+            title = stringResource(R.string.device_name_title),
+            initial = deviceName ?: "",
+            hint = stringResource(R.string.device_name_hint, defaultName),
+            clearLabel = stringResource(R.string.device_name_use_default),
+            tag = "settings-device-name-dialog",
+            onDismiss = { nameOpen = false },
+        ) { name ->
+            nameOpen = false
+            settings.deviceName = name.ifEmpty { null }
+            deviceName = settings.deviceName
+        }
     }
 }
 
@@ -644,10 +712,13 @@ private fun ProSection(pro: ProModel, onUpgrade: () -> Unit, copyKey: (String) -
 }
 
 @Composable
-private fun About(seams: SettingsSeams, onAcknowledgements: () -> Unit) {
+private fun About(seams: SettingsSeams, onAcknowledgements: () -> Unit, onWhatsNew: () -> Unit) {
     val settingsText = SettingsText(rememberTxt())
     Section(stringResource(R.string.settings_section_about), footer = settingsText.dataNotCollected, tag = "settings-about") {
         Value(stringResource(R.string.settings_version), seams.version, divider = false)
+        RowButton(stringResource(R.string.settings_whats_new), "settings-whats-new", onClick = onWhatsNew)
+        // The Play Store listing; never the in-app review prompt (it may not show).
+        RowButton(stringResource(R.string.settings_rate), "settings-rate", onClick = seams.rateApp)
         RowButton(stringResource(R.string.settings_acknowledgements), "settings-acknowledgements", onClick = onAcknowledgements)
         RowButton(stringResource(R.string.settings_privacy_policy), "settings-privacy") { seams.openUrl(SettingsText.PRIVACY_POLICY_URL) }
         RowButton(stringResource(R.string.settings_licence_agreement), "settings-licence") { seams.openUrl(SettingsText.LICENCE_AGREEMENT_URL) }
@@ -693,18 +764,23 @@ private fun LicenceText(a: Acknowledgement, onBack: () -> Unit) {
 @Composable
 internal fun Page(title: String, tag: String, onBack: () -> Unit, doneLabel: String, content: @Composable () -> Unit) {
     val c = LgkTheme.colors
+    // "Back" sits on the leading side like the iPhone's back button; "Done" stays trailing.
+    val leading = doneLabel == stringResource(R.string.common_back)
+    val button = @Composable {
+        TextButton(onBack, modifier = Modifier.width(72.dp).testTag("$tag-done")) {
+            Text(doneLabel, color = c.accentText, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
     Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }.testTag(tag)) {
         GlassBackdropHost(Modifier.fillMaxSize()) { AuroraBackground() }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(72.dp))
+                if (leading) button() else Spacer(Modifier.width(72.dp))
                 Text(
                     title, color = c.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                TextButton(onBack, modifier = Modifier.width(72.dp).testTag("$tag-done")) {
-                    Text(doneLabel, color = c.accentText, fontWeight = FontWeight.SemiBold)
-                }
+                if (leading) Spacer(Modifier.width(72.dp)) else button()
             }
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
@@ -732,10 +808,28 @@ internal fun Section(title: String?, footer: String? = null, tag: String? = null
 private fun Value(label: String, value: String, divider: Boolean = true, info: String? = null) {
     val c = LgkTheme.colors
     if (divider) HorizontalDivider(thickness = 0.5.dp, color = c.separator)
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = info == null))
-        if (info != null) { InfoButton(label, info); Spacer(Modifier.weight(1f)) }
-        Text(value, color = c.secondaryText, style = MaterialTheme.typography.bodyLarge)
+    LabelValueRow(label, info, value, c.secondaryText, Modifier.fillMaxWidth().heightIn(min = 48.dp))
+}
+
+/**
+ * A setting's label (with its optional ⓘ) and its value: one line when both fit; otherwise the value moves to its own
+ * line under the label, at the end, so the label itself never wraps unless it is wider than the whole row.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LabelValueRow(label: String, info: String?, value: String, valueColor: Color, modifier: Modifier) {
+    val c = LgkTheme.colors
+    FlowRow(
+        modifier.padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+            if (info != null) InfoButton(label, info)
+        }
+        Text(value, color = valueColor, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp))
     }
 }
 
@@ -760,8 +854,14 @@ internal fun Toggle(
     ) {
         Column(Modifier.weight(1f).padding(vertical = if (description != null) 8.dp else 0.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = if (enabled) c.text else c.secondaryText, style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f, fill = false))
+                // One line, as on the iPhone: a long label (German, say) shrinks a little before it is cut.
+                val style = MaterialTheme.typography.bodyLarge
+                androidx.compose.foundation.text.BasicText(
+                    label, style = style.copy(color = if (enabled) c.text else c.secondaryText), maxLines = 1, softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = style.fontSize * 0.8f, maxFontSize = style.fontSize),
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 if (info != null) InfoButton(label, info)
             }
             if (description != null) Text(description, color = c.secondaryText, style = MaterialTheme.typography.bodySmall)
@@ -798,15 +898,9 @@ private fun <T> Picker(
     val description = stringResource(R.string.common_label_value, label, text(selected))
     if (divider) HorizontalDivider(thickness = 0.5.dp, color = c.separator)
     Box {
-        Row(
+        LabelValueRow(label, info, text(selected), c.accentText,
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.DropdownList) { open = true }
-                .semantics { contentDescription = description },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = info == null))
-            if (info != null) { InfoButton(label, info); Spacer(Modifier.weight(1f)) }
-            Text(text(selected), color = c.accentText, style = MaterialTheme.typography.bodyLarge)
-        }
+                .semantics { contentDescription = description })
         DropdownMenu(open, onDismissRequest = { open = false }) {
             for (choice in choices) {
                 DropdownMenuItem(text = { Text(text(choice)) }, onClick = { open = false; onPick(choice) })

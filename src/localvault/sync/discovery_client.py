@@ -26,7 +26,7 @@ import threading
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from . import discovery
 from .group import GroupKey
@@ -169,7 +169,7 @@ class WindowsDnsSdBrowser:
         return found
 
     def _browse_names(self, query: str, deadline: float) -> list[str]:
-        mu, names = threading.Lock(), []
+        mu, names = threading.Lock(), cast("list[str]", [])
 
         def on_records(_status: int, _context: Any, record: Any) -> None:
             try:

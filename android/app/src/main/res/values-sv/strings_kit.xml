@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Printable emergency kit (Quick Wins Task 13). -->
+<resources>
+    <string name="kit_title">Nödkit</string>
+    <string name="kit_intro">Förvara den här sidan offline och skild från din telefon. Den visar hur du kommer in i LocalGateKeys igen om du glömmer huvudlösenordet.</string>
+    <string name="kit_device">Telefon</string>
+    <string name="kit_date">Datum</string>
+    <string name="kit_version">LocalGateKeys-version</string>
+    <string name="kit_app_password">Huvudlösenord (skriv det för hand, eller förvara det skilt från den här sidan):</string>
+    <string name="kit_phrase_heading">Återställningsfras (%1$d ord, i ordning)</string>
+    <string name="kit_steps_heading">Så kommer du in igen</string>
+    <string name="kit_step1">På LocalGateKeys låsskärm, tryck på ”%1$s”.</string>
+    <string name="kit_step2">Skriv de %1$d orden ovan, i ordning.</string>
+    <string name="kit_step3">Välj ett nytt huvudlösenord. Dina lösenord ändras inte.</string>
+    <string name="kit_step4">Om telefonen är borttappad eller valvet är borta, installera LocalGateKeys på en ny telefon och återställ sedan din senaste säkerhetskopia eller synka från din PC eller en annan telefon.</string>
+    <string name="kit_warning">Behandla den här sidan som ditt valv. En sparad PDF med återställningsfrasen på är lika känslig som själva valvet: förvara pappret på ett säkert ställe och ta bort alla sparade PDF-filer när du är klar.</string>
+    <string name="kit_print_with_phrase">Skriv ut nödkit med den här frasen</string>
+    <string name="kit_print_blank">Skriv ut nödkit (fraslådorna tomma)</string>
+</resources>

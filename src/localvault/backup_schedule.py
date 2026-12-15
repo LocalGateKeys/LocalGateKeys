@@ -178,7 +178,7 @@ def prune(directory: Path, tag: str, keep: int, *, protect: Path | None = None,
     keep = max(1, int(keep))
     candidates = owned_backups(directory, tag)
     unknown = protect_old is None
-    exempt = set() if unknown else {str(name).casefold() for name in protect_old}
+    exempt = set() if protect_old is None else {str(name).casefold() for name in protect_old}
     kept: list[Path] = []
     if protect is not None:
         kept.append(Path(protect))
@@ -428,5 +428,5 @@ def full_backup_functions(*, profile_dir: Path, profile_name: str, record: dict[
         if verifier is not None:
             verifier.wipe()
 
-    make.discard = discard  # type: ignore[attr-defined] - the run's finally wipes a verifier never reached
+    make.discard = discard  # type: ignore[attr-defined]  # the run's finally wipes a verifier never reached
     return make, verify

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Mots de récupération</string>
+    <string name="recovery_words_ask">Saisissez votre mot de passe principal pour voir les 24 mots de récupération de cet appareil.</string>
+    <string name="recovery_words_show">Notez ces mots ou imprimez-les. Ils réinitialisent le mot de passe principal sur cet appareil uniquement.</string>
+    <string name="recovery_words_none">Aucun mot de récupération n’est conservé sur cet appareil pour l’instant. Créez de nouveaux mots pour les voir et les enregistrer. Vos anciens mots ne fonctionneront plus.</string>
+    <string name="recovery_words_new">Créer de nouveaux mots de récupération</string>
+    <string name="recovery_words_new_ask">Vos mots de récupération actuels ne fonctionneront plus. Saisissez votre mot de passe principal pour en créer de nouveaux.</string>
+    <string name="recovery_words_show_button">Afficher</string>
+    <string name="recovery_words_make_button">Créer de nouveaux mots</string>
+</resources>

@@ -178,6 +178,11 @@ class PasswordGeneratorTest {
             g.generate(GeneratorOptions(mode = GeneratorOptions.Mode.PASSPHRASE, separator = "+"))
         }
         assertEquals("Separator must be one of: dash, space, dot, underscore or none", sep.message)
+        // Audit L4: what the person reads is plain (the message above stays the desktop's diagnostic text).
+        val en = app.localgatekeys.android.i18n.EnglishTxt()
+        assertEquals("Turn on at least one kind of character.", none.text(en))
+        assertEquals("All numbers are in your excluded characters. Exclude fewer, or turn numbers off.", empty.text(en))
+        assertEquals("Choose a dash, space, dot, underscore or no separator.", sep.text(en))
     }
 
     /** The option minimums raise a too-short length, as on the desktop. */

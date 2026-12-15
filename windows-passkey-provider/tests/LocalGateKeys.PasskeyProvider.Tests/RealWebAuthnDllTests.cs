@@ -10,10 +10,20 @@ namespace LocalGateKeys.PasskeyProvider.Tests;
 /// <summary>
 /// The pure decode and encode helpers of this PC's real webauthn.dll, run through the managed layouts: an end-to-end
 /// check of the structure copies. No registration, state or credential function is called here.
-/// Skipped (passes trivially) where webauthn.dll lacks the plugin exports.
+/// Reported as skipped where webauthn.dll lacks the plugin exports or does not implement them.
 /// </summary>
 public class RealWebAuthnDllTests
 {
+    /// <summary>A fact that is skipped where this PC's webauthn.dll cannot run the helpers.</summary>
+    public sealed class WebAuthnDllFactAttribute : FactAttribute
+    {
+        public WebAuthnDllFactAttribute()
+        {
+            if (!Available())
+                Skip = "webauthn.dll on this PC lacks the plugin decode/encode helpers (or answers E_NOTIMPL)";
+        }
+    }
+
     private static bool Available()
     {
         if (!NativeLibrary.TryLoad("webauthn.dll", typeof(RealWebAuthnDllTests).Assembly,
@@ -60,11 +70,9 @@ public class RealWebAuthnDllTests
         0x07, 0xA2, .. Text("rk"), 0xF5, .. Text("uv"), 0xF5,
     ];
 
-    [Fact]
+    [WebAuthnDllFact]
     public void DecodeGetAssertion()
     {
-        if (!Available())
-            return;
         var hr = WebAuthnApi.Instance.DecodeGetAssertion(GetAssertionCbor(), out var input);
         Assert.Equal(HResults.SOk, hr);
         Assert.Equal("example.test", Encoding.UTF8.GetString(input!.RpId));
@@ -73,11 +81,9 @@ public class RealWebAuthnDllTests
         Assert.Equal(1, input.Uv);
     }
 
-    [Fact]
+    [WebAuthnDllFact]
     public void DecodeMakeCredential()
     {
-        if (!Available())
-            return;
         var hr = WebAuthnApi.Instance.DecodeMakeCredential(MakeCredentialCbor(), out var input);
         Assert.Equal(HResults.SOk, hr);
         Assert.Equal("example.test", Encoding.UTF8.GetString(input!.RpId));
@@ -92,20 +98,16 @@ public class RealWebAuthnDllTests
         Assert.Equal(1, input.ResidentKey);
     }
 
-    [Fact]
+    [WebAuthnDllFact]
     public void DecodeRejectsGarbage()
     {
-        if (!Available())
-            return;
         Assert.NotEqual(HResults.SOk, WebAuthnApi.Instance.DecodeGetAssertion([0xFF, 0x00, 0x13], out var input));
         Assert.Null(input);
     }
 
-    [Fact]
+    [WebAuthnDllFact]
     public void EncodeGetAssertionResponse()
     {
-        if (!Available())
-            return;
         var output = new AssertionOutput(ProviderHarness.CredentialId, ProviderHarness.AuthData(attested: false),
                                          [1, 2, 3, 4], ProviderHarness.UserId);
         Assert.Equal(HResults.SOk, WebAuthnApi.Instance.EncodeGetAssertionResponse(output, out var encoded));
@@ -116,11 +118,9 @@ public class RealWebAuthnDllTests
         Assert.Contains((byte)0xA0, bytes.Take(2).Select(b => (byte)(b & 0xE0)));  // a CBOR map near the start
     }
 
-    [Fact]
+    [WebAuthnDllFact]
     public void EncodeMakeCredentialResponse()
     {
-        if (!Available())
-            return;
         var output = new AttestationOutput(ProviderHarness.AuthData(attested: true));
         Assert.Equal(HResults.SOk, WebAuthnApi.Instance.EncodeMakeCredentialResponse(output, out var encoded));
         var bytes = new byte[encoded.Length];

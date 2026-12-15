@@ -13,8 +13,13 @@ final class VaultListModel {
     var filter: VaultFilter = .all
     private(set) var items: [VaultItem] = []
     private(set) var loadError: String?
-    /// Live synced items, for the free plan's limit.
+    /// Live synced items.
     private(set) var liveCount = 0
+    /// Live items not waiting for Pro: the free plan's "used" count (contract 2026-12-01).
+    private(set) var usableCount = 0
+    /// Live items waiting for Pro (contract 2026-12-01 L4): listed with the badge, nothing of theirs is used. Empty on
+    /// Pro.
+    private(set) var waitingIDs: Set<String> = []
     private(set) var snapshot = StoreSnapshot()
     /// The Vault list's chosen order (per device, never synced). nil: the default grouped list.
     var sort: VaultSortOption? {
@@ -116,6 +121,8 @@ final class VaultListModel {
             items = hide.isEmpty ? all : all.filter { !hide.contains($0.id) }
             hiddenCount = all.count - items.count
             liveCount = ItemLimit.liveCount(snapshot); loadError = nil
+            waitingIDs = LockedItems.waitingLive(snapshot, locked: LockedItemsBox.shared.current)
+            usableCount = liveCount - waitingIDs.count
             if !filterOptions.contains(filter) { filter = .all }
             let hideCollections = hiddenCollections()
             collections = CollectionCatalog.collections(in: snapshot).filter { !hideCollections.contains($0.id.lowercased()) }
@@ -154,6 +161,36 @@ final class VaultListModel {
             return .saved
         } catch {
             return .failed
+        }
+    }
+
+    /// Select mode's "Move to collection": each item ends up in `collection` only (out of the others), in one commit.
+    /// Items a rule refuses (view-only shared, gone, reserved) are left as they are and counted in `refused`.
+    static func moveToCollection(_ items: [(id: String, kind: String)], collection: String, store: any ItemStore,
+                                 background: (any BackgroundTasking)? = nil) -> (moved: Int, refused: Int, failed: Bool) {
+        do {
+            var snap = try store.load()
+            let readOnly = EditorModel.readOnlyCollectionIDs(in: snap)
+            var moved = 0, refused = 0
+            for item in items {
+                do {
+                    if let change = try CollectionCatalog.setMemberships(itemID: item.id, kind: item.kind, to: [collection],
+                                                                         in: snap, readOnly: readOnly) {
+                        // 2FA lock: unsealed when it enters a shared collection; refused while the codes are locked.
+                        snap.records = try TwoFactorLock.shared.unsealedForSharing(change, base: snap, itemIDs: [item.id]).records
+                    }
+                    moved += 1
+                } catch {
+                    refused += 1
+                }
+            }
+            guard moved > 0 else { return (0, refused, false) }
+            let change = StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync)
+            let tasks = background ?? PlatformBackgroundTasks.make()
+            try tasks.run("LocalGateKeys save") { try store.commit(change) }
+            return (moved, refused, false)
+        } catch {
+            return (0, 0, true)
         }
     }
 }

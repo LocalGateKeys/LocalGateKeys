@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_title">Säkerhet</string>
+    <string name="security_cat_breached">Läckta</string>
+    <string name="security_cat_reused">Återanvända</string>
+    <string name="security_cat_weak">Svaga</string>
+    <string name="security_cat_old">Gamla</string>
+    <string name="security_cat_no_2fa">2FA tillgängligt</string>
+    <string name="security_expl_breached">De här lösenorden förekommer i kända dataläckor. Byt dem först.</string>
+    <string name="security_expl_reused">De här lösenorden används för mer än en inloggning. Om en webbplats läcker är de andra utsatta.</string>
+    <string name="security_expl_weak">De här lösenorden är korta eller lätta att gissa.</string>
+    <string name="security_expl_old">De här lösenorden har inte ändrats på över ett år. Enbart ålder är inget skäl att byta dem.</string>
+    <string name="security_expl_no_2fa">Den här webbplatsen erbjuder 2FA-koder, men den här inloggningen har ingen.</string>
+    <string name="security_blocked_offline">Strikt offlineläge är på, så kontroller av dataläckor är blockerade. Stäng av det i Inställningar › Läckagekontroller.</string>
+    <string name="security_blocked_disabled">Läckagekontroller är avstängda. Slå på dem i Inställningar › Läckagekontroller.</string>
+    <string name="security_status_cancelled">Läckagekontrollen avbröts.</string>
+    <string name="security_status_checking">Kontrollerar lösenord…</string>
+    <string name="security_status_none_found">Inga läckta lösenord hittades.</string>
+    <string name="security_status_found">%1$d läckta lösenord hittades.</string>
+    <string name="security_status_some_failed">Några lösenord kunde inte kontrolleras. Försök igen senare.</string>
+    <string name="security_band_none">Inga inloggningar än</string>
+    <string name="security_band_good">Bra</string>
+    <string name="security_band_fair">Okej</string>
+    <string name="security_band_poor">Dålig</string>
+    <string name="security_empty_hint">Lägg till inloggningar för att se hur bra dina lösenord är.</string>
+    <string name="security_score_description">Säkerhetspoäng %1$d av 100</string>
+    <string name="security_no_score">Ingen säkerhetspoäng än</string>
+    <string name="security_checks_header">Kontroller</string>
+    <string name="security_breach_header">Läckagekontroll</string>
+    <string name="security_breach_start">Kontrollera efter läckta lösenord</string>
+    <string name="security_cancel">Avbryt</string>
+    <string name="security_checking">Kontrollerar…</string>
+    <string name="security_show_dismissed">Visa ignorerade objekt igen</string>
+    <string name="security_confirm_title">Kontrollera alla lösenord med Have I Been Pwned?</string>
+    <string name="security_confirm_action">Kontrollera</string>
+    <string name="security_consent">Läckagekontroller skickar bara de första 5 tecknen av varje lösenords SHA-1-hash till Have I Been Pwned, över HTTPS med utfyllnad, och bara när du startar en. Inget lösenord, ingen fullständig hash, inget användarnamn och ingen webbplats skickas. Tjänsten ser din IP-adress.</string>
+    <string name="security_nothing_to_fix">Inget att åtgärda här.</string>
+    <string name="security_dismiss">Ignorera</string>
+    <string name="security_change_password">Byt lösenord</string>
+    <string name="security_dismiss_item">Ignorera för det här objektet</string>
+    <string name="security_row_description">%1$s, %2$d objekt</string>
+    <string name="security_checks_footer">Lokala kontroller är vägledning, ingen garanti. Inget lämnar den här telefonen om du inte startar en läckagekontroll.</string>
+    <string name="security_issue_footer">%1$s Använd menyn på en inloggning för att byta dess lösenord eller ignorera den här.</string>
+    <string name="security_row_menu">Fler åtgärder för %1$s</string>
+    <string name="security_untitled">Inloggning utan namn</string>
+</resources>

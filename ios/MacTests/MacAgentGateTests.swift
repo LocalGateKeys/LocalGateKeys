@@ -24,6 +24,22 @@ final class MacAgentGateTests: XCTestCase {
         for secret in ["hunter2-pass", "secret notes", "KEY"] { XCTAssertFalse(dumped.contains(secret), secret) }
     }
 
+    func testHiddenLoginsAndPasskeysDoNotExistForAgents() throws {
+        let login = try XCTUnwrap(VaultItem(id: "l1", record: [
+            "kind": .string("web"), "title": .string("PayPal"), "username": .string("alice"),
+            "scope": .object(["ai_agents": .bool(true), "urls": .array([.object(["url": .string("https://www.paypal.com")])])]),
+        ]))
+        let passkey = try XCTUnwrap(VaultItem(id: "p1", record: [
+            "kind": .string("passkey"), "title": .string("GitHub"),
+            "payload": .object(["credential_id": .string("cred"), "relying_party_id": .string("github.com"),
+                                "user_name": .string("octo"), "private_key": .string("KEY")]),
+        ]))
+        let travelling = MacAgentVault(items: [login, passkey], hidden: ["l1", "p1"])
+        XCTAssertTrue(travelling.logins().isEmpty)
+        XCTAssertTrue(travelling.passkeys().isEmpty)
+        XCTAssertEqual(MacAgentVault(items: [login, passkey], hidden: ["p1"]).logins().map(\.id), ["l1"])
+    }
+
     func testApprovalNamesTheProgramThatStartedLgk() {
         XCTAssertEqual(AgentPeer(pid: 1, path: "/Applications/LocalGateKeys.app/Contents/MacOS/lgk",
                                  parentPath: "/usr/local/bin/claude", auditToken: nil).programName, "claude")
@@ -41,6 +57,33 @@ final class MacAgentGateTests: XCTestCase {
         XCTAssertTrue(DeveloperSettings.agentSettings(defaults).agentsEnabled)
         XCTAssertTrue(DeveloperSettings.aiAgentsKey.hasPrefix("settings.mac.developer."))
         XCTAssertTrue(AgentSocketNames.addCommand.hasSuffix("/Contents/MacOS/lgk\" mcp"))
+    }
+
+    func testLockAndDisablingAgentsRevokeSafariOffers() {
+        let suite = "lgk-agent-release-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let gate = MacAgentGate(defaults: defaults)
+
+        // Control: with no lock and no setting change, the same kind of offer is taken.
+        let controlOffer = gate.releases.issue(origin: "https://login.example.com", entryIDs: ["login"],
+                                               sessionGeneration: 1, expectedRevision: gate.releases.currentRevision)
+        XCTAssertNotNil(controlOffer)
+        XCTAssertNotNil(gate.releases.take(token: controlOffer, entryID: "login", origin: "https://login.example.com",
+                                           sessionGeneration: 1))
+
+        let lockOffer = gate.releases.issue(origin: "https://login.example.com", entryIDs: ["login"],
+                                            sessionGeneration: 1, expectedRevision: gate.releases.currentRevision)!
+        gate.lockReset()
+        XCTAssertNil(gate.releases.take(token: lockOffer, entryID: "login", origin: "https://login.example.com",
+                                        sessionGeneration: 1))
+
+        defaults.set(true, forKey: DeveloperSettings.aiAgentsKey)
+        let settingOffer = gate.releases.issue(origin: "https://login.example.com", entryIDs: ["login"],
+                                               sessionGeneration: 2, expectedRevision: gate.releases.currentRevision)!
+        gate.setEnabled(false)
+        XCTAssertNil(gate.releases.take(token: settingOffer, entryID: "login", origin: "https://login.example.com",
+                                        sessionGeneration: 2))
     }
 
     func testAgentEventsPassTheActivityRules() {

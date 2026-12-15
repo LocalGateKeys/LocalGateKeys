@@ -1,23 +1,34 @@
 import XCTest
 @testable import LGKCore
 
+/// A vector (or fixture) that is missing or has another shape: the test fails, never skips, so a renamed field or a
+/// parser regression cannot leave the check silently green (as `BackupKeyTests.VectorShapeError`).
+private struct VectorShapeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 /// The shared vectors of the 2026-11-15 feature pack contract (`tests/vectors/{history,travel,hygiene,access,
 /// privacy_proof,import/report}`), written by the Windows agent. Each file is `{"cases": [...]}` or a bare list; a
-/// missing file skips its test (the files land in the same pack).
+/// missing or odd-shaped file fails its test (never a skip).
 final class FeaturePackVectorTests: XCTestCase {
     typealias Obj = [String: JSONValue]
 
     static func cases(_ relative: String) throws -> [Obj] {
         let url = Vectors.shared(relative)
-        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("vector file missing: \(relative)") }
+        guard FileManager.default.fileExists(atPath: url.path) else { throw VectorShapeError("vector file missing: \(relative)") }
         let v = try CanonicalJSON.parse(Array(try Data(contentsOf: url)))
         let list: [JSONValue]
         switch v {
         case .array(let a): list = a
-        case .object(let o): guard case .array(let a)? = o["cases"] else { throw XCTSkip("no cases in \(relative)") }; list = a
-        default: throw XCTSkip("unexpected shape: \(relative)")
+        case .object(let o): guard case .array(let a)? = o["cases"] else { throw VectorShapeError("no cases in \(relative)") }; list = a
+        default: throw VectorShapeError("unexpected shape: \(relative)")
         }
-        return list.compactMap { if case .object(let o) = $0 { return o }; return nil }
+        guard !list.isEmpty else { throw VectorShapeError("no cases in \(relative)") }
+        return try list.enumerated().map { index, row in
+            guard case .object(let o) = row else { throw VectorShapeError("case \(index) is not an object: \(relative)") }
+            return o
+        }
     }
 
     static func name(_ c: Obj) -> String { if case .string(let s)? = c["name"] ?? c["id"] { return s }; return "?" }
@@ -156,7 +167,7 @@ final class FeaturePackVectorTests: XCTestCase {
         let fm = FileManager.default
         func json(_ folder: String) throws -> Set<String> {
             let dir = Vectors.shared(folder)
-            guard fm.fileExists(atPath: dir.path) else { throw XCTSkip("\(folder) missing") }
+            guard fm.fileExists(atPath: dir.path) else { throw VectorShapeError("\(folder) missing") }
             return Set(try fm.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".json") })
         }
         XCTAssertEqual(try json("hygiene"), ["duplicates.json", "expired.json", "merge.json"])
@@ -201,7 +212,7 @@ final class FeaturePackVectorTests: XCTestCase {
 
     func test_privacy_proof_signed_vector() throws {
         let url = Vectors.shared("privacy_proof/signed.json")
-        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("privacy_proof/signed.json missing") }
+        guard FileManager.default.fileExists(atPath: url.path) else { throw VectorShapeError("privacy_proof/signed.json missing") }
         let v = Self.obj(try CanonicalJSON.parse(Array(try Data(contentsOf: url))))
         let unsigned = Self.obj(v["unsigned_document"])
         let wantHex = Self.str(v["signed_bytes_hex"])
@@ -242,7 +253,7 @@ final class FeaturePackVectorTests: XCTestCase {
 
     func test_privacy_proof_unsigned_and_rejected_vectors() throws {
         let unsigned = Vectors.shared("privacy_proof/unsigned.json")
-        guard FileManager.default.fileExists(atPath: unsigned.path) else { throw XCTSkip("privacy_proof/unsigned.json missing") }
+        guard FileManager.default.fileExists(atPath: unsigned.path) else { throw VectorShapeError("privacy_proof/unsigned.json missing") }
         let raw = Self.obj(try CanonicalJSON.parse(Array(try Data(contentsOf: unsigned))))
         let bytes: [UInt8]
         if let document = raw["document"] { bytes = try RecordDigest.canon(document) } else { bytes = Array(try Data(contentsOf: unsigned)) }
@@ -282,11 +293,11 @@ final class FeaturePackVectorTests: XCTestCase {
                 after[id] = r
             }
             let want = Self.records(c["expected_after_undo"])
-            if c["now"] != nil {
-                XCTAssertEqual(Set(after.keys), Set(want.keys), Self.name(c))
-                for (id, r) in want { XCTAssertEqual(try RecordDigest.canon(.object(after[id] ?? [:])), try RecordDigest.canon(.object(r)), "\(Self.name(c)) \(id)") }
-            } else {
-                XCTAssertEqual(Set(after.keys), Set(want.keys), Self.name(c))
+            XCTAssertEqual(Set(after.keys), Set(want.keys), Self.name(c))
+            for (id, r) in want {
+                var got = after[id] ?? [:], expected = r
+                if c["now"] == nil { got["updated_at"] = nil; expected["updated_at"] = nil }   // no clock in the vector
+                XCTAssertEqual(try RecordDigest.canon(.object(got)), try RecordDigest.canon(.object(expected)), "\(Self.name(c)) \(id)")
             }
             XCTAssertEqual(Set(plan.kept), Set(Self.strings(c["expected_kept_ids"])), Self.name(c))
         }

@@ -130,6 +130,67 @@ public struct FolderBlobs: Sendable {
         try writeCapability(gk, identity: identity, clock: clock, random: random, feature: heir ? .heir : .documents)
     }
 
+    // MARK: second-kind capability (`FeatureCapability`)
+
+    /// `deviceID`'s second-kind capability file for `feature` and its signature (`.lgkcap2`...); nil for heir or an
+    /// unsafe id.
+    static func capV2Paths(_ deviceID: String, feature: FeatureCapability.Feature) -> (cap: String, sig: String)? {
+        guard let suffix = feature.v2Suffix, let sigSuffix = feature.v2SignatureSuffix,
+              Identifier.isSafeDeviceFile(deviceID) else { return nil }
+        return ("\(dir)/\(deviceID)\(suffix)", "\(dir)/\(deviceID)\(sigSuffix)")
+    }
+
+    /// Whether `deviceID` published a valid second-kind capability file for `feature` signed with `signer`.
+    public func capableV2(_ gk: GroupKey, deviceID: String, signer: String?, feature: FeatureCapability.Feature) -> Bool {
+        guard signer != nil, let paths = Self.capV2Paths(deviceID, feature: feature),
+              let raw = try? access.read(paths.cap, limit: Self.maxCapBytes + 1),
+              let sig = try? access.read(paths.sig, limit: ViewSignature.maxBytes + 1) else { return false }
+        return FeatureCapability.verifyV2(raw, sig: sig, key: gk, deviceID: deviceID, signer: signer, feature: feature)
+    }
+
+    /// (every one of `members` is capable for `feature`, every one has a valid second-kind file for it); desktop
+    /// `group_capable`. A member is capable with a valid second-kind file, or with a valid first-kind one while
+    /// `feature` is not in `pinned`. No members: (true, true).
+    public func groupCapable(_ gk: GroupKey, members: Set<String>, signers: [String: String],
+                             feature: FeatureCapability.Feature, pinned: Set<String>) -> (capable: Bool, allV2: Bool) {
+        let v1Counts = !(feature.pinName.map { pinned.contains($0) } ?? false)
+        var allCapable = true
+        var allV2 = true
+        for device in members.sorted() {
+            let signer = signers[device]
+            let v2 = capableV2(gk, deviceID: device, signer: signer, feature: feature)
+            allV2 = allV2 && v2
+            if !v2 && !(v1Counts && self.capable(gk, deviceID: device, signer: signer, feature: feature)) {
+                allCapable = false
+            }
+        }
+        return (capable: allCapable, allV2: allV2)
+    }
+
+    /// Writes this device's second-kind capability file for `feature` unless a valid one is there; whether it wrote.
+    /// Its nonces come from their own source, so the witness files a run writes with the run's stream stay as they were.
+    @discardableResult
+    public func writeCapabilityV2(_ gk: GroupKey, identity: DeviceIdentity, clock: some UnixClock,
+                                  feature: FeatureCapability.Feature) throws -> Bool {
+        let own = Base64.encode(identity.signingPublicKey)
+        if capableV2(gk, deviceID: identity.deviceID, signer: own, feature: feature) { return false }
+        guard let paths = Self.capV2Paths(identity.deviceID, feature: feature) else { return false }
+        let file = try FeatureCapability.encodeV2(key: gk, identity: identity, feature: feature, clock: clock,
+                                                  random: SystemRandomSource())
+        try access.writeAtomic(paths.cap, file.file)
+        try access.writeAtomic(paths.sig, file.sig)
+        return true
+    }
+
+    /// Best effort: deletes `deviceID`'s second-kind capability files (a removed member). First-kind files stay.
+    public func removeV2Capabilities(_ deviceID: String) {
+        for feature in FeatureCapability.Feature.allCases {
+            guard let paths = Self.capV2Paths(deviceID, feature: feature) else { continue }
+            try? access.remove(paths.cap)
+            try? access.remove(paths.sig)
+        }
+    }
+
     // MARK: run steps
 
     /// `import_missing` over the folder: every live document of the peer views whose blob this device lacks is

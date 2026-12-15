@@ -86,6 +86,7 @@ import json
 import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -134,8 +135,8 @@ def _is_id(value: object) -> bool:
     return is_valid_id(value)
 
 
-def _no_dup_pairs(pairs: list[tuple[str, object]]) -> dict:
-    out: dict = {}
+def _no_dup_pairs(pairs: list[tuple[str, object]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     for k, v in pairs:
         if k in out:
             raise ValueError(f"duplicate JSON key: {k!r}")
@@ -182,12 +183,12 @@ class GroupKey:
 
 @dataclass(frozen=True)
 class View:
-    header: dict
+    header: dict[str, Any]
     states: tuple[ItemState, ...]
 
     @property
     def format(self) -> int:
-        return self.header["format"]
+        return cast(int, self.header["format"])
 
     @property
     def vault_generation(self) -> int | None:
@@ -220,7 +221,7 @@ def _item_aad(item_id: object, vv: object, deleted: object, deleted_at: object, 
     )
 
 
-def seal_item(gk: GroupKey, state: ItemState, *, nonce_source: NonceSource | None = None) -> dict:
+def seal_item(gk: GroupKey, state: ItemState, *, nonce_source: NonceSource | None = None) -> dict[str, Any]:
     """Encrypt one item state into its sealed record (see module docstring)."""
     nonce = _nonce(nonce_source)
     aad = _item_aad(state.item_id, state.vv, state.deleted, state.deleted_at, gk.epoch)
@@ -348,7 +349,7 @@ def encode_view(
         return nonce
 
     sealed = [seal_item(gk, s, nonce_source=unique_nonces) for s in ordered]
-    fields: dict = {
+    fields: dict[str, Any] = {
         "format": FORMAT,
         "group_id": gk.group_id,
         "device_id": device_id,
@@ -364,7 +365,7 @@ def encode_view(
     return MAGIC + header + b"\n" + nonce + body
 
 
-def _read_header(raw: bytes) -> tuple[dict, bytes, int]:
+def _read_header(raw: bytes) -> tuple[dict[str, Any], bytes, int]:
     """(header, header line bytes, index of its newline) of a view file; structure checks only."""
     if not raw.startswith(MAGIC):
         raise SyncFormatError("bad-magic", "not a LocalGateKeys sync view")
@@ -444,7 +445,7 @@ def decode_view(
     return View(header, tuple(states))
 
 
-def _signed_body(header: Mapping, raw: bytes, signing_public: bytes) -> dict:
+def _signed_body(header: Mapping[str, Any], raw: bytes, signing_public: bytes) -> dict[str, Any]:
     return {
         "format": SIG_FORMAT,
         "group_id": header["group_id"],
@@ -477,7 +478,7 @@ def _b64_exact(value: object, length: int) -> bytes:
     return out
 
 
-def verify_view_signature(sig_raw: bytes, raw: bytes, header: Mapping) -> bytes:
+def verify_view_signature(sig_raw: bytes, raw: bytes, header: Mapping[str, Any]) -> bytes:
     """The raw Ed25519 key that validly signed the view file *raw* (decoded header *header*).
 
     Raises ``SyncFormatError`` (``sig-malformed``, ``sig-stale``, ``sig-mismatch``); see the

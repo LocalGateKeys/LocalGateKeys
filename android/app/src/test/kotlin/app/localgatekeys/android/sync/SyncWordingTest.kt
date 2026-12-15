@@ -63,6 +63,26 @@ class SyncWordingTest {
         return Regex(""""([^"]+)"""").findAll(swift.substring(start, end)).map { it.groupValues[1] }.toSet()
     }
 
+    /** The raw Swift code after each `case "kind":` of the function named [name]. */
+    private fun swiftCases(name: String): Map<String, String> {
+        val start = swift.indexOf("static func $name(")
+        val body = swift.substring(start, swift.indexOf("default: nil", start))
+        return Regex("""^\s*case ((?:"[^"]+"(?:, )?)+):(.*)$""", RegexOption.MULTILINE).findAll(body)
+            .flatMap { m -> Regex(""""([^"]+)"""").findAll(m.groupValues[1]).map { it.groupValues[1] to m.groupValues[2] } }
+            .toMap()
+    }
+
+    /**
+     * The desktop copy with "phone" for "PC", or the Apple apps' own plain phone text (a `sync.apple.` key, finding #29 /
+     * #6 of the 2026-11 UX audit) where this app already shows that one.
+     */
+    private fun assertCopy(key: String, desktop: String, code: String?, actual: String) {
+        val apple = code?.let { Regex("""String\(localized: "sync\.apple\.[^"]*", defaultValue: "((?:[^"\\]|\\.)*)"""").find(it) }
+            ?.let { unescape(it.groupValues[1].replace("\\(s)", "{subject}")) }
+        if (apple != null && actual == phone(apple)) return
+        assertEquals(key, phone(desktop), actual)
+    }
+
     @Test fun tables_are_the_desktop_copy_verbatim() {
         val issues = swiftTable("issueCopy")
         val errors = swiftTable("errorCopy")
@@ -71,8 +91,10 @@ class SyncWordingTest {
         // Same keys as the Swift tables; each text is the desktop copy with "phone" for "PC" ({subject} kept as the format argument).
         assertEquals(issues.keys, SyncWording.ISSUE_COPY.keys)
         assertEquals(errors.keys, SyncWording.ERROR_COPY.keys)
-        for ((k, v) in issues) assertEquals(k, phone(v), en.s(SyncWording.ISSUE_COPY.getValue(k), "{subject}"))
-        for ((k, v) in errors) assertEquals(k, phone(v), en.s(SyncWording.ERROR_COPY.getValue(k), "{subject}"))
+        val issueCode = swiftCases("issueCopy")
+        val errorCode = swiftCases("errorCopy")
+        for ((k, v) in issues) assertCopy(k, v, issueCode[k], en.s(SyncWording.ISSUE_COPY.getValue(k), "{subject}"))
+        for ((k, v) in errors) assertCopy(k, v, errorCode[k], en.s(SyncWording.ERROR_COPY.getValue(k), "{subject}"))
         val constants = mapOf(
             "epochBehindFolderCopy" to R.string.sync_issue_epoch_behind_folder,
             "installMismatchCopy" to R.string.sync_issue_install_mismatch,
@@ -81,7 +103,6 @@ class SyncWordingTest {
             "stepFailedCopy" to R.string.sync_sync_could_not_finish_that,
             "leaveText" to SyncWording.LEAVE_TEXT,
             "leaveWifiText" to SyncWording.LEAVE_WIFI_TEXT,
-            "leaveText2" to SyncWording.LEAVE_TEXT_2,
             "resetText1" to SyncWording.RESET_TEXT_1,
             "resetText2" to SyncWording.RESET_TEXT_2,
             "leftText" to R.string.sync_left_text,
@@ -95,7 +116,10 @@ class SyncWordingTest {
             "peerRollbackDismiss" to SyncWording.PEER_ROLLBACK_DISMISS,
         )
         assertEquals(swiftSet("rollbackKinds"), SyncWording.ROLLBACK_KINDS)
-        for ((k, id) in constants) assertEquals(k, phone(swiftConstant(k)), en.s(id, "{subject}"))
+        for ((k, id) in constants) {
+            val code = Regex("""static (?:var|func) $k\b[^\n]*(?:\n[^\n]*)?""").find(swift)?.value
+            assertCopy(k, swiftConstant(k), code, en.s(id, "{subject}"))
+        }
         assertEquals(swiftSet("fileKinds"), SyncWording.FILE_KINDS)
         assertEquals(swiftSet("deviceKinds"), SyncWording.DEVICE_KINDS)
         assertEquals(swiftSet("resetKinds"), SyncWording.RESET_KINDS)
@@ -139,7 +163,7 @@ class SyncWordingTest {
             "Unknown files in the sync folder were ignored (2 files: a (1).lgksync, b). Cloud apps sometimes make copies like these; you can delete them.",
             words.text(SyncIssue("ignored-file", "2 files: a (1).lgksync, b")),
         )
-        assertEquals("Sync reported a problem. Details are in the error log.", words.text(SyncIssue("something-new")))
+        assertEquals("Sync didn't finish. Check that your other device is on and LocalGateKeys is unlocked there, then try Sync now again.", words.text(SyncIssue("something-new")))
         val views = words.views(listOf(SyncIssue("busy"), SyncIssue("tampered"), SyncIssue("tampered"), SyncIssue("corrupt", "f.lgksync: x")))
         assertEquals(listOf("tampered", "corrupt", "busy"), views.map { it.kind })
         assertEquals(listOf(true, false, false), views.map { it.resetOffered })
@@ -152,7 +176,7 @@ class SyncWordingTest {
     @Test fun subjects_name_devices_and_files() {
         val own = "d4444444-0000-4000-8000-00000000000d"
         assertEquals(
-            "This phone has an older sync key than Device a1111111. Leave sync on this phone, then pair it again.",
+            "This phone has an older sync key than Device a1111111. Choose Stop syncing this phone, then pair it again.",
             words.text(SyncIssue("epoch-behind", "a1111111-0000-4000-8000-00000000000a")),
         )
         assertEquals(
@@ -200,9 +224,13 @@ class SyncWordingTest {
 
     @Test fun error_text_falls_back_to_issue_copy_then_step_failed() {
         assertEquals("That sync password is not right for this folder.", words.errorText("password"))
-        assertEquals("This phone cannot remove itself. Use Leave sync instead.", words.errorText("cannot-remove-self"))
+        assertEquals("This phone cannot remove itself. Use Stop syncing this phone instead.", words.errorText("cannot-remove-self"))
         assertEquals("The key file in the sync folder is damaged. Reset sync on this phone, or restore the folder.", words.errorText("keyring-corrupt"))
         assertEquals("Items changed while syncing; sync tries again shortly.", words.errorText("busy"))
+        assertEquals(
+            "Another device changed the sync password or the device list just now, and this phone has taken that change. Check the device list, then try again.",
+            words.errorText("stale-trust"),
+        )
         assertEquals(en.s(R.string.sync_sync_could_not_finish_that), words.errorText("locked"))
         assertEquals("This phone left sync. Remove it on one of your other devices.", words.leftText)
         assertEquals("Sync was reset on this phone.", words.resetResultText(true))
@@ -249,11 +277,15 @@ class SyncWordingTest {
         val ep = LanEndpoint("192.168.1.20", 48201)
         fun t(kind: LanFailure, sub: IPv4Subnet? = null) = words.enrollFailureText(EnrollConnectException(kind, ep, sub))
         assertEquals("Pairing was cancelled.", t(LanFailure.CANCELLED))
-        assertEquals("Could not connect to 192.168.1.20:48201. Check that the PC is on this Wi-Fi and shows its code.", t(LanFailure.OTHER))
+        assertEquals("Could not connect to your PC. Check that it is on the same Wi-Fi as this phone and still shows its code.", t(LanFailure.OTHER))
+        // Audit H7: no addresses, ipconfig or firewall settings in what the user reads.
+        for (kind in LanFailure.entries) for (text in listOf(t(kind), t(kind, IPv4Subnet.of("10.0.0.7", "255.255.0.0")))) {
+            for (word in listOf("ipconfig", "IPv4", "Firewall", "192.168", "port")) assertFalse(text, text.contains(word))
+        }
         val sub = IPv4Subnet.of("10.0.0.7", "255.255.0.0")!!
         assertEquals("10.0.0.0/16", sub.toString())
         assertEquals(
-            "The code points to 192.168.1.20 but this phone is on 10.0.0.0/16. On the PC, set the sync address to its Wi-Fi IPv4 address (ipconfig) and show a new code.",
+            "Your phone and PC seem to be on different networks. Connect both to the same Wi-Fi (not a guest Wi-Fi), then show a new code on the PC and scan it.",
             t(LanFailure.TIMED_OUT, sub),
         )
         assertEquals("Pairing was cancelled.", t(LanFailure.CANCELLED, sub))
@@ -287,11 +319,20 @@ class SyncWordingTest {
             t(Phase.JOINING, connecting = LanEndpoint("192.168.1.20", 48201), code = "123456"),
         )
         assertEquals("Sync is not set up on this phone.", t(Phase.IDLE, joined = false))
-        assertEquals("Not synced since you unlocked.", t(Phase.IDLE))
+        assertEquals("Waiting to sync.", t(Phase.IDLE)) // audit L7
         assertEquals("Last synced 10:42.", t(Phase.IDLE, at = 1_790_000_000))
         assertNull(SyncStatus(en).conflictText(0))
-        assertEquals("1 conflict copy made since you unlocked.", SyncStatus(en).conflictText(1))
-        assertEquals("3 conflict copies made since you unlocked.", SyncStatus(en).conflictText(3))
+        assertEquals(
+            "1 conflict copy made since unlock: the same detail was changed on two devices. Look for items marked as conflict copies.",
+            SyncStatus(en).conflictText(1),
+        )
+        assertEquals(
+            "3 conflict copies made since unlock: the same detail was changed on two devices. Look for items marked as conflict copies.",
+            SyncStatus(en).conflictText(3),
+        )
+        assertNull(SyncStatus(en).mergedText(0))
+        assertEquals("Changes from two devices were combined in 1 item since you unlocked.", SyncStatus(en).mergedText(1))
+        assertEquals("Changes from two devices were combined in 3 items since you unlocked.", SyncStatus(en).mergedText(3))
         assertFalse(words.text(SyncIssue("not-joined")).contains("PC"))
     }
 
@@ -366,11 +407,11 @@ class SyncWordingTest {
     @Test fun share_trash_problems_are_never_busy() {
         // A removal that Recently deleted cannot take says so for the removal.
         assertEquals(
-            "You were removed from this shared collection, but the trash is full. Empty the trash so its items can be moved there.",
+            "You were removed from this shared collection, but Recently deleted is full. Empty Recently deleted so its items can be moved there.",
             words.shareStatus(SyncIssue("trash-full", "the trash cannot hold this collection's items")).text,
         )
         assertEquals(
-            "You were removed from this shared collection, but some of its items could not be moved to the trash. LocalGateKeys tries again at the next sync.",
+            "You were removed from this shared collection, but some of its items could not be moved to Recently deleted. LocalGateKeys tries again at the next sync.",
             words.shareStatus(SyncIssue("item-error", "Recently deleted is not available")).text,
         )
         // A normal share run's commit that Recently deleted refused is that refusal, worded as the sync trash message.
@@ -392,5 +433,67 @@ class SyncWordingTest {
         assertEquals("tampered", shown?.kind)
         assertEquals("superseded", words.shareStatus(listOf(SyncIssue("keyring-merged"), SyncIssue("superseded"), SyncIssue("folder-missing")))?.kind)
         assertEquals(SyncWording.Severity.NOTICE, words.shareStatus(listOf(SyncIssue("keyring-merged")))?.severity)
+    }
+    // Removal fix wave (2026-11-26): the desktop's removal kinds (`sync_view.py`), the Windows catalog texts with "phone"
+    // for "PC", kept out of the iPhone-compared tables.
+    @Test fun removal_kinds_are_the_windows_copy_with_their_severity_and_rank() {
+        val catalog = File(checkNotNull(System.getProperty("lgk.repoRoot")), "src/localvault/assets/i18n/en.json").readText()
+        fun win(key: String): String {
+            val m = Regex(""""${Regex.escape(key)}"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(catalog) ?: error("$key not in en.json")
+            return unescape(m.groupValues[1])
+        }
+        val keys = mapOf(
+            "removal-conflict" to "sync.twoOfYourDevicesRemoved",
+            "removal-records-full" to "sync.removedTooManyDevices",
+            "removal-refused" to "sync.wasRemovedButTriedTo",
+            "removal-voided" to "sync.removalWasUndone",
+            "removal-refused-member" to "sync.removedDeviceTriedToRemoveAnother",
+            "removal-refused-note" to "sync.leftOutDeviceRemovalsIgnored",
+            "removal-note-dropped" to "sync.keyChangeNoLongerApplies",
+            "removal-records-unreadable" to "sync.someRemovalFilesInThe",
+            "key-mismatch" to "sync.usesADifferentSyncKey",
+        )
+        assertEquals(keys.keys, SyncWording.REMOVAL_COPY.keys)
+        for ((k, key) in keys) assertEquals(k, phone(win(key)), en.s(SyncWording.REMOVAL_COPY.getValue(k), "{subject}"))
+        assertEquals(phone(win("sync.thisPcCannotRemoveMore")), words.errorText("removal-records-full"))
+        assertTrue(SyncWording.REMOVAL_COPY.keys.none { it in SyncWording.ISSUE_COPY || it in SyncWording.PRIORITY })
+
+        val names = mapOf("signer-1" to "Old laptop")
+        assertEquals(
+            "Old laptop was removed from sync, so its attempt to remove another device was ignored.",
+            words.text(SyncIssue("removal-refused-member", "signer-1"), names),
+        )
+        assertEquals(
+            "Old laptop had removed a device that the new sync password kept. That removal was undone.",
+            words.text(SyncIssue("removal-voided", "signer-1: dev-2"), names),
+        )
+        assertTrue(words.text(SyncIssue("removal-conflict", "a: b")).startsWith("Two of your devices removed each other"))
+        assertEquals(SyncWording.Severity.ERROR, SyncWording.severity("key-mismatch"))
+        assertEquals(SyncWording.Severity.NOTICE, SyncWording.severity("removal-records-unreadable"))
+        assertEquals(
+            "Old laptop was removed by the new sync password, so its removals of other devices were ignored.",
+            words.text(SyncIssue("removal-refused-note", "signer-1"), names),
+        )
+        assertEquals(
+            "Old laptop was removed after it changed the sync password. Removals by the devices that change left out count again.",
+            words.text(SyncIssue("removal-note-dropped", "signer-1"), names),
+        )
+        val warnings = listOf(
+            "removal-conflict", "removal-records-full", "removal-refused", "removal-voided", "removal-refused-member",
+            "removal-refused-note", "removal-note-dropped",
+        )
+        for (k in warnings) {
+            assertEquals(k, SyncWording.Severity.WARNING, SyncWording.severity(k))
+        }
+        // Desktop `_PRIORITY`: the removal reports after the history quota in its order, all before member-dropped;
+        // key-mismatch right after epoch-behind.
+        val order = listOf(
+            "removal-conflict", "removal-refused", "removal-voided", "removal-note-dropped", "removal-refused-member",
+            "removal-refused-note", "removal-records-full", "member-dropped",
+        )
+        val shown = words.views(order.reversed().mapIndexed { i, k -> SyncIssue(k, "dev-$i") }).map { it.kind }
+        assertEquals(order, shown)
+        val r = SyncWording.RANKED
+        assertEquals(r.indexOf("epoch-behind") + 1, r.indexOf("key-mismatch"))
     }
 }

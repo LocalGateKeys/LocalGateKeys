@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lookalike-site warnings (sub-plan 09). Texts follow the desktop and extension catalogs. -->
+<resources>
+    <string name="autofill_site_verified">Verifisert nettsted</string>
+    <string name="autofill_site_related">Relatert nettsted</string>
+    <string name="autofill_site_lookalike">Etterlignende nettsted</string>
+    <string name="autofill_site_new">Nytt nettsted</string>
+    <string name="autofill_guard_title">Er dette riktig nettsted?</string>
+    <string name="autofill_guard_body">%1$s ligner på %2$s, der påloggingen din er lagret, men det er et annet nettsted. Fortsett bare hvis du er sikker.</string>
+    <string name="autofill_guard_body_mixed">%1$s blander bokstaver fra ulike alfabeter, et vanlig nettfisketriks. Fortsett bare hvis du er sikker.</string>
+    <string name="autofill_guard_continue">Fortsett på %1$s</string>
+    <string name="autofill_guard_go_back">Gå tilbake</string>
+    <string name="autofill_same_account_title">Er dette samme konto som %1$s?</string>
+    <string name="autofill_same_account_body">%1$s har samme navn som %2$s, der påloggingen din er lagret, men en annen endelse. Fortsett bare hvis det er samme selskap.</string>
+    <string name="autofill_same_account_yes">Samme konto</string>
+    <string name="autofill_pick_other_site_body">Denne påloggingen er lagret for %2$s, ikke for %1$s. Fyll den ut på %1$s bare hvis du er sikker på at det er riktig nettsted.</string>
+    <string name="autofill_pick_no_site_body">Denne påloggingen har ikke noe lagret nettsted. Fyll den ut på %1$s bare hvis du er sikker på at det er riktig nettsted.</string>
+    <string name="autofill_pick_scheme_unknown_body">Nettleseren oppga ikke om %1$s er en sikker (https) side. Fyll ut bare hvis du er sikker.</string>
+</resources>

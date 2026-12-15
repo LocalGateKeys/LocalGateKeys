@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import Observation
 import CryptoKit
+import Darwin
 import LGKCore
 import AppSharedMac
 
@@ -76,7 +77,7 @@ enum SecretScanner {
             return count > 0 ? Finding(url: url, kind: .envFile, varCount: count) : nil
         }
         guard url.deletingLastPathComponent().lastPathComponent.lowercased() == ".ssh", !name.lowercased().hasSuffix(".pub"),
-              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+              let handle = openRegular(url) else { return nil }
         defer { try? handle.close() }
         let head = String(decoding: (try? handle.read(upToCount: headerBytes)) ?? Data(), as: UTF8.self)
         let format = Normalise.keyFormat(head)
@@ -93,12 +94,34 @@ enum SecretScanner {
 
     /// The file as UTF-8 text (a leading BOM dropped), or nil when it is too big or not UTF-8.
     static func readText(_ url: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard let handle = openRegular(url) else { return nil }
         defer { try? handle.close() }
         var data = (try? handle.read(upToCount: maxFileBytes + 1)) ?? Data()
         guard data.count <= maxFileBytes else { return nil }
         if data.starts(with: [0xEF, 0xBB, 0xBF]) { data = data.dropFirst(3) }
         return String(data: Data(data), encoding: .utf8)
+    }
+
+    /// `url` opened for reading without following a link, and only when the opened file is a regular file (checked on
+    /// the descriptor): a file swapped for a link between the scan and a read is refused, never read through it.
+    /// O_NONBLOCK: a FIFO put in its place cannot hang the scan in `open` (it has no effect on a regular file).
+    static func openRegular(_ url: URL) -> FileHandle? {
+        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        var info = stat()
+        guard fstat(fd, &info) == 0, Int(info.st_mode) & 0o170000 == 0o100000 else {
+            Darwin.close(fd)
+            return nil
+        }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    /// The whole file through `openRegular`, at most `maxFileBytes` (nil when larger or unreadable).
+    static func readData(_ url: URL) -> Data? {
+        guard let handle = openRegular(url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxFileBytes + 1), data.count <= maxFileBytes else { return nil }
+        return data
     }
 
     static func isLink(_ url: URL) -> Bool {
@@ -362,7 +385,7 @@ final class SecretScanModel {
                 for finding in results { if let key = SecretScanModel.mark(finding) { marks[finding.id] = key } }
                 return (results, marks)
             }.value
-            self?.finish(found, marks: keys)
+            self?.finish(found, marks: keys, scan: stop)
         }
         return scanTask
     }
@@ -376,8 +399,11 @@ final class SecretScanModel {
         message = String(localized: "secret_scan.cancelled", defaultValue: "The scan was stopped.")
     }
 
-    private func finish(_ found: [SecretScanner.Finding], marks keys: [String: String]) {
+    private func finish(_ found: [SecretScanner.Finding], marks keys: [String: String], scan: ScanStop) {
+        // A stopped scan's results never replace a newer scan's (that one has its own `ScanStop`).
+        guard scanStop === scan else { return }
         guard scanning, store() != nil else { scanning = false; return }   // cancelled, or locked meanwhile
+        scanStop = nil
         scanning = false
         findings = found
         imported = [:]
@@ -396,7 +422,7 @@ final class SecretScanModel {
 
     /// "path NUL SHA-256 of the file": the same file, unchanged, is the same mark.
     nonisolated static func mark(_ finding: SecretScanner.Finding) -> String? {
-        guard let data = try? Data(contentsOf: finding.url) else { return nil }
+        guard let data = SecretScanner.readData(finding.url) else { return nil }
         return finding.url.path + "\u{0}" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 

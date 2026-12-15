@@ -8,6 +8,9 @@
   import RecoveryPage from '../components/RecoveryPage.svelte';
   import CameraView from '../components/CameraView.svelte';
   import FactorPrompt from '../components/FactorPrompt.svelte';
+  import PhraseInput from '../components/PhraseInput.svelte';
+  import StrengthMeter from '../components/StrengthMeter.svelte';
+  import { PHRASE_WORDS, checkPhrase, checksumMatches } from '../lib/recoveryPhrase.js';
   import { call } from '../lib/api.js';
   import mark from '../../../src/localvault/assets/localgatekeys_icon.svg';
 
@@ -18,7 +21,7 @@
   let confirm = $state('');
   let busy = $state(false);
   let error = $state('');
-  let mode = $state('unlock'); // 'unlock' | 'recover' | 'backups'
+  let mode = $state('unlock'); // 'unlock' | 'recover' | 'backups' | 'nophrase' (forgot, but no recovery phrase)
   let phrase = $state('');
   let wait = $state(0);
   const creating = $derived(!vault.vault_exists);
@@ -83,14 +86,30 @@
 
   function wipe() { password = ''; confirm = ''; phrase = ''; }
 
+  // A precise reason before anything is sent: the word count, a word not on the list, or words that do not fit.
+  async function phraseProblem() {
+    const { words, unknown } = checkPhrase(phrase);
+    if (words.length !== PHRASE_WORDS) return { text: t('phraseInput.wrongCount', { count: words.length, total: PHRASE_WORDS }) };
+    if (unknown.length) {
+      // Positions only: the typed words stay out of the error line (it can be copied for support).
+      return { text: t('phraseInput.unknownAt', { positions: unknown.map((u) => u.position).join(', ') }) };
+    }
+    if ((await checksumMatches(words)) === false) return { text: t('phraseInput.checksum') };
+    return { words };
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (busy || wait) return;
     busy = true;
     error = '';
     let pending;
-    if (mode === 'recover') pending = call('vault_recover', phrase, password, confirm);
-    else if (creating) pending = call('vault_create', password, confirm);
+    if (mode === 'recover') {
+      const checked = await phraseProblem();
+      if (checked.text) { error = checked.text; busy = false; return; }
+      pending = call('vault_recover', checked.words.join(' '), password, confirm);
+      checked.words.length = 0;
+    } else if (creating) pending = call('vault_create', password, confirm);
     else if (keyfile) pending = call('vault_unlock', password, true);
     else pending = call('vault_unlock', password);
     // Sent: the master password and phrase leave the page now, not after the slow unlock, whatever the outcome.
@@ -145,14 +164,38 @@
       <p class="hint">{t('unlock.hintCreate')}</p>
     {:else if mode === 'recover'}
       <p class="hint">{t('unlock.hintRecover')}</p>
+    {:else if mode === 'nophrase'}
+      <p class="hint">{t('unlock.noPhraseTitle')}</p>
     {:else}
       <p class="hint">{vault.subtitle ?? t('unlock.locked')}</p>
     {/if}
     {#if vault.status}<p class="status" role="status">{vault.status}</p>{/if}
 
+    {#if mode === 'nophrase'}
+      <div class="nophrase" role="note">
+        <p>{t('unlock.noPhraseText')}</p>
+        <ul>
+          <li>{t('unlock.noPhraseTry')}</li>
+          <li>{t('unlock.noPhraseBackup')}</li>
+        </ul>
+        <p>{t('unlock.noPhraseEnd')}</p>
+      </div>
+      <div class="actions"><Button variant="primary" label={t('unlock.backups')} onclick={() => (mode = 'backups')} /></div>
+      <div class="links"><Button variant="link" label={t('unlock.backToUnlock')} onclick={() => { mode = 'unlock'; error = ''; }} /></div>
+    {:else}
+    {#if mode === 'unlock' && !creating && (vault.hello || vault.security_key)}
+      <!-- Windows Hello / security key first, then "or use your master password" above the password field (audit L1). -->
+      {#if vault.hello}
+        <div class="actions"><Button label={t('unlock.hello')} onclick={useHello} busy={alt === 'hello'} busyLabel={t('unlock.waitingWindows')} disabled={!!wait} /></div>
+      {/if}
+      {#if vault.security_key}
+        <div class="actions"><Button label={t('unlock.securityKey')} onclick={useSecurityKey} busy={alt === 'key'} busyLabel={t('unlock.waitingWindows')} disabled={!!wait || (!!alt && alt !== 'key')} /></div>
+      {/if}
+      <p class="or">{t('unlock.or')}</p>
+    {/if}
     <div class="group fields">
       {#if mode === 'recover'}
-        <Field label={t('unlock.recoveryPhrase')} type="password" bind:value={phrase} autofocus />
+        <PhraseInput label={t('unlock.recoveryPhrase')} bind:value={phrase} autofocus />
         <Field label={t('unlock.newPassword')} type="password" bind:value={password} autocomplete="new-password" />
         <Field label={t('unlock.newPasswordAgain')} type="password" bind:value={confirm} autocomplete="new-password" />
       {:else}
@@ -162,6 +205,7 @@
         {/if}
       {/if}
     </div>
+    {#if creating || mode === 'recover'}<StrengthMeter {password} />{/if}
 
     {#if mode === 'unlock' && !creating && factors.length}
       <FactorPrompt {factors} keyfileName={vault.keyfile_name} remember={vault.keyfile_remember} bind:picked={keyfile}
@@ -176,14 +220,6 @@
               label={mode === 'recover' ? t('unlock.recover') : creating ? t('unlock.create') : t('unlock.unlock')}
               busy={busy} busyLabel={creating ? t('common.creating') : t('unlock.unlocking')} />
     </div>
-    {#if mode === 'unlock' && !creating && vault.hello}
-      <div class="actions"><Button label={t('unlock.hello')} onclick={useHello} busy={alt === 'hello'} busyLabel={t('unlock.waitingWindows')} disabled={!!wait} /></div>
-      <p class="or">{t('unlock.or')}</p>
-    {/if}
-    {#if mode === 'unlock' && !creating && vault.security_key}
-      <div class="actions"><Button label={t('unlock.securityKey')} onclick={useSecurityKey} busy={alt === 'key'} busyLabel={t('unlock.waitingWindows')} disabled={!!wait || (!!alt && alt !== 'key')} /></div>
-      {#if !vault.hello}<p class="or">{t('unlock.or')}</p>{/if}
-    {/if}
     <div class="links">
       {#if mode === 'unlock' && !creating && vault.camera}
         <Button variant="link" label={t('unlock.useCamera')} onclick={useCamera} disabled={!!alt || !!wait} />
@@ -192,10 +228,14 @@
         <Button variant="link" label={t('unlock.backToUnlock')} onclick={() => { mode = 'unlock'; wipe(); error = ''; }} />
       {:else if !creating && vault.recovery_phrase}
         <Button variant="link" label={t('unlock.forgot')} onclick={() => { mode = 'recover'; wipe(); error = ''; }} />
+      {:else if !creating}
+        <!-- No recovery phrase: still answer "I forgot", with the honest options (audit H2). -->
+        <Button variant="link" label={t('unlock.forgotPassword')} onclick={() => { mode = 'nophrase'; wipe(); error = ''; }} />
       {/if}
       {#if !creating}<Button variant="link" label={t('unlock.backups')} onclick={() => (mode = 'backups')} />{/if}
       {#if onswitchprofile}<Button variant="link" label={t('unlock.anotherProfile')} onclick={onswitchprofile} />{/if}
     </div>
+    {/if}
   </form>
 </section>
 
@@ -232,5 +272,8 @@
   .actions { width: 100%; display: grid; margin-top: 6px; }
   .actions :global(.btn) { height: 38px; }
   .or { margin: 0; color: var(--text-faint); font-size: 12px; }
+  .nophrase { width: 100%; font-size: 13px; color: var(--text); }
+  .nophrase p { margin: 0 0 6px; }
+  .nophrase ul { margin: 0 0 6px; padding-left: 18px; display: grid; gap: 4px; }
   .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
 </style>

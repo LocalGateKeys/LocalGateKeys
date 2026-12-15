@@ -111,6 +111,22 @@ final class OverviewModelTests: XCTestCase {
         XCTAssertNil(OverviewModel.visibleCodes(Array(codes.prefix(4)), expanded: false).toggle)
     }
 
+    /// A login waiting for Pro has no tile in the codes strip, so its code is never shown or copied (contract
+    /// 2026-12-01 L4); on Pro (an empty list) it is back.
+    func testWaitingLoginsHaveNoCode() async {
+        let items = [login("a", title: "Alpha", totp: secret), login("w", title: "Waiting", totp: secret)]
+        XCTAssertEqual(OverviewModel.codeEntries(items, waiting: ["w"]).map(\.id), ["a"])
+        XCTAssertEqual(OverviewModel.codeEntries(items, waiting: []).map(\.id), ["a", "w"])
+
+        LockedItemsBox.shared.ids = ["w"]
+        LockedItemsBox.shared.isPro = false
+        defer { LockedItemsBox.shared.ids = []; LockedItemsBox.shared.isPro = false }
+        let m = await model(items)
+        XCTAssertEqual(m.codes.map(\.id), ["a"], "the strip's own list leaves the waiting login out")
+        LockedItemsBox.shared.isPro = true
+        XCTAssertEqual(m.codes.map(\.id), ["a", "w"], "Pro: nothing waits")
+    }
+
     func testCodesFoldedPreferenceDefaultsExpandedAndPersists() throws {
         let suite = "OverviewModelTests.codesFolded"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

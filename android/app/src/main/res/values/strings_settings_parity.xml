@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">What\'s new</string>
+    <string name="settings_rate">Rate LocalGateKeys</string>
+    <string name="whats_new_title">What\'s new in LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Master password</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys now opens with a master password you choose, backed by a 24-word recovery phrase. Fingerprint or face unlock stays as a shortcut.</string>
+    <string name="whats_new_select_title">Select many items</string>
+    <string name="whats_new_select_detail">Delete, move to a collection, favourite or export many items at once: Select in the Vault.</string>
+    <string name="whats_new_history_title">Item history</string>
+    <string name="whats_new_history_detail">See and restore earlier versions of an item.</string>
+    <string name="whats_new_rules_title">Access rules</string>
+    <string name="whats_new_rules_detail">For each login: confirm it\'s you before revealing or copying, copy only once, or view only.</string>
+    <string name="whats_new_travel_title">Travel mode</string>
+    <string name="whats_new_travel_detail">Hide the collections and tags you choose from this phone until you turn it off.</string>
+    <string name="whats_new_cleanup_title">Clean-up</string>
+    <string name="whats_new_cleanup_detail">Find duplicate logins and merge them, or delete many at once.</string>
+    <string name="whats_new_codes_title">2FA codes when filling</string>
+    <string name="whats_new_codes_detail">After Autofill fills a login, its 2FA code is copied so you can paste it on the next screen.</string>
+    <string name="whats_new_import_title">Better imports</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass and RoboForm, a choice when one login has different passwords, and Undo this import. Up to 20,000 items, much faster.</string>
+    <string name="whats_new_sync_title">Sync by name</string>
+    <string name="whats_new_sync_detail">Devices show by name, a device keeps its place when it joins again, and Sync automatically can be turned off. Update LocalGateKeys on all your devices.</string>
+    <string name="autofill_setup_title">Set up Autofill</string>
+    <string name="autofill_setup_on">Autofill is on</string>
+    <string name="autofill_setup_checking">Checking Autofill</string>
+    <string name="autofill_setup_step_open">Tap Open Autofill settings below.</string>
+    <string name="autofill_setup_step_choose">Choose LocalGateKeys as the autofill service. On newer phones this is the preferred service under Passwords, passkeys and accounts.</string>
+    <string name="autofill_setup_step_return">Come back here. A check mark shows once it is on.</string>
+    <string name="autofill_setup_done">LocalGateKeys now offers your logins and passkeys when you tap a sign-in field.</string>
+    <string name="autofill_setup_chrome_title">Fill in Chrome</string>
+    <string name="autofill_setup_chrome_step1">In Chrome, open Settings › Autofill services.</string>
+    <string name="autofill_setup_chrome_step2">Choose Autofill using another service, then restart Chrome when it asks.</string>
+</resources>

@@ -53,12 +53,14 @@ class CopyCodeTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         listening = true
+        live = this
         copied = false
         refresh()
     }
 
     override fun onStopListening() {
         listening = false
+        if (live === this) live = null
         handler.removeCallbacks(refreshAtDeadline)
         refreshJob?.cancel(); refreshJob = null
         // The system keeps the last label and draws it at the next pull-down (maybe on the lock screen) before this
@@ -149,8 +151,14 @@ class CopyCodeTileService : TileService() {
     }
 
     companion object {
+        /** The instance the system is listening to now, if any (main thread). */
+        @Volatile private var live: CopyCodeTileService? = null
+
         /** Asks the system to bind the tile and re-render it (a lock or an erase); harmless when it is not added. */
         fun requestRefresh(context: Context) {
+            // A tile that is listening already gets no new onStartListening from the request below, so it kept the
+            // title it read before an erase finished: re-read it here.
+            live?.let { tile -> tile.handler.post { if (tile.listening) tile.refresh() } }
             try {
                 requestListeningState(context, ComponentName(context, CopyCodeTileService::class.java))
             } catch (e: RuntimeException) {

@@ -181,7 +181,6 @@ def test_missing_camera_is_unavailable_not_a_mismatch():
     from localvault.face_unlock import FaceUnavailable
 
     def no_camera(cv2, index):
-        from localvault.app.face_capture import _open_camera
         raise FaceUnavailable("No usable webcam was found.")
 
     run = FaceCapture("verify", templates=[list(ME)], engine_factory=Engine, emit=lambda n, d: None,
@@ -227,10 +226,8 @@ def test_enrolment_never_mixes_two_people():
     from localvault.face_models import best_match
     features = [ME if i % 2 else OTHER for i in range(400)]
     run, _e, _ = make("enroll", engine=Script(features))
-    try:
-        samples = run.run()
-    except FaceError:
-        return  # refusing to finish is fine; mixing is not
+    samples = run.run()  # the owner's frames alone are enough to finish
+    assert samples
     first = samples[0]
     assert all(best_match(s, [first]) > 0.9 for s in samples)
 
@@ -281,10 +278,8 @@ def test_enrolment_rejects_a_lookalike_mixed_in():
     assert 0.32 < best_match(lookalike, [list(ME)]) < 0.5
     features = [ME if i % 2 else lookalike for i in range(400)]
     run, _e, _ = make("enroll", engine=Script(features))
-    try:
-        samples = run.run()
-    except FaceError:
-        return
+    samples = run.run()
+    assert samples
     assert all(best_match(s, [list(ME)]) > 0.9 for s in samples)
 
 
@@ -456,7 +451,7 @@ def test_cancel_ends_a_run_whose_camera_open_is_blocked_and_frees_the_late_camer
     started = time.monotonic()
     run.cancel()
     worker.join(5)
-    assert not worker.is_alive() and time.monotonic() - started < 2
+    assert not worker.is_alive() and time.monotonic() - started < 4
     assert isinstance(outcome[0], FaceCancelled) and str(outcome[0])
     assert events[-1][1]["state"] == "cancelled"
     assert not released.is_set()

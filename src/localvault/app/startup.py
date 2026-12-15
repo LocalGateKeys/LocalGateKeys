@@ -7,7 +7,8 @@ untouched), and no profile is created until the user has chosen.
 from __future__ import annotations
 
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from ..api.result import ApiError
 from ..i18n import t
@@ -73,7 +74,7 @@ class DeferredProfiles:
         return getattr(real, name)
 
 
-def prepare_startup(*, root: Any = None, legacy_root: Any = None) -> tuple["StartupService", Any]:
+def prepare_startup(*, root: Any = None, legacy_root: Any = None) -> tuple[StartupService, Any]:
     """Decide whether the legacy prompt is needed before any LocalGateKeys file is written."""
     from ..migration import choose_start_fresh, import_legacy_data, migration_prompt_required
 

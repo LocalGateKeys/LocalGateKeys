@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import time
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from .updates import canonical_json
@@ -43,6 +43,7 @@ _SECRET_PATHS: dict[str, tuple[str, ...]] = {
     "ssh_key": ("payload.private_key", "payload.passphrase"),
     "api_key": ("payload.key", "payload.secret"),
     "wifi": ("payload.password",),
+    "app_login": ("payload.password", "payload.totp"),
     "passkey": ("payload.private_key", "payload.user_handle"),
     "bookmark": ("payload.url", "payload.notes"),
     "purchase": ("payload.notes",),
@@ -86,6 +87,9 @@ def ignored(path: str) -> bool:
 
 
 def secret(kind: str, path: str) -> bool:
+    # Custom fields on every typed kind are secret, as a note's are (contract 2026-11-18 F3).
+    if kind not in ("web", "desktop") and _under(path, "payload.fields"):
+        return True
     if kind == "identity":
         return path.startswith("payload.") and not _under(path, "payload.template_id")
     return any(_under(path, prefix) for prefix in _SECRET_PATHS.get(kind, ()))
@@ -128,14 +132,44 @@ def flatten(value: Any, prefix: str = "") -> dict[str, Any]:
     return out
 
 
+def _totp_root(path: str) -> str | None:
+    """``totp`` / ``payload.totp`` when ``path`` is that dict or a key in it (restored as one value)."""
+    for root in ("totp", "payload.totp"):
+        if _under(path, root):
+            return root
+    return None
+
+
+def _totp_view(record: Mapping[str, Any] | None, opener: Callable[[Any], Any] | None) -> dict[str, Any]:
+    """``record`` as a diff shows it: a sealed 2FA key (2FA lock) is opened with ``opener`` when it can be (2FA
+    unlocked), else shown as its ``sealed`` text (always masked) without the ``lock`` record."""
+    from .vault_errors import VaultError
+
+    out = copy.deepcopy(dict(record or {}))
+    payload = out.get("payload")
+    for holder in (out, payload if isinstance(payload, dict) else {}):
+        totp = holder.get("totp")
+        if not (isinstance(totp, dict) and "sealed" in totp):
+            continue
+        opened = None
+        if opener is not None:
+            try:
+                opened = opener(totp)
+            except VaultError:  # 2FA locked (or a damaged lock): the value stays masked
+                opened = None
+        holder["totp"] = opened if isinstance(opened, dict) else {k: v for k, v in totp.items() if k != "lock"}
+    return out
+
+
 def diff(before: Mapping[str, Any] | None, after: Mapping[str, Any] | None, kind: str, *,
-         reveal: bool = False) -> list[dict[str, Any]]:
+         reveal: bool = False, opener: Callable[[Any], Any] | None = None) -> list[dict[str, Any]]:
     """Changed fields between two versions, sorted by path (code-point order).
 
-    Secret values are replaced by ``"[protected]"`` unless ``reveal``; a missing value stays ``null``.
+    Secret values are replaced by ``"[protected]"`` unless ``reveal``; a missing value stays ``null``. A sealed
+    2FA key is revealed only through ``opener`` (the session's ``totp_plain``, which needs 2FA unlocked).
     """
-    left = flatten(before or {})
-    right = flatten(after or {})
+    left = flatten(_totp_view(before, opener if reveal else None))
+    right = flatten(_totp_view(after, opener if reveal else None))
     rows = []
     for path in sorted(set(left) | set(right)):
         if ignored(path):
@@ -144,7 +178,8 @@ def diff(before: Mapping[str, Any] | None, after: Mapping[str, Any] | None, kind
         if canon(old) == canon(new):
             continue
         hidden = secret(kind, path)
-        if hidden and not reveal:
+        # A sealed 2FA key that could not be opened (2FA locked) is ciphertext: never shown, even on reveal.
+        if hidden and (not reveal or (_totp_root(path) is not None and path.endswith(".sealed"))):
             old = None if old is None else MASK
             new = None if new is None else MASK
         rows.append({"field": path, "before": old, "after": new, "secret": hidden})
@@ -169,6 +204,9 @@ def apply_field(current: Mapping[str, Any], snapshot: Mapping[str, Any], path: s
     """The record after restoring ``path`` from ``snapshot`` (no normaliser; see ``restore_field``)."""
     if not isinstance(path, str) or not restorable(path):
         raise RestoreError("not_restorable")
+    # A 2FA key is restored whole: a lone ``totp.secret`` in a sealed dict (or ``totp.sealed`` without its lock)
+    # would be invalid.
+    path = _totp_root(path) or path
     parts = path.split(".")
     result = copy.deepcopy(dict(current))
     present, value = _lookup(snapshot, parts)
@@ -235,6 +273,7 @@ def comparable(record: Mapping[str, Any]) -> bytes:
     """Canonical bytes of a login minus local-only fields, to tell real edits from local-only changes."""
     rec = copy.deepcopy(dict(record))
     rec.pop("site_icon", None)
+    rec.pop("collection_ids", None)  # a login's collections are local metadata, never a version of it
     scope = rec.get("scope")
     if isinstance(scope, dict):
         for name in _LOCAL_TRUST_SCOPE_KEYS:

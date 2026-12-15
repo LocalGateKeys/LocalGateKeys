@@ -92,6 +92,16 @@ test("the gesture nonce minted by begin_browser is forwarded once with get_brows
   p.window.dispatchEvent(new p.window.Event("pagehide"));
 });
 
+// Polls a condition driven by content.js's real timers until it holds or the deadline passes.
+async function waitFor(p, condition, message, deadlineMs = 10000) {
+  const until = Date.now() + deadlineMs;
+  while (!condition()) {
+    assert.ok(Date.now() < until, message);
+    await p.sleep(50);
+    await p.tick(2);
+  }
+}
+
 test("a ping without session_id or browser_enabled keeps the account picker open; only locked:true resets it", async () => {
   const state = {};
   const p = await loaded({ html: LOGIN_FORM, respond: fillResponder({ choices: TWO_ACCOUNTS, state }) });
@@ -99,9 +109,9 @@ test("a ping without session_id or browser_enabled keeps the account picker open
   await p.tick(6);
   assert.equal(p.panelVisible(), true);
   assert.match(p.panelText(), /Choose an account/);
-  await p.sleep(1300); // one status-poll interval
+  // The status poll runs on a real 1.2 s interval: wait for its ping, with a generous deadline.
+  await waitFor(p, () => p.sent("ping").length >= 1, "the page polled ping while the picker was open");
   await p.tick(4);
-  assert.ok(p.sent("ping").length >= 1, "the page polled ping while the picker was open");
   assert.equal(p.panelVisible(), true, "{ok, version, locked:false} must not reset the page");
   assert.match(p.panelText(), /Choose an account/);
   assert.equal(p.sent("cancel_browser").length, 0);
@@ -121,9 +131,7 @@ test("ping reporting locked:true cancels the open fill", async () => {
   await p.tick(6);
   assert.equal(p.panelVisible(), true);
   locked = true;
-  await p.sleep(1300);
-  await p.tick(4);
-  assert.equal(p.panelVisible(), false);
+  await waitFor(p, () => !p.panelVisible(), "the locked ping closes the panel");
   assert.equal(p.sent("cancel_browser").length, 1);
 });
 
@@ -208,9 +216,9 @@ test("begin_browser and get_browser carry the page url without its fragment; the
   assert.equal(p.sent("begin_browser")[0].url, "https://example.test/account/login?next=%2Fhome");
   const text = p.panelText();
   assert.match(text, /Alice/);
-  assert.doesNotMatch(text.slice(text.indexOf("Alice"), text.indexOf("Bob")), /matches/, "exact-origin rows carry no hint");
-  assert.match(text, /Bob[^]*matches host/);
-  assert.match(text, /Carol[^]*matches URL prefix/);
+  assert.doesNotMatch(text.slice(text.indexOf("Alice"), text.indexOf("Bob")), /Saved for/, "exact-origin rows carry no hint");
+  assert.match(text, /Bob[^]*Saved for this address/);
+  assert.match(text, /Carol[^]*Saved for this web page/);
   clickPanelButton(p, "Carol");
   await p.tick(8);
   assert.equal(p.sent("get_browser")[0].url, "https://example.test/account/login?next=%2Fhome");
@@ -239,6 +247,18 @@ test("username-only first step: email field gets an icon and is filled with user
   p.window.dispatchEvent(new p.window.Event("pagehide"));
 });
 
+test("generated password: the panel says a save offer follows, or to save now when save offers are off", async () => {
+  const html = `<form action="/register" method="post"><input id="a" type="password" autocomplete="new-password"></form>`;
+  const on = await loaded({ html });
+  assert.equal((await on.command("generate_new")).ok, true);
+  await on.tick(6);
+  assert.match(on.panelText(), /offers to save it/);
+  const off = await loaded({ html, blockedOrigins: ["https://example.test"] });
+  assert.equal((await off.command("generate_new")).ok, true);
+  await off.tick(6);
+  assert.match(off.panelText(), /Save offers are off on this site, so save it now/);
+});
+
 test("generate_new fills matching new-password fields with one strong value and refuses cross-origin forms", async () => {
   const p = await loaded({ html: `<form id="signup" action="/register" method="post"><input id="a" type="password" autocomplete="new-password"><input id="b" type="password" autocomplete="new-password"></form>` });
   const reply = await p.command("generate_new");
@@ -251,8 +271,13 @@ test("generate_new fills matching new-password fields with one strong value and 
   assert.equal((await given.command("generate_new", { value: "Horse-Battery-Staple-42" })).ok, true);
   assert.equal(given.document.getElementById("a").value, "Horse-Battery-Staple-42", "the popup generator's value is used");
   const bad = await loaded({ html: `<form action="/register" method="post"><input id="a" type="password" autocomplete="new-password"></form>` });
-  assert.equal((await bad.command("generate_new", { value: "ab\ncdefghij" })).ok, true);
-  assert.equal(bad.document.getElementById("a").value.length, 24, "an invalid handed-over value is replaced by a fresh one");
+  const badReply = await bad.command("generate_new", { value: "ab\ncdefghij" });
+  assert.equal(badReply.ok, false);
+  assert.match(badReply.message, /could not be filled/);
+  assert.equal(bad.document.getElementById("a").value, "", "an invalid handed-over value is refused, never swapped for another");
+  const short = await loaded({ html: `<form action="/register" method="post"><input id="a" type="password" autocomplete="new-password"></form>` });
+  assert.equal((await short.command("generate_new", { value: "abc" })).ok, false);
+  assert.equal(short.document.getElementById("a").value, "");
   assert.equal(p.panelVisible(), true);
   assert.match(p.panelText(), /Password generated/);
 
@@ -542,8 +567,34 @@ test("identity icons: post titles, chat boxes and lone guessed fields get none; 
   assert.equal(p.identityIcons().length, 3);
   const q = await loadedPage({ html: `<form><input type="text" name="job_title" placeholder="Job title"><input type="text" name="company"></form>` });
   assert.equal(q.identityIcons().length, 2);
-  const r = await loadedPage({ html: `<form><input type="email" name="contact"></form>` });
+  const r = await loadedPage({ url: "https://example.test/contact", html: `<form><input type="email" name="contact"></form>` });
   assert.equal(r.identityIcons().length, 1, "explicit type=email still counts on its own");
+  assert.equal(r.fieldIcons().length, 0);
+  // The same lone field on a sign-in page is the name step of a sign-in: one sign-in button, no identity button.
+  const signIn = await loadedPage({ html: `<form><input type="email" name="contact"></form>` });
+  assert.equal(signIn.fieldIcons().length, 1);
+  assert.equal(signIn.identityIcons().length, 0);
+});
+
+test("type=tel boxes that are not phone numbers get no button: cart quantities, code boxes, PINs", async () => {
+  const url = "https://shop.example.test/cart";
+  const none = [
+    `<div><button>-</button><input type="tel" value="1"><button>+</button></div>`,
+    `<form><input type="tel" name="qty" value="12"><input type="email" name="newsletter"></form>`,
+    `<form><input type="tel" aria-label="Ilość"></form>`,
+    `<form><input type="tel" maxlength="4" name="pin"></form>`,
+    `<div>${"<input type=\"tel\" maxlength=\"1\">".repeat(4)}</div>`,
+  ];
+  for (const html of none) {
+    const p = await loadedPage({ url, html });
+    assert.equal(p.identityIcons().length - (html.includes("newsletter") ? 1 : 0), 0, html);
+    assert.equal(p.fieldIcons().length + p.otpIcons().length, 0, html);
+  }
+  const six = await loadedPage({ url, html: `<div>${"<input type=\"tel\" maxlength=\"1\">".repeat(6)}</div>` });
+  assert.equal(six.otpIcons().length, 1, "six code boxes: one code button on the first box");
+  assert.equal(six.identityIcons().length + six.fieldIcons().length, 0);
+  const phone = await loadedPage({ url, html: `<form><input type="tel" name="phone"><input type="tel"><input type="text" autocomplete="tel"></form>` });
+  assert.equal(phone.identityIcons().length, 3, "named, unnamed and autocomplete=tel phone fields keep their button");
 });
 
 // ---- Inline account menu (sub-plan 05): the field icon opens the picker under the field.
@@ -764,7 +815,7 @@ test("site verdict: nothing is sent on load; focusing a login field asks once an
   assert.equal(message.origin, "https://example.com");
   assert.deepEqual(Object.keys(message).sort(), ["document_key", "operation_id", "origin", "type"]);
   assert.equal(iconButton(p).dataset.verdict, "exact");
-  assert.match(iconButton(p).title, /Verified site/);
+  assert.match(iconButton(p).title, /Saved site/);
 });
 
 test("site verdict: the popup's site_state command returns the cleaned verdict", async () => {
@@ -1152,6 +1203,9 @@ test("R1: an app refusal without a usable verdict is shown as an error, never re
   const p = await deferredPrompt("https://examp1e.com/login", { ok: false, error: "lookalike_site", kind: "bogus" }, state);
   assert.equal(state.saves.length, 1);
   assert.doesNotMatch(p.panelText(), /Continue on/);
+  assert.equal(p.panelVisible(), true, "the refusal is shown");
+  assert.match(p.panelText(), /Something went wrong/);
+  assert.doesNotMatch(p.panelText(), /Unlock to review|Save login/, "the old prompt is gone");
 });
 
 // ---- AI agent sign-in (agent_gate): the page asks only when a sign-in field gets focus.
@@ -1288,4 +1342,50 @@ test("final review L6: a change-password form never takes an earlier email form'
   await p.tick(6);
   assert.deepEqual(state.captured, { username: "", password: "new-pw" }, "password-only: offered as an update, never as a new login");
   assert.equal(p.sent("recall_username_browser").length, 0);
+});
+
+test("fill writes the user name into the field next to the password, never a search box, code box or read-only field", async () => {
+  const cases = [
+    // No form: the page's search box comes first in the document.
+    [`<input id="s" type="text" name="q" placeholder="Search"><div><input id="u" type="text" name="login"><input id="pw" type="password"></div>`, "u"],
+    [`<form action="/session" method="post"><input id="s" type="text" role="combobox" name="country"><input id="u" type="email"><input id="x" type="text" name="company"><input id="pw" type="password"></form>`, "u"],
+    [`<form action="/session" method="post"><input id="x" type="text" name="email" readonly value="a@b.c"><input id="pw" type="password"></form>`, null],
+    [`<form action="/session" method="post"><input id="pw" type="password"><input id="u" type="text" name="username"></form>`, "u"],
+    [`<input id="pw" type="password"><input id="x" type="text" name="coupon">`, null],
+  ];
+  for (const [html, target] of cases) {
+    const p = await loadedPage({ html, respond: fillResponder() });
+    await p.command("fill_current");
+    await p.tick(8);
+    const d = p.document;
+    assert.equal(d.getElementById("pw").value, "s3cret", html);
+    for (const el of d.querySelectorAll('input:not([type="password"])')) assert.equal(el.value, el.id === target ? "alice" : (el.getAttribute("value") || ""), `${html} #${el.id}`);
+    assert.equal(d.activeElement, d.getElementById("pw"), "the caret is left in the password field");
+  }
+});
+
+test("fill on a form that posts to another host of the same site: the site is asked for at the click, never on load", async () => {
+  const html = `<form id="login" action="https://auth.example.com/session" method="post">
+    <input id="user" type="text" autocomplete="username"><input id="pw" type="password"><button type="submit">Sign in</button></form>`;
+  const run = async site => {
+    const fill = fillResponder({ signIn: true });
+    const p = await loaded({ html, url: "https://www.example.com/login", respond: async r => r.type === "site_scope" ? { ok: true, site } : fill(r) });
+    assert.equal(p.messages.length, 0, "nothing on load");
+    let submitted = 0;
+    p.document.getElementById("login").addEventListener("submit", e => { submitted++; e.preventDefault(); });
+    await p.command("fill_current");
+    await p.tick(8);
+    return { p, submitted };
+  };
+  const ok = await run("example.com");
+  assert.equal(ok.p.document.getElementById("pw").value, "s3cret");
+  assert.equal(ok.p.document.getElementById("user").value, "alice");
+  assert.equal(ok.submitted, 0, "no automatic sign-in to another host");
+  assert.equal(ok.p.sent("site_scope").length, 1);
+  for (const site of [null, "evil.test"]) {
+    const no = await run(site);
+    assert.equal(no.p.document.getElementById("pw").value, "", String(site));
+    assert.match(no.p.panelText(), /another origin/);
+    assert.equal(no.p.sent("begin_browser").length, 0);
+  }
 });

@@ -16,8 +16,8 @@ android {
         applicationId = "app.localgatekeys.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -93,6 +93,13 @@ tasks.matching { it.name.contains("Lint") || it.name.startsWith("lint") }.config
 }
 
 dependencies {
+    // Guava ships in the APK only through androidx.camera:camera-view (33.3.1-android). Force the fixed release.
+    constraints {
+        implementation(libs.guava) {
+            version { strictly(libs.versions.guava.get()) }
+            because("GHSA-xxph-c9ww-hj94: CompactHashMap/CompactHashSet readObject allocation, fixed in 33.7.2")
+        }
+    }
     implementation(project(":lgk-core"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -141,6 +148,9 @@ dependencies {
     // Phone Wi-Fi host before API 33: announces _lgksync._tcp on the Wi-Fi address only (NsdManager cannot be bound to
     // one network there). Apache-2.0; its only dependency is slf4j-api, already here through YubiKit (no logger bound).
     implementation(libs.jmdns)
+    // Sub-plan 06: the Wear OS tile's Data Layer (messages to the paired, nearby watch only; no DataItems, no cloud
+    // nodes). It needs Play services base and tasks, which billing alone did not.
+    implementation(libs.play.wearable)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 

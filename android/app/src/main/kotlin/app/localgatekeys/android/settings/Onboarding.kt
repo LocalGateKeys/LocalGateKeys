@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The phone's setup steps (UX plan 2026-10-27 workstream 4, Android's version of the shared list). Creating the vault
- * happens before the app opens, so it is always done; the others can each be skipped.
+ * and its master password happens before the app opens, so it is always done; the others can each be skipped.
+ * [CONNECT] comes first: "I already use LocalGateKeys on my PC" leads into Sync (and makes Import unnecessary).
  */
 enum class SetupStep(
     val raw: String,
@@ -18,9 +19,8 @@ enum class SetupStep(
     @StringRes private val actionRes: Int,
 ) {
     CREATE("create", R.string.setup_create_title, R.string.setup_create_text, R.string.common_continue),
-    UNLOCK("unlock", R.string.setup_unlock_title, R.string.setup_unlock_text, R.string.setup_unlock_action),
+    CONNECT("connect", R.string.setup_connect_title, R.string.setup_connect_text, R.string.setup_connect_action),
     IMPORT("import", R.string.setup_import_title, R.string.setup_import_text, R.string.security_moving_import_action),
-    APP_PASSWORD("app-password", R.string.setup_app_password_title, R.string.setup_app_password_text, R.string.setup_app_password_action),
     AUTOFILL("autofill", R.string.setup_autofill_title, R.string.setup_autofill_text, R.string.setup_autofill_action),
     ;
 
@@ -34,12 +34,12 @@ enum class SetupStep(
 }
 
 /**
- * Onboarding progress on this phone ([AppSettings], not synced): the pages run once (Skip on every page, Skip setup on
- * the first); skipped steps stay on the vault's "Finish setting up · n of 5" card until done or hidden; Settings ›
- * Show setup again opens the pages and the card again. Main thread only.
+ * Onboarding progress on this phone ([AppSettings], not synced): the pages run once (the Connect page offers its three
+ * ways to start, the others have Skip); skipped steps stay on the vault's "Finish setting up · n of 4" card until done
+ * or hidden; Settings › Show setup again opens the pages and the card again. Main thread only.
  */
 class Onboarding(private val settings: AppSettings, private val t: Txt) {
-    private val _done = MutableStateFlow(settings.setupDone.mapNotNull(SetupStep::of).toSet() + SetupStep.CREATE)
+    private val _done = MutableStateFlow(settings.setupDone.let(::withLegacyCompletion).mapNotNull(SetupStep::of).toSet() + SetupStep.CREATE)
     val done: StateFlow<Set<SetupStep>> = _done.asStateFlow()
 
     private val _pagesOpen = MutableStateFlow(!settings.setupSeen)
@@ -49,9 +49,26 @@ class Onboarding(private val settings: AppSettings, private val t: Txt) {
     private val _cardHidden = MutableStateFlow(settings.setupCardHidden)
     val cardHidden: StateFlow<Boolean> = _cardHidden.asStateFlow()
 
+    /**
+     * Gap fix 2026-11-18: before the master password, the steps were Create, Unlock, Import, App password and Autofill.
+     * Whoever had finished all of them had no setup card; the new Connect step must not bring it back. Their saved
+     * progress counts Connect as done (saved once, so later step changes keep it). A hidden card stays hidden
+     * through [AppSettings.setupCardHidden], which is unchanged.
+     */
+    private fun withLegacyCompletion(saved: Set<String>): Set<String> {
+        if (SetupStep.CONNECT.raw in saved || !saved.containsAll(LEGACY_STEPS)) return saved
+        val migrated = saved + SetupStep.CONNECT.raw
+        try {
+            settings.setupDone = migrated
+        } catch (e: Exception) {
+            // Not saved: worked out again at the next start, with the same result.
+        }
+        return migrated
+    }
+
     val remaining: List<SetupStep> get() = SetupStep.entries.filter { it !in _done.value }
 
-    /** "Finish setting up · 3 of 5" while steps remain, the pages are closed and the card is not hidden; else null. */
+    /** "Finish setting up · 2 of 4" while steps remain, the pages are closed and the card is not hidden; else null. */
     fun cardText(): String? {
         if (_pagesOpen.value || _cardHidden.value || remaining.isEmpty()) return null
         return cardText(_done.value.size, SetupStep.entries.size)
@@ -68,6 +85,23 @@ class Onboarding(private val settings: AppSettings, private val t: Txt) {
      * LocalGateKeys as the autofill service ([autofillStatus]), so coming back without choosing it leaves the step open.
      */
     fun completesOnAction(step: SetupStep): Boolean = step != SetupStep.AUTOFILL
+
+    /**
+     * "I already use LocalGateKeys on my PC": the items come by sync, so Connect and Import are both done (no CSV export
+     * from the PC). The caller opens the Sync tab.
+     */
+    fun chooseConnect() {
+        complete(SetupStep.CONNECT)
+        complete(SetupStep.IMPORT)
+    }
+
+    /** "Start a new vault" on the Connect page: that choice is made; Import comes next. */
+    fun chooseNewVault() = complete(SetupStep.CONNECT)
+
+    /** This phone is in a sync group (paired with the PC, or a sync folder): the Connect step is done. */
+    fun syncJoined(joined: Boolean) {
+        if (joined) complete(SetupStep.CONNECT)
+    }
 
     /** The autofill service status after a check (review 2026-11-15 UX 3): on completes the Autofill step. */
     fun autofillStatus(enabled: Boolean?) {
@@ -108,6 +142,11 @@ class Onboarding(private val settings: AppSettings, private val t: Txt) {
     fun cardText(done: Int, total: Int): String = t.s(R.string.onboarding_card_text, done, total)
 
     fun pageCount(step: SetupStep): String = t.s(R.string.onboarding_page_count, step.ordinal + 1, SetupStep.entries.size)
+
+    companion object {
+        /** The step names of the setup before the master password (all four done: setup was finished). */
+        val LEGACY_STEPS: Set<String> = setOf("unlock", "import", "app-password", "autofill")
+    }
 }
 
 /**

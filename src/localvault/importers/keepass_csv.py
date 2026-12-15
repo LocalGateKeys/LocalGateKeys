@@ -6,6 +6,7 @@ from pathlib import Path
 from . import ImportedRecord, ImportResult, enforce_record_limit, totp_uri_from_secret
 from ._source import (
     decode_text,
+    keep_extra_columns,
     normalize_header,
     parse_timestamp,
     pick,
@@ -49,6 +50,7 @@ def load_keepass_csv(source: Path | str | bytes) -> ImportResult:
             created=parse_timestamp(pick(row, "created")), modified=parse_timestamp(pick(row, "last modified")),
             source_row=number,
         ))
+    keep_extra_columns(result.records, rows)
     result.records = enforce_record_limit(result.records)
     return result
 

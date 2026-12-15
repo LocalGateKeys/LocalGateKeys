@@ -5,6 +5,21 @@ public struct ItemState: Equatable, Sendable {
     public let deleted: Bool
     public let deletedAt: Int64?
     public let item: JSONValue?
+    // Ephemeral evidence from a merge. Readers and wire decoders never reconstruct it.
+    var projection: SyncProjection? = nil
+    var generatedFor: String? = nil
+
+    public static func == (a: ItemState, b: ItemState) -> Bool {
+        a.itemID == b.itemID && a.vv == b.vv && a.deleted == b.deleted && a.deletedAt == b.deletedAt
+            && sameItem(a.item, b.item)
+    }
+
+    static func sameItem(_ a: JSONValue?, _ b: JSONValue?) -> Bool {
+        guard let a else { return b == nil }
+        guard let b, let x = try? CanonicalJSON.encode(a, dialect: .utf8),
+              let y = try? CanonicalJSON.encode(b, dialect: .utf8) else { return false }
+        return x == y
+    }
 
     public static let maxItemInt: Int64 = .max
 
@@ -45,5 +60,17 @@ public struct ItemState: Equatable, Sendable {
     func with(vv: [String: Int64], deletedAt: Int64?) -> ItemState {
         // Inputs are already validated and the merged vector stays in range.
         try! ItemState(itemID: itemID, vv: vv, deleted: deleted, deletedAt: deletedAt, item: item)
+    }
+}
+
+/// Exact branches behind a live/live clash, valid only while its projection is unchanged.
+final class SyncProjection: Sendable {
+    let vv: [String: Int64]
+    let item: JSONValue?
+    let winner: ItemState
+    let loser: ItemState
+
+    init(_ state: ItemState, winner: ItemState, loser: ItemState) {
+        vv = state.vv; item = state.item; self.winner = winner; self.loser = loser
     }
 }

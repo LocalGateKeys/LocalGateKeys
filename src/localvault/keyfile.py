@@ -95,8 +95,10 @@ def _xml_key(text: bytes) -> bytes:
             key = bytes.fromhex(payload)
         except ValueError as exc:
             raise KeyFileError("Key file 2.0 data must be hexadecimal") from exc
-        expected = node.get("Hash")
-        if expected and hashlib.sha256(key).hexdigest()[:len(expected)].casefold() != expected.casefold():
+        expected = node.get("Hash") if node is not None else None  # node is set: payload was not empty
+        # KeePass writes the first 4 bytes as 8 hex digits; a shorter Hash would match by chance (F-11).
+        expected = (expected or "").strip()
+        if expected and (len(expected) != 8 or hashlib.sha256(key).hexdigest()[:8].casefold() != expected.casefold()):
             raise KeyFileError("Key file hash does not match its data")
         return key
     try:

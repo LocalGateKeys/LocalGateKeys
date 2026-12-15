@@ -16,6 +16,10 @@ enum Vectors {
     /// Shared-collection vectors (sub-plan 07): `<repo>/tests/vectors/share/collections/<relative>`.
     static func shareCollections(_ relative: String) -> URL { shared("share/collections/\(relative)") }
 
+    static func fixture(_ relative: String) -> URL {
+        root.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("fixtures/\(relative)")
+    }
+
     static func url(_ relative: String) -> URL { root.appendingPathComponent(relative) }
 
     static func data(_ relative: String) throws -> Data { try Data(contentsOf: url(relative)) }

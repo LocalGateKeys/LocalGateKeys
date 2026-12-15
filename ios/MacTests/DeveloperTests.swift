@@ -272,12 +272,30 @@ final class DeveloperTests: XCTestCase {
         XCTAssertEqual(agent.offeredKeys(), [], "a locked vault lists nothing")
     }
 
+    func testTravelHiddenKeysAreNeitherListedNorOffered() throws {
+        let store = DevMemoryStore()
+        let ed = try addSSHKey(store, title: "Laptop", privateKey: try vector("ed25519.key"), publicKey: try publicLine("ed25519"))
+        let rsa = try addSSHKey(store, title: "Server", privateKey: try vector("rsa3072.key"), publicKey: try publicLine("rsa3072"))
+        defaults.set(true, forKey: DeveloperSettings.agentKey)
+        DeveloperSettings.setOffered(rsa, true, defaults: defaults)
+        DeveloperSettings.setOffered(ed, true, defaults: defaults)
+        let travelling = MacSSHAgent(defaults: defaults, store: { store }, socketPath: nil, hidden: { _ in [rsa] })
+        XCTAssertEqual(travelling.offeredKeys().map(\.id), [ed], "a travel-hidden key is not offered (so never signs)")
+        XCTAssertNil(travelling.sshItems()[rsa], "nor listed")
+        let home = MacSSHAgent(defaults: defaults, store: { store }, socketPath: nil, hidden: { _ in [] })
+        XCTAssertEqual(home.offeredKeys().map(\.id), [rsa, ed])
+    }
+
     /// Waits (in real time: a queued request polls every 50 ms) until a prompt other than `previous` is up.
-    private func waitForPrompt(_ gate: StrictItemGate, other previous: UUID? = nil) async {
+    private func waitForPrompt(_ gate: StrictItemGate, other previous: UUID? = nil,
+                               file: StaticString = #filePath, line: UInt = #line) async {
         var spins = 0
         while (gate.pending == nil || gate.pending?.id == previous) && spins < 400 {
             try? await Task.sleep(for: .milliseconds(10))
             spins += 1
+        }
+        if gate.pending == nil || gate.pending?.id == previous {
+            XCTFail("no new prompt within 4 s", file: file, line: line)
         }
     }
 
@@ -373,7 +391,12 @@ final class DeveloperTests: XCTestCase {
         task.cancel()
         let result = await task.value
         XCTAssertNil(result)
-        try? await Task.sleep(for: .milliseconds(50))
+        // Poll under a deadline instead of a fixed sleep: the sheet comes down on the main actor shortly after.
+        var spins = 0
+        while gate.pending != nil && spins < 200 {
+            try? await Task.sleep(for: .milliseconds(10))
+            spins += 1
+        }
         XCTAssertNil(gate.pending, "the agent's deadline takes the sheet down")
     }
 

@@ -91,7 +91,10 @@ class AppSettingsTest {
         assertEquals(
             listOf(
                 "autoLockDelaySeconds", "settings.idleLockSeconds", "settings.clipboardExpirySeconds",
-                "settings.concealFieldsInDetail", "settings.showCodesRow", "settings.pinnedCodeIds", "settings.copyCodeOnFill",
+                "settings.concealFieldsInDetail", "settings.showCodesRow",
+                // 2026-11-26: "Show website icons" (the iPhone's key), off by default.
+                "settings.showWebsiteIcons",
+                "settings.pinnedCodeIds", "settings.copyCodeOnFill",
                 "settings.appearance",
                 "settings.generatorOptions", "settings.erasePending", "settings.initials", "settings.planFullRevision",
                 "settings.listSort", "settings.listFavoritesFirst", "settings.importCardDismissed",
@@ -114,10 +117,18 @@ class AppSettingsTest {
                 "settings.wifiHostOn", "settings.wifiHostPort",
                 // Review 2026-11-15: "Show in keyboard" (inline autofill) and the Vault list's autofill banner.
                 "settings.autofillInline", "settings.autofillBannerDismissed",
+                // 2026-11-18: the master password setup showed a phrase not yet in use (a restart says it is void).
+                "settings.setupPhraseShown",
+                // 2026-12-02: the 2FA lock's unlock time (spec 2026-12-02 section 3).
+                "settings.totpUnlockSeconds",
+                // 2026-12-02: the "What's new" version seen (as the iPhone's settings.whatsNewSeenVersion).
+                "settings.whatsNewSeenVersion",
+                // Cleared by an erase too: the emergency access folders, this phone's name and the auto sync choice.
+                "settings.heirFolders", "settings.deviceName", "settings.autoSync",
             ),
             AppSettings.Key.all,
         )
-        for (k in listOf("showWebsiteIcons", "QuickType", "quickTypeExactSites", "offerPasskeys", "quickTypeCleanupPending")) {
+        for (k in listOf("QuickType", "quickTypeExactSites", "offerPasskeys", "quickTypeCleanupPending")) {
             assertTrue(k, AppSettings.Key.all.none { it.contains(k) })
         }
     }

@@ -107,7 +107,11 @@ struct PasskeyEditView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("You will no longer be able to sign in to this website with it.")
+                if let trash {
+                    Text(String(localized: "It moves to Recently deleted, where you can restore it for \(trash.retentionDays) days. Until then you can't sign in to this website with it."))
+                } else {
+                    Text("You will no longer be able to sign in to this website with it.")
+                }
             }
             .alert(EditorModel.alreadyRemovedMessage,
                    isPresented: Binding(get: { model.alreadyRemoved }, set: { if !$0 { model.clearAlreadyRemoved() } })) {

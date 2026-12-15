@@ -162,7 +162,7 @@ class SettingsScreenTest {
 
     private val securityPrefs = app.localgatekeys.android.security.SecurityPrefs(MemoryStore())
 
-    private fun show(store: Store = Store()) {
+    private fun show(store: Store = Store(), whatsNew: Boolean = false) {
         val model = VaultListModel(store, appTxt())
         val pro = ProModel(FakePurchases(), emptyMap(), txt = txt)
         val vault = VaultSeams(clipboard = Copier { _, _ -> }, isPro = { pro.isPro }, clock = clock)
@@ -171,6 +171,7 @@ class SettingsScreenTest {
                 RootScaffold(
                     model, settings, vault, DetailSeams(clipboard, toast), EditorSeams(store, Counting()), pro = pro,
                     settingsSeams = seams(), backup = backupSeams(store), securityPrefs = securityPrefs,
+                    whatsNew = whatsNew,
                 )
             }
         }
@@ -181,9 +182,20 @@ class SettingsScreenTest {
     private val categoryOf = mapOf(
         "settings-security" to "lock", "settings-privacy-options" to "privacy", "settings-breach-checks" to "privacy",
         "settings-autofill" to "autofill", "settings-appearance" to "appearance", "settings-generator" to "generator",
-        "settings-sync" to "sync", "settings-backup" to "sync", "settings-import" to "sync", "settings-erase" to "sync",
-        "settings-about" to "about",
+        "settings-sync" to "sync", "settings-data" to "sync", "settings-export-cxf" to "sync", "settings-erase" to "sync",
+        "settings-about" to "about", "settings-restore-test" to "lock", "settings-emergency" to "lock",
     )
+
+    /** Sync & data › Data › Import & Export (the iPhone's page). */
+    private fun openImportExport() {
+        scrollTo("settings-data")
+        rule.onNodeWithTag("settings-import-export").performClick()
+        rule.onNodeWithTag("import-export").assertIsDisplayed()
+    }
+
+    private fun top(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+    private fun topOfText(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+    private fun s(id: Int) = txt.s(id)
 
     /** Opens the category page holding [tag] (from the list or another page), then scrolls to it. */
     private fun scrollTo(tag: String) {
@@ -238,9 +250,10 @@ class SettingsScreenTest {
         rule.onNodeWithText("Off").assertIsDisplayed()
         rule.onNodeWithTag("settings-open-autofill").performClick()
         rule.onNodeWithText(txt.s(app.localgatekeys.android.R.string.autofill_open_failed)).assertExists()
-        scrollTo("settings-backup")
-        rule.onNodeWithText(BackupText(txt).export).assertExists()
-        rule.onNodeWithText(BackupText(txt).restore).assertExists()
+        openImportExport()
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.settings_export_encrypted)).assertExists()
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.settings_restore_backup)).assertExists()
+        rule.onNodeWithTag("import-export-done").performClick()
         scrollTo("settings-sync")
         rule.onNodeWithText("Not set up").assertExists()
         // Pro sits on the main list, above the categories.
@@ -262,6 +275,116 @@ class SettingsScreenTest {
         rule.onNodeWithTag("acknowledgements-done").performClick()
         scrollTo("settings-erase")
         rule.onNodeWithText(SettingsText(txt).eraseFooter).assertExists()
+    }
+
+    @Test fun about_offers_whats_new_and_rate() {
+        show()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        scrollTo("settings-about")
+        rule.onNodeWithText(txt.s(app.localgatekeys.android.R.string.settings_rate)).assertExists()
+        rule.onNodeWithTag("settings-rate").performClick()
+        assertEquals(listOf(StoreListing.WEB_URL), urls)
+        rule.onNodeWithTag("settings-whats-new").performClick()
+        rule.onNodeWithText(txt.s(app.localgatekeys.android.R.string.whats_new_title, WhatsNew.VERSION)).assertIsDisplayed()
+        rule.onNodeWithText(txt.s(app.localgatekeys.android.R.string.whats_new_master_password_title)).assertIsDisplayed()
+        rule.onNodeWithTag("whats-new-continue").performClick()
+        rule.onNodeWithTag("whats-new").assertDoesNotExist()
+        rule.onNodeWithTag("settings-about").assertIsDisplayed()
+    }
+
+    @Test fun whats_new_shows_once_after_unlock_on_a_vault_with_items() {
+        val store = Store(StoreSnapshot(mapOf((note(1).fields["id"] as Str).v to Wrapper.make(Namespace.ITEM, note(1)))))
+        show(store, whatsNew = true)
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("whats-new").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("", settings.whatsNewSeen)
+        rule.onNodeWithTag("whats-new-done").performClick()
+        rule.onNodeWithTag("whats-new").assertDoesNotExist()
+        assertEquals(WhatsNew.VERSION, settings.whatsNewSeen)
+    }
+
+    @Test fun an_empty_vault_skips_whats_new() {
+        show(whatsNew = true)
+        rule.waitUntil(5_000) { settings.whatsNewSeen == WhatsNew.VERSION }
+        rule.onNodeWithTag("whats-new").assertDoesNotExist()
+    }
+
+    @Test fun autofill_offers_the_setup_guide_while_it_is_off() {
+        show()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        scrollTo("settings-autofill")
+        rule.onNodeWithTag("settings-autofill-setup").performClick()
+        rule.onNodeWithTag("autofill-setup").assertIsDisplayed()
+        rule.onNode(hasText(txt.s(app.localgatekeys.android.R.string.vault_autofill_banner_title)) and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("autofill-setup-status")))
+            .assertIsDisplayed()
+        rule.onNodeWithText(txt.s(app.localgatekeys.android.R.string.autofill_setup_step_choose)).assertExists()
+        rule.onNodeWithText(txt.s(app.localgatekeys.android.R.string.autofill_setup_chrome_step2)).assertExists()
+        rule.onNodeWithTag("autofill-setup-open").performScrollTo().performClick()
+        rule.onAllNodesWithText(txt.s(app.localgatekeys.android.R.string.autofill_open_failed)).fetchSemanticsNodes().isNotEmpty().let { assertTrue(it) }
+        rule.onNodeWithTag("autofill-setup-done").performClick()
+        rule.onNodeWithTag("autofill-setup").assertDoesNotExist()
+    }
+
+    @Test fun lock_and_security_holds_the_restore_test_after_the_key_file_and_before_emergency_access() {
+        show()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        scrollTo("settings-restore-test")
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.restore_test_weekly)).assertExists()
+        rule.onNodeWithText("Test a backup restore every week").assertExists()
+        // The iPhone's order inside the block: the action, the weekly switch, then Print.
+        assertTrue(top("restore-test-run") < top("restore-test-weekly"))
+        assertTrue(top("restore-test-weekly") < top("health-report-print"))
+        // No "Backup checks" header any more.
+        assertTrue(rule.onAllNodesWithText(s(app.localgatekeys.android.R.string.restore_test_header)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun sync_and_data_follows_the_iphone_layout() {
+        show()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        scrollTo("settings-sync")
+        // Sync automatically before Device name.
+        assertTrue(topOfText(s(app.localgatekeys.android.R.string.settings_auto_sync_title)) < top("settings-device-name"))
+        rule.onNodeWithText("Erase if removed from sync").assertExists()
+        scrollTo("settings-data")
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.settings_data)).assertExists()
+        rule.onNodeWithTag("settings-import-export").assertExists()
+        scrollTo("settings-export-cxf")
+        rule.onNodeWithText("Export for another password manager").assertExists()
+        rule.onNodeWithText("Export for another password manager\u2026").assertExists()
+        // The old flat sections are gone from the category page.
+        assertTrue(rule.onAllNodesWithTag("settings-export").fetchSemanticsNodes().isEmpty())
+        openImportExport()
+        assertTrue(top("settings-import-file") < top("settings-restore"))
+        assertTrue(top("settings-restore") < top("settings-export"))
+        assertTrue(top("settings-export") < top("settings-export-csv"))
+    }
+
+    @Test fun export_as_csv_warns_then_asks_for_the_owner() {
+        show()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        openImportExport()
+        rule.onNodeWithTag("settings-export-csv").performClick()
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.csv_export_confirm)).assertIsDisplayed()
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.csv_export_warning), substring = true).assertIsDisplayed()
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.csv_export_spreadsheet_warning), substring = true).assertIsDisplayed()
+        owner = false
+        rule.onNodeWithTag("settings-export-csv-confirm").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("settings-export-csv-message").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(s(app.localgatekeys.android.R.string.cxf_export_declined)).assertIsDisplayed()
+    }
+
+    @Test fun appearance_lists_language_last() {
+        show()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        scrollTo("settings-appearance")
+        assertTrue(topOfText(s(app.localgatekeys.android.R.string.settings_show_codes)) < top("settings-initials"))
+        assertTrue(top("settings-initials") < topOfText(s(app.localgatekeys.android.R.string.settings_language)))
+    }
+
+    @Test fun about_spells_licence_agreement_the_british_way() {
+        show()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        scrollTo("settings-about")
+        rule.onNodeWithText("Licence Agreement").assertExists()
     }
 
     @Test fun choices_are_saved_and_initials_are_stored_on_done_and_when_the_tab_goes() {
@@ -358,7 +481,7 @@ class SettingsScreenTest {
     @Test fun export_asks_for_a_fresh_unlock_first() {
         show()
         rule.onNodeWithContentDescription("Settings").performClick()
-        scrollTo("settings-backup")
+        openImportExport()
         owner = false
         rule.onNodeWithTag("settings-export").performClick()
         rule.waitForIdle()
@@ -368,7 +491,10 @@ class SettingsScreenTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("export-backup").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText(BackupText(txt).exportHint).assertIsDisplayed()
         rule.onNodeWithTag("export-backup-close").performClick()
-        rule.onNodeWithTag("settings-list").assertIsDisplayed()
+        // Back on the Import & Export page it was opened from, over Sync & data.
+        rule.onNodeWithTag("import-export").assertIsDisplayed()
+        rule.onNodeWithTag("import-export-done").performClick()
+        rule.onNodeWithTag("settings-data").assertIsDisplayed()
     }
 
     @Test fun the_empty_vault_offers_restore_from_a_backup() {

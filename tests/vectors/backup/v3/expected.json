@@ -6,7 +6,7 @@
   "backup_password": "fixture backup password 2026",
   "created_at": 1793000000,
   "data_key": "8fa55f092b23b5d76a5cde02bf3864f6075067d793600acf258d1c1c82d8a97b",
-  "full_sha256": "f9e4bff28b8f2a594aa6d50cab781f1423218f3c6a096eb736538f6464cd420e",
+  "full_sha256": "ac4ba98dd2d81b6beb6b951525fe4542c5e0c167ef38a337d446a1cafdb38ed6",
   "header": {
     "cipher": {
       "name": "aes-256-gcm",
@@ -35,7 +35,7 @@
     "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.blob": "e7e85e4adb4453902f65e13210fedbe5b8c449988aae808f9217dbca3023521b",
     "3f2b8c1e-5a4d-4e7f-9b1a-2c3d4e5f6a7b.blob": "18e6fbfca4dc87998fc50fd205e33717080f89c2c33449fda82f209bd4e5a68f",
     "generation.json": "71929a278dc0b03d6231aef2ce0d39bfd69ea447455b918f039048edf6c7eef2",
-    "settings.json": "3b521741e4268b6c04985dd7a4b22a9b4f3ec4f54d9076eda9d1480a786f8362",
+    "settings.json": "f7abd035f8a6fedf526e13951eb9e9fc4b0f212b1380525a597627735c26e71d",
     "vault.json": "4de81beb5f1960422cef91a8f625ce0a3efa1425656fc4d90353926a6182d9bf"
   },
   "manifest": {
@@ -51,8 +51,8 @@
       {
         "kind": "settings",
         "member": "data/00000001.bin",
-        "sha256": "3b521741e4268b6c04985dd7a4b22a9b4f3ec4f54d9076eda9d1480a786f8362",
-        "size": 1654,
+        "sha256": "f7abd035f8a6fedf526e13951eb9e9fc4b0f212b1380525a597627735c26e71d",
+        "size": 1707,
         "target": "settings.json"
       },
       {
@@ -276,6 +276,6 @@
     },
     "version": 3
   },
-  "relocked_sha256": "d3a7e168a9fb88b7a51ba7ea6f8b456ef97124589dff6c16f4b8e8a6ef8f9482",
+  "relocked_sha256": "2ab2b5b670ef9e34d253beb196beff1407bca6c50aee747c5e91eeaf30d08157",
   "second_password": "second fixture backup password"
 }

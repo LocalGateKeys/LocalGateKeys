@@ -19,7 +19,7 @@ import time
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from .item_schema import MAX_ITEMS, validate_item
 from .vault import VaultError, VaultLockedError
@@ -119,6 +119,8 @@ def _protected_field(kind: str, field: str) -> bool:
     if not field.startswith("payload."):
         return False
     name = field.removeprefix("payload.").split(".", 1)[0]
+    if name == "fields":
+        return True  # custom fields on every typed kind, as a note's (contract 2026-11-18 F3)
     if kind == "note":
         return name in {"body", "fields"}
     if kind == "bookmark":
@@ -139,6 +141,7 @@ _MORE_PROTECTED = {
     "ssh_key": {"private_key", "passphrase"},
     "api_key": {"key", "secret"},
     "wifi": {"password"},
+    "app_login": {"password", "totp"},
     "passkey": {"private_key", "user_handle"},
 }
 
@@ -197,7 +200,26 @@ class HistoryService:
         return copy.deepcopy(item)
 
     def _used_bytes(self, rows: Iterable[Mapping[str, Any]]) -> int:
-        return sum(_canonical_size(row) for row in rows)
+        # A snapshot row never changes after it is written, so its size is remembered per snapshot id for this
+        # session: a batch of edits (one row each) then costs one size per new row, not the whole history again.
+        cache = getattr(self.session, "_history_row_sizes", None)
+        if not isinstance(cache, dict):
+            cache = {}
+            try:
+                self.session._history_row_sizes = cache
+            except AttributeError:
+                return sum(_canonical_size(row) for row in rows)
+        total = 0
+        for row in rows:
+            sid = row.get("snapshot_id") if isinstance(row, Mapping) else None
+            if not isinstance(sid, str):
+                total += _canonical_size(row)
+                continue
+            size = cache.get(sid)
+            if size is None:
+                size = cache[sid] = _canonical_size(row)
+            total += size
+        return total
 
     def _find(self, item_id: str, snapshot_id: str) -> dict[str, Any]:
         for row in self._rows(self._payload()):
@@ -380,7 +402,7 @@ class HistoryService:
         proposed = self._snapshot_item(row)
         proposed["id"] = item_id
         proposed["created_at"] = current["created_at"]
-        proposed["revision"] = int(actual_revision) + 1
+        proposed["revision"] = int(cast(Any, actual_revision)) + 1
         proposed["updated_at"] = int(time.time())
         proposed = validate_item(proposed, known_collection_ids={
             value["id"] for value in payload.get("collections", []) if isinstance(value, dict) and "id" in value

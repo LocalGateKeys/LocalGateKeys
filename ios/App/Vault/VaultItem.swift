@@ -23,18 +23,35 @@ struct VaultItem: Identifiable, Equatable, Sendable {
     /// The record's `created_at`, 0 when missing (the sort rule).
     let createdAt: Int64
     let record: [String: JSONValue]
+    /// The custom icon (LGKCore `ItemIcons`, contract 2026-11-30), nil for the automatic one. Set by `items(from:)`.
+    var icon: ItemIcons.Icon? = nil
 
     var kindLabel: String { Self.kindLabel(kind) }
     var isLogin: Bool { kind == "web" || kind == "desktop" }
 
+    /// The 2FA (TOTP) object: a login's record-level `totp`, or an app login's `payload.totp`.
+    var totp: [String: JSONValue]? { Self.totp(of: record) }
+    /// Its plain secret when set and non-empty; nil for a sealed one (2FA lock), so use `hasTOTP` to ask "has 2FA".
+    var totpSecret: String? { totp?["secret"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+    /// The item has 2FA: a plain secret or a sealed one (2FA lock, spec 2026-12-02 §4).
+    var hasTOTP: Bool { TOTPLock.hasTOTP(totp) }
+
+    static func totp(of r: [String: JSONValue]) -> [String: JSONValue]? {
+        if r["kind"]?.stringValue == "app_login" { return r["payload"]?.objectValue?["totp"]?.objectValue }
+        return r["totp"]?.objectValue
+    }
+
     /// Live records of the snapshot: no tombstones, no licence states, no collection states (`itemRecords`), nothing
     /// that fails to unwrap.
     static func items(from snapshot: StoreSnapshot) -> [VaultItem] {
-        snapshot.itemRecords.compactMap { id, wrapper in
+        let icons = ItemIcons.icons(in: snapshot)
+        return snapshot.itemRecords.compactMap { id, wrapper in
             if snapshot.meta[id]?.deleted == true { return nil }
             guard case .object(let w) = wrapper, case .string(let ns)? = w["ns"], ns != Namespace.license.rawValue,
                   case .object(let r)? = w["record"] else { return nil }
-            return VaultItem(id: id, record: r)
+            var item = VaultItem(id: id, record: r)
+            item?.icon = icons[id]
+            return item
         }
     }
 
@@ -75,7 +92,7 @@ struct VaultItem: Identifiable, Equatable, Sendable {
 
     static let kindLabelOverrides: [String: String] = [
         "web": String(localized: "Website login"), "desktop": String(localized: "Desktop login"), "card": String(localized: "Payment card"), "bank_account": String(localized: "Bank account"),
-        "ssh_key": String(localized: "SSH key"), "api_key": String(localized: "API key"), "wifi": String(localized: "Wi-Fi network"), "passkey": String(localized: "Passkey"),
+        "ssh_key": String(localized: "SSH key"), "api_key": String(localized: "API key"), "wifi": String(localized: "Wi-Fi network"), "app_login": String(localized: "App login"), "passkey": String(localized: "Passkey"),
         // The rest read as the fallback below would ("note" -> "Note"), listed so they translate.
         "note": String(localized: "Note"), "identity": String(localized: "Identity"), "purchase": String(localized: "Purchase"),
         "subscription": String(localized: "Subscription"), "warranty": String(localized: "Warranty"),
@@ -91,7 +108,7 @@ struct VaultItem: Identifiable, Equatable, Sendable {
     }
 
     static let targetFields: [String: [String]] = [
-        "passkey": ["relying_party_id"], "api_key": ["service"], "wifi": ["ssid"], "bank_account": ["bank"],
+        "passkey": ["relying_party_id"], "api_key": ["service"], "wifi": ["ssid"], "app_login": ["app", "username"], "bank_account": ["bank"],
         "license": ["vendor", "product"], "purchase": ["vendor", "product"], "warranty": ["vendor", "product"],
         "subscription": ["vendor", "provider", "product"], "ssh_key": ["fingerprint"],
     ]

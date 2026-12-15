@@ -6,8 +6,8 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from ..vault import UnlockThrottled
 from ..i18n import t
+from ..vault import UnlockThrottled
 
 
 def backoff_seconds_from_error(error: BaseException | None) -> float:

@@ -153,7 +153,10 @@ struct ShareProjection {
         self.groupID = groupID
         self.record = record
         self.collectionID = cid
-        self.snapshot = StoreSnapshot(records: records, meta: meta, sync: record.state, revision: main.revision)
+        // The share group's own base store (field merge) is the view's `bases.own`; `mainChange` puts it back.
+        self.snapshot = StoreSnapshot(records: records, meta: meta, sync: record.state, revision: main.revision,
+                                      bases: SyncBaseStores(own: main.bases.shares[groupID]),
+                                      siblings: SyncSiblingStores(own: main.siblings.shares[groupID]))
         self.hidden = hidden
         self.tagged = tagged
         self.skipped = skipped
@@ -233,12 +236,13 @@ struct ShareProjection {
             if shared && change.meta[id]?.deleted == true {
                 records[id] = nil
                 records[CollectionStates.membershipPrefix + id] = nil
+                records[IconStates.prefix + id] = nil
             }
         }
         // Incoming items, changed or new (conflict copies included).
         for (id, w) in change.records {
             if let before = snapshot.records[id], ShareKeyring.sameJSON(before, w) { continue }
-            guard !CollectionStates.isStateID(id), !personal.contains(id), !quiet.contains(id), skipped[id] == nil,
+            guard !CollectionStates.isStateID(id), !IconStates.isStateID(id), !personal.contains(id), !quiet.contains(id), skipped[id] == nil,
                   case .object(let wo) = w, wo["ns"] == .string(Namespace.item.rawValue),
                   case .object(var r)? = wo["record"] else { throw Self.badRemote(id) }
             var local: [String: JSONValue]?
@@ -285,7 +289,20 @@ struct ShareProjection {
         updated.state = state
         updated.meta = meta
         all[groupID] = updated
+        // A share run that remembered merged pairs (R3) sets the view's own base store: it is this group's store.
+        var bases: StoreChange.Bases = .keep
+        if case .set(let view) = change.bases {
+            var stores = main.bases
+            stores.shares[groupID] = view.own
+            bases = .set(stores)
+        }
+        var siblings: StoreChange.Siblings = .keep
+        if case .set(let view) = change.siblings {
+            var stores = main.siblings
+            stores.shares[groupID] = view.own
+            siblings = .set(stores)
+        }
         return StoreChange(baseRevision: main.revision, records: records, meta: main.meta, sync: main.sync,
-                           shares: .set(ShareRecord.encode(all)))
+                           shares: .set(ShareRecord.encode(all)), bases: bases, siblings: siblings)
     }
 }

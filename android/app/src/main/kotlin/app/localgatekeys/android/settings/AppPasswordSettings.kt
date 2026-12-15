@@ -9,7 +9,8 @@ import app.localgatekeys.core.password.StrengthEstimator
 import app.localgatekeys.core.primitives.RandomSource
 
 /**
- * What Settings > Security needs for the app password (Task 7). MainActivity builds it over
+ * What Settings > Security and the one-time "Create your master password" screen need for this phone's master password
+ * (the app password of Task 7, now required). MainActivity builds it over
  * [app.localgatekeys.android.unlock.AppPasswordController] and the open vault's local key. Passwords cross as the
  * typed text only and are never stored.
  */
@@ -22,19 +23,20 @@ class AppPasswordSeams(
     /** False when the fingerprint shortcut could not be set (the password is on anyway). */
     val commit: suspend (AppPasswordRecord.Created, biometric: Boolean) -> Boolean,
     val change: suspend (current: String, new: String) -> Unit,
-    val turnOff: suspend (current: String) -> Unit,
     val setBiometric: suspend (Boolean) -> Unit,
+    /** The kept recovery words after the current password; null when none are kept. */
+    val words: suspend (current: String) -> String? = { null },
+    /** A new 24-word phrase after the current password (the old one stops working). */
+    val newWords: suspend (current: String) -> String = { throw IllegalStateException("unavailable") },
 ) {
     override fun toString(): String = "AppPasswordSeams"
 }
 
-/** The rules and words of the app-password screens, free of Compose. */
+/** The rules and words of the master password screens, free of Compose. */
 class AppPasswordText(private val t: Txt) {
     val section: String get() = t.s(R.string.app_password_section)
-    val toggle: String get() = t.s(R.string.app_password_toggle)
     val biometricToggle: String get() = t.s(R.string.app_password_biometric)
     val change: String get() = t.s(R.string.app_password_change)
-    val footerOff: String get() = t.s(R.string.app_password_footer_off)
     val footerOn: String get() = t.s(R.string.app_password_footer_on)
     val phraseWarning: String get() = t.s(R.string.app_password_phrase_warning)
 

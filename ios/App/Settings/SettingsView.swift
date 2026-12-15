@@ -33,6 +33,10 @@ struct SettingsView: View {
     var onImportOpened: () -> Void = {}
     /// Settings › Show setup again (workstream 4); nil hides the row.
     var showSetup: (() -> Void)? = nil
+    /// Opens straight on Lock & security (the setup step "Your master password", audit 2026-11-18 #11).
+    var openLockSecurity = false
+    /// Called once Lock & security has opened, so the tab can be asked again later.
+    var onLockSecurityOpened: () -> Void = {}
     @Bindable var settings: AppSettings = .shared
 
     @State private var showUpgrade = false
@@ -47,7 +51,14 @@ struct SettingsView: View {
     @State private var showGenerator = false
     @State private var eraseStep = 0
     @State private var showImport = false
+    @State private var showLockSecurity = false
+    /// Live items in the vault, for "Free · 5 of 7 items used" (read when the Pro section shows).
+    @State private var usedItems: Int?
+    /// Set with `showLockSecurity` when no master password exists yet: its setup sheet opens once the page is shown.
+    @State private var pendingPasswordSetup = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.shareInbox) private var shareInbox
     @Environment(\.phoneTrash) private var trash
     @Environment(\.phoneReminders) private var reminders
 
@@ -83,15 +94,7 @@ struct SettingsView: View {
                 // Pro stays on the main list, outside the categories, with Upgrade one tap away.
                 proSection
                 Section {
-                    categoryRow(String(localized: "Lock & security"), icon: "lock") {
-                        page(String(localized: "Lock & security")) {
-                            security
-                            AppPasswordSection(lock: lock, showSetup: $appPasswordSetup)
-                            DuressSection(lock: lock, pro: pro)
-                            RestoreTestSection(pro: pro, sync: sync)
-                            EmergencyAccessRow(lock: lock, sync: sync, isPro: pro.isPro)
-                        }
-                    }
+                    categoryRow(String(localized: "Lock & security"), icon: "lock") { lockSecurityPage }
                     categoryRow(String(localized: "Privacy"), icon: "hand.raised") {
                         page(String(localized: "Privacy")) {
                             privacy
@@ -107,6 +110,8 @@ struct SettingsView: View {
                         page(String(localized: "Sync & data")) {
                             syncSection
                             importExport
+                            cxfExportSection
+                            receiveShareSection
                             erase
                         }
                     }
@@ -150,10 +155,51 @@ struct SettingsView: View {
                 if open, lock.store != nil { showImport = true; onImportOpened() }
             }
             .navigationDestination(isPresented: $showImport) { importExportScreen }
+            .onAppear { if openLockSecurity { openLockSecurityPage() } }
+            .onChange(of: openLockSecurity) { _, open in if open { openLockSecurityPage() } }
+            .navigationDestination(isPresented: $showLockSecurity) { lockSecurityPage }
         }
     }
 
     // MARK: categories
+
+    private var lockSecurityPage: some View {
+        page(String(localized: "Lock & security")) {
+            security
+            AppPasswordSection(lock: lock, showSetup: $appPasswordSetup)
+            // 2FA lock (spec 2026-12-02): a second password for the 2FA codes. Not in a second (duress) session.
+            if let store = lock.store, !lock.secondSession {
+                Section {
+                    NavigationLink {
+                        TwoFactorLockSettingsView(store: store)
+                            .scrollContentBackground(.hidden)
+                            .lgkAuroraBackground()
+                            .navigationTitle(TwoFactorLockText.pageTitle)
+                            .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label { Text(verbatim: TwoFactorLockText.rowTitle) } icon: { Image(systemName: "lock.rectangle.stack") }
+                            .foregroundStyle(Palette.text)
+                    }
+                }
+                .listRowBackground(Palette.groupSurface)
+            }
+            RestoreTestSection(pro: pro, sync: sync)
+            EmergencyAccessRow(lock: lock, sync: sync, isPro: pro.isPro)
+            // UX audit 2026-11-18 #20: last, under "Advanced protection".
+            DuressSection(lock: lock, pro: pro)
+        }
+        .onAppear {
+            // After the push: a sheet asked for before the page is on screen would not show.
+            if pendingPasswordSetup { pendingPasswordSetup = false; appPasswordSetup = true }
+        }
+    }
+
+    /// The setup step's shortcut: push Lock & security, and open the master password setup when none is set.
+    private func openLockSecurityPage() {
+        pendingPasswordSetup = AppPasswordStore.shared()?.isOn != true && lock.keychain != nil
+        showLockSecurity = true
+        onLockSecurityOpened()
+    }
 
     /// A top-level row (icon, title, an optional attention dot, chevron) that opens one category's page.
     private func categoryRow<Destination: View>(_ title: String, icon: String, badge: Bool = false,
@@ -190,7 +236,7 @@ struct SettingsView: View {
             .sheet(isPresented: $appPasswordSetup) {
                 if let store = AppPasswordStore.shared(), let kc = lock.keychain {
                     AppPasswordSetupView(controller: AppPasswordController(store: store, keychain: kc),
-                                         onTurnedOn: { lock.lock() })
+                                         onTurnedOn: { lock.masterPasswordCreated() })
                 }
             }
             // Alerts, not confirmation dialogs: iOS 26 drops a dialog's Cancel button on iPhone.
@@ -268,7 +314,14 @@ struct SettingsView: View {
 
     private var autoFill: some View {
         Section {
-            LabeledContent { Text( autoFillStatus.enabled.map { $0 ? String(localized: "On") : String(localized: "Off") } ?? "…") } label: {
+            LabeledContent {
+                // Audit 2026-11-18 #27: a spinner named "Checking AutoFill" while it is read, not a bare "…".
+                if let enabled = autoFillStatus.enabled {
+                    Text(enabled ? String(localized: "On") : String(localized: "Off"))
+                } else {
+                    ProgressView().accessibilityLabel(Text(AutoFillSetupView.checkingText))
+                }
+            } label: {
                 InfoLabel("AutoFill Passwords", info: SettingInfo.autoFillService)
             }
             if autoFillStatus.enabled == false {
@@ -309,27 +362,62 @@ struct SettingsView: View {
     }
 
     private var appearance: some View {
-        Section("Appearance") {
+        Section {
             Picker("Appearance", selection: $settings.appearance) {
                 ForEach(Appearance.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
-            Toggle(isOn: $settings.showCodesRow) { InfoLabel("Show 2FA codes in the Codes row", info: SettingInfo.codesRow) }
+            Toggle(isOn: $settings.showCodesRow) { InfoLabel(verbatim: Self.showCodesTitle, info: SettingInfo.codesRow) }
             TextField("Your initials", text: $initials.text)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .textContentType(nil)
                 .submitLabel(.done)
                 .onSubmit { initials.submit() }
+            // As on Android: the app's language, chosen per app by iOS on the app's page in the Settings app.
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            } label: {
+                SettingsValueRow {
+                    Text(verbatim: Self.languageTitle)
+                } value: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: Self.languageName(Self.currentLanguage))
+                        Image(systemName: "arrow.up.forward.app").font(.footnote.weight(.semibold))
+                    }
+                }
+            }
+            .foregroundStyle(Palette.text)
+        } header: {
+            Text("Appearance")
+        } footer: {
+            Text(verbatim: Self.languageFooter)
         }
         .listRowBackground(Palette.groupSurface)
+    }
+
+    static let showCodesTitle = String(localized: "settings.showCodes", defaultValue: "Show 2FA codes at the top of the vault")
+    static let languageTitle = String(localized: "settings.language", defaultValue: "Language")
+    static let languageFooter = String(localized: "settings.language.footer",
+                                       defaultValue: "Language opens LocalGateKeys in the Settings app, where you choose the app's language.")
+
+    /// The language the app shows now (its first preferred localization).
+    static var currentLanguage: String { Bundle.main.preferredLocalizations.first ?? "en" }
+
+    /// `identifier`'s name in that language, first letter upper case ("de": "Deutsch", "pt-BR": "Português (Brasil)").
+    static func languageName(_ identifier: String) -> String {
+        let locale = Locale(identifier: identifier)
+        guard let name = locale.localizedString(forIdentifier: identifier), let first = name.first else { return identifier }
+        return String(first).uppercased(with: locale) + name.dropFirst()
     }
 
     private var generator: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                LabeledContent { Text(Self.summary(generatorOptions)) } label: {
+                SettingsValueRow {
                     InfoLabel("New passwords", info: SettingInfo.generator)
+                } value: {
+                    Text(Self.summary(generatorOptions))
                 }
                 StrengthMeter(level: GeneratorStrength.level(options: generatorOptions))
             }
@@ -367,12 +455,13 @@ struct SettingsView: View {
     private var syncSection: some View {
         Section {
             Button { dismiss(); openSync() } label: {
-                LabeledContent("Sync") {
+                SettingsValueRow {
+                    Text("Sync")
+                } value: {
                     HStack {
                         Text(Self.syncStatus(joined: sync.membership.joined, lastSyncedAt: sync.lastSyncedAt))
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
                     }
-                    .foregroundStyle(Palette.secondaryText)
                 }
             }
             .foregroundStyle(Palette.text)
@@ -380,6 +469,7 @@ struct SettingsView: View {
                 InfoLabel(verbatim: SyncWording.autoSyncTitle, info: SyncWording.autoSyncText)
             }
             .foregroundStyle(Palette.text)
+            DeviceNameField(settings: settings)
             // Desktop `erase_on_sync_removal` (default on): a verified removal notice erases this iPhone's vault.
             Toggle(isOn: $settings.eraseOnSyncRemoval) {
                 InfoLabel(verbatim: DeviceRemoval.eraseSettingTitle, info: DeviceRemoval.eraseSettingText)
@@ -410,27 +500,55 @@ struct SettingsView: View {
         .listRowBackground(Palette.groupSurface)
     }
 
+    /// Export for another password manager, its own section as on Android (also inside Import & Export).
+    @ViewBuilder private var cxfExportSection: some View {
+        if let store = lock.store {
+            Section {
+                CXFExportRow { [sync, pro, trash] in
+                    ImportExportModel.phone(store: store, sync: sync, pro: pro, trash: trash, appVersion: Self.shortVersion)
+                }
+            } header: {
+                Text(verbatim: ImportExportModel.cxfReason)
+            } footer: {
+                Text(ImportExportModel.cxfHelp)
+            }
+            .listRowBackground(Palette.groupSurface)
+        }
+    }
+
+    /// Receive a shared item, its own section as on Android: the Receive page (scan a QR or open a `.lgkshare` file).
+    @ViewBuilder private var receiveShareSection: some View {
+        if let shareInbox, lock.store != nil {
+            Section {
+                NavigationLink { ReceiveSharePage(inbox: shareInbox) } label: { Text(verbatim: ReceiveSharePage.title) }
+            } header: {
+                Text(verbatim: ReceiveSharePage.title)
+            } footer: {
+                Text(verbatim: ReceiveSharePage.footer)
+            }
+            .listRowBackground(Palette.groupSurface)
+        }
+    }
+
     /// Import & Export for the "Import" shortcut (nothing while locked).
     @ViewBuilder private var importExportScreen: some View {
         if let store = lock.store { importExportView(store: store) }
     }
 
     private func importExportView(store: any ItemStore) -> some View {
-        ImportExportView(model: ImportExportModel(
-            importer: VaultImporter(store: store, isPro: { pro.isPro }, now: { Date() },
-                                    random: SystemRandomSource(), afterCommit: { sync.noteLocalEdit() }),
-            exporter: VaultExporter(store: sync.store, isPro: { pro.isPro }, appVersion: Self.shortVersion,
-                                    fallbackDeviceID: { [keychain = sync.deps.keychain] in
-                                        try keychain.installID(random: SystemRandomSource()) },
-                                    now: { Date() }, random: SystemRandomSource(),
-                                    blobs: AttachmentFiles.localFolder(),
-                                    leftOut: { [local = trash?.local] snap in PhoneFeaturePack.exportLeftOut(snap, local: local) }),
-            local: trash?.local, blobs: AttachmentFiles.localFolder()))
+        ImportExportView(model: ImportExportModel.phone(store: store, sync: sync, pro: pro, trash: trash,
+                                                        appVersion: Self.shortVersion))
     }
 
     private var proSection: some View {
         Section {
-            LabeledContent("Status", value: pro.isPro ? String(localized: "Pro is active") : String(localized: "Free (up to \(ItemLimit.freeItems) items)"))
+            SettingsValueRow {
+                Text("Status")
+            } value: {
+                Text(verbatim: pro.isPro ? String(localized: "Pro is active")
+                     : (usedItems.map(ItemLimit.freeUsedText) ?? String(localized: "Free (up to \(ItemLimit.freeItems) items)")))
+            }
+                .task { usedItems = (try? lock.store?.load()).map { ItemLimit.usableCount($0) } }   // waiting items take no place
             if !pro.isPro {
                 Button("Upgrade") { showUpgrade = true }.foregroundStyle(Palette.accentText)
             }
@@ -457,6 +575,8 @@ struct SettingsView: View {
         Section {
             LabeledContent("Version", value: Self.version)
             Button("What's new") { showingWhatsNew = true }.foregroundStyle(Palette.accentText)
+            // The App Store's review page; a button never calls the rating prompt (it may not show).
+            Link("Rate LocalGateKeys", destination: ReviewPrompt.writeReviewURL).foregroundStyle(Palette.accentText)
             NavigationLink("Acknowledgements") { AcknowledgementsView() }
             Link("Privacy Policy", destination: Self.privacyPolicyURL).foregroundStyle(Palette.accentText)
             Link("Licence Agreement", destination: Self.licenceAgreementURL).foregroundStyle(Palette.accentText)
@@ -545,9 +665,38 @@ struct SettingsView: View {
     }
 }
 
+/// A Settings row with a value: the label stays on one line beside the value; only when both do not fit on one line
+/// does the value move under the label (a long label never wraps next to its value, as seen on Android).
+struct SettingsValueRow<Label: View, Value: View>: View {
+    let label: Label
+    let value: Value
+
+    init(@ViewBuilder label: () -> Label, @ViewBuilder value: () -> Value) {
+        self.label = label(); self.value = value()
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                label.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 12)
+                value.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(Palette.secondaryText)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                label.fixedSize(horizontal: false, vertical: true)
+                value.fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Palette.secondaryText)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The ⓘ explanations for Settings rows (one place, so iPhone copy stays in step with Android's `settings_info_*`).
 enum SettingInfo {
-    static let autoLock = String(localized: "How long the vault stays unlocked after you switch to another app or lock the phone. Shorter is safer; you unlock again with Face ID or your password.")
+    static let autoLock = String(localized: "How long the vault stays unlocked after you switch to another app or lock the phone. Shorter is safer; you unlock again with \(Biometry.current.name) or your master password.")
     static let idleLock = String(localized: "Locks the vault when you have not touched the app for this long, even while it is open on screen.")
     static let clipboard = String(localized: "Passwords and codes you copy are wiped from the clipboard after this time, so other apps cannot read them later.")
     static let conceal = String(localized: "Item pages show dots instead of passwords and other secrets until you tap them. Helps when someone can see your screen.")

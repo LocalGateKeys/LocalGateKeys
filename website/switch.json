@@ -32,7 +32,7 @@
     {
       "slug": "dashlane", "name": "Dashlane",
       "exportSteps": ["switch.dashlane.export.1", "switch.dashlane.export.2"],
-      "importFormat": "csv", "importer": "Dashlane export (.zip of CSV files)",
+      "importFormat": "zip", "importer": "Dashlane export (.zip of CSV files)",
       "lossList": ["switch.loss.passkeys", "switch.loss.shared", "switch.loss.attachments_csv"],
       "whyPeopleLeave": [
         {"key": "switch.dashlane.why.1", "date": "2025-09", "source": "https://toolradar.com/guides/best-password-managers"}
@@ -42,7 +42,7 @@
     {
       "slug": "enpass", "name": "Enpass",
       "exportSteps": ["switch.enpass.export.1", "switch.enpass.export.2"],
-      "importFormat": "csv", "importer": "Generic CSV (choose columns)",
+      "importFormat": "generic", "importer": "Generic CSV (choose columns)",
       "lossList": ["switch.loss.passkeys", "switch.loss.attachments_csv"],
       "whyPeopleLeave": [
         {"key": "switch.enpass.why.1", "date": "2026-09-14", "source": "https://www.enpass.io/release-notes/macos/"}
@@ -70,7 +70,7 @@
     {
       "slug": "nordpass", "name": "NordPass",
       "exportSteps": ["switch.nordpass.export.1", "switch.nordpass.export.2"],
-      "importFormat": "csv", "importer": "Generic CSV (choose columns)",
+      "importFormat": "generic", "importer": "Generic CSV (choose columns)",
       "lossList": ["switch.loss.passkeys", "switch.loss.shared", "switch.loss.attachments_csv"],
       "whyPeopleLeave": [],
       "priceLine": "switch.price"

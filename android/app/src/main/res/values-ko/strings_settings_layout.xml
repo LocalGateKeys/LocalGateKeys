@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">데이터</string>
+    <string name="settings_import_export">가져오기 및 내보내기</string>
+    <string name="settings_import_header">가져오기</string>
+    <string name="settings_export_header">내보내기</string>
+    <string name="settings_restore_backup">백업에서 복원</string>
+    <string name="settings_export_encrypted">암호화된 백업 내보내기</string>
+    <string name="settings_export_csv">CSV로 내보내기</string>
+    <string name="csv_export_confirm">CSV로 내보낼까요?</string>
+    <string name="csv_export_warning">이 파일은 암호화되어 있지 않습니다. 파일을 얻은 사람은 누구나 그 안의 모든 비밀번호를 읽을 수 있습니다.</string>
+    <string name="csv_export_spreadsheet_warning">이 CSV 파일을 스프레드시트 앱에서 열지 마세요. =, +, - 또는 @로 시작하는 값은 수식으로 해석될 수 있습니다. 파일을 대상 비밀번호 관리자에 직접 가져오세요.</string>
+    <string name="csv_export_passkeys">패스키는 CSV 파일에 넣을 수 없습니다. 웹사이트 로그인만 내보냅니다.</string>
+    <string name="csv_export_failed">CSV 파일을 만들 수 없었습니다.</string>
+    <string name="csv_export_totp_left_out">2FA 코드가 잠겨 있어 잠긴 로그인의 2FA 비밀 키는 제외되었습니다.</string>
+    <string name="csv_export_saved">CSV 파일을 저장했습니다. 암호화되지 않았으므로 더 이상 필요하지 않으면 삭제하세요.</string>
+    <string name="duress_advanced_header">고급 보호</string>
+    <string name="totp_lock_row">별도의 비밀번호로 2FA 코드 잠그기</string>
+</resources>

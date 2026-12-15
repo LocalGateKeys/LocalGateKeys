@@ -56,7 +56,7 @@ function fakeTimers({ hold = false } = {}) {
 
 // activation: "active" (a click just happened), "idle", or "missing" (an
 // engine without navigator.userActivation / UserActivation).
-function runPage(window, { originals, timers, activation = "active" }) {
+function runPage(window, { originals, timers, activation = "active", randomByte }) {
   class PublicKeyCredential {}
   class AuthenticatorAttestationResponse {}
   class AuthenticatorAssertionResponse {}
@@ -84,7 +84,7 @@ function runPage(window, { originals, timers, activation = "active" }) {
     window, navigator: window.navigator, location: window.location, PublicKeyCredential, CredentialsContainer,
     AuthenticatorAttestationResponse, AuthenticatorAssertionResponse, DOMException, ArrayBuffer, Uint8Array,
     DataView, TextEncoder, btoa, atob, Promise, Map, WeakMap, Reflect, Object, Array, JSON, String, Error, TypeError,
-    EventTarget, CustomEvent, crypto: globalThis.crypto, performance: { now: timers.now }, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
+    EventTarget, CustomEvent, crypto: randomByte === undefined ? globalThis.crypto : { getRandomValues: a => a.fill(randomByte) }, performance: { now: timers.now }, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
     isSecureContext: window.isSecureContext,
   });
   vm.runInContext(pageSource, context);
@@ -116,13 +116,14 @@ function fakeBridge(window, { handshake = true, received = true } = {}) {
   };
 }
 
-function page({ secure = true, pageFirst = false, holdTimers = false, top = "self", handshake = true, received = true, activation } = {}) {
+// randomByte: pins every random byte the page draws (the floor's jitter), so a timing case is not left to chance.
+function page({ secure = true, pageFirst = false, holdTimers = false, top = "self", handshake = true, received = true, activation, randomByte } = {}) {
   const window = makeWindow({ secure, top });
   const originals = { create: [], get: [] };
   const timers = fakeTimers({ hold: holdTimers });
   let fake, ran;
-  if (pageFirst) { ran = runPage(window, { originals, timers, activation }); fake = fakeBridge(window, { handshake, received }); fake.announce(); }
-  else { fake = fakeBridge(window, { handshake, received }); ran = runPage(window, { originals, timers, activation }); }
+  if (pageFirst) { ran = runPage(window, { originals, timers, activation, randomByte }); fake = fakeBridge(window, { handshake, received }); fake.announce(); }
+  else { fake = fakeBridge(window, { handshake, received }); ran = runPage(window, { originals, timers, activation, randomByte }); }
   const lastRequest = () => fake.requests.at(-1);
   const reply = result => fake.respond(lastRequest().id, result);
   return { window, ...ran, originals, timers, bridge: fake, posted: fake.requests, lastRequest, reply };
@@ -579,17 +580,29 @@ test("an app answer is held within the 0.9-1.6 s jitter range and then reaches t
 });
 
 test("the floor never starts after 1.5 s and never holds past 1.6 s from the call", async () => {
-  // Elapsed 1.4 s: whatever remains is at most 0.2 s.
+  // Elapsed 1.4 s with the largest jitter (floor 1.6 s): exactly one hold of what remains, 0.2 s.
   {
-    const p = page({ holdTimers: true });
+    const p = page({ holdTimers: true, randomByte: 255 });
     const rejected = assert.rejects(p.credentials.get(getOptions()), e => e.name === "NotAllowedError");
     await flush();
     p.timers.offset = 1400;
     p.reply({ ok: false, error: "user_cancelled" });
     await flush();
     const held = p.timers.delays;
-    assert.ok(held.length <= 1);
-    if (held.length) { assert.ok(held[0] <= 205, String(held[0])); p.timers.fire(held[0]); }
+    assert.equal(held.length, 1, "the floor still holds at 1.4 s");
+    assert.ok(held[0] > 190 && held[0] <= 205, String(held[0]));
+    p.timers.fire(held[0]);
+    await rejected;
+  }
+  // Elapsed 1.4 s with no jitter (floor 0.9 s, already passed): no hold.
+  {
+    const p = page({ holdTimers: true, randomByte: 0 });
+    const rejected = assert.rejects(p.credentials.get(getOptions()), e => e.name === "NotAllowedError");
+    await flush();
+    p.timers.offset = 1400;
+    p.reply({ ok: false, error: "user_cancelled" });
+    await flush();
+    assert.equal(p.timers.delays.length, 0);
     await rejected;
   }
   // Elapsed 1.51 s: no floor at all, the original runs right away.

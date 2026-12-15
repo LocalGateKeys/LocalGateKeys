@@ -8,8 +8,8 @@ import AppSharedMac
 
 /// The sidebar's Sync page (Windows `SyncPage.svelte` over `app/sync.py` and `sync_view.py`): the Wi-Fi card
 /// (turn on or off, address and port, Show QR code, paired devices with Remove), the Cloud folder card, Join
-/// with a code (pasted `lgk-pair:` text), Messages, Sync now, and Leave sync / Reset sync behind two
-/// confirmations each.
+/// with a code (pasted `lgk-pair:` text), Messages, Sync now, "Stop syncing this Mac" (Leave, one confirmation) and,
+/// under Advanced, Reset sync (two confirmations).
 ///
 /// Pro (Windows `_plan_allows_sync`, iPhone rule for joining): creating cloud folder groups and changing the
 /// sync key need Pro and show the upgrade sheet (`PRO_REQUIRED`); joining someone else's group by its code text
@@ -44,16 +44,11 @@ final class SyncPageModel {
     static let joinEmptyText = String(localized: "Paste the code text from the other device.")
     nonisolated static let resetHint = String(localized: " If that does not help, use Reset sync on this Mac below.")
     static let unackedDetail = String(localized: "Added by another device, not confirmed")
-    static let unackedText = String(localized: "These devices were added to this sync group by another device. If they are yours, choose These are my devices. Devices you haven't confirmed lose access at the next sync key change.")
+    static let unackedText = String(localized: "sync.unackedPlain", defaultValue: "These devices were added to this sync group by another device. If they are yours, choose These are my devices. Devices you haven't confirmed lose access the next time a device is removed or sync is reset.")
     static func confirmedText(_ n: Int) -> String { n == 1 ? String(localized: "1 device confirmed.") : String(localized: "\(n) devices confirmed.") }
     static let rotationIntro = String(localized: "Enter a NEW sync password. Your other cloud-folder devices pick up the change on their next sync; a device set up later joins with the new password.")
     static let passwordAdvice = String(localized: "Write this password down. Never reuse an earlier sync password.")
     static let mismatchText = String(localized: "The two passwords don't match.")
-    static func removedText(_ name: String) -> String { String(localized: "\(name) was removed.") }
-
-    static func removeWifiDeviceText(_ name: String) -> String {
-        String(localized: "Remove \(name) from Wi-Fi sync?\n\nIt stops syncing with this Mac but keeps what it already has.\n\nWi-Fi pairing is per computer: also remove \(name) on every other computer it is paired with, or it keeps syncing with those computers.")
-    }
     static func listensText(_ endpoint: String) -> String { String(localized: "This Mac listens on \(endpoint).") }
     /// The listening address followed this Mac to a new one (plan 2026-10-29-sync-ip-change).
     static func followedText(_ endpoint: String) -> String { String(localized: "Now listening on \(endpoint) (address changed).") }
@@ -63,12 +58,23 @@ final class SyncPageModel {
     static let wifiOnLabel = String(localized: "Turn on Wi-Fi sync"), wifiOffLabel = String(localized: "Turn off Wi-Fi sync")
     static let createLabel = String(localized: "Create sync group…"), joinFolderLabel = String(localized: "Join a folder…"), repickLabel = String(localized: "Choose the folder again…")
     static let addFolderLabel = String(localized: "Add a cloud folder to this group…"), useFolderLabel = String(localized: "Use this group's cloud folder…")
-    static let ackLabel = String(localized: "These are my devices"), leaveLabel = String(localized: "Leave sync…"), resetLabel = String(localized: "Reset sync on this Mac…")
+    static let ackLabel = String(localized: "These are my devices"), leaveLabel = SyncWording.stopSyncLabel, resetLabel = String(localized: "Reset sync on this Mac…")
     static let joinLabel = String(localized: "Join")
 
-    /// A two-step confirmation (Leave, Reset) or the Remove confirmation for a Wi-Fi device.
+    /// A two-step confirmation (Leave, Reset) or the Remove confirmation for a Wi-Fi device (`lost`: the checklist
+    /// follows).
     enum Confirmation: Equatable {
-        case leave(step: Int), reset(step: Int), removePeer(id: String, name: String)
+        case leave(step: Int), reset(step: Int), removePeer(id: String, name: String, lost: Bool)
+    }
+
+    /// "Do you still have <name>?", asked before any removal (spec 2026-11-26): cloud-folder members (`peer` false)
+    /// or one device paired over Wi-Fi (`peer` true).
+    struct Question: Equatable, Identifiable {
+        let ids: [String]
+        let name: String
+        let peer: Bool
+        var id: String { (peer ? "peer:" : "members:") + ids.joined(separator: ",") }
+        var text: String { DeviceRemoval.stillHaveQuestion(name) }
     }
 
     struct Device: Equatable, Identifiable {
@@ -106,12 +112,21 @@ final class SyncPageModel {
     /// Keyring member names (`[device id: name]`) of the stored group.
     private(set) var names: [String: String] = [:]
     var confirmation: Confirmation?
-    /// The cloud-folder removal waiting for its new sync password (one or several devices; Windows rotation form).
+    /// The other device whose local nickname is being edited (Rename…), its text field and why it was refused.
+    var renaming: Device?
+    var renameText = ""
+    private(set) var renameError: String?
+    /// The "Do you still have it?" step waiting for its answer.
+    var question: Question?
+    /// The cloud-folder removal waiting for its confirmation: plain (no password) or lost (a new sync password,
+    /// entered twice); one or several devices.
     var removal: DeviceRemoval.Plan?
-    /// Choosing the devices for "Remove a device…" (false) or "I lost a device…" (true); nil: not choosing.
-    var choosing: Bool?
-    /// "I lost a device" removed it: the checklist is shown.
+    /// Choosing the devices for "Remove a device…".
+    var choosing = false
+    /// A lost device was removed: the checklist is shown.
     var showChecklist = false
+    /// The checklist's wording: a cloud-folder member (true) or a device paired over Wi-Fi only (false).
+    private(set) var checklistFolder = true
     /// The checklist waits for the password sheet to close (macOS drops a sheet presented while another dismisses).
     @ObservationIgnored private(set) var checklistPending = false
     var joinText = ""
@@ -235,7 +250,7 @@ final class SyncPageModel {
         guard let coordinator else { state = nil; names = [:]; return }
         coordinator.refreshMembership()
         state = (try? coordinator.store.load())?.sync
-        names = Self.memberNames(state)
+        names = DeviceRemoval.memberNames(state, nicknames: settings.deviceNicknames)
         if addressText.isEmpty, let saved = settings.wifiSyncEndpoint { addressText = saved }
     }
 
@@ -249,7 +264,7 @@ final class SyncPageModel {
 
     private func name(_ id: String, fallback: String? = nil) -> String {
         if let n = names[id] { return n }
-        return SyncWording.labeled(fallback, id)
+        return SyncWording.labeled(DeviceNicknames.displayName(id: id, sent: fallback, nicknames: settings.deviceNicknames), id)
     }
 
     /// The Wi-Fi card's paired devices (removed ones are not shown; they stay listed so they cannot come back).
@@ -467,8 +482,57 @@ final class SyncPageModel {
         reload()
     }
 
-    /// Remove (revoke) a Wi-Fi paired device, after `removeWifiDeviceText`.
-    func requestRemovePeer(_ device: Device) { confirmation = .removePeer(id: device.id, name: device.name) }
+    /// "Rename…" on another device's row: a local nickname (`AppSettings.deviceNicknames`), never synced or sent.
+    func requestRename(_ device: Device) {
+        guard !device.isSelf else { return }
+        renameError = nil
+        renameText = settings.deviceNicknames[device.id] ?? ""
+        renaming = device
+    }
+
+    /// Save: stores the trimmed nickname (blank clears it); false and `renameError` when it breaks the name rules.
+    @discardableResult
+    func saveRename() -> Bool {
+        guard let device = renaming else { return false }
+        guard settings.setDeviceNickname(renameText, for: device.id) else {
+            renameError = SyncWording.renameDeviceInvalid
+            return false
+        }
+        renaming = nil; renameText = ""; renameError = nil
+        reload()
+        return true
+    }
+
+    /// "Use the device's own name": drops the nickname.
+    func clearRename() {
+        renameText = ""
+        saveRename()
+    }
+
+    func cancelRename() { renaming = nil; renameText = ""; renameError = nil }
+
+    /// "Remove…" on a Wi-Fi paired device: "Do you still have it?" first, then `removeWifiOnlyText` (no password
+    /// whatever the answer). Free: no Pro check.
+    func requestRemovePeer(_ device: Device) {
+        error = nil; info = nil
+        question = Question(ids: [device.id], name: device.name, peer: true)
+    }
+
+    /// The answer to "Do you still have it?" (`stillHave` false: "No, it's lost or stolen"). Members: the plain or
+    /// lost removal sheet; a Wi-Fi device: its Remove confirmation. Shown once the question has closed (macOS drops a
+    /// sheet presented while another dismisses), so the view calls this after closing the question.
+    func answer(_ asked: Question, stillHave: Bool) {
+        question = nil
+        if asked.peer && !stillHave && state?.hasFolder == true {
+            // Lost or stolen with a cloud folder: the key changes, as for a lost folder device (desktop
+            // `remove_device`), with the new password asked twice and the folder checklist after.
+            removal = plan(asked.ids, lost: true, names: [asked.ids[0]: asked.name])
+        } else if asked.peer {
+            confirmation = .removePeer(id: asked.ids[0], name: asked.name, lost: !stillHave)
+        } else {
+            removal = plan(asked.ids, lost: !stillHave)
+        }
+    }
 
     // MARK: join with a code (free)
 
@@ -514,32 +578,38 @@ final class SyncPageModel {
     /// The text of the confirmation shown now (Windows `leave_text`, `RESET_TEXT_1/2`).
     var confirmationText: String {
         switch confirmation {
-        case .leave(step: 1)?: SyncWording.onPhone(state?.hasFolder == true ? SyncWording.leaveText : SyncWording.leaveWifiText)
-        case .leave?: SyncWording.onPhone(SyncWording.leaveText2)
+        case .leave?: SyncWording.onPhone(state?.hasFolder == true ? SyncWording.leaveText : SyncWording.leaveWifiText)
         case .reset(step: 1)?: SyncWording.onPhone(SyncWording.resetText1)
         case .reset?: SyncWording.onPhone(SyncWording.resetText2)
-        case .removePeer(_, let name)?: Self.removeWifiDeviceText(name)
+        case .removePeer(_, let name, _)?: DeviceRemoval.removeWifiOnlyText(name)
         case nil: ""
         }
     }
 
+    /// The alert's title: "Stop syncing this Mac?" for Leave, else the button's verb with a question mark.
+    var confirmationTitle: String {
+        if case .leave? = confirmation { return SyncWording.leaveTitle }
+        if case .removePeer(_, let name, _)? = confirmation { return DeviceRemoval.removeKeepPasswordTitle(name) }
+        return confirmationButton + "?"
+    }
+
     var confirmationButton: String {
         switch confirmation {
-        case .leave?: String(localized: "Leave sync")
+        case .leave?: SyncWording.leaveAction
         case .reset?: String(localized: "Reset sync")
         case .removePeer?: String(localized: "Remove")
         case nil: ""
         }
     }
 
-    /// The person agreed to the confirmation shown: the first step of Leave or Reset asks again; the second acts.
+    /// The person agreed to the confirmation shown: Leave acts at once (owner-approved 2026-11-18: one
+    /// confirmation); the first step of Reset asks again, the second acts.
     func confirm() async { await confirm(confirmation) }
 
     /// Takes the step captured when the button was pressed: closing the alert clears `confirmation` before this runs.
     func confirm(_ shown: Confirmation?) async {
         guard let step = shown else { return }
         switch step {
-        case .leave(step: 1): confirmation = .leave(step: 2)
         case .reset(step: 1): confirmation = .reset(step: 2)
         case .leave:
             confirmation = nil
@@ -551,9 +621,16 @@ final class SyncPageModel {
             host?.pairing.close()
             await coordinator?.reset()
             finishAction()
-        case .removePeer(let id, let name):
+        case .removePeer(let id, let name, let lost):
             confirmation = nil
-            removePeer(id, name: name)
+            if removePeer(id, name: name, lost: lost), lost {
+                checklistFolder = false
+                // After the alert has gone (like the iPhone's 0.6 s): a sheet in the same tick can be dropped.
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    self?.showChecklist = true
+                }
+            }
         }
     }
 
@@ -563,19 +640,26 @@ final class SyncPageModel {
         reload()
     }
 
-    private func removePeer(_ id: String, name: String) {
-        guard let host else { return }
+    /// A plain removal of a Wi-Fi paired device (spec 2026-11-26): a signed removal record that reaches the other
+    /// devices and the entry revoked, no key change and no key-known flag (`LanHost.dropPeer`).
+    @discardableResult
+    private func removePeer(_ id: String, name: String, lost: Bool) -> Bool {
+        defer { reload() }
+        guard let host else { return false }
         do {
-            let snap = try host.store.load()
-            guard let state = snap.sync else { return }
-            let (revoked, found) = LanPeers.revoking(id, in: state)
-            guard found else { return }
-            try host.store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: revoked))
-            info = Self.removedText(name)
+            guard try host.dropPeer(id, keyKnown: lost) else { return false }
+            settings.dropDeviceNicknames([id])
+            info = DeviceRemoval.removedEverywhere(name)
+            return true
+        } catch let e as LanSyncError where e.reason == "not-member" {
+            return false   // not paired here (any more): nothing to remove
+        } catch let e as LanSyncError where e.reason == "removal-records-full" {
+            self.error = SyncWording.errorText(reason: e.reason)   // review M1: as many removals as sync keeps
+            return false
         } catch {
             self.error = SyncWording.stepFailedCopy
+            return false
         }
-        reload()
     }
 
     // MARK: cloud folder actions
@@ -600,12 +684,10 @@ final class SyncPageModel {
         folderForm = FolderForm(kind: kind, bookmark: bookmark)
     }
 
-    /// Windows `lan_removed_folder_text` (audit M9), "this Mac" for "this PC".
+    /// Windows `lan_removed_folder_text` (audit M9): the paired devices get the new key over Wi-Fi (removal v2).
     nonisolated static func lanRemovedFolderText(peers: [String]) -> String {
         var text = String(localized: "A Wi-Fi device was removed from this group, and it still knows the current sync key. So the cloud folder gets a NEW key instead, and the removed device cannot read it.")
-        if !peers.isEmpty {
-            text += String(localized: "\n\nYour other paired devices can't receive a new key over Wi-Fi: \(peers.joined(separator: ", ")). Afterwards pair each of them again (leave sync there, then scan a new QR code), or use Join a folder there with the new sync password. Until then they don't sync with this Mac.")
-        }
+        if !peers.isEmpty { text += "\n\n" + DeviceRemoval.qrPeersGetNewKey }
         return text + "\n\n" + String(localized: "Continue?")
     }
     static let newKeyTitle = String(localized: "New sync key")
@@ -623,7 +705,7 @@ final class SyncPageModel {
             guard password == again else { error = Self.mismatchText; return false }
             guard requirePro() else { return false }
         }
-        let freshKey = form.kind == .add && (state?.lanPeers.contains(where: \.revoked) ?? false)
+        let freshKey = form.kind == .add && (state.map(FolderSync.needsFreshKey) ?? false)
         if freshKey && !freshKeyConfirmed {
             freshKeyText = Self.lanRemovedFolderText(peers: peers.map(\.name))
             return false
@@ -675,48 +757,53 @@ final class SyncPageModel {
         DeviceRemoval.keepText(state, removing: removing, names: names)
     }
 
-    /// "Remove…" on a device of the Cloud folder card: a new sync key and password without it (Pro).
+    /// "Remove…" on a device of the Cloud folder card (Pro): "Do you still have it?" first.
     func requestRemoveMember(_ device: Device) {
         error = nil; info = nil
         guard !device.isSelf else { return }
         guard requirePro() else { return }
-        removal = plan([device.id], lost: false)
+        question = Question(ids: [device.id], name: device.name, peer: false)
     }
 
-    /// "Remove a device…" (several at once) or "I lost a device…" on the Cloud folder card (Pro): choose first.
-    func requestChoose(lost: Bool) {
+    /// "Remove a device…" on the Cloud folder card (Pro): choose the devices first (there is no separate "I lost a
+    /// device…" entry: the question after the choice covers it).
+    func requestChoose() {
         error = nil; info = nil
         guard state != nil, requirePro() else { return }
-        choosing = lost
+        choosing = true
     }
 
-    /// The devices chosen in the sheet: their removal waits for the new sync password.
-    func choose(_ ids: [String], lost: Bool) {
-        choosing = nil
-        removal = plan(ids, lost: lost)
+    /// The devices chosen in the sheet: "Do you still have it?" comes next.
+    func choose(_ ids: [String]) {
+        choosing = false
+        let shown = removable.filter { ids.contains($0.id) }.map(\.name)
+        guard !shown.isEmpty else { return }
+        question = Question(ids: ids, name: shown.joined(separator: ", "), peer: false)
     }
 
     /// The members this Mac may remove (every keyring member but itself).
     var removable: [Device] { members.filter { !$0.isSelf } }
 
-    private func plan(_ ids: [String], lost: Bool) -> DeviceRemoval.Plan? {
+    private func plan(_ ids: [String], lost: Bool, names extra: [String: String] = [:]) -> DeviceRemoval.Plan? {
         guard let state else { return nil }
         let qr = peers.filter { !ids.contains($0.id) }.map(\.name)
-        return DeviceRemoval.plan(state, removing: ids, names: names, qrPeers: qr, lost: lost)
+        return DeviceRemoval.plan(state, removing: ids, names: names.merging(extra) { member, _ in member }, qrPeers: qr,
+                                  lost: lost)
     }
 
-    /// Removes the chosen devices in one rotation with the new password: the new key goes only to the confirmed
-    /// members (`keep`), and each removed device gets a signed removal notice (`SyncCoordinator.removeMembers`).
-    func removeMember(password: String, again: String) async -> Bool {
+    /// Removes the chosen devices (`SyncCoordinator.removeMembers`). Plain: no password, a signed removal record
+    /// each, the key stays. Lost: one rotation with the new password; the new key goes only to the confirmed members
+    /// (`keep`), each removed device gets a signed removal notice, and the checklist follows.
+    func removeMember(password: String = "", again: String = "") async -> Bool {
         guard let removal, let coordinator else { return false }
-        guard password == again else { error = Self.mismatchText; return false }
+        if removal.needsPassword { guard password == again else { error = Self.mismatchText; return false } }
         guard requirePro() else { return false }
         error = nil; working = true
         defer { working = false }
         let ok = await coordinator.removeMembers(removal, password: password, again: again)
         if ok {
             info = coordinator.actionInfo
-            if removal.lost { checklistPending = true }   // shown by `removalSheetClosed`
+            if removal.lost { checklistFolder = true; checklistPending = true }   // shown by `removalSheetClosed`
             self.removal = nil
         } else {
             error = coordinator.actionError

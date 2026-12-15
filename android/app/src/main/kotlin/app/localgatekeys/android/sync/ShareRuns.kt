@@ -233,8 +233,11 @@ object ShareRuns {
         val access = open(uri, deps)
         val fs = FolderSync(access, deps.slots.installId())
         if (fs.holdsKeyring()) throw SyncActionException("folder-in-use")
+        // 2FA lock section 8 "Sharing a collection": personal-sealed items of the collection are stored plain in the
+        // same save (LOCKED while the personal codes are locked; SHARE_MULTI for an item already under another share's
+        // lock).
         val group = ShareGroups.create(
-            store, collectionId, password, deviceName, mode, fs.installId, isPro, deps.random, deps.clock, deps.strongSharePassword,
+            app.localgatekeys.android.vault.TotpLockVault.regoverning(store), collectionId, password, deviceName, mode, fs.installId, isPro, deps.random, deps.clock, deps.strongSharePassword,
             folder = folderRef(uri), shareFormat = shareFormat,
         )
         if (!fs.writeShareKeyring(store, group.groupId)) {
@@ -324,12 +327,32 @@ object ShareRuns {
 
     /** Forget [groupId] here (works without Pro): the collection and its items stay, no longer shared. */
     fun leave(store: ItemStore, groupId: String) {
-        ShareGroups.leave(store, groupId)
+        val rec = try {
+            ShareGroups.records(store.load())[groupId]
+        } catch (e: Exception) {
+            null
+        }
+        if (rec?.role != ShareRecord.Role.OWNER) {
+            // A member leaving is never refused for 2FA reasons (section 8, round 5): share-sealed items are re-stored
+            // when the keys are unlocked here, else their sealed setup is removed from this copy.
+            ShareGroups.leave(app.localgatekeys.android.vault.TotpLockVault.regoverning(store, dropLocked = true), groupId)
+            return
+        }
+        // The owner stops sharing: items under the collection's share lock are re-stored in the same commit (LOCKED:
+        // nothing changes and the sheet asks to unlock the collection's codes first).
+        ShareGroups.leave(app.localgatekeys.android.vault.TotpLockVault.regoverning(store), groupId)
+        app.localgatekeys.android.vault.TotpLockVault.current?.forgetSharePref(rec.collectionId)
     }
 
     /** Forget the share link of [collectionId] another of this person's devices published ([ShareGroups.forgetLink]). */
     fun forgetLink(store: ItemStore, collectionId: String) {
-        ShareGroups.forgetLink(store, collectionId)
+        // The owner's link re-stores (LOCKED while a key is locked); a member's is never refused (round 5 N5).
+        val owner = try {
+            app.localgatekeys.android.vault.TotpGovernance.isOwner(collectionId, store.load())
+        } catch (e: Exception) {
+            false
+        }
+        ShareGroups.forgetLink(app.localgatekeys.android.vault.TotpLockVault.regoverning(store, dropLocked = !owner), collectionId)
     }
 
     /** The stable reason code of a refused share action (the share screen words it). */
@@ -341,6 +364,12 @@ object ShareRuns {
         is FolderSyncException -> error.reason
         is CollectionCatalogException -> error.failure.code
         is ShareTrashRefusal -> error.kind
+        is app.localgatekeys.android.vault.TotpLockVaultException ->
+            when (error.kind) {
+                app.localgatekeys.android.vault.TotpLockVaultException.Kind.LOCKED -> "totp-locked"
+                app.localgatekeys.android.vault.TotpLockVaultException.Kind.SHARE_MULTI -> "totp-share-multi"
+                else -> "error"
+            }
         else -> "error"
     }
 }

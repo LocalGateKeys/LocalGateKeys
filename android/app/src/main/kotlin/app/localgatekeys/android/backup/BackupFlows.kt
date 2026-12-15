@@ -75,7 +75,6 @@ class BackupText(private val t: Txt) {
 
     /** Why a restore cannot go ahead ([PhoneRestoreException.reason]). */
     fun restoreError(reason: String): String = when (reason) {
-        PhoneRestoreException.SAME_DEVICE -> t.s(R.string.backup_same_device)
         PhoneRestoreException.UNREADABLE -> unreadable
         else -> t.s(R.string.backup_vault_locked)
     }
@@ -89,10 +88,13 @@ class BackupText(private val t: Txt) {
     private fun missingLine(count: Int, willBe: Boolean) =
         t.plural(if (willBe) R.plurals.backup_missing_will else R.plurals.backup_missing_were, count, count)
 
-    /** Export: documents whose file is missing here or does not fit in one backup (160 MiB of files). */
+    /** Export: documents whose file is missing here or does not fit in one backup (128 MiB of files). */
     fun leftOutLine(count: Int) = t.plural(R.plurals.backup_left_out, count, count)
 
     private fun heldBackLine(count: Int) = t.plural(R.plurals.backup_held_back, count, count, ItemLimit.FREE_ITEMS)
+
+    /** "23 items restored to wait for Pro (the free plan uses 7)." (contract 2026-12-01 L9, `phoneBackupWeb.itemsWaiting`). */
+    private fun waitingLine(count: Int) = t.plural(R.plurals.backup_items_waiting, count, count, ItemLimit.FREE_ITEMS)
 
     /** The text after a successful save, with the left-out files when there are any. */
     fun savedText(leftOut: Int): String = if (leftOut > 0) saved + " " + leftOutLine(leftOut) else saved
@@ -102,14 +104,21 @@ class BackupText(private val t: Txt) {
      * because this phone has no trash: "deleted (deleted before the backup was made)".
      */
     fun planLines(p: RestorePlan): List<String> = buildList {
+        val own = p.own
+        if (own != null) add(t.s(R.string.backup_own_adds_only))
         add(t.plural(R.plurals.backup_plan_new, p.new, p.new))
-        add(t.plural(R.plurals.backup_plan_updated, p.updated, p.updated))
-        add(t.plural(R.plurals.backup_already_up_to_date, p.unchanged, p.unchanged))
+        if (own != null) {
+            ownLines(own)
+        } else {
+            add(t.plural(R.plurals.backup_plan_updated, p.updated, p.updated))
+            add(t.plural(R.plurals.backup_already_up_to_date, p.unchanged, p.unchanged))
+        }
         if (p.deleted > 0) add(deletedLine(p.deleted))
         if (p.skipped > 0) add(skipped(p.skipped, willBe = true))
         if (p.filesFromBackup > 0) add(t.plural(R.plurals.backup_files_from_backup, p.filesFromBackup, p.filesFromBackup))
         if (p.filesMissing > 0) add(missingLine(p.filesMissing, willBe = true))
         if (p.heldBack > 0) add(heldBackLine(p.heldBack))
+        if (p.waiting > 0) add(waitingLine(p.waiting))
     }
 
     fun reportLines(r: RestoreReport): List<String> = if (r.failure != null) {
@@ -117,13 +126,21 @@ class BackupText(private val t: Txt) {
     } else {
         buildList {
             add(t.plural(R.plurals.backup_plan_new, r.new, r.new))
-            add(t.plural(R.plurals.backup_plan_updated, r.updated, r.updated))
+            val own = r.own
+            if (own != null) ownLines(own) else add(t.plural(R.plurals.backup_plan_updated, r.updated, r.updated))
             if (r.deleted > 0) add(deletedLine(r.deleted))
             if (r.files > 0) add(t.plural(R.plurals.backup_files_restored, r.files, r.files))
             if (r.filesRefused > 0) add(t.plural(R.plurals.backup_files_refused, r.filesRefused, r.filesRefused))
             if (r.filesMissing > 0) add(missingLine(r.filesMissing, willBe = false))
             if (r.heldBack > 0) add(heldBackLine(r.heldBack))
+            if (r.waiting > 0) add(waitingLine(r.waiting))
         }
+    }
+
+    /** This phone's own backup into a vault that has data (add-only, iPhone and Mac wording): what it left alone. */
+    private fun MutableList<String>.ownLines(own: OwnBackupCounts) {
+        if (own.alreadyHere > 0) add(t.plural(R.plurals.backup_own_already_here, own.alreadyHere, own.alreadyHere))
+        if (own.keptLocal > 0) add(t.plural(R.plurals.backup_own_kept_local, own.keptLocal, own.keptLocal))
     }
 
     private fun sentence(text: String) = t.s(R.string.backup_sentence, text)
@@ -251,8 +268,11 @@ class ExportFlow(
     /** The desktop's strength label for the typed password ("Strength: Fair"); null while empty. */
     fun strengthText(): String? = _password.value.takeIf { it.isNotEmpty() }?.let { t.s(R.string.backup_strength, BackupPasswordCheck.check(it, it, t).label) }
 
-    /** The encrypted file, or null (the problem is in [message]). Runs the export (Argon2id) on [io]. */
-    suspend fun make(): ByteArray? {
+    /** The encrypted file's bytes (an in-memory export), or null. */
+    suspend fun make(): ByteArray? = makeExport()?.let { it.bytes ?: it.file?.let { f -> f.readBytes().also { f.delete() } } }
+
+    /** The encrypted file (in memory or on disk), or null (the problem is in [message]). Runs the export (Argon2id) on [io]. */
+    suspend fun makeExport(): BackupExport? {
         if (_working.value) return null
         val pw = _password.value
         val confirm = _confirm.value
@@ -267,7 +287,7 @@ class ExportFlow(
                 val made = withContext(io) { export(pw) }
                 clear()
                 leftOut = made.filesLeftOut
-                made.bytes
+                made
             }
         } catch (e: CancellationException) {
             throw e
@@ -304,7 +324,8 @@ class RestoreFlow(
     private val restorer: () -> PhoneRestore,
     private val io: CoroutineContext,
     private val t: Txt,
-    private val read: (ByteArray, String) -> PhoneBackup = PhoneBackupFormat::read,
+    /** A new empty folder for one opened backup's document blobs (sealed, as sync stores them); deleted when done. */
+    private val scratch: () -> java.io.File = { kotlin.io.path.createTempDirectory("restore").toFile() },
 ) {
     private val text = BackupText(t)
     enum class Step { CHOOSE, PASSWORD, PREVIEW, DONE }
@@ -325,27 +346,57 @@ class RestoreFlow(
     /** "Made on an Android phone on 2026-10-24." once a file is chosen. */
     val from: StateFlow<String?> = _from.asStateFlow()
 
-    private var file: ByteArray? = null
+    /** The chosen file: a fresh stream from its start, its size, and the copy to delete afterwards (if any). */
+    private class Chosen(val open: () -> java.io.InputStream, val size: Long, val owned: java.io.File?)
+
+    private var file: Chosen? = null
+    private var blobs: java.io.File? = null
     private var plan: RestorePlan? = null
+
+    private fun dropFiles() {
+        blobs?.deleteRecursively(); blobs = null
+        file?.owned?.delete()
+        file = null
+    }
 
     fun updatePassword(text: String) { _password.value = text; _error.value = null }
 
     /** A file the picker returned (already read with the size limit), or null when it could not be read. */
-    fun chose(bytes: ByteArray?) {
+    fun chose(bytes: ByteArray?) = choose(bytes?.let { b -> Chosen({ b.inputStream() }, b.size.toLong(), null) })
+
+    /**
+     * A file the picker returned, copied to the app's cache (deleted once restored or replaced): a backup with documents
+     * can be 228 MiB, so it is read from disk in passes, never held. Null: it could not be read.
+     */
+    fun choseFile(copy: java.io.File?) = choose(copy?.let { f -> Chosen({ f.inputStream().buffered() }, f.length(), f) })
+
+    private fun choose(c: Chosen?) {
         _error.value = null; plan = null; _lines.value = emptyList(); _status.value = null
-        if (bytes == null) {
+        dropFiles()
+        if (c == null) {
             _error.value = text.readFailed
             return
         }
         val header = try {
-            PhoneBackupFormat.inspect(bytes)
+            PhoneBackupFormat.inspectFrom(c.open, c.size)
         } catch (e: PhoneBackupException) {
+            c.owned?.delete()
             _error.value = text.failure(e.reason)
             return
+        } catch (e: java.io.IOException) {
+            c.owned?.delete()
+            _error.value = text.readFailed
+            return
         }
-        file = bytes
+        file = c
         _from.value = text.fromLine(header)
         _step.value = Step.PASSWORD
+    }
+
+    /** The screen went away: the copy and the blobs taken out of it are deleted. */
+    fun close() {
+        plan = null
+        dropFiles()
     }
 
     /** Decrypts with the typed password and plans the restore (nothing is written). */
@@ -365,7 +416,11 @@ class RestoreFlow(
         _working.value = true
         try {
             val backup = try {
-                withContext(io) { read(bytes, pw) }
+                withContext(io) {
+                    blobs?.deleteRecursively()
+                    val dir = scratch().also { blobs = it }
+                    PhoneBackupFormat.readFrom(bytes.open, bytes.size, pw, dir)
+                }
             } catch (e: PhoneBackupException) {
                 if (e.reason == "wrong-password-or-damaged") attempts.wrongPassword()
                 _error.value = text.failure(e.reason)
@@ -395,7 +450,8 @@ class RestoreFlow(
         _working.value = true
         try {
             val report = withContext(io) { restorer().restore(p) }
-            plan = null; file = null
+            plan = null
+            dropFiles()
             _lines.value = text.reportLines(report)
             _status.value = text.reportStatus(report)
             _step.value = Step.DONE

@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/windows">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/windows">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/windows">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/windows">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/windows">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/windows">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone 用のパスワード管理アプリ。">
+  <meta property="og:image:alt" content="LocalGateKeys のロゴ: Windows・Mac・iPhone・Android 用のパスワード管理アプリ。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys Windows 版ユーザーガイド">
   <meta name="twitter:description" content="Windows 10 と 11 で LocalGateKeys を設定、ロック解除、自動入力、インポート、バックアップ、同期する手順。">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../../brand/icon-256.png">
-  <link rel="stylesheet" href="../../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../../styles.css?v=b63991d72a">
+  <script src="../../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">コンテンツへスキップ</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>言語</span></summary>
-        <ul class="lang-menu-list"><li><a href="../../guide/windows" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/windows" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../../guide/windows" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/windows" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/windows" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/windows" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="プラットフォーム">
-    <ul><li><a class="help-tab" href="../../ja/guide/windows" aria-current="page">Windows</a></li><li><a class="help-tab" href="../../ja/guide/mac">Mac</a></li><li><a class="help-tab" href="../../ja/guide/iphone">iPhone と iPad</a></li><li><a class="help-tab" href="../../ja/guide/android">Android</a></li><li><a class="help-tab" href="../../ja/guide/extension">ブラウザ拡張機能</a></li></ul>
+    <ul><li><a class="help-tab" href="../../ja/guide/windows" aria-current="page" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../../ja/guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../../ja/guide/iphone" data-tab="iphone">iPhone と iPad</a></li><li><a class="help-tab" href="../../ja/guide/android" data-tab="android">Android</a></li><li><a class="help-tab" href="../../ja/guide/extension" data-tab="extension">ブラウザ拡張機能</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -166,7 +169,7 @@
           <h4>マスターパスワードを忘れた場合</h4>
           <ol>
             <li>ロック解除画面で<strong>忘れた場合はリカバリーフレーズを使用</strong>を選びます。</li>
-            <li>24 個の単語をスペースで区切って入力します。</li>
+            <li>24 個の単語を順番どおりに入力します。スペース、改行、カンマ、印刷した一覧の単語番号が入っていても問題ありません。</li>
             <li>新しいマスターパスワード(12 文字以上)を決めて 2 回入力し、<strong>保管庫を復旧</strong>を選びます。</li>
           </ol>
           <p class="note"><strong>その後</strong>、Windows Hello とカメラ認証を設定し直してください。リカバリーフレーズは引き続き使えます。</p>
@@ -208,6 +211,7 @@
           </ul>
           <h4>詳細ペイン</h4>
           <p>選んだ項目のフィールドを表示します。パスワードはクリックするまで隠れています。ボタンでユーザー名、パスワード、2FA コードのコピー、Web サイトを開く、<strong>編集</strong>、<strong>共有</strong>、<strong>ゴミ箱に移動</strong>ができます。書類には<strong>ファイルを開く</strong>、<strong>安全なプレビュー</strong>、<strong>コピーを保存…</strong>、<strong>ファイルを置き換え…</strong>もあります。</p>
+          <p>ホーム画面上部の概要は折りたたんで、リストを広く使えます。アプリはこの設定を記憶します。</p>
         </article>
 
         <article class="topic" id="win-items">
@@ -241,6 +245,7 @@
             <li><strong>リマインダー</strong>には、期限が近い項目や期限切れの項目が<strong>完了</strong>と<strong>1 日後に再通知</strong>付きで表示されます。</li>
             <li><strong>アクティビティ</strong>には保管庫で起きたことの履歴が表示されます。</li>
           </ul>
+          <p><strong>カスタムアイコン</strong>:項目を開いて<strong>アイコンを変更</strong>を選ぶと、画像(5 MB 未満の PNG または JPEG)、付属のロゴ、シンボルから選べます。<strong>自動アイコンを使う</strong>で初期状態に戻ります。アイコンは、ほかのデバイスが最新バージョンになると同期されます。</p>
         </article>
 
         <article class="topic" id="win-trash">
@@ -270,6 +275,7 @@
             <li><strong>パスフレーズ</strong>:単語の数を選びます。入力しやすく、十分な長さがあれば同じくらい強力です。</li>
             <li><strong>再生成</strong>で新しいものを作り、<strong>コピー</strong>でコピーします。</li>
           </ul>
+          <p><strong>最近生成したパスワード</strong>:ジェネレーターは、過去 30 日に使ったパスワードをこのデバイスにだけ保存します。ログインを保存しなかった場合でも、新しいパスワードを失いません。各パスワードを表示、コピー、削除でき、<strong>すべて消去</strong>も選べます。ログインに保存したパスワードはリストから消えます。このリストが同期やエクスポートされることはありません。</p>
         </article>
 
         <article class="topic" id="win-security">
@@ -306,6 +312,14 @@
             <li>アカウントにチェックを入れ、<strong>既存のログインに追加</strong>または新しいログインを選んで<strong>追加</strong>します。重複はスキップされます。</li>
           </ol>
           <p class="note">この方法で作成した新しいログインには <code>needs-password</code> タグが付きます。後で実際のパスワードを入力してください。画像はメモリ上で読み取られ、保存されることはありません。Free では既存のコードは引き続き使えますが、追加や変更には Pro が必要です。</p>
+          <h4>2FAコードを別のパスワードでロックする</h4>
+          <ol>
+            <li>設定で<strong>2FAコードを別のパスワードでロックする</strong>を選びます(Windows では 設定 › ロック)。マスターパスワードとは別の 2FA パスワードを決めてください。以後は、保管庫のロックを解除していても、それを入力するまで 2FA コードはロックされたままです。</li>
+            <li><strong>リカバリーコード</strong>(英数字 25 文字)を LocalGateKeys の外に保存してください。表示されるのは 1 回だけで、2FA パスワードを忘れたときに新しいパスワードを決めるのに使います。</li>
+            <li><strong>2FAコードのロック解除を維持する時間</strong>では、ロックを解除したあとコードを開いたままにする時間を、30 秒から保管庫がロックされるまでの間で選べます。<strong>2FAを今すぐロック</strong>を押すと、すぐにロックされます。</li>
+          </ol>
+          <p>共有コレクション:コレクションを共有した人は、共有設定で<strong>このコレクションの2FAコードをロック</strong>をオンにし、その 2FA パスワードを共有相手に伝えます。ここでは自分の 2FA パスワードを使い回さないでください。</p>
+          <p class="note">ロックをオンにする前に、すべてのデバイスで LocalGateKeys を更新してください。2FA パスワードとリカバリーコードの両方をなくした場合は、<strong>2FAキーを削除</strong>でロックされた 2FA キーが削除されます。ログインとパスワードは残り、2FA は各ウェブサイトで設定し直します。</p>
         </article>
 
         <article class="topic" id="win-import">
@@ -332,7 +346,8 @@
               <tr><td>その他</td><td>CSV(列の選択あり)</td></tr>
             </tbody>
           </table>
-          <p class="note">インポートされないもの:ゴミ箱、パスワード履歴、パスキー、添付ファイル。<code>http://</code> のサイトは https として保存されます。Web サイトもパスワードもない項目はセキュアノートになります。Free では 7 件の上限が適用されます。 ほかのパスワードマネージャーの Credential Exchange(CXF、<code>.json</code> または <code>.cxf</code>)ファイルも認識され、パスキーも取り込まれます。</p>
+          <p class="note">インポートされないもの:ゴミ箱、パスワード履歴、パスキー(CXF ファイルからは除く)、添付ファイル。<code>http://</code> のサイトは https として保存されます。Web サイトもパスワードもない項目はセキュアノートになります。Free では 7 件の上限が適用されます。 ほかのパスワードマネージャーの Credential Exchange(CXF、<code>.json</code> または <code>.cxf</code>)ファイルも認識され、パスキーも取り込まれます。</p>
+          <p><strong>Pro 待ちの項目</strong>:無料プランでも、無料枠より多い項目数のファイルをインポートしたり、スマートフォンのバックアップを復元したりできます。超過分の項目は保管庫に残り、ぼかして<strong>Proが必要</strong>と表示され、Pro を入手すると使えるようになります。削除やエクスポートは引き続きできます。</p>
         </article>
 
         <article class="topic" id="win-export">
@@ -393,11 +408,12 @@
           <h4>同期の管理</h4>
           <ul>
             <li>同期の状態ページ(サイドバーの同期表示をクリック)で<strong>今すぐ同期</strong>。</li>
-            <li><strong>デバイスを削除…</strong>(新しい同期パスワードを設定します)、<strong>同期パスワードを変更…</strong>。</li>
+            <li><strong>デバイスを削除…</strong>(新しい同期パスワードが必要なのは、紛失または盗難にあったデバイスの場合だけです)、<strong>同期パスワードを変更…</strong>。</li>
             <li><strong>同期から退出…</strong>は項目を残したままグループを解除します。<strong>この PC の同期をリセット…</strong>は鍵も削除します(2 回確認されます)。</li>
             <li>同じ項目が 2 台で同時に変更された場合、追加のコピーのタイトルに<em>(同期の競合)</em>が付きます。</li>
           </ul>
           <p class="note">グループ内のすべてのデバイスにProが必要です。iPhoneがProの場合、無料版のPCをペアリングすると、同期によってライセンスを引き継ぎ、PCもProになります(<a href="#win-pro">Proライセンス</a>を参照)。1グループあたり最大16台です。</p>
+          <p>2 台のデバイスが同じ項目の別々のフィールドを変更した場合(たとえば一方でパスワード、もう一方でメモ)、同期は「(sync conflict)」付きのコピーを作らず、両方の変更をまとめます。以前の値は暗号化されたまま保管庫に最大 90 日間残ります。すべてのデバイスが最新バージョンである必要があります。共有コレクションの項目では、引き続きコピーができることがあります。</p>
         </article>
 
         <article class="topic" id="win-share">
@@ -421,11 +437,12 @@
             <li>次回からは、そのプログラムで <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> を押すか、パスワード欄の横の入力ボタンをクリックします。</li>
           </ol>
           <p>アップデートでプログラムが変わった場合は、ログインを開いて<strong>アプリの紐付け…</strong> › <strong>紐付けを更新…</strong>を選びます。LocalGateKeys が読み取るのはウィンドウの構成だけで、入力内容は読み取りません。</p>
+          <p>Brave、Vivaldi、Opera は Chrome ウェブストアの拡張機能を使うため、アプリは Chrome、Edge、Firefox、Brave、Vivaldi、Opera の 6 つのブラウザーで動作します。</p>
         </article>
 
         <article class="topic" id="win-shared">
           <h3><a href="#win-shared">共有コレクション</a> <span class="badge-pro">Pro</span></h3>
-          <p>家族やチームと、全員がアクセスできるフォルダー(共有の OneDrive フォルダーなど)を通して 1 つのコレクションを共有できます。コレクションを開いて<strong>コレクションを共有</strong>を選び、フォルダー、メンバーが編集できるか閲覧のみか、共有パスワードを設定します。</p>
+          <p>家族やチームと、全員がアクセスできるフォルダー(共有の Dropbox フォルダーなど)を通して 1 つのコレクションを共有できます。コレクションを開いて<strong>コレクションを共有</strong>を選び、フォルダー、メンバーが編集できるか閲覧のみか、共有パスワードを設定します。</p>
           <p>ほかの人は<strong>共有コレクションに参加</strong>を選び、フォルダーを選んで共有パスワードを入力します。その後あなたが<strong>参加を承認</strong>を選びます。フォルダーを通るのはそのコレクションだけで、ほかの項目は非公開のままです。いつでも人を削除したり、<strong>共有を停止</strong>したり、退出したりできます。</p>
         </article>
 
@@ -510,8 +527,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone向けのパスワードマネージャーです。</p>
-        <p class="quiet">本サイトはCookieを使わないCloudflare Web Analyticsでページの閲覧数を計測しています。広告トラッカーは使用せず、Cookieも設定しません。</p>
+        <p>保管庫をご自身のデバイスに置いたままにする、Windows、Mac、iPhone、Android向けのパスワードマネージャーです。</p>
       </div>
       <nav aria-label="製品">
         <h2>製品</h2>
@@ -550,7 +566,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas。お問い合わせ: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windowsは Microsoft グループ企業の商標です。Chromeは Google LLC の商標です。Apple、iPhone、Apple Watch、Face ID、Touch ID、Safariは、米国およびその他の国で登録されたApple Inc.の商標です。</p>
-      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../../guide/windows" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/windows" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="言語"><ul><li><a href="../../guide/windows" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/windows" hreflang="ja" lang="ja" aria-current="true">日本語</a></li><li><a href="../../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/windows" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../../nb/guide/windows" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

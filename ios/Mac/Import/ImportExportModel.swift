@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Observation
 import AppSharedMac
 
@@ -7,7 +8,7 @@ import AppSharedMac
 /// then opens the review (`ImportReviewModel`); nothing is written until the review is accepted. A phone
 /// backup (`.lgkm`) merges through the same sheet (sync rules: version vectors and tombstones kept, never a
 /// wipe). Export writes an encrypted `.lgkm`, an Apple Passwords CSV or a CXF file of the chosen items to the
-/// file chosen in the save panel; each asks for the master password first, the CSV and the CXF file only after
+/// file chosen in the save panel; each asks for the master password before the file is saved, the CSV and the CXF file after
 /// their plain-text warning (passkey private keys are read only once the master password was right).
 @MainActor @Observable
 final class ImportExportModel {
@@ -16,6 +17,7 @@ final class ImportExportModel {
     nonisolated static let title = String(localized: "Import & export")
     nonisolated static let intro = String(localized: "Bring passwords in from another password manager or a phone backup, or write a copy of this vault to a file. Nothing leaves this Mac unless you move the file.")
     nonisolated static let importHelp = String(localized: "Choose an export from Safari, Chrome, Edge, Brave, Firefox, Bitwarden, 1Password, LastPass, KeePass, Proton Pass or Dashlane, or any CSV file. You review every row before anything is saved.")
+        + " " + String(localized: "NordPass, Keeper, Enpass and RoboForm exports work too.")
     nonisolated static let applePasswordsHelp = String(localized: "In the Passwords app, choose File › Export Data to Another App, then pick LocalGateKeys.")
     nonisolated static let restoreHelp = String(localized: "Restore a backup made on your phone (.lgkm). It is merged into this vault like a sync: nothing here is deleted unless the phone deleted it, and nothing newer is overwritten.")
     nonisolated static let exportIntro = String(localized: "Writes a copy of every login and exportable item in this vault to a file you choose. Nothing leaves this Mac unless you move the file.")
@@ -24,7 +26,7 @@ final class ImportExportModel {
     /// Windows `ExportWarning.PLAINTEXT`, `SPREADSHEET` and `DELETE_AFTER` ("Bin" on the Mac).
     nonisolated static let csvWarning = String(localized: "This export stores every password, note and one-time password secret as plain text. Anyone who can read the file can read your passwords.\n\nDo not open the CSV in a spreadsheet application; values beginning with =, +, - or @ can be interpreted as formulas and the file may be cached in temporary locations.\n\nImport the file into the destination application right away, then delete it and empty the Bin. Cloud-synced folders and backups may keep copies.")
     nonisolated static let exportGateTitle = String(localized: "Exporting passwords")
-    nonisolated static let cxfHelp = String(localized: "Writes the items you choose to a Credential Exchange (CXF) file that other password managers can import. The file is not encrypted.")
+    nonisolated static let cxfHelp = String(localized: "export.cxfHelpPlain", defaultValue: "Writes the items you choose to a file that other password managers can import (Credential Exchange format). The file is not encrypted.")
     /// The iPhone's CSV warning; the CXF file is plain text too.
     nonisolated static let cxfWarning = String(localized: "This file is not encrypted. Anyone who gets it can read every password in it.")
     nonisolated static let cxfPasskeyWarning = String(localized: "Passkey private keys are written as plain text too: anyone who can read the file can sign in with your passkeys.")
@@ -35,6 +37,8 @@ final class ImportExportModel {
     /// Windows `phone_backup.py` messages.
     nonisolated static let wrongBackupPassword = String(localized: "Wrong password, or the file is damaged.")
     nonisolated static let sameDeviceMessage = String(localized: "This backup was made on this Mac, so there is nothing to restore.")
+    /// The first preview line for a backup this Mac made (open point 2, like the iPhone).
+    nonisolated static let ownBackupNote = String(localized: "importExportView.ownBackupAddsOnly.mac", defaultValue: "This backup was made on this Mac. Only items missing here are added; nothing here is changed or deleted.")
     nonisolated static let restoredMessage = String(localized: "Phone backup restored.")
     nonisolated static let staleMessage = String(localized: "The vault changed while importing. Try again.")
     nonisolated static func backupMessage(_ e: PhoneBackup.Error) -> String {
@@ -82,6 +86,8 @@ final class ImportExportModel {
         let name: String
         let data: Data
         let format: ImportFormat?
+        /// The file the bytes came from: a different file with the same name is read again.
+        var source: URL? = nil
     }
 
     private(set) var review: ImportReviewModel?
@@ -105,6 +111,8 @@ final class ImportExportModel {
     var choosingCXF = false
     /// What a CXF file can hold (titles only), loaded when its sheet opens.
     private(set) var cxfChoices: [VaultExporter.CXFChoice] = []
+    /// Ids the CXF sheet starts with ticked (the item list's "Export selected"); taken once by the sheet.
+    var cxfPreselected: Set<String> = []
     /// Why the chosen CXF items cannot be exported (shown in its sheet).
     var cxfMessage: String?
     /// The running export (tests wait on it).
@@ -199,7 +207,7 @@ final class ImportExportModel {
             data = try Data(contentsOf: url)
         } catch { message = Self.unreadableFile; return }
         if url.pathExtension.lowercased() == "lgkm" || Self.looksLikePhoneBackup(data) {
-            pending = PendingFile(name: name, data: data, format: nil)
+            pending = PendingFile(name: name, data: data, format: nil, source: url.standardizedFileURL)
             passwordRequest = PasswordRequest(fileName: name, prompt: Self.backupPasswordPrompt, isPhoneBackup: true)
             return
         }
@@ -254,7 +262,7 @@ final class ImportExportModel {
             passwordRequest = nil
             mappingRequest = nil
             pending = nil
-            openReview(result, source: ImportReviewModel.formatLabel(format))
+            await openReview(result, format: format, data: data)
         case .failure(let error):
             if ImportReviewModel.asksPasswordAgain(error) {
                 if passwordRequest != nil {
@@ -273,14 +281,19 @@ final class ImportExportModel {
         }
     }
 
-    private func openReview(_ result: LGKCore.ImportResult, source: String) {
+    /// The review's rows are worked out off the main actor (`ImportReviewModel.make`).
+    private func openReview(_ result: LGKCore.ImportResult, format: ImportFormat, data: Data? = nil) async {
+        let source = data.map { ImportReviewModel.formatLabel(format, data: $0) } ?? ImportReviewModel.formatLabel(format)
         do {
             let snap = try store.load()
-            review = ImportReviewModel(result: result, snapshot: snap,
-                                       freeSlots: ImportReviewModel.freeSlots(snapshot: snap, isPro: isPro()),
-                                       now: now, random: random)
+            let made = await ImportReviewModel.make(result: result, snapshot: snap,
+                                                    freeSlots: ImportReviewModel.freeSlots(snapshot: snap, isPro: isPro()),
+                                                    now: now, random: random)
+            made.writeWaiting = Self.waitingWriter(local)
+            review = made
             reviewSource = source
             review?.source = source.lowercased()
+            review?.format = format
         } catch {
             message = String(localized: "The vault could not be read for the import.")
         }
@@ -299,7 +312,8 @@ final class ImportExportModel {
             message = Self.summary(out, limitNote: review.limitNote)
             if let journal = review.journal { saveJournal(journal) }
             report = ImportUndo.report(review.journal, committed: (try? store.load()) ?? StoreSnapshot(),
-                                       skipped: review.skipReasons, now: Int64(now().timeIntervalSince1970))
+                                       skipped: review.skipReasons, now: Int64(now().timeIntervalSince1970),
+                                       picked: review.pickSummary, waiting: out.waiting)
             afterChange()
             return out
         } catch let e as ImportReviewError {
@@ -317,6 +331,20 @@ final class ImportExportModel {
     // MARK: Import report and undo (feature pack §6.1)
 
     func closeReport() { report = nil }
+
+    struct WaitingListUnavailable: Error {}
+
+    /// Where an import writes the ids that arrive waiting for Pro (contract 2026-12-01 L9): the Mac-local data,
+    /// added to the list before the records are committed. Nil without local data: rows past the free places are
+    /// then not imported, as before.
+    static func waitingWriter(_ local: (any LocalDataHosting)?) -> (@MainActor ([String]) throws -> Void)? {
+        guard let local else { return nil }
+        return { ids in
+            guard var data = local.localData else { throw WaitingListUnavailable() }
+            data.lockedItems = data.lockedItems.adding(ids)
+            try local.commitLocalData(data)
+        }
+    }
 
     /// Keeps the journal of the last import (one level: it replaces the one before) in the Mac-local data.
     private func saveJournal(_ journal: ImportJournal) {
@@ -348,8 +376,14 @@ final class ImportExportModel {
 
     /// Windows `import_summary_text`, shortened.
     nonisolated static func summary(_ o: ImportOutcome, limitNote: String) -> String {
-        var text = String(localized: "\(o.created + o.updated) record(s) written. Added \(o.created), updated \(o.updated), skipped \(o.skipped).")
-        if o.limited > 0 { text += " " + (limitNote.isEmpty ? String(localized: "\(o.limited) row(s) need Pro.") : limitNote + ".") }
+        // UX audit 2026-11-18 #26: no "record(s)" or "row(s)"; counts after a colon need no plural forms.
+        var text = String(localized: "import.summaryDone", defaultValue: "Import finished: \(o.created) new, \(o.updated) updated.")
+        if o.skipped > 0 { text += " " + String(localized: "import.summarySkipped", defaultValue: "Left out because they were already here or could not be read: \(o.skipped).") }
+        if let waiting = ImportReport.waitingLine(o.waiting) {
+            text += " " + waiting
+        } else if o.limited > 0 {
+            text += " " + (limitNote.isEmpty ? String(localized: "import.summaryNeedPro", defaultValue: "Need Pro to import: \(o.limited).") : limitNote + ".")
+        }
         return text
     }
 
@@ -372,8 +406,8 @@ final class ImportExportModel {
                 ? [ImportSkip(message: (r.unsupported == 1 ? String(localized: "1 item of an unsupported type were not imported.")
                     : String(localized: "\(r.unsupported) items of an unsupported type were not imported.")))]
                 : []
-            openReview(LGKCore.ImportResult(candidates: r.candidates, skipped: skipped),
-                       source: ImportReviewModel.formatLabel(.cxf))
+            await openReview(LGKCore.ImportResult(candidates: r.candidates, skipped: skipped),
+                             format: .cxf)
         } catch is CancellationError {
             return
         } catch CredentialExchangeModel.FetchError.unreadable {
@@ -392,14 +426,14 @@ final class ImportExportModel {
     /// updated, skipped = unreadable, limited = held back by the free plan), or nil.
     @discardableResult
     func restorePhoneBackup(url: URL, password: String) async -> ImportOutcome? {
-        if pending == nil || passwordRequest?.isPhoneBackup != true || pending?.name != url.lastPathComponent {
+        if pending == nil || passwordRequest?.isPhoneBackup != true || pending?.source != url.standardizedFileURL {
             reset()
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { message = Self.unreadableFile; return nil }
             guard size <= PhoneBackup.maxFileBytes else { message = Self.backupMessage(.tooLarge); return nil }
             guard let data = try? Data(contentsOf: url) else { message = Self.unreadableFile; return nil }
-            pending = PendingFile(name: url.lastPathComponent, data: data, format: nil)
+            pending = PendingFile(name: url.lastPathComponent, data: data, format: nil, source: url.standardizedFileURL)
             passwordRequest = PasswordRequest(fileName: url.lastPathComponent, prompt: Self.backupPasswordPrompt, isPhoneBackup: true)
         }
         guard let file = pending else { return nil }
@@ -424,11 +458,13 @@ final class ImportExportModel {
             return nil
         case .success(let payload):
             do {
-                let plan = try plan(payload)
+                let (plan, own) = try self.plan(payload)
                 backup = payload
                 pending = nil
                 passwordRequest = nil
-                restore = RestorePreview(fileName: file.name, lines: Self.previewLines(plan))
+                var lines = Self.previewLines(plan, own: own)
+                if own != nil { lines.insert(Self.ownBackupNote, at: 0) }
+                restore = RestorePreview(fileName: file.name, lines: lines)
                 return ImportOutcome(created: plan.new, updated: plan.updated, skipped: plan.skipped, limited: plan.heldBack)
             } catch {
                 reset()
@@ -438,13 +474,20 @@ final class ImportExportModel {
         }
     }
 
-    private func plan(_ payload: BackupPayload, snapshot: StoreSnapshot? = nil) throws -> (PhoneRestorePlan) {
+    /// A backup this Mac made is restored add-only (`OwnBackupRestore`, open point 2): into a vault with data only
+    /// the items missing here come back; nothing here is changed or deleted. Another device's backup merges as before.
+    private func plan(_ payload: BackupPayload, snapshot: StoreSnapshot? = nil) throws -> (plan: PhoneRestorePlan, own: OwnBackupCounts?) {
         let snap = try snapshot ?? store.load()
         let device = try VaultExporter.deviceID(snapshot: snap, installID: fallbackDeviceID)
         let pro = isPro()
-        return try PhoneBackup.restoreStates(payload, into: snap, device: device, now: Int64(now().timeIntervalSince1970),
-                                             freeSlots: ImportReviewModel.freeSlots(snapshot: snap, isPro: pro),
-                                             totpAllowed: pro, licenseKeys: licenseKeys, blobs: blobs)
+        let at = Int64(now().timeIntervalSince1970)
+        let (restorable, own) = try OwnBackupRestore.restorable(payload, into: snap, device: device, now: at)
+        // With local data, new items past the free places are restored waiting for Pro (contract 2026-12-01 L7).
+        let plan = try PhoneBackup.restoreStates(restorable, into: snap, device: device, now: at,
+                                                 freeSlots: ImportReviewModel.freeSlots(snapshot: snap, isPro: pro),
+                                                 totpAllowed: pro, licenseKeys: licenseKeys, blobs: blobs,
+                                                 waitHeld: local != nil)
+        return (plan, own)
     }
 
     /// Merges the opened backup into the vault (planned again against the store as it is now; once more on a
@@ -460,7 +503,7 @@ final class ImportExportModel {
                 // Documents restore only with their files: verify and store the backup's files first, then plan
                 // again against this Mac's files alone, so a refused file leaves its document out.
                 var stored = 0, refused = 0
-                var p = try plan(payload, snapshot: snap)
+                var (p, own) = try plan(payload, snapshot: snap)
                 if !p.files.isEmpty, let blobs {
                     let result = PhoneBackup.storeFiles(p, into: blobs)
                     stored = result.stored
@@ -469,14 +512,15 @@ final class ImportExportModel {
                 if !payload.files.isEmpty {
                     var withoutFiles = payload
                     withoutFiles.files = [:]
-                    p = try plan(withoutFiles, snapshot: snap)
+                    (p, own) = try plan(withoutFiles, snapshot: snap)
                 }
                 if p.changes { try commitMovingDeletionsToTrash(snap, p) }
                 if let removalWatch { try? FileManager.default.removeItem(at: removalWatch) }   // the next folder run writes it again
                 reset()
-                var text = Self.restoredMessage + " " + Self.previewLines(p, done: true).joined(separator: " · ") + "."
+                var text = Self.restoredMessage + " " + Self.previewLines(p, done: true, own: own).joined(separator: " · ") + "."
                 text += Self.fileLines(stored: stored, refused: refused, missing: max(0, p.filesMissing - refused))
-                if p.skipped > 0 { text += String(localized: " \(p.skipped) items this version cannot read were skipped.") }
+                let unreadable = p.skipped
+                if unreadable > 0 { text += String(localized: " \(unreadable) items this version cannot read were skipped.") }
                 message = text
                 afterChange()
                 return ImportOutcome(created: p.new, updated: p.updated, skipped: p.skipped, limited: p.heldBack)
@@ -496,7 +540,9 @@ final class ImportExportModel {
     /// restore removes is saved to Recently deleted first, then the store is committed; a failed commit takes out
     /// only the rows it added (other saves made meanwhile stay), so an item is never lost from both.
     private func commitMovingDeletionsToTrash(_ snap: StoreSnapshot, _ p: PhoneRestorePlan) throws {
-        let change = StoreChange(baseRevision: snap.revision, records: p.records, meta: p.meta, sync: snap.sync)
+        let change = StoreChange(baseRevision: snap.revision, records: p.records, meta: p.meta, sync: snap.sync,
+                                 bases: p.bases.map(StoreChange.Bases.set) ?? .keep,
+                                 siblings: p.siblings.map(StoreChange.Siblings.set) ?? .keep)
         let at = Int64(now().timeIntervalSince1970)
         guard let local else {
             guard RemoteDeletes.trashRows(before: snap, records: p.records, meta: p.meta, now: at).isEmpty else {
@@ -505,7 +551,25 @@ final class ImportExportModel {
             try store.commit(change)
             return
         }
-        try RemoteDeletes.commit(change, before: snap, local: local, now: at) { try store.commit($0) }
+        // Items restored waiting for Pro are listed before the records (contract 2026-12-01 L2 write order); a failed
+        // commit takes those ids out again.
+        var added: [String] = []
+        if !p.waiting.isEmpty {
+            guard var data = local.localData else { throw ImportExportModel.TrashUnavailable() }
+            let listed = data.lockedItems.idSet
+            added = p.waiting.filter { !listed.contains($0) }
+            data.lockedItems = data.lockedItems.adding(added)
+            try local.commitLocalData(data)
+        }
+        do {
+            try RemoteDeletes.commit(change, before: snap, local: local, now: at) { try store.commit($0) }
+        } catch {
+            if !added.isEmpty, var back = local.localData {
+                back.lockedItems = back.lockedItems.removing(Set(added))
+                try? local.commitLocalData(back)
+            }
+            throw error
+        }
     }
 
     struct TrashUnavailable: Error {}
@@ -519,17 +583,36 @@ final class ImportExportModel {
         }
     }
 
-    /// Windows `PhoneBackupService.preview` lines.
-    nonisolated static func previewLines(_ p: PhoneRestorePlan, done: Bool = false) -> [String] {
-        var lines = [String(localized: "\(p.new) new items"), String(localized: "\(p.updated) items updated from the backup")]
-        if !done { lines.append(String(localized: "\(p.unchanged) already up to date")) }
+    /// Windows `PhoneBackupService.preview` lines. `own`: a backup this Mac made, restored add-only (what it left alone).
+    nonisolated static func previewLines(_ p: PhoneRestorePlan, done: Bool = false, own: OwnBackupCounts? = nil) -> [String] {
+        var lines = [String(localized: "\(p.new) new items")]
+        if let own {
+            if own.alreadyHere > 0 { lines.append(String(localized: "\(own.alreadyHere) already here")) }
+            if own.keptLocal > 0 { lines.append(String(localized: "\(own.keptLocal) items differ from the backup and were left unchanged")) }
+        } else {
+            lines.append(String(localized: "\(p.updated) items updated from the backup"))
+            if !done { lines.append(String(localized: "\(p.unchanged) already up to date")) }
+        }
         if p.deleted > 0 { lines.append(String(localized: "\(p.deleted) items moved to Recently deleted (deleted on the phone)")) }
         if !done, !p.files.isEmpty { lines.append(String(localized: "\(p.files.count) document files from the backup")) }
         if !done, p.filesMissing > 0 { lines.append(missingFilesLine(p.filesMissing, future: true)) }
         if !done, p.skipped > 0 { lines.append(String(localized: "\(p.skipped) items this version cannot read will be skipped")) }
+        if let waiting = waitingLine(p.waiting.count) { lines.append(waiting.hasSuffix(".") ? String(waiting.dropLast()) : waiting) }
         if p.heldBack > 0 { lines.append(String(localized: "\(p.heldBack) items held back by the free plan's \(ItemLimit.freeItems)-item limit")) }
-        if p.totpAsField > 0 { lines.append(String(localized: "\(p.totpAsField) two-factor keys kept as hidden fields (two-factor codes need Pro)")) }
+        if p.totpAsField > 0 { lines.append(String(localized: "\(p.totpAsField) 2FA keys kept as hidden fields (2FA codes need Pro)")) }
         return lines
+    }
+
+    /// "3 items restored to wait for Pro (the free plan uses 7)." (`phoneBackupWeb.itemsWaiting`); nil when none.
+    nonisolated static func waitingLine(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        let limit = ItemLimit.freeItems
+        if count == 1 {
+            return String(localized: "phoneBackupWeb.itemsWaiting.one",
+                          defaultValue: "1 item restored to wait for Pro (the free plan uses \(limit)).")
+        }
+        return String(localized: "phoneBackupWeb.itemsWaiting.other",
+                      defaultValue: "\(count) items restored to wait for Pro (the free plan uses \(limit)).")
     }
 
     /// Windows `_missing_text`.
@@ -602,6 +685,9 @@ final class ImportExportModel {
             exportMessage = String(localized: "The passwords don't match.")
         } catch LocalStoreError.stale {
             exportMessage = String(localized: "The vault changed while exporting. Try again.")
+        } catch PhoneBackup.Error.tooLarge {
+            // The sealed container is over PhoneBackup.maxFileBytes (the writer refuses it, as every reader would).
+            exportMessage = Self.backupMessage(.tooLarge)
         } catch {
             exportMessage = String(localized: "The backup could not be created.")
         }
@@ -634,7 +720,7 @@ final class ImportExportModel {
         do {
             try write(Data(try exporter.csvText().utf8), to: url)
             let saved = String(localized: "Saved \(url.lastPathComponent). The file is plain text: import it into the destination now, then delete it.")
-            exportMessage = ([saved] + [travelNote()].compactMap { $0 }).joined(separator: "\n")
+            exportMessage = ([saved] + [travelNote(), exporter.leavesOutLockedTOTP() ? TwoFactorLock.leftOutNote : nil].compactMap { $0 }).joined(separator: "\n")
             return true
         } catch {
             exportMessage = String(localized: "The CSV file could not be created.")
@@ -643,9 +729,10 @@ final class ImportExportModel {
     }
 
     /// Lists the logins, notes and passkeys a CXF file can hold and shows the CXF warnings with that list.
-    func requestCXFExport() {
+    func requestCXFExport(preselect: Set<String> = []) {
         exportMessage = nil
         cxfMessage = nil
+        cxfPreselected = preselect
         do { cxfChoices = try exporter.cxfChoices() } catch {
             cxfChoices = []
             exportMessage = VaultExporter.cxfFailedMessage
@@ -673,7 +760,7 @@ final class ImportExportModel {
     /// A wrong or cancelled master password (or a cancelled panel) writes nothing.
     func acceptCXFSelection(_ ids: [String], choose: @escaping @MainActor () -> URL?) {
         choosingCXF = false
-        let asked = gate.confirmMasterPassword(title: Self.exportGateTitle, action: String(localized: "Export to a CXF file")) { [weak self] in
+        let asked = gate.confirmMasterPassword(title: Self.exportGateTitle, action: String(localized: "export.otherManager", defaultValue: "Export for another password manager")) { [weak self] in
             guard let self, let url = choose() else { return }
             self.cxfAuthorised = true
             self.exportTask = Task { await self.exportCXF(to: url, ids: ids) }
@@ -706,11 +793,25 @@ final class ImportExportModel {
         return false
     }
 
+    /// Writes `data` to `url`, created owner-only (0600) from the start, so a plain-text export is never readable by
+    /// other users of this Mac, not even briefly. A file already there is set to 0600 before it is emptied; a link is
+    /// refused. A failed write removes the partial file.
     private func write(_ data: Data, to url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        try data.write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            guard fchmod(fd, 0o600) == 0, ftruncate(fd, 0) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            try handle.close()
+        } catch {
+            try? handle.close()
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
     }
 
     static func cxfFileName(date: Date = Date()) -> String { VaultExporter.cxfFileName(date) }
@@ -740,7 +841,7 @@ final class ImportExportModel {
             login("Bank", "bank.example.org", "ada.l", "pw-4"),
             ImportCandidate(title: "Wi-Fi at home", kind: .note(NoteFields(notes: "Router behind the door"))),
         ], skipped: [ImportSkip(row: 7, message: "Row 7: no password or notes; skipped.")])
-        openReview(result, source: ImportReviewModel.formatLabel(.bitwarden))
+        Task { await openReview(result, format: .bitwarden) }
     }
     #endif
 }

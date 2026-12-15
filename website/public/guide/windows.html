@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/windows">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/windows">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/windows">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/windows">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/windows">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/windows">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac and iPhone.">
+  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac, iPhone and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys for Windows: user guide">
   <meta name="twitter:description" content="How to set up, unlock, fill, import, back up and sync LocalGateKeys on Windows 10 and 11, step by step.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../brand/icon-256.png">
-  <link rel="stylesheet" href="../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Language</span></summary>
-        <ul class="lang-menu-list"><li><a href="../guide/windows" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/windows" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../guide/windows" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/windows" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/windows" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/windows" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="Platforms">
-    <ul><li><a class="help-tab" href="../guide/windows" aria-current="page">Windows</a></li><li><a class="help-tab" href="../guide/mac">Mac</a></li><li><a class="help-tab" href="../guide/iphone">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android">Android</a></li><li><a class="help-tab" href="../guide/extension">Browser extension</a></li></ul>
+    <ul><li><a class="help-tab" href="../guide/windows" aria-current="page" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../guide/iphone" data-tab="iphone">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android" data-tab="android">Android</a></li><li><a class="help-tab" href="../guide/extension" data-tab="extension">Browser extension</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -166,7 +169,7 @@
           <h4>Forgot your master password?</h4>
           <ol>
             <li>On the unlock screen choose <strong>Forgot it? Use recovery phrase</strong>.</li>
-            <li>Type the 24 words, separated by spaces.</li>
+            <li>Type the 24 words in order. Spaces, line breaks, commas and the word numbers from a printed list are all fine.</li>
             <li>Choose a new master password (12 characters or more), type it twice and choose <strong>Recover vault</strong>.</li>
           </ol>
           <p class="note"><strong>Afterwards</strong> set up Windows Hello and camera verification again. The recovery phrase keeps working.</p>
@@ -208,6 +211,7 @@
           </ul>
           <h4>The detail pane</h4>
           <p>Shows the fields of the selected item. Passwords stay hidden until you click them. Buttons copy the username, password or 2FA code, open the website, <strong>Edit</strong>, <strong>Share</strong> or <strong>Move to trash</strong>. Documents add <strong>Open file</strong>, <strong>Safe preview</strong>, <strong>Save a copy…</strong> and <strong>Replace file…</strong>.</p>
+          <p>The overview at the top of the home screen can be collapsed to give the list more room; the app remembers your choice.</p>
         </article>
 
         <article class="topic" id="win-items">
@@ -241,6 +245,7 @@
             <li><strong>Reminders</strong> lists items that expire soon or are overdue, with <strong>Complete</strong> and <strong>Snooze 1 day</strong>.</li>
             <li><strong>Activity</strong> shows a history of what happened in the vault.</li>
           </ul>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
         </article>
 
         <article class="topic" id="win-trash">
@@ -270,6 +275,7 @@
             <li><strong>Passphrase</strong>: choose the number of words. Easier to type, just as strong when long enough.</li>
             <li><strong>Generate again</strong> for a new one, <strong>Copy</strong> to copy it.</li>
           </ul>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="win-security">
@@ -306,6 +312,14 @@
             <li>Tick the accounts, choose <strong>Add to existing login</strong> or New login, then <strong>Add</strong>. Duplicates are skipped.</li>
           </ol>
           <p class="note">New logins made this way get the tag <code>needs-password</code>: fill in the real password later. Pictures are read in memory and never saved. On Free, codes you already have keep working; adding or changing them needs Pro.</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="win-import">
@@ -332,7 +346,8 @@
               <tr><td>Anything else</td><td>CSV, with column choice</td></tr>
             </tbody>
           </table>
-          <p class="note">Not imported: trash, password history, passkeys and attachments. <code>http://</code> sites are saved as https. Entries with no website or password become secure notes. On Free, the 7-item limit applies. Credential Exchange (CXF) files (<code>.json</code> or <code>.cxf</code>) from other password managers are recognised too, and bring passkeys along.</p>
+          <p class="note">Not imported: trash, password history, passkeys (except from CXF files) and attachments. <code>http://</code> sites are saved as https. Entries with no website or password become secure notes. On Free, the 7-item limit applies. Credential Exchange (CXF) files (<code>.json</code> or <code>.cxf</code>) from other password managers are recognised too, and bring passkeys along.</p>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="win-export">
@@ -393,11 +408,12 @@
           <h4>Managing sync</h4>
           <ul>
             <li><strong>Sync now</strong> on the Sync status page (click the sync pill in the sidebar).</li>
-            <li><strong>Remove a device…</strong> (sets a new sync password), <strong>Change sync password…</strong>.</li>
+            <li><strong>Remove a device…</strong> (a new sync password only for a lost or stolen device), <strong>Change sync password…</strong>.</li>
             <li><strong>Leave sync…</strong> keeps your items and forgets the group. <strong>Reset sync on this PC…</strong> also forgets its keys (asks twice).</li>
             <li>If an item changed on two devices at once, the extra copy gets <em>(sync conflict)</em> in its title.</li>
           </ul>
           <p class="note">Every device in the group needs Pro. A free PC paired with an iPhone that has Pro takes the licence over sync and becomes Pro (see <a href="#win-pro">Pro licence</a>). Up to 16 devices per group.</p>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
         </article>
 
         <article class="topic" id="win-share">
@@ -421,11 +437,12 @@
             <li>Next time, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> in that program or click the fill button next to its password box.</li>
           </ol>
           <p>If the program changes after an update, open the login and choose <strong>App binding…</strong> › <strong>Refresh binding…</strong>. LocalGateKeys reads only the window layout, never what you type.</p>
+          <p>Brave, Vivaldi and Opera use the extension from the Chrome Web Store, so the app works with six browsers: Chrome, Edge, Firefox, Brave, Vivaldi and Opera.</p>
         </article>
 
         <article class="topic" id="win-shared">
           <h3><a href="#win-shared">Shared collections</a> <span class="badge-pro">Pro</span></h3>
-          <p>Share one collection with family or a team through a folder you all can reach, such as a shared OneDrive folder. Open the collection, choose <strong>Share collection</strong>, pick the folder, choose whether members can edit or only view, and set a share password.</p>
+          <p>Share one collection with family or a team through a folder you all can reach, such as a shared Dropbox folder. Open the collection, choose <strong>Share collection</strong>, pick the folder, choose whether members can edit or only view, and set a share password.</p>
           <p>The others choose <strong>Join a shared collection</strong>, pick the folder and type the share password; you then choose <strong>Let them in</strong>. Only that collection goes through the folder: your other items stay private. You can remove a person, <strong>Stop sharing</strong> or leave at any time.</p>
         </article>
 
@@ -510,8 +527,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>A password manager for Windows, Mac and iPhone that keeps your vault on your own devices.</p>
-        <p class="quiet">This website uses Cloudflare Web Analytics, which is cookieless, to count page visits. It uses no advertising trackers and sets no cookies.</p>
+        <p>A password manager for Windows, Mac, iPhone and Android that keeps your vault on your own devices.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
@@ -549,7 +565,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. Contact: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows is a trademark of the Microsoft group of companies. Chrome is a trademark of Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID and Safari are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
-      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/windows" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/windows" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/windows" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/windows" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/windows" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/windows" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

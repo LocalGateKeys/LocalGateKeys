@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">impossibile leggere il backup</string>
     <string name="restore_test_reason_old_password">la password non lo apre</string>
     <string name="restore_test_reason_no_backup">nessun backup trovato</string>
-    <string name="restore_test_weekly">Prova il ripristino del backup ogni settimana</string>
+    <string name="restore_test_weekly">Prova il ripristino di un backup ogni settimana</string>
     <string name="restore_test_due">È ora della prova settimanale di ripristino. Scegli il backup più recente per provarlo.</string>
     <string name="restore_test_password">Password del backup</string>
     <string name="restore_test_start">Prova</string>
@@ -34,7 +34,7 @@
     <string name="health_report_licence">Licenza</string>
     <string name="health_report_unknown">non registrato</string>
     <string name="health_report_no_secrets">Questo rapporto non contiene password, nomi di elementi né altri segreti.</string>
-    <string name="health_report_factor_password">password</string>
+    <string name="health_report_factor_password">password principale</string>
     <string name="estate_pack">Pacchetto eredità</string>
     <string name="estate_pack_hint">Crea una nota con titoli per testamento, esecutore, account da chiudere, dispositivi e custodi delle quote.</string>
     <string name="estate_pack_created">Nota del pacchetto eredità creata.</string>

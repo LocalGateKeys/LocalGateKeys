@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,27 +74,40 @@ fun rememberSecondTick(clock: UnixClock): Long {
  * when the item changes, so an edited secret never shows or copies the old code.
  */
 @Composable
-fun CodeTile(item: VaultItem, clock: UnixClock, tick: Long, clipboard: Copier) {
+fun CodeTile(
+    item: VaultItem, clock: UnixClock, tick: Long, clipboard: Copier,
+    /** Two-pane strip: the tile's fixed size from [CodeStrip.twoPaneTile]; null keeps the phone's tile. */
+    fit: CodeStrip.Tile? = null,
+) {
     val txt = rememberTxt()
     val c = LgkTheme.colors
     // Keyed on the item: an edited item gets a new model, so the old code is never shown or copied.
     val current = remember(item, clock) { CodeTileModel.modelFor(item, null, clock) }
     // A new tick (every second) or a new model recomputes the code from the clock.
     val state = remember(tick, current) { current.state }
+    // 2FA lock (spec 2026-12-02 section 4): a locked code shows "2FA locked"; a tap asks for the 2FA password.
+    var unlocked by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val locked = remember(tick, current, unlocked) { state == null && app.localgatekeys.android.vault.TotpState.isLocked(item.record) }
+    var asking by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (asking) app.localgatekeys.android.ui.settings.TotpUnlockDialog(onDismiss = { asking = false }, record = item.record) { asking = false; unlocked++ }
     val title = item.title.ifEmpty { item.kindLabel(txt) }
     val codeCopied = txt.s(R.string.detail_code_copied)
+    // The tile grows with the font size, so a large font never wraps the code onto two lines.
+    val tileWidth = fit?.width?.dp ?: codeTileWidth(LocalDensity.current.fontScale)
+    val inner = fit?.padding?.dp ?: 14.dp
+    val codeSize = fit?.codeSp?.sp ?: 22.sp
     val tileDescription = if (state != null) txt.s(R.string.code_tile_description, title, state.code) else txt.s(R.string.code_tile_no_code, title)
     Column(
         Modifier
-            .width(160.dp)
+            .width(tileWidth)
             .clip(RoundedCornerShape(16.dp))
             .background(c.innerTile)
-            .clickable(role = Role.Button) { current.copy { clipboard.copy(it, codeCopied) } }
+            .clickable(role = Role.Button) { if (locked) asking = true else current.copy { clipboard.copy(it, codeCopied) } }
             .semantics(mergeDescendants = true) {
                 contentDescription = tileDescription
             }
             .testTag("code-tile")
-            .padding(14.dp),
+            .padding(inner),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ItemAvatar(item, 20.dp)
@@ -104,10 +118,18 @@ fun CodeTile(item: VaultItem, clock: UnixClock, tick: Long, clipboard: Copier) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        if (state != null) {
-            Text(
-                CodeTileModel.grouped(state.code), color = c.accentText,
-                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 22.sp,
+        if (state != null && fit != null) {
+            // The three-card strip: the estimated size, shrunk further if the font's real digits still do not fit
+            // (never clipped, never below the app's smallest text size).
+            androidx.compose.foundation.text.BasicText(
+                CodeTileModel.grouped(state.code),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    color = c.accentText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = codeSize,
+                ),
+                maxLines = 1, softWrap = false,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = CodeStrip.MIN_CODE_SP.sp, maxFontSize = codeSize, stepSize = 0.5.sp,
+                ),
                 modifier = Modifier.testTag("code-text"),
             )
             Spacer(Modifier.height(6.dp))
@@ -115,13 +137,35 @@ fun CodeTile(item: VaultItem, clock: UnixClock, tick: Long, clipboard: Copier) {
                 state.fractionRemaining.toFloat(),
                 if (CodeTileModel.isUrgent(state.secondsRemaining)) c.glowOrange else c.accent,
             )
+        } else if (state != null) {
+            Text(
+                CodeTileModel.grouped(state.code), color = c.accentText,
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = codeSize,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.testTag("code-text"),
+            )
+            Spacer(Modifier.height(6.dp))
+            CountdownBar(
+                state.fractionRemaining.toFloat(),
+                if (CodeTileModel.isUrgent(state.secondsRemaining)) c.glowOrange else c.accent,
+            )
+        } else if (locked) {
+            Text(
+                txt.s(R.string.totp_locked), color = c.secondaryText, style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("code-text"),
+            )
+            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
         } else {
-            Text("—", color = c.secondaryText, fontSize = 22.sp, modifier = Modifier.testTag("code-text"))
+            Text("—", color = c.secondaryText, fontSize = codeSize, modifier = Modifier.testTag("code-text"))
             Spacer(Modifier.height(6.dp))
             Spacer(Modifier.height(5.dp))
         }
     }
 }
+
+/** 160 dp at the normal font size, wider in step with a larger font (up to 2x). */
+fun codeTileWidth(fontScale: Float): androidx.compose.ui.unit.Dp = 160.dp * fontScale.coerceIn(1f, 2f)
 
 /** The 2FA countdown: a 5 dp rounded bar. */
 @Composable

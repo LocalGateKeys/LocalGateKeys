@@ -74,6 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.localgatekeys.android.editor.IdnSuggestion
+import app.localgatekeys.android.editor.CustomFieldProblem
+import app.localgatekeys.android.editor.CustomFieldRow
+import app.localgatekeys.android.editor.CustomFields
 import app.localgatekeys.android.editor.EditorDraftStore
 import app.localgatekeys.android.editor.EditorKind
 import app.localgatekeys.android.editor.EditorModel
@@ -92,6 +96,7 @@ import app.localgatekeys.core.primitives.RandomSource
 import app.localgatekeys.core.primitives.SystemRandomSource
 import app.localgatekeys.core.primitives.UnixClock
 import app.localgatekeys.core.sync.ItemStore
+import app.localgatekeys.android.generator.GeneratedHistory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -124,6 +129,12 @@ class EditorSeams(
         val t = trash ?: return
         undo?.let { t.offerUndo(it) }
     }
+
+    /**
+     * Recently generated passwords of this unlock's vault (contract 2026-12-01), in the same local data as Recently
+     * deleted; null when there is none. Blocking: use off the main thread.
+     */
+    val generatedHistory: GeneratedHistory? by lazy { trash?.local?.let { GeneratedHistory(it, store, random) } }
 
     /** The same seams with [onGenerate] set (unless one was already given). */
     fun withGenerate(open: (onPassword: (String) -> Unit) -> Unit): EditorSeams =
@@ -173,17 +184,23 @@ fun EditorScreen(
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Back and Cancel with unsaved edits ask first; the draft is deleted only once the person chooses Discard.
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val leave: () -> Unit = { if (model.hasChanges) confirmDiscard = true else discard() }
     // Collections (sub-plan 07): read once, off the main thread; typed items get the picker.
     val collections by model.collections.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     LaunchedEffect(model) { withContext(Dispatchers.IO) { model.loadCollections() } }
-    BackHandler(onBack = discard)
+    BackHandler(onBack = leave)
 
     fun save() {
         if (busy) return
         busy = true
         scope.launch {
-            val r = withContext(Dispatchers.IO) { model.save() }
+            val r = withContext(Dispatchers.IO) {
+                // G2: a login saved with a recently generated password takes it off the list.
+                model.save().also { if (it == SaveResult.SAVED) seams.generatedHistory?.pruneSaved() }
+            }
             busy = false
             when (r) {
                 SaveResult.SAVED, SaveResult.UNCHANGED -> finish(r)
@@ -212,12 +229,44 @@ fun EditorScreen(
     Box(Modifier.fillMaxSize().testTag("editor")) {
         AuroraBackground()
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            SheetHeader(EditorScreenText.title(model.kind, model.isNew, txt), discard, ::save, saveEnabled = !busy)
+            SheetHeader(EditorScreenText.title(model.kind, model.isNew, txt), leave, ::save, saveEnabled = !busy)
+            // A save error ("Title can't be empty") shows above the form and the form scrolls up to it, so it is
+            // never left below the fold (pending check 2026-11-18).
+            val formScroll = rememberScrollState()
+            LaunchedEffect(state.error) { if (state.error != null) formScroll.animateScrollTo(0) }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                Modifier.fillMaxSize().verticalScroll(formScroll).navigationBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                state.error?.let { error ->
+                    Text(
+                        error, color = c.danger, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)
+                            .padding(16.dp).testTag("editor-error"),
+                    )
+                }
+                if (state.staleEdits) {
+                    // The item changed under the editor: the typed changes stay on screen and can be put on top of it.
+                    TextButton(
+                        {
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { model.keepMyEdits() }
+                                    busy = false
+                                }
+                            }
+                        },
+                        enabled = !busy, modifier = Modifier.testTag("editor-keep-edits"),
+                    ) { Text(stringResource(R.string.editor_keep_my_edits), color = c.accentText) }
+                }
+                state.notice?.let { notice ->
+                    Text(
+                        notice, color = c.secondaryText, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("editor-notice"),
+                    )
+                }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)) {
                     val fields = model.kind.fields
                     fields.forEachIndexed { index, field ->
@@ -225,6 +274,7 @@ fun EditorScreen(
                         if (index != fields.lastIndex) Separator()
                     }
                 }
+                CustomFieldsSection(model, state)
                 if (model.offersCollections) {
                     val summary = collections.pickedNames.map { app.localgatekeys.android.collections.collectionDisplayName(it) }.joinToString(", ").ifEmpty { stringResource(R.string.common_none) }
                     Row(
@@ -247,13 +297,6 @@ fun EditorScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("editor-read-only"),
                     )
                 }
-                state.error?.let { error ->
-                    Text(
-                        error, color = c.danger, style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)
-                            .padding(16.dp).testTag("editor-error"),
-                    )
-                }
                 if (!model.isNew) {
                     TextButton(
                         { confirmDelete = true }, enabled = !busy,
@@ -270,9 +313,19 @@ fun EditorScreen(
         )
     }
     if (confirmDelete) {
-        ConfirmDelete(txt.s(EditorScreenText.DELETE_TITLE), txt.s(EditorScreenText.DELETE_MESSAGE), onDismiss = { confirmDelete = false }) {
+        val days = seams.trash?.retentionDays
+        ConfirmDelete(
+            txt.s(EditorScreenText.DELETE_TITLE), EditorScreenText.deleteMessage(txt, days), onDismiss = { confirmDelete = false },
+            confirmLabel = EditorScreenText.deleteButton(txt, days),
+        ) {
             confirmDelete = false
             delete()
+        }
+    }
+    if (confirmDiscard) {
+        ConfirmDiscard(onDismiss = { confirmDiscard = false }) {
+            confirmDiscard = false
+            discard()
         }
     }
     if (state.alreadyRemoved) {
@@ -300,13 +353,40 @@ internal fun SheetHeader(title: String, onCancel: () -> Unit, onSave: () -> Unit
 }
 
 @Composable
-internal fun ConfirmDelete(title: String, message: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+internal fun ConfirmDelete(
+    title: String,
+    message: String,
+    onDismiss: () -> Unit,
+    /** The button's verb: "Delete forever" when nothing keeps the item (default "Delete"); always the error colour. */
+    confirmLabel: String? = null,
+    onDelete: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onDelete, Modifier.testTag("confirm-delete")) { Text(stringResource(R.string.common_delete), color = LgkTheme.colors.danger) } },
+        confirmButton = {
+            TextButton(onDelete, Modifier.testTag("confirm-delete")) {
+                Text(confirmLabel ?: stringResource(R.string.common_delete), color = LgkTheme.colors.danger)
+            }
+        },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.common_cancel)) } },
         title = { Text(title) },
         text = { Text(message) },
+    )
+}
+
+/** "Discard your changes?" before unsaved edits are thrown away (Back or Cancel); Discard in the error colour. */
+@Composable
+internal fun ConfirmDiscard(onDismiss: () -> Unit, onDiscard: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onDiscard, Modifier.testTag("confirm-discard")) {
+                Text(stringResource(R.string.draft_discard), color = LgkTheme.colors.danger)
+            }
+        },
+        dismissButton = { TextButton(onDismiss, Modifier.testTag("keep-editing")) { Text(stringResource(R.string.editor_keep_editing)) } },
+        title = { Text(stringResource(R.string.editor_discard_title)) },
+        text = { Text(stringResource(R.string.editor_discard_message)) },
     )
 }
 
@@ -338,6 +418,128 @@ private fun FieldRow(model: EditorModel, field: EditorKind.Field, value: String,
     }
 }
 
+/**
+ * Custom fields (contract 2026-11-18 F4), below the kind's own fields on every kind: name, value, a Hidden switch (on for
+ * a new row), Remove; no reordering. A hidden value is masked with Reveal, unless the login's secrets are view only on
+ * phones (then it can be replaced but neither revealed nor unhidden, exactly like the password).
+ */
+@Composable
+private fun CustomFieldsSection(model: EditorModel, state: app.localgatekeys.android.editor.EditorState) {
+    val txt = rememberTxt()
+    val c = LgkTheme.colors
+    val monitor = LocalActivityMonitor.current
+    Column(Modifier.fillMaxWidth().testTag("editor-custom-fields")) {
+        Text(
+            stringResource(R.string.custom_fields_title), color = c.secondaryText, style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp).semantics { heading() },
+        )
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)) {
+            state.customFields.forEachIndexed { index, row ->
+                CustomFieldEditorRow(model, row, index, state.customFieldErrors[row.key]) { monitor?.textChanged() }
+                Separator()
+            }
+            if (model.canAddCustomField) {
+                TextButton(
+                    { model.addCustomField() },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("editor-custom-add"),
+                ) { Text(stringResource(R.string.custom_fields_add), color = c.accentText) }
+            } else {
+                Text(
+                    txt.s(R.string.custom_fields_limit, CustomFields.MAX_ROWS), color = c.secondaryText, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(16.dp).testTag("editor-custom-limit"),
+                )
+            }
+        }
+        if (state.customFieldsTooMany) {
+            Footnote(txt.s(R.string.custom_fields_limit, CustomFields.MAX_ROWS), "editor-custom-too-many", c.danger)
+        }
+    }
+}
+
+@Composable
+private fun CustomFieldEditorRow(model: EditorModel, row: CustomFieldRow, index: Int, problem: CustomFieldProblem?, typed: () -> Unit) {
+    val txt = rememberTxt()
+    val c = LgkTheme.colors
+    var revealed by remember(row.key) { mutableStateOf(false) }
+    val nameLabel = stringResource(R.string.custom_fields_name)
+    val valueLabel = txt.s(R.string.custom_fields_value_of, row.name.trim().ifEmpty { txt.s(R.string.detail_field) })
+    val masked = row.hidden && !revealed
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("editor-custom-field-$index")) {
+        Caption(nameLabel)
+        BasicTextField(
+            value = row.name,
+            onValueChange = { typed(); model.setCustomField(row.key, name = it) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
+            cursorBrush = SolidColor(c.accent),
+            keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("editor-custom-name-$index")
+                .semantics { contentDescription = nameLabel },
+            decorationBox = { inner ->
+                Box {
+                    if (row.name.isEmpty()) Text(nameLabel, color = c.secondaryText.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge)
+                    inner()
+                }
+            },
+        )
+        Caption(stringResource(R.string.custom_fields_value))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                value = row.value,
+                onValueChange = { typed(); model.setCustomField(row.key, value = it) },
+                singleLine = masked,
+                maxLines = if (masked) 1 else 6,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text, fontFamily = if (row.hidden) FontFamily.Monospace else null),
+                cursorBrush = SolidColor(c.accent),
+                visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = if (row.hidden) {
+                    KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
+                } else {
+                    KeyboardOptions.Default
+                },
+                modifier = Modifier.weight(1f).padding(vertical = 6.dp).testTag("editor-custom-value-$index")
+                    .semantics { contentDescription = valueLabel },
+                decorationBox = { inner ->
+                    Box {
+                        if (row.value.isEmpty()) Text(stringResource(R.string.custom_fields_value), color = c.secondaryText.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge)
+                        inner()
+                    }
+                },
+            )
+            if (row.hidden && !model.secretsViewOnly) {
+                val revealLabel = stringResource(if (revealed) R.string.common_hide else R.string.common_reveal)
+                IconButton(
+                    { revealed = !revealed },
+                    Modifier.testTag("editor-custom-reveal-$index").semantics { contentDescription = "$revealLabel: $valueLabel" },
+                ) { Icon(if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = c.accentText) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val hiddenLabel = stringResource(R.string.custom_fields_hidden)
+            Text(hiddenLabel, color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(
+                row.hidden, { model.setCustomField(row.key, hidden = it) },
+                // A view-only login cannot show a hidden value by unticking Hidden either.
+                enabled = !(model.secretsViewOnly && row.hidden),
+                colors = lgkSwitchColors(),
+                modifier = Modifier.testTag("editor-custom-hidden-$index").semantics { contentDescription = "$hiddenLabel: $valueLabel" },
+            )
+            val removeLabel = stringResource(R.string.custom_fields_remove)
+            IconButton(
+                { model.removeCustomField(row.key) },
+                Modifier.testTag("editor-custom-remove-$index").semantics { contentDescription = "$removeLabel: $valueLabel" },
+            ) { Icon(Icons.Filled.Cancel, null, tint = c.danger) }
+        }
+        problem?.let { Footnote(customFieldProblemText(it, txt), "editor-custom-error-$index", c.danger) }
+    }
+}
+
+private fun customFieldProblemText(p: CustomFieldProblem, txt: app.localgatekeys.android.i18n.Txt): String = when (p) {
+    CustomFieldProblem.NAME_REQUIRED -> txt.s(R.string.custom_fields_name_required)
+    CustomFieldProblem.NAME_TOO_LONG -> txt.s(R.string.custom_fields_name_too_long, CustomFields.MAX_NAME)
+    CustomFieldProblem.VALUE_TOO_LONG -> txt.s(R.string.custom_fields_value_too_long, CustomFields.MAX_VALUE)
+}
+
 @Composable
 private fun Caption(text: String) {
     Text(text, color = LgkTheme.colors.secondaryText, style = MaterialTheme.typography.labelMedium)
@@ -348,8 +550,27 @@ private fun Footnote(text: String, tag: String, color: androidx.compose.ui.graph
     Text(text, color = color, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp).testTag(tag))
 }
 
+/**
+ * Audit M6: an address with letters outside A to Z. Shows the form browsers use and fills it in only when the user taps
+ * "Use this address" ([IdnSuggestion]); [fallback] when it cannot be converted.
+ */
+@Composable
+private fun IdnFootnote(value: String, fallback: String, tag: String, set: (String) -> Unit) {
+    val c = LgkTheme.colors
+    val suggestion = remember(value) { IdnSuggestion.suggest(value) }
+    if (suggestion == null) {
+        Footnote(fallback, tag, c.warningText)
+        return
+    }
+    Footnote(stringResource(R.string.editor_idn_suggestion, suggestion), tag, c.warningText)
+    TextButton({ set(suggestion) }, Modifier.testTag("$tag-use")) {
+        Text(stringResource(R.string.editor_idn_use), color = c.accentText)
+    }
+}
+
 @Composable
 private fun TextRow(model: EditorModel, field: EditorKind.Field, value: String, seams: EditorSeams, set: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
     val txt = rememberTxt()
     val c = LgkTheme.colors
     val state by model.state.collectAsStateWithLifecycle()
@@ -402,7 +623,14 @@ private fun TextRow(model: EditorModel, field: EditorKind.Field, value: String, 
         val generate = seams.onGenerate
         if (field.key == "password" && generate != null) {
             val generateLabel = stringResource(R.string.editor_generate_password)
-            IconButton({ generate { model.set(field.key, it) } }, Modifier.semantics { contentDescription = generateLabel }) {
+            IconButton({
+                generate { v ->
+                    model.set(field.key, v)
+                    // G3: "Use this password" is a take, labelled with the draft's title.
+                    val label = model.value(model.titleKey)
+                    seams.generatedHistory?.let { h -> scope.launch(Dispatchers.IO) { h.record(v, label = label) } }
+                }
+            }, Modifier.semantics { contentDescription = generateLabel }) {
                 Icon(Icons.Filled.AutoFixHigh, null, tint = c.accentText)
             }
         }
@@ -417,8 +645,27 @@ private fun TextRow(model: EditorModel, field: EditorKind.Field, value: String, 
     }
     field.hint(txt)?.let { Footnote(it, "editor-hint-${field.key}") }
     if (field.control == EditorKind.Control.Amount) state.amountError?.let { Footnote(it, "editor-amount-error", c.danger) }
-    if (field.key == "url" && state.needsPunycode) Footnote(txt.s(EditorScreenText.URL_PUNYCODE), "editor-url-punycode", c.warningText)
+    if (field.key == "url" && state.needsPunycode) IdnFootnote(value, txt.s(EditorScreenText.URL_PUNYCODE), "editor-url-punycode", set)
     if (field.key == "totp") {
+        // 2FA lock: a sealed secret is never shown; it stays unless a new one is typed or it is removed.
+        if (state.totpSealedKept && value.isEmpty()) {
+            Row(Modifier.fillMaxWidth().testTag("editor-totp-sealed"), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.editor_totp_locked_set), color = c.secondaryText,
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                )
+                TextButton({ model.removeSealedTotp() }, modifier = Modifier.testTag("editor-totp-sealed-remove")) {
+                    Text(stringResource(R.string.editor_totp_remove), color = c.danger)
+                }
+            }
+        }
+        if (state.totpNeedsUnlock) {
+            // Spec section 8: the prompt asks for each needed lock in turn (a shared collection's names it).
+            val needed = state.totpUnlockScopes.firstOrNull() ?: app.localgatekeys.android.vault.TotpScope.Personal
+            androidx.compose.runtime.key(needed) {
+                app.localgatekeys.android.ui.settings.TotpLockedRow(Modifier.fillMaxWidth(), scope = needed) { model.totpUnlocked() }
+            }
+        }
         val totpError = state.totpError
         if (totpError != null) {
             Footnote(totpError, "editor-totp-error", c.danger)
@@ -428,7 +675,7 @@ private fun TextRow(model: EditorModel, field: EditorKind.Field, value: String, 
     }
     if (field.key == "origin") {
         state.websiteError?.let { Footnote(it, "editor-website-error", c.danger) }
-        if (state.needsPunycode) Footnote(txt.s(EditorScreenText.ORIGIN_PUNYCODE), "editor-origin-punycode", c.warningText)
+        if (state.needsPunycode) IdnFootnote(value, txt.s(EditorScreenText.ORIGIN_PUNYCODE), "editor-origin-punycode", set)
     }
 }
 

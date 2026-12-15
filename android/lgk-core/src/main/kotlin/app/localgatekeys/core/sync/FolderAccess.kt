@@ -98,6 +98,18 @@ object FolderLayout {
     fun capabilitySignatureFile(deviceId: String, feature: FeatureCapability.Feature = FeatureCapability.Feature.DOCUMENTS): String? =
         if (Identifier.isSafeDeviceFile(deviceId)) "$ATTACHMENTS_DIR/$deviceId${feature.signatureSuffix}" else null
 
+    /** Path of [deviceId]'s second-kind capability file for [feature] (`.lgkcap2`...); null for heir or an unsafe id. */
+    fun capabilityV2File(deviceId: String, feature: FeatureCapability.Feature): String? {
+        val suffix = feature.v2Suffix ?: return null
+        return if (Identifier.isSafeDeviceFile(deviceId)) "$ATTACHMENTS_DIR/$deviceId$suffix" else null
+    }
+
+    /** Path of the signature of [deviceId]'s second-kind capability file for [feature]; null as [capabilityV2File]. */
+    fun capabilityV2SignatureFile(deviceId: String, feature: FeatureCapability.Feature): String? {
+        val suffix = feature.v2SignatureSuffix ?: return null
+        return if (Identifier.isSafeDeviceFile(deviceId)) "$ATTACHMENTS_DIR/$deviceId$suffix" else null
+    }
+
     /** [deviceId]'s `heir` capability file and its signature (`<device_id>.lgkheircap[.lgksig]`, sub-plan 08). */
     fun heirCapabilityFile(deviceId: String): String? =
         if (Identifier.isSafeDeviceFile(deviceId)) "$ATTACHMENTS_DIR/$deviceId${AttachmentSync.HEIR_CAP_SUFFIX}" else null

@@ -20,6 +20,7 @@ final class OneTimeCodeTests: XCTestCase {
     func make(_ snapshot: StoreSnapshot = Fixture.snapshot(), travel: TravelMode = .off, copyCode: Bool = true)
         -> (CredentialRequestDriver, RecordingSink, FakeClipboard) {
         let s = settings(); s.copyCodeOnFill = copyCode
+        s.quickTypeExactSites = true   // w1 (exact origin) publishes, and fills for, example.com
         let clip = FakeClipboard()
         let flow = CredentialFlow(auth: FakeAuth(vault: InMemoryKeychainVault()), opener: FakeOpener(RecordingStore(snapshot)),
                                   matcher: matcher, clipboard: clip, clock: FixedClock(59), settings: s)
@@ -62,7 +63,7 @@ final class OneTimeCodeTests: XCTestCase {
 
     func test_code_identity_fills_its_login_code() async {
         let (d, sink, _) = make()
-        d.begin(.oneTimeCode(recordID: "w1"))
+        d.begin(.oneTimeCode(recordID: "w1", service: Fixture.w1Site))
         await d.task?.value
         XCTAssertEqual(sink.codes, [rfcCode])
         XCTAssertEqual(sink.cancels, [])
@@ -70,7 +71,7 @@ final class OneTimeCodeTests: XCTestCase {
 
     func test_code_identity_of_a_login_without_a_secret_is_not_found() async {
         let (d, sink, _) = make()
-        d.begin(.oneTimeCode(recordID: "w2"))
+        d.begin(.oneTimeCode(recordID: "w2", service: Fixture.w2Site))
         await d.task?.value
         XCTAssertEqual(sink.codes, [])
         XCTAssertEqual(sink.cancels, [.credentialIdentityNotFound])
@@ -82,7 +83,7 @@ final class OneTimeCodeTests: XCTestCase {
         await d.task?.value
         XCTAssertEqual(sink.lists.map { $0.map(\.id) }, [[]])
         let (d2, sink2, _) = make(tripSnapshot(), travel: TravelMode(on: true, tags: ["trip"]))
-        d2.begin(.oneTimeCode(recordID: "w1"))
+        d2.begin(.oneTimeCode(recordID: "w1", service: Fixture.w1Site))
         await d2.task?.value
         XCTAssertEqual(sink2.codes, [])
         XCTAssertEqual(sink2.cancels, [.credentialIdentityNotFound])
@@ -94,7 +95,7 @@ final class OneTimeCodeTests: XCTestCase {
             r["policy"] = .object(["fill": .string("never")]); w["record"] = .object(r); s.records["w1"] = .object(w)
         }
         let (d, sink, _) = make(s)
-        d.begin(.oneTimeCode(recordID: "w1"))
+        d.begin(.oneTimeCode(recordID: "w1", service: Fixture.w1Site))
         await d.task?.value
         XCTAssertEqual(sink.codes, [])
         XCTAssertEqual(sink.cancels, [.credentialIdentityNotFound])

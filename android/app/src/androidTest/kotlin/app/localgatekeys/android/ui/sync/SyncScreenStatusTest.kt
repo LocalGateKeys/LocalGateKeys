@@ -120,10 +120,14 @@ class SyncScreenStatusTest {
         val c = coordinator(FakeStore(StoreSnapshot(sync = state)))
         rule.setContent { LgkTheme { SyncScreen(c) } }
         rule.waitUntil(5_000) { c.membership.value.joined }
-        rule.onNodeWithText("Not synced since you unlocked.").assertIsDisplayed()
+        rule.onNodeWithText("Waiting to sync.").assertIsDisplayed()
         rule.onNodeWithText("Sync now").performClick()
         rule.waitUntil(10_000) { c.completedRuns.value > 0 }
         rule.onNodeWithTag("sync-messages").assertIsDisplayed()
+        // Plain words first (audit H6); the exact desktop wording is under Details.
+        rule.onNodeWithText("Sync could not use your sync folder.").assertIsDisplayed()
+        rule.onNodeWithText("Your items on this phone are safe.").assertIsDisplayed()
+        rule.onNodeWithTag("sync-issue-details").performClick()
         rule.onNodeWithText("The sync folder is not available. Check that the cloud app is running and the folder exists.")
             .assertIsDisplayed()
         rule.onNodeWithText("Last synced", substring = true).assertIsDisplayed()

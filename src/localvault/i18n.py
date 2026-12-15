@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-SUPPORTED: tuple[str, ...] = ("en", "es", "it", "pl", "zh-Hans", "ja", "de", "pt-BR", "ko", "nl", "fr")
+SUPPORTED: tuple[str, ...] = ("en", "es", "it", "pl", "zh-Hans", "ja", "de", "pt-BR", "ko", "nl", "fr", "sv", "nb")
 PSEUDO = "en-XA"
 CATALOG_DIR = Path(__file__).parent / "assets" / "i18n"
 
@@ -57,6 +57,8 @@ def resolve(setting: str, os_locale: str | None) -> str:
         return "zh-Hans"
     if lang == "pt":
         return "pt-BR"
+    if lang in ("no", "nn"):
+        return "nb"
     return lang if lang in SUPPORTED else "en"
 
 

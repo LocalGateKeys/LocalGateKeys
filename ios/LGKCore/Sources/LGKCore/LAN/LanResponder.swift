@@ -41,15 +41,23 @@ public final class LanResponder: @unchecked Sendable {
     /// Licence-only mode (a free Mac host, desktop licence-only sync): of a peer's view only licence states
     /// (`lic:` ids) are merged, and this device answers with a view of no states (it publishes nothing).
     let licenceOnly: @Sendable () -> Bool
-    /// Personal collections (sub-plan 07 Task 5d): this device answers `features` and records the initiator in
-    /// `SyncGroupState.collectionPeers`; views with a listed peer carry collection states both ways. false: it answers
-    /// `features` with `bad-message`, like an older app, and never builds or merges collection states.
+    /// Personal collections (sub-plan 07 Task 5d): views with a peer listed in `SyncGroupState.collectionPeers` carry
+    /// collection states both ways. false: it never builds or merges collection states (it still answers `features`
+    /// and records the initiator's list, as the desktop does).
     let collections: Bool
+    /// Custom item icons (contract 2026-11-30 I4): views with a peer listed in `SyncGroupState.iconPeers` carry icon
+    /// states both ways. false: it never builds or merges icon states (it still records the initiator's list).
+    let icons: Bool
     /// This device's share records (links it speaks for, read-only collections), read for each merge.
     let collectionShares: @Sendable () -> CollectionShares
     /// The same, read from the very snapshot a merge uses (sub-plan 07 Task 5g): no second load that could fail and
     /// leave read-only protection off for that merge. Wins over `collectionShares` when set.
     let collectionSharesOf: (@Sendable (StoreSnapshot) -> CollectionShares)?
+    /// This device's name, answered to a `name` message (docs/formats/LAN_SYNC_V3.md section 5); nil answers
+    /// `bad-message`, like an older app.
+    let ownName: @Sendable () -> String?
+    /// One exchange at a time per pair of devices (`LanExchanges`); shared with this device's initiator.
+    let exchanges: LanExchanges
     /// Peers pinned to the sealed hello since this responder started (desktop `SyncState.sealed_peers`); the
     /// stored pin is `LanPeer.hello`.
     let sealedPeers = SealedPeerMemory()
@@ -60,13 +68,22 @@ public final class LanResponder: @unchecked Sendable {
     /// Live document blob ids at a store revision (guarded by `lock`).
     private var liveBlobs: (revision: Int64, ids: Set<String>)?
     private var report: RunReport?
+    /// Conflict copies made by served merges since `takeServedConflicts` (every merge adds, none is overwritten).
+    private var servedConflicts = 0
+    /// Items served merges combined from two versions since `takeServedMerged` (field merge, `RunReport.merged`).
+    private var servedMerged = 0
 
     public init(store: any ItemStore, installID: String, counters: HelloCounterSource, random: any RandomSource,
                 clock: any UnixClock, licenseKeys: [String: [UInt8]] = [:], witnessMemory: WitnessMemory = WitnessMemory(),
                 blobs: (any AttachmentBlobStore)? = nil, attachmentPeers: AttachmentPeerMemory = AttachmentPeerMemory(),
                 licenceOnly: @escaping @Sendable () -> Bool = { false }, collections: Bool = false,
                 collectionShares: @escaping @Sendable () -> CollectionShares = { .none },
-                collectionSharesOf: (@Sendable (StoreSnapshot) -> CollectionShares)? = nil) {
+                collectionSharesOf: (@Sendable (StoreSnapshot) -> CollectionShares)? = nil,
+                ownName: @escaping @Sendable () -> String? = { nil }, exchanges: LanExchanges = .shared,
+                icons: Bool = false) {
+        self.icons = icons
+        self.ownName = ownName
+        self.exchanges = exchanges
         self.store = store; self.installID = installID; self.counters = counters
         self.random = random; self.clock = clock; self.licenseKeys = licenseKeys
         self.witnessMemory = witnessMemory
@@ -82,6 +99,11 @@ public final class LanResponder: @unchecked Sendable {
     /// The last report, cleared: each served merge or refusal is reported once (a host's sync run collects
     /// what peers did since the previous run without repeating it). `lastReport` is unchanged.
     public func takeReport() -> RunReport? { lock.withLock { defer { report = nil }; return report } }
+    /// The conflict copies served merges made since the last call, cleared (a phone host counts them for its Sync
+    /// screen's "Review them": its own runs never see the merges peers ran against it).
+    public func takeServedConflicts() -> Int { lock.withLock { defer { servedConflicts = 0 }; return servedConflicts } }
+    /// The items served merges combined from two versions since the last call, cleared (the Sync screen's line).
+    public func takeServedMerged() -> Int { lock.withLock { defer { servedMerged = 0 }; return servedMerged } }
     /// Transfers buffered in each direction (tests and diagnostics).
     public var bufferedTransfers: (incoming: Int, outgoing: Int) { lock.withLock { (inbox.incomingCount, inbox.outgoingCount) } }
 
@@ -117,7 +139,12 @@ public final class LanResponder: @unchecked Sendable {
         guard let peer = LanPeers.entry(state, remote.deviceID), peer.deviceID != state.deviceID else {
             throw LanTransportError.authentication("Peer is not explicitly paired")
         }
-        guard !peer.revoked else { throw LanTransportError.authentication("Peer device has been revoked") }
+        // A peer named by a kept removal record is refused as a revoked one (removal v2, desktop pinned peers). A peer
+        // removed with a `drop` record only is let in to learn its removal (`serve` answers `features` and `removals`,
+        // everything else `revoked`).
+        guard (!peer.revoked && !LanRemoval.isGone(state, peer.deviceID)) || RemovalRecords.plainlyRemoved(state, peer.deviceID) else {
+            throw LanTransportError.authentication("Peer device has been revoked")
+        }
         let pinned = peer.pinned
         try SessionHello.verify(remote, pinned: pinned, groupID: state.groupID)
         try counters.acceptInbound(remote.counter, peer: peer.deviceID)
@@ -168,7 +195,7 @@ public final class LanResponder: @unchecked Sendable {
     public func serve(peer: LanPeer, request: [UInt8]) -> [UInt8] {
         lock.lock(); defer { lock.unlock() }
         let (reply, run) = serveLocked(peer: peer, request: request)
-        if let run { report = run }
+        if let run { report = run; servedConflicts += run.conflicts; servedMerged += run.merged }
         // Every message here encodes (strings are ASCII-safe JSON); the fallback is never expected.
         return (try? LanMessages.encode(reply)) ?? Array(#"{"reason":"local-data","type":"error"}"#.utf8)
     }
@@ -183,12 +210,27 @@ public final class LanResponder: @unchecked Sendable {
         inbox.expire(now: now)
         let msg: LanMessage
         do { msg = try LanMessages.parse(request) } catch let e as LanSyncError { return fail(e.reason) } catch { return fail("bad-message") }
-        let snapshot: StoreSnapshot
+        var snapshot: StoreSnapshot
         do { snapshot = try store.load() } catch { return fail("local-data", SyncIssue("local-data", "\(error)")) }
-        guard let state = snapshot.sync else { return fail("not-joined") }
+        guard var state = snapshot.sync else { return fail("not-joined") }
         guard state.installID == installID else { return fail("rejoin-required", SyncIssue("rejoin-required", "install-mismatch")) }
+        // A kept removal record names this device: no Wi-Fi sync (never an erase).
+        if let remover = RemovalRecords.removedBy(state) { return fail("revoked", SyncIssue(RemovalRecords.issueKind, remover)) }
+        // This device's own exchange with the peer is in flight: one at a time (`LanExchanges`).
+        guard exchanges.serve(own: state.deviceID, peer: peer.deviceID) else { return fail(LanExchanges.busyReason) }
         let entry = LanPeers.entry(state, peer.deviceID)
-        if entry?.revoked == true { return fail("revoked", SyncIssue("peer-revoked", peer.deviceID)) }
+        if entry?.revoked == true || LanRemoval.isGone(state, peer.deviceID) {
+            if let entry, entry.signingPublic == peer.signingPublic, RemovalRecords.plainlyRemoved(state, peer.deviceID) {
+                // A plain removal: the peer only learns of it (desktop `_serve`). Its `features` (so it sends `removals`)
+                // and `removals` (this device's kept records; the peer's are not merged) are answered, nothing is saved.
+                switch msg {
+                case .features: return (.features(LanFeatures.ours), nil)
+                case .removals: return (LanRemoval.removalsMessage(state), nil)
+                default: break
+                }
+            }
+            return fail("revoked", SyncIssue("peer-revoked", peer.deviceID))
+        }
         guard let entry, entry.signingPublic == peer.signingPublic, entry.exchangePublic == peer.exchangePublic,
               entry.groupID == peer.groupID, !peer.revoked, peer.groupID == state.groupID else {
             return fail("unknown-peer", SyncIssue("unknown-peer", peer.deviceID))
@@ -200,12 +242,16 @@ public final class LanResponder: @unchecked Sendable {
         case let .witness(g, e, v): return serveWitness(state: state, peerID: peer.deviceID, groupID: g, epoch: e, view: v, now: now)
         case .blobGet where licenceOnly(): return (.error(reason: "no-blob"), nil)
         case let .blobGet(blob, seq): return (serveBlob(snapshot: snapshot, peerID: peer.deviceID, blobID: blob, seq: seq), nil)
-        case .features where licenceOnly() || !collections: return fail("bad-message")   // what an older app answers
+        // Every build of this version answers `features` (desktop `_serve`, also without `collections`: a peer then
+        // records this device as a rekey peer and can hand it a new key); only licence-only refuses, as an older app.
+        case .features where licenceOnly(): return fail("bad-message")
         case let .features(list):
             // Desktop `_serve`: the initiator's answer is recorded, then this device's own list goes back. A list
             // that could not be saved is `local-data`: the initiator records nothing and asks again next time (an
             // answered `features` would leave it listed here never, there for good: one-sided, silently).
-            guard LanFeatures.setPeer(peer.deviceID, capable: LanFeatures.readsCollections(list), store: store) != nil else {
+            guard LanFeatures.setPeer(peer.deviceID, capable: LanFeatures.readsCollections(list), store: store) != nil,
+                  LanRemoval.setRekeyPeer(peer.deviceID, capable: LanFeatures.readsRemovalV2(list), store: store) != nil,
+                  LanFeatures.setIconPeer(peer.deviceID, capable: LanFeatures.readsIcons(list), store: store) != nil else {
                 return fail("local-data", SyncIssue("local-data", "collection peers could not be saved"))
             }
             return (.features(LanFeatures.ours), nil)
@@ -214,11 +260,34 @@ public final class LanResponder: @unchecked Sendable {
             // Desktop `_serve`: the initiator reads the emergency access plan, so it gets it in views from now on.
             Heir.setPeer(peer.deviceID, store: store)
             return (.heirHello, nil)
+        case .name where licenceOnly(): return fail("bad-message")
+        case let .name(id, name):
+            guard let own = ownName().flatMap({ try? Enrollment.checkName($0) }) else { return fail("bad-message") }
+            // Desktop `_serve`: stored only for the authenticated peer's own id; a name for another id is ignored.
+            if id == peer.deviceID { LanPeers.setName(peer.deviceID, name, store: store) }
+            return (.name(deviceID: state.deviceID, name: own), nil)
+        case .removals where licenceOnly(): return fail("bad-message")
+        case let .removals(records): return LanRemoval.serveRemovals(store: store, peerID: peer.deviceID, records: records)
+        case .keyUpdate where licenceOnly(): return fail("bad-message")
+        case .keyUpdate: return LanRemoval.serveKeyUpdate(store: store, peerID: peer.deviceID, message: msg)
         case let .view(g, e, t, s, tot, sz, v): view = (g, e, t, s, tot, sz, v)
         default: return fail("bad-message")
         }
         guard view.groupID == state.groupID else { return fail("group-mismatch", SyncIssue("group-mismatch", peer.deviceID)) }
-        if view.epoch < state.epoch { return fail("epoch-behind", SyncIssue("peer-epoch-behind", peer.deviceID)) }
+        if view.seq == 0 && !licenceOnly() && LanRemoval.notePeerEpoch(peer.deviceID, epoch: view.epoch, store: store) {
+            // The merge below commits against the snapshot: read it again after this save.
+            do { snapshot = try store.load() } catch { return fail("local-data", SyncIssue("local-data", "\(error)")) }
+            guard let latest = snapshot.sync else { return fail("not-joined") }
+            state = latest
+        }
+        if view.epoch < state.epoch {
+            // Removal v2: a peer in rekeyPeers exactly one epoch behind gets the key (LAN_SYNC_V3.md section 7).
+            if !licenceOnly(), let update = LanRemoval.keyUpdateMessage(state, peerID: peer.deviceID, peerAt: view.epoch) {
+                inbox.incoming[peer.deviceID] = nil
+                return (update, nil)
+            }
+            return fail("epoch-behind", SyncIssue("peer-epoch-behind", peer.deviceID))
+        }
         if view.epoch > state.epoch { return fail("peer-epoch-behind", SyncIssue("epoch-behind", peer.deviceID)) }
         let raw: [UInt8]
         do {
@@ -233,6 +302,10 @@ public final class LanResponder: @unchecked Sendable {
         let decoded: (header: ViewHeader, states: [ItemState])
         do { decoded = try ViewFile.decode(raw, key: gk, expectedDeviceID: peer.deviceID) } catch {
             let reason = (error as? SyncFormatError)?.reason ?? "\(error)"
+            if reason == "auth-failed" && state.rekeyPeers.contains(peer.deviceID) {
+                // Removal v2: a view of this epoch under another key (LAN_SYNC_V3.md section 7).
+                return fail("key-mismatch", SyncIssue("key-mismatch", peer.deviceID))
+            }
             return reason == "device-mismatch"
                 ? fail("device-mismatch", SyncIssue("device-mismatch", "\(peer.deviceID): \(reason)"))
                 : fail("bad-view", SyncIssue("bad-peer-data", "\(peer.deviceID): \(reason)"))
@@ -244,18 +317,23 @@ public final class LanResponder: @unchecked Sendable {
         // The same merge as the initiator (SyncCoordinator.runLAN): fold, then one commit when anything changed.
         // Collection states only with a peer that answered `features` (both its view and this device's reply).
         let withCollections = collections && !restricted && state.collectionPeers.contains(peer.deviceID)
+        // Custom item icon states likewise only with a peer that listed `icons`.
+        let withIcons = icons && !restricted && state.iconPeers.contains(peer.deviceID)
         var run = SyncRunner.run(store: snapshot, views: [PeerView(deviceID: peer.deviceID, states: states)],
                                  device: state.deviceID, now: now, licenseKeys: licenseKeys, blobs: blobs,
-                                 collections: withCollections, shares: collectionSharesOf?(snapshot) ?? collectionShares())
+                                 collections: withCollections, shares: collectionSharesOf?(snapshot) ?? collectionShares(),
+                                 icons: withIcons)
         guard let allOwn = run.ownStates else { return (.error(reason: "local-data"), run) }
         // Documents only to a peer that asked for a blob this session (older builds refuse them).
         let own = restricted ? [] : Heir.publishable(AttachmentDocuments.publishable(allOwn, documents: blobs != nil
             && (state.attachmentPeers.contains(peer.deviceID) || attachmentPeers.contains(peer.deviceID))),
             heir: state.heirPeers.contains(peer.deviceID))
         let records = run.records ?? snapshot.records, meta = run.meta ?? snapshot.meta
-        if records != snapshot.records || meta != snapshot.meta {
+        if records != snapshot.records || meta != snapshot.meta || run.bases != nil || run.siblings != nil {
             do {
-                try store.commit(StoreChange(baseRevision: snapshot.revision, records: records, meta: meta, sync: snapshot.sync?.synced(with: [peer.deviceID], now: now)))
+                try store.commit(StoreChange(baseRevision: snapshot.revision, records: records, meta: meta, sync: snapshot.sync?.synced(with: [peer.deviceID], now: now),
+                                             bases: run.bases.map(StoreChange.Bases.set) ?? .keep,
+                                             siblings: run.siblings.map(StoreChange.Siblings.set) ?? .keep))
             } catch {
                 run.issues.append(SyncIssue("busy", "\(error)"))
                 return (.error(reason: "local-data"), run)

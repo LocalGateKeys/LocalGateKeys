@@ -122,7 +122,13 @@ fun PasskeyEditScreen(
         }
     }
     if (confirmDelete) {
-        ConfirmDelete(txt.s(PasskeyRenameModel.DELETE_TITLE), txt.s(PasskeyRenameModel.DELETE_MESSAGE), onDismiss = { confirmDelete = false }) {
+        val days = trash?.retentionDays
+        ConfirmDelete(
+            txt.s(PasskeyRenameModel.DELETE_TITLE),
+            if (days == null) txt.s(PasskeyRenameModel.DELETE_MESSAGE) else txt.plural(R.plurals.passkey_delete_trash_message, days, days),
+            onDismiss = { confirmDelete = false },
+            confirmLabel = EditorScreenText.deleteButton(txt, days),
+        ) {
             confirmDelete = false
             run({ model.delete(trash?.mover) }) { r ->
                 if (r == SaveResult.SAVED) {

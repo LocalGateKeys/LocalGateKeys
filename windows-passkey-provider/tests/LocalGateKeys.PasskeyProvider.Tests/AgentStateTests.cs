@@ -41,10 +41,47 @@ public sealed class AgentStateTests : IDisposable
     {
         var state = Load(Valid());
         Assert.Equal(Pipe, state.PipeName);
-        Assert.Equal(Token, state.Token);
+        Assert.Equal(Encoding.UTF8.GetBytes(Token), state.TokenUtf8.ToArray());
         Assert.Equal(4242, state.Pid);
         Assert.Equal(Sid, state.UserSid);
         Assert.DoesNotContain(Token, state.ToString());
+    }
+
+    [Fact]
+    public void DisposeZeroesTheTokenBytes()
+    {
+        var state = Load(Valid());
+        var token = state.TokenUtf8;  // a view of the held buffer
+        Assert.Equal(Encoding.UTF8.GetBytes(Token), token.ToArray());
+        state.Dispose();
+        Assert.True(token.IndexOfAnyExcept((byte)0) < 0);
+        Assert.Throws<ObjectDisposedException>(() => state.TokenUtf8.Length);
+        state.Dispose();  // twice is fine
+    }
+
+    [Fact]
+    public void NonAsciiTokenKeepsItsUtf8BytesAndCharacterLimits()
+    {
+        // 32 characters, 64 UTF-8 bytes: the limit counts characters (UTF-16 units), as before.
+        var token = new string('\u00e9', 32);
+        var state = Valid();
+        state["token"] = Protect(token);
+        Assert.Equal(Encoding.UTF8.GetBytes(token), Load(state).TokenUtf8.ToArray());
+        state["token"] = Protect(new string('\u00e9', 31));
+        Rejected(state, "agent_state_invalid");
+        state["token"] = Protect(new string('x', 257));
+        Rejected(state, "agent_state_invalid");
+    }
+
+    [Fact]
+    public void TokenThatIsNotUtf8IsRejected()
+    {
+        var state = Valid();
+        var bytes = Enumerable.Repeat((byte)'a', 40).ToArray();
+        bytes[5] = 0xFF;
+        state["token"] = Convert.ToBase64String(ProtectedData.Protect(bytes, "LocalGateKeys.agent-token.v1"u8.ToArray(),
+                                                                      DataProtectionScope.CurrentUser));
+        Assert.Equal("state_dpapi", Assert.Throws<AgentRejectedException>(() => Load(state)).Detail);
     }
 
     [Fact]
@@ -111,7 +148,7 @@ public sealed class AgentStateTests : IDisposable
         state["token"] = Token;
         state["protection"] = "none";
 #if DEBUG
-        Assert.Equal(Token, Load(state).Token);
+        Assert.Equal(Encoding.UTF8.GetBytes(Token), Load(state).TokenUtf8.ToArray());
 #else
         Rejected(state, "agent_state_invalid");
         state.Remove("protection");  // the agent's default is "none"

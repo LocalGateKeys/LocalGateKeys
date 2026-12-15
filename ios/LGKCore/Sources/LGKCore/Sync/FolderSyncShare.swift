@@ -19,7 +19,9 @@
 ///   run, and a member never writes over another group's keyring (`folder-has-other-group`). A rotation that dropped
 ///   this device: the owner's removal notice for it (`removed/`) is verified with the pinned owner key only, the
 ///   collection's items leave (to Recently deleted, through the host's store) and the group is forgotten
-///   (`share-removed`, detail: the collection id); without a valid notice the run stops with `rejoin-required`. A
+///   (`share-removed`, detail: the collection id), or, when this device has another device in its personal sync
+///   group, the items stay and only the group is forgotten (`share-removed-kept`, same detail); without a valid
+///   notice the run stops with `rejoin-required`. A
 ///   member whose pending join was lost to another join at the same moment stops with `superseded` (join again).
 /// - Approval: a device the owner has not approved adopts the keyring and stops (`awaiting-approval`): no peer view is
 ///   merged and no own view written. This holds honest clients back only; the share password itself opens the folder.
@@ -123,8 +125,12 @@ extension FolderSync {
         issues += peers.issues
         let filtered = view.filter(peers.views)
         issues += filtered.issues
+        // Field merge: off while the personal group says the vault was rolled back (guard 3), and for a read-only
+        // member (it never publishes a change of its own, so it never merges one).
+        let fieldMerge = (view.main.sync?.rollbackSuspected ?? 0) == 0 && !view.record.isReadOnly
         var report = SyncRunner.run(store: view.snapshot, views: filtered.views, device: own, now: now,
-                                    known: approved.union(state.lastSeen.keys))
+                                    known: approved.union(state.lastSeen.keys), fieldMerge: fieldMerge,
+                                    shareCollection: view.collectionID)
         issues += report.issues
 
         let ownKey = Base64.encode(state.identity.signingPublicKey)
@@ -138,13 +144,17 @@ extension FolderSync {
         newState = newState.synced(with: accepted.sorted(), now: now)
         let status = ownFileStatus(gk, state, ownStates: report.ownStates, now: now)
         var fileCounter = status.counter
-        if status.present && !status.selfSigned && fileCounter > state.ownCounter {
+        // As in the personal run: a file this device signed before, now at the same counter without its signature,
+        // was rewritten by another group-key holder too.
+        let signedBefore = state.viewSigners[own] == ownKey
+        if status.present && !status.selfSigned
+            && (fileCounter > state.ownCounter || (signedBefore && fileCounter == state.ownCounter)) {
             issues.append(SyncIssue("own-file-rewritten", "\(own)\(FolderLayout.deviceSuffix)"))
             if fileCounter - state.ownCounter > Self.maxCounterJump { fileCounter = state.ownCounter }
         }
         let counter = max(state.ownCounter, fileCounter) + 1
         var needsWrite = status.needsWrite && report.ownStates != nil
-        if needsWrite && counter > VersionVector.maxCounter {
+        if needsWrite && counter >= FeatureCapability.reservedCounterMin {
             issues.append(SyncIssue("counter-exhausted", "own counter \(counter - 1)"))
             needsWrite = false
         }
@@ -158,10 +168,11 @@ extension FolderSync {
         let meta = report.meta ?? view.snapshot.meta
         report.records = nil
         report.meta = nil
-        if records != view.snapshot.records || meta != view.snapshot.meta || newState != state {
+        if records != view.snapshot.records || meta != view.snapshot.meta || newState != state || report.bases != nil || report.siblings != nil {
             do {
                 try shareStore.commit(StoreChange(baseRevision: view.snapshot.revision, records: records, meta: meta,
-                                                  sync: newState))
+                                                  sync: newState, bases: report.bases.map(StoreChange.Bases.set) ?? .keep,
+                                                  siblings: report.siblings.map(StoreChange.Siblings.set) ?? .keep))
             } catch {
                 issues.append(SyncIssue("busy", "\(error)"))
                 report.issues = issues
@@ -173,6 +184,7 @@ extension FolderSync {
         if needsWrite, let ownStates = report.ownStates, let path = FolderLayout.deviceFile(own),
            let sigPath = FolderLayout.signatureFile(own) {
             do {
+                try FeatureCapability.requireUnreserved(counter)
                 let raw = try ViewFile.encode(key: gk, deviceID: own, counter: counter, states: ownStates, now: clock,
                                               random: random)
                 let sig = try ViewSignature.sign(raw, header: try ViewFile.decodeHeader(raw), identity: state.identity)
@@ -276,9 +288,10 @@ extension FolderSync {
     /// `_share_removed`).
     func shareRemoved(store: any ItemStore, record: ShareRecord, folderRaw: [UInt8], reason: String, share: Share) -> RunReport {
         guard let notice = readShareNotice(record.state.deviceID) else { return Self.stop("rejoin-required", reason) }
+        let removal: ShareGroups.ShareRemoval
         do {
-            try ShareGroups.applyShareRemoval(store: store, groupID: record.groupID, notice: notice,
-                                              folderKeyring: folderRaw, trash: share.trash)
+            removal = try ShareGroups.applyShareRemoval(store: store, groupID: record.groupID, notice: notice,
+                                                        folderKeyring: folderRaw, trash: share.trash)
         } catch let e as RemovalError {
             return Self.stop("rejoin-required", "\(reason); notice refused (\(e.reason))")
         } catch let e as ShareGroupError {
@@ -287,7 +300,7 @@ extension FolderSync {
         } catch {
             return Self.stop("item-error", "\(error)")
         }
-        return Self.stop("share-removed", record.collectionID)
+        return Self.stop(removal.kept ? "share-removed-kept" : "share-removed", record.collectionID)
     }
 
     /// The removal notice for `deviceID` in the folder; nil when missing, too large or unreadable.

@@ -147,7 +147,7 @@ final class TrashModelTests: XCTestCase {
         snap.meta = view.meta
         try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync))
         m.restore(Set(m.rows.map(\.id)))
-        XCTAssertEqual(m.message, "Restored 1 item(s).")
+        XCTAssertEqual(m.message, "Restored 1 item.")
         XCTAssertTrue(try liveIDs().contains(id))
         let restored = try store.load()
         XCTAssertEqual(try CanonicalJSON.encode(XCTUnwrap(restored.records[id]), dialect: .utf8),
@@ -167,7 +167,7 @@ final class TrashModelTests: XCTestCase {
         let trashBefore = local.localData?.trash
         m.restore(Set(m.rows.map(\.id)))
         XCTAssertEqual(needsPro, [.itemLimit], "the Pro sheet shows")
-        XCTAssertEqual(m.message, "Restored 0 item(s).")
+        XCTAssertEqual(m.message, "Restored 0 items.")
         XCTAssertEqual(local.localData?.trash, trashBefore, "it stays in Recently deleted")
         XCTAssertFalse(try liveIDs().contains(gone))
         XCTAssertNil(try store.load().records[gone])
@@ -181,19 +181,19 @@ final class TrashModelTests: XCTestCase {
         let m = model()
         for t in ["A", "B", "C"] { try m.moveToTrash(id: try addLogin(t)); now += 10 }
         XCTAssertEqual(m.rows.map(\.title), ["C", "B", "A"], "newest first")
-        XCTAssertEqual(m.countText, "3 item(s)")
+        XCTAssertEqual(m.countText, "3 items")
         let b = try XCTUnwrap(m.rows.first { $0.title == "B" }).id
         m.toggle(b)
         XCTAssertEqual(m.countText, "1 of 3 selected")
         XCTAssertEqual(m.purgeConfirmText([b]),
                        "Permanently delete \u{2018}B\u{2019}? This cannot be undone. Previous backups can still contain it.")
         m.purge([b])
-        XCTAssertEqual(m.message, "Permanently deleted 1 item(s).")
+        XCTAssertEqual(m.message, "Permanently deleted 1 item.")
         XCTAssertEqual(m.rows.map(\.title), ["C", "A"])
         XCTAssertEqual(m.purgeConfirmText(Set(m.rows.map(\.id))),
                        "Permanently delete 2 items? This cannot be undone. Previous backups can still contain them.")
         m.emptyAll()
-        XCTAssertEqual(m.message, "Permanently deleted 2 item(s).")
+        XCTAssertEqual(m.message, "Permanently deleted 2 items.")
         XCTAssertTrue(m.rows.isEmpty)
         XCTAssertEqual(TrashModel.emptyText, "Recently deleted is empty.")
     }
@@ -231,7 +231,9 @@ final class TrashModelTests: XCTestCase {
         // A shorter retention from Settings applies at once.
         try m.moveToTrash(id: try addLogin("Recent"))
         now += 8 * 86_400
-        let settings = MacSettingsModel(settings: AppSettings(defaults: UserDefaults(suiteName: "lgk-trash-\(UUID().uuidString)")!),
+        let suite = "lgk-trash-\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let settings = MacSettingsModel(settings: AppSettings(defaults: UserDefaults(suiteName: suite)!),
                                         pro: ProModel(purchases: NoPurchases()), passwords: nil, local: local, clock: { [unowned self] in now })
         settings.trashRetentionDays = 7
         XCTAssertEqual(local.localData?.preferences.trashRetentionDays, 7)

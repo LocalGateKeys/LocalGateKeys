@@ -14,7 +14,7 @@ class TravelModeTest {
 
     private val items = listOf(
         TravelMode.Item("bank", "web", listOf("  bank "), emptyList()),
-        TravelMode.Item("oldrow", "web", emptyList(), listOf(col1)),
+        TravelMode.Item("login", "web", emptyList(), listOf(col1)),
         TravelMode.Item("card", "card", emptyList(), listOf(col2, col1)),
         TravelMode.Item("note", "note", listOf("Home"), listOf(col2)),
     )
@@ -25,9 +25,9 @@ class TravelModeTest {
     }
 
     @Test
-    fun hidesByTagFoldAndCollectionForTypedItemsOnly() {
+    fun hidesByTagFoldAndCollectionForEveryKind() {
         val set = TravelMode.Setting(on = true, collections = listOf(col1, "33333333-3333-4333-8333-333333333333"), tags = listOf("BANK"))
-        assertEquals(setOf("bank", "card"), TravelMode.hiddenIds(items, set))
+        assertEquals(setOf("bank", "login", "card"), TravelMode.hiddenIds(items, set))
     }
 
     @Test
@@ -42,10 +42,10 @@ class TravelModeTest {
 
     @Test
     fun visibleVectors() {
-        val root = Vectors.json(Vectors.optional("travel/visible.json"))
+        val root = Vectors.json(Vectors.file("travel/visible.json"))
         val list = (root as? JsonValue.Arr)?.items ?: ((root as JsonValue.Obj).fields["cases"] as JsonValue.Arr).items
         fun strs(v: JsonValue?) = (v as? JsonValue.Arr)?.items?.map { (it as JsonValue.Str).v } ?: emptyList()
-        for (c in list.map { (it as JsonValue.Obj).fields }) {
+        for (c in Vectors.nonEmpty("travel/visible.json", list).map { (it as JsonValue.Obj).fields }) {
             val its = (c.getValue("items") as JsonValue.Arr).items.map {
                 val f = (it as JsonValue.Obj).fields
                 TravelMode.Item((f.getValue("id") as JsonValue.Str).v, (f.getValue("kind") as JsonValue.Str).v, strs(f["tags"]), strs(f["collections"]))

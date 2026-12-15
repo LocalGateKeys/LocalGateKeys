@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import licensing
-from ..licensing import FREE_ITEM_LIMIT, LicenseStatus
 from ..i18n import t
+from ..licensing import FREE_ITEM_LIMIT, LicenseStatus
 
 # The Paddle checkout on the website; the "Buy Pro" button stays hidden while empty.
 PURCHASE_URL = "https://localgatekeys.app/buy"

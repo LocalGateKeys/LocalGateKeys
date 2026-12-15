@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from ..api.result import ApiError
 from ..i18n import t
@@ -21,6 +21,16 @@ def _visible_entries(session: Any) -> list[Any]:
     """Logins not hidden by travel mode on this device (feature pack 2026-11-15, 2.3)."""
     hidden = hidden_id_set(session)
     return [e for e in session.all_entries() if str(e.get("id")) not in hidden]
+
+
+def waiting_not_checked(session: Any) -> int:
+    """Logins waiting for Pro (not travel-hidden): the security check and health score skip them (L4)."""
+    hidden = hidden_id_set(session)
+    try:
+        return sum(1 for s in session.summaries()
+                   if getattr(s, "locked", False) and str(getattr(s, "id", "")) not in hidden)
+    except Exception:  # noqa: BLE001 - the count line is informational
+        return 0
 
 
 def _visible_items(session: Any) -> list[Any]:
@@ -79,7 +89,7 @@ class HealthService:
         self._port = port
         self._home = home
         self._bus = bus
-        self._check = check
+        self._check = cast(Callable[..., int], check)  # set to check_password above when None
         self._spawn = spawn
         self._sleep = sleep
         if run_log is None:
@@ -87,7 +97,7 @@ class HealthService:
 
             run_log = AgentRunLog(lambda: run_log_path(controller))
         self._runs = run_log
-        self._exposure: dict[str, str] = {}
+        self._exposure: dict[str, tuple[Any, ...]] = {}
         self._running = False
         self._cancel = threading.Event()
         # Guards _running, the cancel event and the result commit against lock hooks
@@ -164,8 +174,11 @@ class HealthService:
             parts.append(t("health.summary.exposed", count=exposed))
         if exposed_to_agents:
             parts.append(t("health.summary.agent", count=exposed_to_agents))
+        waiting = waiting_not_checked(session)
         return {"summary": " · ".join(parts), "rows": rows, "subtitle": t("health.subtitle"),
                 "footer": t("health.footer"),
+                # Items waiting for Pro are skipped (L4): one line says how many.
+                "waiting": waiting, "waiting_line": t("locked.notChecked", count=waiting) if waiting else "",
                 "filters": [{"label": t(label), "key": key} for label, key in FILTERS], "running": self._running}
 
     # ------------------------------------------------------- AI agent exposure
@@ -246,7 +259,6 @@ class HealthService:
 
     # ------------------------------------------------------------------ scan
     def scan(self, ids: list[str] | None) -> dict[str, Any]:
-        from ..password_tools import breach_scan
 
         settings = self._controller.settings
         if settings.strict_offline_mode:
@@ -308,8 +320,10 @@ class HealthService:
 
         session, lease = self._session_lease()
         replace = ids is None
-        if replace:
-            wanted = {str(getattr(s, "id", "")) for s in session.summaries()} - hidden_id_set(session)
+        if ids is None:
+            # Logins waiting for Pro are not checked: no hash prefix is sent for them (L4).
+            wanted = ({str(getattr(s, "id", "")) for s in session.summaries() if not getattr(s, "locked", False)}
+                      - hidden_id_set(session))
             # Count before asking, so the question says exactly how much will be sent and how long it takes.
             unique = self._unique_passwords(session, wanted)
             if not self._port.confirm(t("health.allTitle"), scan_all_text(unique, len(wanted))):

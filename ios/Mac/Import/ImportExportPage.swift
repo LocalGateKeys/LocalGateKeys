@@ -112,6 +112,7 @@ struct ImportExportPage: View {
             ForEach(report.counts, id: \.kind) { c in
                 Text(ImportReport.countLine(c)).font(.system(size: 12.5))
             }
+            if let line = ImportReport.pickedLine(report.picked) { Text(line).font(.system(size: 12.5)) }
             if !report.skipped.isEmpty {
                 Text(ImportReport.skippedHeader(report.skipped.reduce(0) { $0 + $1.count }))
                     .font(.system(size: 12.5, weight: .semibold)).padding(.top, 4)
@@ -172,11 +173,11 @@ struct ImportExportPage: View {
                 model.requestCSVExport()
             }
             Rectangle().fill(theme.line).frame(height: 1)
-            row(String(localized: "Export to CXF"), ImportExportModel.cxfHelp, button: String(localized: "Export…")) {
+            row(String(localized: "export.otherManager", defaultValue: "Export for another password manager"), ImportExportModel.cxfHelp, button: String(localized: "Export…")) {
                 model.requestCXFExport()
             }
             if let message = model.exportMessage { note(message, theme.textMuted) }
-            Text("Each export asks for your master password first.").font(.system(size: 11.5)).foregroundStyle(theme.textFaint)
+            Text("Each export asks for your master password before it saves the file.").font(.system(size: 11.5)).foregroundStyle(theme.textFaint)
         }
     }
 
@@ -314,7 +315,7 @@ struct CXFSelectionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Export to CXF").font(.title3.weight(.semibold))
+            Text(String(localized: "export.otherManager", defaultValue: "Export for another password manager")).font(.title3.weight(.semibold))
             VStack(alignment: .leading, spacing: 6) {
                 Text(ImportExportModel.cxfWarning)
                 if passkeySelected { Text(ImportExportModel.cxfPasskeyWarning).foregroundStyle(theme.warning) }
@@ -325,7 +326,7 @@ struct CXFSelectionSheet: View {
                 Text("There are no logins, notes or passkeys to export.").font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
             } else {
                 HStack {
-                    Text("Choose the items to export to the CXF file.").font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
+                    Text(String(localized: "export.chooseItems", defaultValue: "Choose the items to export.")).font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
                     Spacer()
                     Button(allSelected ? String(localized: "Select none") : String(localized: "Select all")) {
                         selected = allSelected ? [] : Set(model.cxfChoices.map(\.id))
@@ -355,7 +356,11 @@ struct CXFSelectionSheet: View {
             }
         }
         .padding(24).frame(width: 520).background(WashBackground()).foregroundStyle(theme.text)
-        .onAppear { selected = [] }
+        .onAppear {
+            // "Export selected" from the item list: those items start ticked (travel-mode hidden ones are not listed).
+            selected = Set(model.cxfChoices.map(\.id)).intersection(model.cxfPreselected)
+            model.cxfPreselected = []
+        }
     }
 
     private func row(_ choice: VaultExporter.CXFChoice) -> some View {

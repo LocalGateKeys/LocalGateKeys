@@ -1,5 +1,8 @@
 import Crypto
 import Foundation
+#if os(iOS) || os(watchOS) || os(visionOS)
+import os
+#endif
 
 /// KeePass 2 databases, KDBX 3.1 and 4.x (Windows `kdbx.read_kdbx` + `records_from_database`): AES-256 or ChaCha20,
 /// AES-KDF or Argon2d/id with Windows' bounds, password only. Twofish and key files are refused with a clear message.
@@ -11,6 +14,14 @@ public enum KDBX: Importer {
     static let maxArgon2Iterations: UInt64 = 1_000
     static let maxArgon2Work: UInt64 = 32 * 1024 * 1024 * 1024
     static let maxArgon2Parallelism: UInt64 = 64
+    /// iPhone, iPad and Watch: an app gets far less memory than a desktop, so a database whose Argon2 needs more is
+    /// refused with a clear message instead of the app being stopped by the system while Argon2 runs.
+    static let maxArgon2MemoryMobile: UInt64 = 512 * 1024 * 1024
+    /// Memory kept free beside the Argon2 work area when the system reports how much the app may still use.
+    static let argon2MemoryMargin: UInt64 = 64 * 1024 * 1024
+    static var tooHeavyMessage: String {
+        String(localized: "This KeePass database needs more memory to open than this device allows. In KeePass, lower the Argon2 memory (Database Settings › Security), then import again.", bundle: .module)
+    }
     static let maxAESKDFRounds: UInt64 = 50_000_000
 
     static let cipherAES: [UInt8] = KDBXHex.hex("31c1f2e6bf714350be5805216afc5aff")
@@ -178,6 +189,13 @@ public enum KDBX: Importer {
                 throw fail("Argon2 parallelism is outside the supported range")
             }
             if UInt64(m) * UInt64(i) > maxArgon2Work { throw fail("Argon2 memory x iterations exceeds the supported import budget") }
+            #if os(iOS) || os(watchOS) || os(visionOS)
+            // 0: no limit reported (the simulator, for one).
+            let available = UInt64(os_proc_available_memory())
+            if UInt64(m) > maxArgon2MemoryMobile || (available > 0 && UInt64(m) + argon2MemoryMargin > available) {
+                throw fail(tooHeavyMessage)
+            }
+            #endif
             guard let salt = bytes(kdf["S"]), (8...64).contains(salt.count) else { throw fail("Argon2 salt length is unsupported") }
             let version: Int64? = kdf["V"] == nil ? 0x13 : int(kdf["V"])
             guard version == 0x10 || version == 0x13 else { throw fail("Unsupported Argon2 version") }

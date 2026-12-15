@@ -130,7 +130,7 @@ def test_locked_vault_is_refused_in_time() -> None:
                      request_unlock=lambda: asked.append(1), locked_wait=0.3)
     start = time.monotonic()
     assert gate.request_login(CLIENT, "paypal.com", "x") == Refusal("locked")
-    assert time.monotonic() - start < 30 and asked == [1]
+    assert time.monotonic() - start < 5 and asked == [1]
     assert agent_gate.LOCKED_WAIT <= 30
 
 

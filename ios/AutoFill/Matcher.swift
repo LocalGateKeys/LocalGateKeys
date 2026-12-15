@@ -17,10 +17,30 @@ struct AutoFillLogin: Equatable, Sendable {
     /// The record's saved origin (`scope.origin`, as stored), when it has one: the Safari "just filled" marker is
     /// written for it (`SafariFillMarker`), also for a QuickType fill, which names no page.
     var origin: String? = nil
+    /// 2FA lock (spec 2026-12-02): the 2FA secret is sealed. AutoFill never holds the unlocked 2FA key (it is not
+    /// shared across processes), so such a login has no code here (`totp` nil) and AutoFill says the codes are locked.
+    var totpLocked = false
+
+    /// What AutoFill shows instead of a code for a login whose 2FA secret is locked.
+    static let totpLockedMessage = String(localized: "twofa.lock.autofill",
+                                          defaultValue: "2FA codes are locked. Open LocalGateKeys, unlock them and copy the code there.")
 
     struct TOTPSpec: Equatable, Sendable {
         let secret: String, algorithm: String, digits: Int, period: Int
     }
+}
+
+/// The service identifier a record request (a QuickType password or one-time-code identity) carries, read on the
+/// delivering thread. Nil in a request when the identity has none.
+struct RequestService: Equatable, Sendable {
+    let identifier: String
+    let isDomain: Bool
+
+    init(identifier: String, isDomain: Bool) { self.identifier = identifier; self.isDomain = isDomain }
+    init(_ id: ASCredentialServiceIdentifier) { self.init(identifier: id.identifier, isDomain: id.type == .domain) }
+
+    /// The page URL the matcher checks (`AutoFillMatcher.candidateURL`).
+    var candidateURL: String { AutoFillMatcher.candidateURL(identifier, isDomain: isDomain) }
 }
 
 /// Matches AutoFill service identifiers against the vault with the desktop's rules (`URLMatcher`, a port
@@ -62,7 +82,10 @@ struct AutoFillMatcher: Sendable {
     static func login(id: String, record r: [String: JSONValue]) -> AutoFillLogin {
         func str(_ k: String) -> String { if case .string(let s)? = r[k] { return s }; return "" }
         var totp: AutoFillLogin.TOTPSpec?
-        if case .object(let t)? = r["totp"], case .string(let secret)? = t["secret"] {
+        var totpLocked = false
+        if case .object(let t)? = r["totp"], TOTPLock.isSealed(t) {
+            totpLocked = true
+        } else if case .object(let t)? = r["totp"], case .string(let secret)? = t["secret"] {
             func int(_ k: String, _ d: Int) -> Int { if case .int(let n)? = t[k] { return Int(n) }; return d }
             var alg = "SHA1"
             if case .string(let a)? = t["algorithm"] { alg = a }
@@ -74,7 +97,7 @@ struct AutoFillMatcher: Sendable {
         if case .object(let scope)? = r["scope"], case .string(let o)? = scope["origin"], !o.isEmpty { origin = o }
         if title.isEmpty, let origin { title = origin }
         return AutoFillLogin(id: id, title: title, username: str("username"), password: str("password"), totp: totp,
-                             origin: origin)
+                             origin: origin, totpLocked: totpLocked)
     }
 
     /// The page URLs a login may be offered on, as the desktop broker does before matching: only those whose
@@ -115,6 +138,27 @@ struct AutoFillMatcher: Sendable {
 
     /// The login an identity names (its record identifier is the item id), if it is still live.
     func login(id: String, in snapshot: StoreSnapshot) -> AutoFillLogin? {
-        Self.logins(snapshot).first { Scalars.equal($0.login.id, id) }?.login
+        entry(id: id, in: snapshot)?.login
+    }
+
+    /// The live login an identity names, with its record.
+    func entry(id: String, in snapshot: StoreSnapshot) -> (record: [String: JSONValue], login: AutoFillLogin)? {
+        Self.logins(snapshot).first { Scalars.equal($0.login.id, id) }
+    }
+
+    /// Whether a record request (QuickType) for `service` may fill the login `record`. True only when all hold:
+    /// the request carries a non-empty service identifier; its page passes `secureURLs`; the list path's matcher
+    /// matches the page under the record's own rows and match modes; and the page's host is one of the domains
+    /// `IdentityStoreSync` publishes for the record with "Include exact-site logins" set to `exactSites`. A missing
+    /// identifier, one that does not parse, or one that is not the login's site is refused.
+    func recordRequestAllows(_ record: [String: JSONValue], service: RequestService?, exactSites: Bool) -> Bool {
+        guard let service, !service.identifier.isEmpty else { return false }
+        let page = service.candidateURL
+        guard !Self.secureURLs([page]).isEmpty, !matcher.candidates([record], urls: [page]).isEmpty,
+              let host = try? URLMatcher.hostOf(page) else { return false }
+        return URLMatcher.entryURLs(record).contains { row in
+            IdentityStoreSync.quickTypeDomains(row, matcher: matcher, exactSites: exactSites)
+                .contains { Scalars.equal($0, host) }
+        }
     }
 }

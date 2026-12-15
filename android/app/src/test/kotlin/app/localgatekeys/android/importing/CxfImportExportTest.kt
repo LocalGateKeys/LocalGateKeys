@@ -196,7 +196,7 @@ class CxfImportExportTest {
         val kdbxRead = ImportRead.read(kdbx)
         assertEquals(twenty, kdbxRead.size)
         assertTrue(kdbx.served > ImportSource.MAX_SOURCE_BYTES + 1)
-        // Past the text cap, a KeePass database is not refused as too large (the phone then names it unsupported).
+        // Past the text cap, a KeePass database is not refused as too large (the phone then asks for its password).
         val keepass = ImportFlow({ CountingStore() }, { true }, TestClock(now), CountingRandom(), Dispatchers.Unconfined, EnglishTxt())
         runBlocking { keepass.chose(kdbxRead, "big.kdbx") }
         assertFalse(keepass.state.value.error == EnglishTxt().s(app.localgatekeys.android.R.string.import_failure_too_large))

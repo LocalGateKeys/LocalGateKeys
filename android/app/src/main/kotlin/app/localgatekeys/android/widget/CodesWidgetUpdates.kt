@@ -17,6 +17,7 @@ import androidx.work.WorkerParameters
 import app.localgatekeys.android.LgkApp
 import app.localgatekeys.android.codes.PinnedCode
 import app.localgatekeys.android.codes.PinnedCodes
+import app.localgatekeys.android.vault.TotpLockState
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,17 +36,18 @@ import kotlinx.coroutines.withContext
 /**
  * Keeps the codes widget current. One per process ([LgkApp.codesWidget]); nothing here is stored.
  *
- * Refreshes: on every lock and unlock, after every store commit (edits and sync, which also prunes pins), after a pin
- * change, at each period boundary of a shown code and at the vault's lock deadline, and when the screen turns off, on
- * or is unlocked. Digits are shown only while the vault is open, before its auto-lock deadline, with the screen on and
- * the keyguard gone; otherwise the widget says "Unlock to show codes".
+ * Refreshes: on every lock and unlock (including a per-share 2FA lock), after every store commit (edits and sync, which
+ * also prunes pins), after a pin change, at each period boundary of a shown code, at a 2FA unlock expiry and at the
+ * vault's lock deadline, and when the screen turns off, on or is unlocked. Digits are shown only while the vault is
+ * open, before its auto-lock deadline, with the screen on and the keyguard gone; otherwise the widget says "Unlock to
+ * show codes".
  *
  * Cadence (Android limits): the system's own widget updates are off (`updatePeriodMillis` 0). While codes are shown,
- * an in-process timer refreshes at the next period boundary (every 30 s for the usual codes); nothing runs while the
- * vault is locked, nothing is pinned, no widget is placed or the screen is off. A one-time WorkManager job at the
- * same boundary is the fallback when the process dies with codes on screen: it starts a new process, which has no
- * vault key, so the widget then shows the locked state. An alarm ([CodesWidgetAlarm]) backs the job up, since jobs
- * can wait for quota.
+ * an in-process timer refreshes at the next period boundary (every 30 s for the usual codes) or 2FA unlock expiry.
+ * With pins but a locked screen, a slower poll checks whether the screen has been unlocked. Nothing runs while the
+ * vault is locked, nothing is pinned or no widget is placed. A one-time WorkManager job mirrors the active timer; if
+ * the process dies with codes on screen, it starts a new process that has no vault key, so the widget shows locked.
+ * An alarm ([CodesWidgetAlarm]) backs the job up, since jobs can wait for quota.
  */
 class CodesWidgetUpdates(
     private val context: Context,
@@ -62,6 +65,13 @@ class CodesWidgetUpdates(
     private val mutex = Mutex()
     private var tick: Job? = null
     private var screenReceiver: BroadcastReceiver? = null
+
+    init {
+        // Manual per-scope 2FA locks and timed expiries can change a pinned code without a vault/store event.
+        scope.launch {
+            TotpLockState.shared.availabilityVersion.collect { request() }
+        }
+    }
 
     /** Refreshes soon; any thread. */
     fun request() {
@@ -107,9 +117,12 @@ class CodesWidgetUpdates(
         val state = CodesWidgetState.of(shown, visible = true, lockImmediately = lockImmediately())
         _state.value = state
         withContext(Dispatchers.Main) { watchScreen(shown.isNotEmpty()) }
+        val totpExpiry = if (state is CodesWidgetState.Codes) TotpLockState.shared.nextExpiryDelayMillis() else null
         Next(
             when {
-                state is CodesWidgetState.Codes -> codesShownDelay(CodesWidgetState.nextRefreshDelay(shown, deadline, now))
+                state is CodesWidgetState.Codes -> codesShownDelay(
+                    CodesWidgetState.nextRefreshDelay(shown, deadline, now, totpExpiry),
+                )
                 // Hidden only by the screen: Android 14+ holds a cached app's USER_PRESENT until it is opened again,
                 // so poll until the vault's own deadline instead of waiting for the broadcast.
                 shown.isNotEmpty() && !visible -> screenLockedPollDelay(deadline, now)

@@ -36,6 +36,7 @@ final class MacPendingVaultUITests: MacPendingUITestCase {
             sleep(1)
         }
         print("MAC-CHECK counted wrong passwords: \(failed)")
+        XCTAssertEqual(failed, want, "every wanted wrong password was counted")
     }
 
     @MainActor
@@ -114,7 +115,7 @@ final class MacPendingVaultUITests: MacPendingUITestCase {
         sleep(2)
         dumpAll(app, "profiles-free-add")
         shot(app, "profiles-upgrade-sheet")
-        XCTAssertTrue(any(app, containing: "Pro").exists, "the upgrade sheet is shown")
+        XCTAssertTrue(any(app, "Upgrade to Pro").waitForExistence(timeout: 5), "the upgrade sheet is shown")
         app.typeKey(.escape, modifierFlags: [])
         app.terminate()
         // Pro.

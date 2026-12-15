@@ -20,7 +20,7 @@ import time
 import unicodedata
 import urllib.parse
 from collections.abc import Iterable, Mapping
-from typing import Any, BinaryIO, TextIO
+from typing import Any, BinaryIO, TextIO, cast
 
 from .main import EXIT_USAGE, CliError, Forward, resolve_refs
 
@@ -203,20 +203,60 @@ def mask_line(line: bytes, secrets: list[bytes]) -> bytes:
     return mask_output(line, secrets)
 
 
+#: Child output is read at most this many bytes at a time, so a line with no newline never grows without bound.
+PUMP_CHUNK = 64 * 1024
+
+
+def _masked_prefix(data: bytes, secrets: list[bytes], cut: int) -> tuple[bytes, int]:
+    """``data`` up to ``cut`` with every secret hidden, and where the rest starts.  Every secret that starts
+    before ``cut`` must end inside ``data``.  A run of hidden values that crosses ``cut`` is kept for the next
+    read whole, since a value overlapping its end may still be cut off at the end of ``data``; only a run that
+    starts at the very beginning is hidden through its end, so the pump always makes progress."""
+    mask = MASK.encode()
+    out = bytearray()
+    position = 0
+    for start, end in _spans(data, secrets):
+        if start >= cut:
+            break
+        if end > cut and start > 0:
+            cut = start
+            break
+        out += data[position:start] + mask
+        position = end
+    if position < cut:
+        out += data[position:cut]
+        position = cut
+    return bytes(out), position
+
+
 def _pump(source: BinaryIO, sink: BinaryIO, secrets: list[bytes]) -> None:
     writable = True
-    for line in iter(source.readline, b""):
-        if not writable:
-            continue  # keep draining so the child never blocks on a full pipe
-        try:
-            sink.write(mask_line(line, secrets))
-            sink.flush()
-        except (OSError, ValueError):  # a closed pipe or console, e.g. `lgk run ... | head -1`
-            writable = False
+    longest = max((len(secret) for secret in secrets), default=1)
+    pending = b""
+    while True:
+        chunk = source.readline(PUMP_CHUNK)
+        pending += chunk
+        if not chunk or pending.endswith(b"\n"):
+            out, pending = mask_line(pending, secrets), b""
+        elif len(pending) > PUMP_CHUNK + longest:
+            # A long line: write all but the last ``longest`` bytes, so a secret split across reads is still
+            # hidden whole (one that starts in the written part ends inside ``pending``).
+            out, rest = _masked_prefix(pending, secrets, len(pending) - longest)
+            pending = pending[rest:]
+        else:
+            continue
+        if out and writable:
+            try:
+                sink.write(out)
+                sink.flush()
+            except (OSError, ValueError):  # a closed pipe or console, e.g. `lgk run ... | head -1`
+                writable = False  # keep draining so the child never blocks on a full pipe
+        if not chunk:
+            return
 
 
 def _sink(stream: TextIO) -> BinaryIO:
-    return getattr(stream, "buffer", stream)  # type: ignore[return-value]
+    return cast(BinaryIO, getattr(stream, "buffer", stream))
 
 
 def run_command(command: list[str], forward: Forward, *, env_file: str | None, masking: bool,
@@ -229,7 +269,11 @@ def run_command(command: list[str], forward: Forward, *, env_file: str | None, m
         except (OSError, UnicodeError):
             raise CliError(EXIT_USAGE, "The env file could not be read.") from None
     env, secrets = build_environment(os.environ, file_values, forward)
-    program = shutil.which(command[0], path=env.get("PATH")) or command[0]
+    # The PATH the child gets: Windows names are case-insensitive, so an env file's "Path" replaces "PATH".
+    search = env.get("PATH")
+    if search is None and os.name == "nt":
+        search = next((value for key, value in env.items() if key.upper() == "PATH"), None)
+    program = shutil.which(command[0], path=search) or command[0]
     piped = masking and bool(secrets)
     try:
         # Semgrep: argv list, shell=False: runs the user's own command.

@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">la sauvegarde n’a pas pu être lue</string>
     <string name="restore_test_reason_old_password">le mot de passe ne l’a pas ouverte</string>
     <string name="restore_test_reason_no_backup">aucune sauvegarde trouvée</string>
-    <string name="restore_test_weekly">Tester la restauration de ma sauvegarde chaque semaine</string>
+    <string name="restore_test_weekly">Tester la restauration d\'une sauvegarde chaque semaine</string>
     <string name="restore_test_due">Le test hebdomadaire de restauration est dû. Choisissez votre sauvegarde la plus récente pour la tester.</string>
     <string name="restore_test_password">Mot de passe de la sauvegarde</string>
     <string name="restore_test_start">Tester</string>
@@ -34,7 +34,7 @@
     <string name="health_report_licence">Licence</string>
     <string name="health_report_unknown">non enregistré</string>
     <string name="health_report_no_secrets">Ce rapport ne contient aucun mot de passe, nom d’élément ni autre secret.</string>
-    <string name="health_report_factor_password">mot de passe</string>
+    <string name="health_report_factor_password">mot de passe principal</string>
     <string name="estate_pack">Dossier de succession</string>
     <string name="estate_pack_hint">Crée une note avec des titres pour votre testament, l’exécuteur, les comptes à fermer, les appareils et les détenteurs de fragments.</string>
     <string name="estate_pack_created">Note du dossier de succession créée.</string>

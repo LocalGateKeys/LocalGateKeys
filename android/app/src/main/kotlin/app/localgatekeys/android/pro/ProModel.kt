@@ -120,8 +120,22 @@ class ProModel(
         scope.launch { changes.collect { refresh() } }
     }
 
+    @Volatile private var locked = false
+
+    /** The vault locked: the licence and its key text come from the vault, so none of it stays in memory. */
+    fun onLocked() {
+        locked = true
+        _state.update { it.copy(license = null, licenceKey = null) }
+    }
+
+    /** The vault unlocked: claims may run again; the next vault load re-reads the licence. */
+    fun onUnlocked() {
+        locked = false
+    }
+
     /** Re-reads the synced licence states. */
     fun update(snapshot: StoreSnapshot) {
+        if (locked) return // a load that finishes after the lock must not bring the key back
         val info = ItemLimit.validLicense(snapshot, licenseKeys)
         val key = info?.let { snapshot.records[License.stateId(it.licenseId)] }
             ?.let { (it as? JsonValue.Obj)?.fields?.get("record") }
@@ -136,6 +150,7 @@ class ProModel(
      */
     suspend fun claimIfNeeded(store: ItemStore, onWritten: () -> Unit = {}) {
         val claimer = claimer ?: return
+        if (locked) return
         if (!_state.value.purchased || claimFailedThisLaunch) return
         if (claimFlags.read() == ClaimFlag.REFUSED) return
         if (!claiming.compareAndSet(false, true)) return

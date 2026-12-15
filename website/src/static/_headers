@@ -1,5 +1,6 @@
 # Cloudflare Pages response headers. Only the site's own files are allowed on
 # site pages, plus Cloudflare Web Analytics (cookieless, injected by Cloudflare).
+# Download clicks go to the site's own /api/dl counter (dl.js).
 # The /buy page loads Paddle's
 # checkout under its own narrowly scoped rules. Pages adds
 # "Access-Control-Allow-Origin: *" to every static file by default; nothing
@@ -7,7 +8,7 @@
 # workers, and Paddle only shows /brand/ images in <img>), so it is removed.
 /*
   ! Access-Control-Allow-Origin
-  Content-Security-Policy: default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; connect-src https://cloudflareinsights.com; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
@@ -43,7 +44,7 @@
   ! Referrer-Policy
   ! Permissions-Policy
   ! Cross-Origin-Opener-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'self' https://cdn.paddle.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com; img-src 'self' data: https://*.paddle.com; connect-src https://*.paddle.com https://cloudflareinsights.com; frame-src https://buy.paddle.com; font-src https://cdn.paddle.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://cdn.paddle.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com; img-src 'self' data: https://*.paddle.com; connect-src 'self' https://*.paddle.com https://cloudflareinsights.com; frame-src https://buy.paddle.com; font-src https://cdn.paddle.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), interest-cohort=(), browsing-topics=(), payment=(self "https://buy.paddle.com")
   Cross-Origin-Opener-Policy: same-origin-allow-popups

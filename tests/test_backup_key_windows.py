@@ -634,7 +634,7 @@ def test_settings_page_while_paused_offers_confirm_and_reset_only(env):
     _rolled_back(env, phrase=True)
     rows = next(s for s in service.page()["sections"] if s["key"] == "backups")["rows"]
     notice = next(r for r in rows if r["type"] == "notice")
-    assert "a newer one was set on this device" in notice["text"]
+    assert "restored from an older copy" in notice["text"]
     assert [a["params"]["mode"] for a in notice["actions"]] == ["confirmSeen", "change", "reset"]
     assert not any(r.get("label") in ("Remove", "Set") for r in rows)
 
@@ -903,6 +903,9 @@ def test_l8_the_record_binds_the_phrase_current_when_it_is_stored(env, monkeypat
     assert env.keys.status()["can_reset"] is True
     env.clock[0] += 60
     env.keys.reset_password(words[0], NEW, NEW)
+    record = env.session.scheduled_backup_key()
+    assert record["set_by"] == "reset"
+    assert password_matches(record, NEW) and not password_matches(record, OLD)
 
 
 def test_l8_a_stale_authority_sets_the_rebind_flag(env):

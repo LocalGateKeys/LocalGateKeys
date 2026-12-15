@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import socket
-import uuid
 from pathlib import Path
 
 import pytest
 
+from localvault.app.transfer_controller import TransferController, TransferSelection
 from localvault.session_guard import SessionGuard, StaleSession
 from localvault.transfer import TransferCancelled, TransferError
-from localvault.app.transfer_controller import TransferController, TransferSelection
 from localvault.vault import create_vault
 
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
@@ -17,10 +16,8 @@ PACKAGE_PASSWORD = "different transfer password"
 
 
 @pytest.fixture
-def vault_dir() -> Path:
-    path = Path(".m7-transfer-ui-data") / uuid.uuid4().hex
-    path.mkdir(parents=True, exist_ok=False)
-    return path
+def vault_dir(tmp_path: Path) -> Path:
+    return tmp_path
 
 
 def _new_vault(path: Path, name: str):
@@ -94,7 +91,7 @@ def test_transfer_password_must_be_distinct_when_master_is_known(vault_dir: Path
     session = _new_vault(vault_dir, "vault.json")
     session.items.create_note("Selected", body="PRIVATE")
     controller = TransferController(session)
-    with pytest.raises(TransferError, match="distinct"):
+    with pytest.raises(TransferError, match="different from your master password"):
         controller.export(
             vault_dir / "selected.lgt", MASTER, kinds=["note"], master_password=MASTER,
         )

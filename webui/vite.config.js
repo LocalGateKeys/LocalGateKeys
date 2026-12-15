@@ -7,8 +7,9 @@ import { svelteTesting } from '@testing-library/svelte/vite';
 export default defineConfig({
   base: './',
   plugins: [svelte(), svelteTesting()],
-  // The site-logo set lives with the Python assets (one copy for desktop and iOS).
-  server: { fs: { allow: ['.', '../src/localvault/assets/site_logos.json', '../src/localvault/assets/localgatekeys_mark.png', '../src/localvault/assets/i18n'] } },
+  // The site-logo set and the recovery word list live with the Python assets (one copy for desktop and iOS).
+  // Vite 8 refuses a ?raw import of a single allowed file, so the assets folder itself is allowed.
+  server: { fs: { allow: ['.', '../src/localvault/assets/site_logos.json', '../src/localvault/assets/localgatekeys_mark.png', '../src/localvault/assets/i18n', '../src/localvault/assets'] } },
   build: {
     outDir: '../src/localvault/assets/ui',
     emptyOutDir: true,

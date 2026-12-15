@@ -79,7 +79,7 @@ struct MacSyncStatusSheet: View {
                     Text("Sync is not set up on this Mac.").font(.system(size: 13)).foregroundStyle(theme.textMuted)
                 }
                 HStack {
-                    Button(SyncStatusSummary.syncNow) { Task { await coordinator.syncNow() } }
+                    Button(SyncStatusSummary.syncNow) { syncNow() }
                         .buttonStyle(PillButtonStyle(primary: true))
                         .disabled(coordinator.phase != .idle || !coordinator.membership.joined)
                     Button(SyncStatusSummary.openSettings, action: onOpenSettings).buttonStyle(PillButtonStyle(primary: false))
@@ -89,6 +89,16 @@ struct MacSyncStatusSheet: View {
             }
             .padding(22)
             .frame(width: 460)
+        }
+    }
+
+    /// Through the app's sync schedule when it runs this coordinator: one run at a time, the Sync page and window
+    /// reload afterwards, and a free Mac opens its listen window as on the Sync page.
+    private func syncNow() {
+        if let scheduler = MacAppEnvironment.syncScheduler, scheduler.coordinator === coordinator {
+            scheduler.syncNow()
+        } else {
+            Task { await coordinator.syncNow() }
         }
     }
 

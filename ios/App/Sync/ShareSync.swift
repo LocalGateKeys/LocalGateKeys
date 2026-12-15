@@ -190,6 +190,8 @@ enum ShareSync {
         /// Share group id -> that group's issues (none: it synced); "" for share groups that cannot be read.
         var issues: [String: [SyncIssue]] = [:]
         var conflicts = 0
+        /// Items whose changes from two devices were combined into one (field merge).
+        var merged = 0
         var changed = 0
     }
 
@@ -225,6 +227,7 @@ enum ShareSync {
             }
             out.issues[gid] = report.issues
             out.conflicts += report.conflicts
+            out.merged += report.merged
             out.changed += report.applied + report.deleted + report.conflicts
         }
         return out
@@ -327,21 +330,36 @@ enum ShareSync {
     /// Share `collectionID` through the folder of `bookmark` (desktop `CollectionShareService.share`). Pro first, then
     /// `folder-in-use` when the folder already holds a sync group's keyring; the keyring is written at once and a
     /// failed write undoes the share (`leave`, `folder-error`).
+    /// `restore` (2FA lock contract 8 "Sharing a collection") runs inside the share's save (`ShareGroups.create`); the
+    /// undo puts back the exact records it replaced (the original sealed 2FA secrets, no key needed) unless they
+    /// changed since.
     static func create(store: any ItemStore, deps: SyncDependencies, isPro: Bool, collectionID: String,
-                       bookmark: [UInt8], password: String, deviceName: String, mode: String) throws -> ShareGroups.Group {
+                       bookmark: [UInt8], password: String, deviceName: String, mode: String,
+                       restore: ShareStopRestore? = nil) throws -> ShareGroups.Group {
         try ShareAccess.requirePro(.create, isPro: isPro)
         let opened = try open(bookmark, deps)
         let fs = try FolderSync(access: opened.folder, installID: try deps.keychain.installID(random: deps.random))
         guard !fs.holdsKeyring() else { throw SyncActionError("folder-in-use") }
+        let replaced = StartReplaced()
+        var started: ShareGroups.CreateRestore?
+        if let restore {
+            started = { before, after, collectionID in
+                let records = try restore(before, after, collectionID)
+                replaced.note(before: after.records, after: records)
+                return records
+            }
+        }
         let group = try ShareGroups.create(store: store, collectionID: collectionID, password: password,
                                            deviceName: deviceName, sharedMode: mode, installID: fs.installID,
                                            isPro: isPro, folder: opened.refreshed ?? bookmark, random: deps.random,
-                                           clock: deps.clock)
+                                           clock: deps.clock, restore: started)
         guard fs.writeShareKeyring(store: store, groupID: group.groupID) else {
             // Undone, once more if the vault changed meanwhile; a share that cannot be undone is said so (the screen
-            // offers Stop sharing), never left to start working at the next run behind a "failed".
-            do { try ShareGroups.leave(store: store, groupID: group.groupID) } catch {
-                do { try ShareGroups.leave(store: store, groupID: group.groupID) } catch {
+            // offers Stop sharing), never left to start working at the next run behind a "failed". The records the
+            // share start re-stored plain get their original (sealed) values back in the undo's own save.
+            let undo = replaced.undo
+            do { try ShareGroups.leave(store: store, groupID: group.groupID, restore: undo) } catch {
+                do { try ShareGroups.leave(store: store, groupID: group.groupID, restore: undo) } catch {
                     throw SyncActionError("share-undo-failed")
                 }
             }
@@ -412,13 +430,50 @@ enum ShareSync {
     }
 
     /// Forget `groupID` here (works without Pro): the collection and its items stay, no longer shared.
-    static func leave(store: any ItemStore, groupID: String) throws {
-        try ShareGroups.leave(store: store, groupID: groupID)
+    /// `restore`: the owner's 2FA share lock re-store in the same save (`TwoFactorLock.stopRestorer`).
+    static func leave(store: any ItemStore, groupID: String, restore: ShareStopRestore? = nil) throws {
+        try ShareGroups.leave(store: store, groupID: groupID, restore: restore)
+    }
+
+    /// Re-stores 2FA secrets when a share stops (sealed under its lock) or starts (sealed under the personal lock):
+    /// (before, after, collection id) -> records to commit.
+    typealias ShareStopRestore = @Sendable (StoreSnapshot, StoreSnapshot, String) throws -> [String: JSONValue]
+
+    /// The records a share start replaced (2FA lock contract 8 "Sharing a collection"): the original wrappers and
+    /// what was written instead, so a share undone at once puts the original sealed 2FA secrets back.
+    final class StartReplaced {
+        private(set) var originals: [String: JSONValue] = [:]
+        private(set) var written: [String: JSONValue] = [:]
+
+        /// Notes each record of `after` that differs from `before`.
+        func note(before: [String: JSONValue], after: [String: JSONValue]) {
+            for (id, value) in after where before[id] != value {
+                guard let original = before[id] else { continue }
+                originals[id] = original
+                written[id] = value
+            }
+        }
+
+        /// The undo's re-store: each replaced record still as written gets its original back. Nil when none was
+        /// replaced.
+        var undo: ShareGroups.CreateRestore? {
+            guard !originals.isEmpty else { return nil }
+            let originals = originals, written = written
+            return { _, after, _ in
+                var records = after.records
+                for (id, original) in originals where records[id] != nil && records[id] == written[id] {
+                    records[id] = original
+                }
+                return records
+            }
+        }
     }
 
     /// Forget the share link of `collectionID` another of this person's devices published (`ShareGroups.forgetLink`).
-    static func forgetLink(store: any ItemStore, collectionID: String) throws {
-        try ShareGroups.forgetLink(store: store, collectionID: collectionID)
+    /// `restore`: the 2FA lock re-store in the same save (`TwoFactorLock.stopRestorer` for an owner's link, else
+    /// `leaveRestorer`).
+    static func forgetLink(store: any ItemStore, collectionID: String, restore: ShareStopRestore? = nil) throws {
+        try ShareGroups.forgetLink(store: store, collectionID: collectionID, restore: restore)
     }
 
     /// The stable reason code of a refused share action (the share screen words it).
@@ -427,6 +482,8 @@ enum ShareSync {
         case let e as ShareGroupError: return e.reason
         case let e as KeyringError: return e.reason
         case is ShareProRequiredError: return "pro-required"
+        case let e as TOTPLockError where e == .locked: return "totp-locked"
+        case let e as TOTPLockError where e == .shareMulti: return "totp-share-multi"
         case let e as SyncActionError: return e.reason
         case let e as FolderSyncError: return e.reason
         case let e as CollectionCatalog.Failure: return e == .limit ? "collection-limit" : "\(e)"

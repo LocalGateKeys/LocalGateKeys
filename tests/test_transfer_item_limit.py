@@ -46,20 +46,25 @@ def test_free_item_slots(case_dir: Path) -> None:
     assert free_item_slots(session) == 0  # over the limit never goes negative
 
 
-def test_reviewer_scenario_copy_import_into_full_vault_skips_all(case_dir: Path) -> None:
+def test_reviewer_scenario_copy_import_into_full_vault_waits_for_pro(case_dir: Path) -> None:
+    # Spec 2026-12-01 L4 (site 18): new records beyond the free slots are written and wait for Pro.
+    from localvault import waiting_items
+
     session = _vault(case_dir, "a")
     ids = _notes(session, 4)
     package = case_dir / "notes.lgt"
     export_transfer(session, package, TRANSFER_PASSWORD, ids=ids)
 
     preview = preview_transfer(package, session, TRANSFER_PASSWORD, conflict_policy="copy")
-    assert preview["copied_ids"] == [] and len(preview["limit_skipped_ids"]) == 4
+    assert preview["copied_ids"] == [] and preview["limit_skipped_ids"] == [] and len(preview["waiting_ids"]) == 4
     assert preview["item_limit"] == 4 and preview["free_slots"] == 0
 
     result = import_transfer(package, session, TRANSFER_PASSWORD, conflict_policy="copy")
-    assert session.live_item_count() == 4
-    assert len(result["limit_skipped_ids"]) == 4
+    assert session.live_item_count() == 8 and session.usable_item_count() == 4
+    assert len(result["waiting_ids"]) == 4 and result["limit_skipped_ids"] == []
     assert result["copied_ids"] == [] and result["committed"] is True
+    assert set(waiting_items.waiting_set(session)) == {result["id_map"][key] for key in result["waiting_ids"]}
+    assert not set(ids) & waiting_items.waiting_set(session)  # what the user already had never waits
 
 
 def test_import_fills_remaining_slots_in_plan_order(case_dir: Path) -> None:
@@ -71,13 +76,14 @@ def test_import_fills_remaining_slots_in_plan_order(case_dir: Path) -> None:
     destination = _vault(case_dir, "dst")
     _notes(destination, 2)
     result = import_transfer(package, destination, TRANSFER_PASSWORD)
-    assert destination.live_item_count() == 4
-    assert len(result["imported_ids"]) == 2 and len(result["limit_skipped_ids"]) == 3
+    assert destination.live_item_count() == 7 and destination.usable_item_count() == 4
+    assert len(result["imported_ids"]) == 2 and len(result["waiting_ids"]) == 3 and result["limit_skipped_ids"] == []
     order = [row for row in result["id_map"]]  # plan order
     assert result["imported_ids"] == [key for key in order if key in result["imported_ids"]]
-    assert set(result["imported_ids"]) | set(result["limit_skipped_ids"]) == set(ids)
+    assert result["waiting_ids"] == order[2:]  # the free slots go in plan order, the rest waits
+    assert set(result["imported_ids"]) | set(result["waiting_ids"]) == set(ids)
     titles = sorted(item["title"] for item in destination.items.list_items())
-    assert titles[:2] == ["n0", "n1"] and len(titles) == 4
+    assert titles[:2] == ["n0", "n1"] and len(titles) == 7
 
 
 def test_pro_session_imports_everything(case_dir: Path) -> None:
@@ -115,8 +121,8 @@ def test_credentials_count_against_the_limit(case_dir: Path) -> None:
     destination = _vault(case_dir, "dst")
     _notes(destination, 3)
     result = import_transfer(package, destination, TRANSFER_PASSWORD)
-    assert destination.live_item_count() == 4
-    assert len(result["imported_ids"]) == 1 and len(result["limit_skipped_ids"]) == 2
+    assert destination.live_item_count() == 6 and destination.usable_item_count() == 4
+    assert len(result["imported_ids"]) == 1 and len(result["waiting_ids"]) == 2 and result["limit_skipped_ids"] == []
 
 
 def test_document_skipped_by_limit_takes_its_referencing_item_along(case_dir: Path) -> None:
@@ -195,9 +201,9 @@ def test_controller_summary_carries_limit_fields(case_dir: Path) -> None:
     export_transfer(session, package, TRANSFER_PASSWORD, ids=ids)
     controller = TransferController(session)
     preview = controller.preview_import(package, TRANSFER_PASSWORD, conflict_policy="copy")
-    assert len(preview["limit_skipped_ids"]) == 4 and preview["item_limit"] == 4 and preview["free_slots"] == 0
+    assert len(preview["waiting_ids"]) == 4 and preview["item_limit"] == 4 and preview["free_slots"] == 0
     result = controller.import_package(package, TRANSFER_PASSWORD, confirm=True, conflict_policy="copy")
-    assert len(result["limit_skipped_ids"]) == 4 and session.live_item_count() == 4
+    assert len(result["waiting_ids"]) == 4 and session.live_item_count() == 8 and session.usable_item_count() == 4
 
 
 def test_limit_notice_routes_to_callback_and_survives_failure() -> None:

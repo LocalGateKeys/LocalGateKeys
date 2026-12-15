@@ -24,8 +24,9 @@ final class MacSafariImport {
          directory: @escaping @Sendable () throws -> URL = { try SafariSaveFiles.directory() }) {
         self.keychain = keychain
         let sink = NoticeSink()
+        // The index published at unlock goes through the Mac's travel filter, as every commit's does (MacRootView).
         model = SafariImportModel(clock: clock, background: MacActivityTasks(), directory: directory,
-                                  show: { sink.show?($0) })
+                                  show: { sink.show?($0) }, travelIndex: { base, _ in MacTravelSafariIndex(base: base) })
         sink.show = { [weak self] in self?.notice = $0 }
     }
 

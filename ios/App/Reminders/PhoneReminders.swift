@@ -59,9 +59,21 @@ protocol PhoneNotificationScheduling: AnyObject {
     func removePending(identifiers: [String])
 }
 
+/// Shows a reminder that falls due while the app is open: without a delegate iOS delivers it silently to
+/// Notification Centre only.
+final class ReminderForegroundPresenter: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    static let shared = ReminderForegroundPresenter()
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
+}
+
 @MainActor
 final class PhoneNotificationCentre: PhoneNotificationScheduling {
-    private var centre: UNUserNotificationCenter { .current() }
+    private var centre: UNUserNotificationCenter {
+        let c = UNUserNotificationCenter.current()
+        if c.delegate == nil { c.delegate = ReminderForegroundPresenter.shared }
+        return c
+    }
     func requestAuthorization() async -> Bool { (try? await centre.requestAuthorization(options: [.alert, .sound])) ?? false }
     func isDenied() async -> Bool { await centre.notificationSettings().authorizationStatus == .denied }
     func pendingIdentifiers() async -> [String] { await centre.pendingNotificationRequests().map(\.identifier) }
@@ -168,8 +180,9 @@ final class PhoneReminders {
         data.reminders.append(LocalData.Reminder(id: newID(), itemID: itemID, dueDate: dueDate,
                                                  leadDays: min(max(leadDays, 0), 3650)))
         try save(data)
-        Task { _ = await centre?.requestAuthorization(); await refreshPermission() }
         reschedule()
+        // Again after the permission answer: a reminder due today could not be added before it.
+        Task { _ = await centre?.requestAuthorization(); await refreshPermission(); reschedule() }
     }
 
     func complete(_ id: String) { change(id) { $0.status = .dismissed; $0.snoozeUntil = "" } }
@@ -235,21 +248,25 @@ final class PhoneReminders {
         let now = clock()
         let planned = Self.plan(stored, items: items, today: today, pastNine: calendar.component(.hour, from: now) >= Self.hour,
                                 showNames: settings.showItemNamesInPhoneReminders)
-        // A "soon" request fires once a day: remember it in `lastNotified`.
-        let soon = Set(planned.filter { $0.fireAt == nil }.map { String($0.identifier.dropFirst(Self.prefix.count)) })
-        if !soon.isEmpty, var data = local.localData {
-            let day = today
-            for i in data.reminders.indices where soon.contains(data.reminders[i].id) { data.reminders[i].lastNotified = day }
-            try? local.commitLocalData(data)
-        }
+        let day = today
         scheduling = Task {
             await previous?.value
             guard !Task.isCancelled else { return }
             let pending = await centre.pendingIdentifiers().filter { $0.hasPrefix(Self.prefix) }
             centre.removePending(identifiers: pending)
+            // A "soon" request fires once a day: remembered in `lastNotified`, but only once the system took it
+            // (before the permission answer the add fails, and the reminder must still notify afterwards).
+            var soon: Set<String> = []
             for p in planned {
-                guard !Task.isCancelled else { return }
-                try? await centre.add(identifier: p.identifier, body: p.body, fireAt: p.fireAt)
+                guard !Task.isCancelled else { break }
+                do {
+                    try await centre.add(identifier: p.identifier, body: p.body, fireAt: p.fireAt)
+                    if p.fireAt == nil { soon.insert(String(p.identifier.dropFirst(Self.prefix.count))) }
+                } catch {}
+            }
+            if !soon.isEmpty, var data = local.localData {
+                for i in data.reminders.indices where soon.contains(data.reminders[i].id) { data.reminders[i].lastNotified = day }
+                try? local.commitLocalData(data)
             }
         }
     }

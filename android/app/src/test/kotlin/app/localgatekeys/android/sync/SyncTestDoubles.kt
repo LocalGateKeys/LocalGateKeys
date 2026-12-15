@@ -145,9 +145,9 @@ class FakeLan : LanTransporting {
     @Volatile var enrollHold: (() -> Unit)? = null
     /** Reports the dial as connected before [enrollHold]. */
     @Volatile var connectsBeforeHold = false
-    var exchanges = 0; private set
-    var enrolls = 0; private set
-    var maxConcurrent = 0; private set
+    @Volatile var exchanges = 0; private set
+    @Volatile var enrolls = 0; private set
+    @Volatile var maxConcurrent = 0; private set
     private var active = 0
     private var waiters = 0
     val sent = ArrayList<List<ItemState>>()
@@ -155,7 +155,28 @@ class FakeLan : LanTransporting {
     /** The peer's `features` answer (sub-plan 07): true reads collections, false older, null no answer (the default). */
     @Volatile var features: Boolean? = null
     /** How often a `features` message was sent, and the order of the exchange's steps. */
-    var featureAsks = 0; private set
+    @Volatile var featureAsks = 0; private set
+    /**
+     * Removal v2: the report that ends the exchange before the view (no view is exchanged), the issues the pre-view
+     * merge reports ([app.localgatekeys.core.lan.LanRemovalSession.preIssues]), and a hook run inside the exchange with
+     * the session it got.
+     */
+    @Volatile var ended: app.localgatekeys.core.sync.RunReport? = null
+    @Volatile var preIssues: List<app.localgatekeys.core.sync.SyncIssue> = emptyList()
+    @Volatile var during: ((app.localgatekeys.core.lan.LanRemovalSession?) -> Unit)? = null
+    /** How often the heir probe and the name exchange ran (both answer nothing, as the defaults). */
+    var heirProbes = 0; private set
+    var nameExchanges = 0; private set
+
+    override fun probeHeir(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey): Boolean? {
+        synchronized(lock) { heirProbes++ }
+        return null
+    }
+
+    override fun exchangeName(name: String, peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey): String? {
+        synchronized(lock) { nameExchanges++ }
+        return null
+    }
 
     override fun exchangeWitnessing(
         peer: PinnedPeer,
@@ -165,10 +186,15 @@ class FakeLan : LanTransporting {
         ownCounter: Long,
         publish: LanPublish?,
         askFeatures: Boolean,
+        removal: app.localgatekeys.core.lan.LanRemovalSession?,
         onMoved: (LanEndpoint) -> Unit,
     ): LanExchange {
-        val states = exchangeViewsFindingHost(peer, identity, groupKey, localStates, ownCounter, onMoved)
+        // As `LanClient.exchange`: with a removal session, `features` and `removals` go before the view.
         val learned = if (askFeatures) synchronized(lock) { featureAsks++; features } else null
+        removal?.preIssues = preIssues
+        ended?.let { return LanExchange(emptyList(), collections = learned, ended = it.copy(issues = preIssues + it.issues)) }
+        val states = exchangeViewsFindingHost(peer, identity, groupKey, localStates, ownCounter, onMoved)
+        during?.invoke(removal)
         return LanExchange(states, collections = learned)
     }
     var gated = false
@@ -228,7 +254,7 @@ class CountingAutoFill : AutoFillIdentityRefreshing {
 class GatedAutoFill : AutoFillIdentityRefreshing {
     private val released = CompletableDeferred<Unit>()
     var calls = 0; private set
-    var maxConcurrent = 0; private set
+    @Volatile var maxConcurrent = 0; private set
     var waiting = 0; private set
     private var active = 0
 
@@ -247,8 +273,8 @@ class GatedAutoFill : AutoFillIdentityRefreshing {
 /** An [ItemStore] safe to touch from the coordinator's background work; counts loads and commits. */
 class LockedStore(s: StoreSnapshot = StoreSnapshot()) : ItemStore {
     private var snap = s
-    var commits = 0; private set
-    var loads = 0; private set
+    @Volatile var commits = 0; private set
+    @Volatile var loads = 0; private set
     val snapshot: StoreSnapshot get() = synchronized(this) { snap }
 
     /** Runs inside each load (tests use it to lock at a chosen moment). */

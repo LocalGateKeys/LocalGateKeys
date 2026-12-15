@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Dit sleutelbestand onthouden op deze telefoon</string>
     <string name="factors_prompt_yubikey">Houd je YubiKey tegen de achterkant van de telefoon, of sluit hem aan en raak hem aan (slot %1$d).</string>
     <string name="factors_sheet_title">Open LocalGateKeys om te ontgrendelen</string>
-    <string name="factors_sheet_text">Het app-wachtwoord heeft zijn sleutelbestand of YubiKey nodig, en alleen de app kan daarom vragen.</string>
+    <string name="factors_sheet_text">Het hoofdwachtwoord heeft zijn sleutelbestand of YubiKey nodig, en alleen de app kan daarom vragen.</string>
     <string name="factors_sheet_open">LocalGateKeys openen</string>
-    <string name="factors_needs_app_password">Zet het app-wachtwoord aan om een sleutelbestand of YubiKey toe te voegen</string>
-    <string name="factors_footer">Dan is naast het app-wachtwoord een sleutelbestand of YubiKey nodig. De herstelzin ontgrendelt nog steeds zonder.</string>
+    <string name="factors_needs_app_password">Zet het hoofdwachtwoord aan om een sleutelbestand of YubiKey toe te voegen</string>
+    <string name="factors_footer">Dan is naast het hoofdwachtwoord een sleutelbestand of YubiKey nodig. De herstelzin ontgrendelt nog steeds zonder.</string>
     <string name="factors_always_ask_note">Zet ontgrendelen met vingerafdruk of gezicht uit zolang er een sleutelbestand of YubiKey is ingesteld.</string>
     <string name="factors_remember">De locatie van het sleutelbestand onthouden op deze telefoon</string>
-    <string name="factors_password_text">Voer het app-wachtwoord in. Een sleutelbestand of YubiKey die al is ingesteld, wordt ook gevraagd.</string>
-    <string name="factors_add_confirm">Vanaf nu zijn het app-wachtwoord en deze factor nodig om te ontgrendelen. De herstelzin ontgrendelt nog steeds zonder.</string>
+    <string name="factors_password_text">Voer het hoofdwachtwoord in. Een sleutelbestand of YubiKey die al is ingesteld, wordt ook gevraagd.</string>
+    <string name="factors_add_confirm">Vanaf nu zijn het hoofdwachtwoord en deze factor nodig om te ontgrendelen. De herstelzin ontgrendelt nog steeds zonder.</string>
 </resources>

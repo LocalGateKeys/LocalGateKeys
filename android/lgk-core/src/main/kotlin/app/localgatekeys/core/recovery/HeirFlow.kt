@@ -105,8 +105,17 @@ class HeirRequest(
     override fun toString(): String = "HeirRequest($requestId)"
 }
 
-/** The owner's open requests (newest first), plus [flooded]: too many request files to read them all. */
-class Pending(val requests: List<HeirRequest>, val flooded: Boolean = false)
+/**
+ * The owner's open requests (newest first), plus [flooded]: too many request files to read them all. [seen] is the
+ * owner's first sight of each request to remember now (request id to Unix seconds, oldest entry first; desktop
+ * `heir.remember_seen`), which the caller keeps when [seenChanged].
+ */
+class Pending(
+    val requests: List<HeirRequest>,
+    val flooded: Boolean = false,
+    val seen: Map<String, Long> = emptyMap(),
+    val seenChanged: Boolean = false,
+)
 
 /**
  * What the requester's screen says: `none` (ask first), `denied`, `need-more` ([missing]), `waiting` ([daysLeft]),
@@ -140,6 +149,13 @@ class HeirFolder(val access: FolderAccess, val rootName: String? = null)
  * typed phrase) and as a holder (ask for access, follow the status, then recover and check the owner's recovery phrase).
  * The owner's backups in the folder are written and restored by the computer; a phone only reads their signed
  * descriptors to tell whether one is there. Times are integer Unix seconds from the caller.
+ *
+ * `seen-<id>.lgkheirseen` (`heir-seen`: `plan_id`, `request_id`, `first_seen`), signed by the plan key, says when the
+ * owner's app first saw a request (the owner device's clock). The waiting period counts from the later of the request's
+ * own time and that sight once the owner's app has seen the request; a request the owner's app never saw counts from its
+ * own time. The requester's device clock still decides when the waiting period is over, and anyone with folder access
+ * can delete these files (a deleted seen file is written again on the owner's next look; until then a requester's app
+ * counts from the request's own time). Honest apps only, as for the rest of this flow.
  */
 object HeirFlow {
     const val FOLDER_NAME = "LocalGateKeys Emergency"
@@ -149,11 +165,13 @@ object HeirFlow {
     const val GRANT_SUFFIX = ".lgkheirgrant"
     const val DESCRIPTOR_SUFFIX = ".lgkheirbackup"
     const val BACKUP_SUFFIX = ".lgk"
-    private val HEIR_SUFFIXES = listOf(".lgkheir", REQUEST_SUFFIX, DENY_SUFFIX, GRANT_SUFFIX, DESCRIPTOR_SUFFIX)
+    const val SEEN_SUFFIX = ".lgkheirseen"
+    private val HEIR_SUFFIXES = listOf(".lgkheir", REQUEST_SUFFIX, DENY_SUFFIX, GRANT_SUFFIX, DESCRIPTOR_SUFFIX, SEEN_SUFFIX)
     const val REQUEST_KIND = "heir-request"
     const val DENY_KIND = "heir-deny"
     const val GRANT_KIND = "heir-grant"
     const val BACKUP_KIND = "heir-backup"
+    const val SEEN_KIND = "heir-seen"
     const val MAX_FILE = 8192
     const val MAX_SCAN = 512
     const val MAX_REQUEST_SCAN = 4096
@@ -165,11 +183,13 @@ object HeirFlow {
     private val DENY_NAME = Regex("deny-($UUID)[ ()A-Za-z0-9_-]{0,40}\\$DENY_SUFFIX")
     private val GRANT_NAME = Regex("grant-($UUID)[ ()A-Za-z0-9_-]{0,40}\\$GRANT_SUFFIX")
     private val DESCRIPTOR_NAME = Regex("backup-\\d{8}-\\d{6}-[0-9a-f]{8}\\$DESCRIPTOR_SUFFIX")
+    private val SEEN_NAME = Regex("seen-($UUID)[ ()A-Za-z0-9_-]{0,40}\\$SEEN_SUFFIX")
     private val HEX64 = Regex("[0-9a-f]{64}")
     private val REQUEST_FIELDS = setOf("kind", "plan_id", "holder_index", "box_public", "created", "proof")
     private val DENY_FIELDS = setOf("kind", "plan_id", "request_id", "created")
     private val GRANT_FIELDS = setOf("kind", "plan_id", "request_id", "box_public", "ephemeral", "wrapped", "created")
     private val BACKUP_FIELDS = setOf("kind", "plan_id", "file", "size", "sha256", "written_at", "backup_public")
+    private val SEEN_FIELDS = setOf("kind", "plan_id", "request_id", "first_seen")
     private const val MAX_TIME = (1L shl 53) - 1
 
     // ---- the folder -----------------------------------------------------------------------
@@ -446,6 +466,99 @@ object HeirFlow {
         }
     }
 
+    // ---- seen files -----------------------------------------------------------------------
+
+    /** The seen file for [requestId] (the owner's first sight [firstSeen]), signed by the plan key. */
+    fun seenBytes(plan: HeirPlan, requestId: String, firstSeen: Long, packageId: String): ByteArray {
+        val payload = mapOf(
+            "kind" to JsonValue.Str(SEEN_KIND),
+            "plan_id" to JsonValue.Str(plan.planId),
+            "request_id" to JsonValue.Str(requestId),
+            "first_seen" to JsonValue.Int(firstSeen),
+        )
+        val seed = plan.signingSeed()
+        try {
+            return signed(payload, seed, packageId)
+        } finally {
+            seed.fill(0)
+        }
+    }
+
+    /** `(request id, first_seen)` of a seen file's bytes when it is a seen file of [planId] by [signer], else null. */
+    fun readSeen(data: ByteArray?, signer: ByteArray, planId: String): Pair<String, Long>? {
+        val opened = open(data, SEEN_KIND, SEEN_FIELDS) ?: return null
+        if (!same(opened.signer, signer) || opened.payload["plan_id"] != JsonValue.Str(planId)) return null
+        val rid = (opened.payload["request_id"] as? JsonValue.Str)?.v ?: return null
+        val at = opened.payload["first_seen"]
+        if (!isTime(at)) return null
+        return rid to (at as JsonValue.Int).v
+    }
+
+    private fun validSeen(folder: HeirFolder, path: String, signer: ByteArray, planId: String): Pair<String, Long>? =
+        readSeen(readSmall(folder, path), signer, planId)
+
+    /** Request id to the earliest `first_seen` of the valid seen files in the folder (one read of each). */
+    private fun seenIndex(folder: HeirFolder, dir: String, signer: ByteArray, planId: String): Map<String, Long> {
+        val out = HashMap<String, Long>()
+        for (path in entries(folder, dir, SEEN_NAME)) {
+            val (rid, at) = validSeen(folder, path, signer, planId) ?: continue
+            out[rid] = minOf(at, out[rid] ?: at)
+        }
+        return out
+    }
+
+    /** `first_seen` of the seen file under the request's own name, when it is a valid one for this request. */
+    private fun ownSeen(folder: HeirFolder, dir: String, signer: ByteArray, planId: String, requestId: String): Long? =
+        validSeen(folder, join(dir, "seen-$requestId$SEEN_SUFFIX"), signer, planId)?.takeIf { it.first == requestId }?.second
+
+    /** The earliest valid `first_seen` for a request; its own name is read first, so junk names cannot push it out of the cap. */
+    private fun firstSeen(folder: HeirFolder, dir: String, signer: ByteArray, planId: String, requestId: String): Long? =
+        listOfNotNull(ownSeen(folder, dir, signer, planId, requestId), seenIndex(folder, dir, signer, planId)[requestId]).minOrNull()
+
+    /** When a request's waiting period starts: its own time, or the owner's first sight when that is later. */
+    fun waitStart(created: Long, firstSeen: Long?): Long = if (firstSeen == null) created else maxOf(created, firstSeen)
+
+    /**
+     * The owner's first sight of a verified request, kept in [seen]: the remembered time (never a later one), or an
+     * earlier valid seen file's (another of the owner's devices saw it first), else [now]. The seen file under the
+     * request's own name is written when it is missing or says something else (best effort).
+     */
+    private fun noteSeen(
+        folder: HeirFolder, dir: String, plan: HeirPlan, requestId: String, seen: LinkedHashMap<String, Long>,
+        index: Map<String, Long>, now: Long, random: RandomSource,
+    ): Long {
+        val own = ownSeen(folder, dir, plan.signer, plan.planId, requestId)
+        val first = listOfNotNull(seen[requestId] ?: now, own, index[requestId]).min()
+        seen[requestId] = first
+        if (own != first) {
+            try {
+                write(folder, join(dir, "seen-$requestId$SEEN_SUFFIX"), seenBytes(plan, requestId, first, KeyringRotate.uuid4(random)))
+            } catch (e: HeirFlowException) {
+                // read-only or gone: the next look tries again
+            }
+        }
+        return first
+    }
+
+    /** The sights still worth keeping: those whose request file is still there (all when the folder cannot be read), the newest [Heir.SEEN_LIMIT]. */
+    private fun keptSeen(folder: HeirFolder, dir: String, seen: Map<String, Long>): LinkedHashMap<String, Long> {
+        val readable = try {
+            folder.access.list(dir)
+            true
+        } catch (e: Exception) {
+            false
+        }
+        val kept = seen.filter { (rid, _) ->
+            val gone = readable && try {
+                !folder.access.exists(join(dir, "request-$rid$REQUEST_SUFFIX"))
+            } catch (e: Exception) {
+                false
+            }
+            !gone
+        }.toList()
+        return LinkedHashMap(kept.takeLast(Heir.SEEN_LIMIT).toMap())
+    }
+
     // ---- the owner's side -----------------------------------------------------------------
 
     private fun verified(request: HeirRequest, plan: HeirPlan): Boolean {
@@ -468,16 +581,23 @@ object HeirFlow {
     /**
      * The owner's open requests: only those that prove a shard of this plan and are not denied. A request the owner
      * refused ([HeirPlan.denied]) whose deny file is missing gets it written again (best effort).
+     *
+     * [seen] is the remembered first sights ([Heir.parseSeen]); each verified request's first sight is noted (an earlier
+     * valid seen file is adopted, a missing seen file written again) and days left count from it when it is later than
+     * the request's own time. The caller keeps [Pending.seen] when [Pending.seenChanged] (desktop `pending_requests`).
      */
-    fun pendingFor(plan: HeirPlan, folder: HeirFolder, now: Long, random: RandomSource): Pending {
+    fun pendingFor(plan: HeirPlan, folder: HeirFolder, now: Long, random: RandomSource, seen: Map<String, Long> = emptyMap()): Pending {
         val dir = planDir(folder, plan.planId)
         if (plan.stale) purgeBackups(folder, dir) // the replaced phrase's backups: old shards must find nothing to open
         val signer = plan.signer
         val denials = denials(folder, dir, signer, plan.planId)
         val grants = grantIndex(folder, dir, signer, plan.planId)
+        val index = seenIndex(folder, dir, signer, plan.planId)
+        val remembered = LinkedHashMap(seen)
         val out = ArrayList<HeirRequest>()
         for (request in requests(folder, dir, plan.planId)) {
             if (!verified(request, plan)) continue
+            val first = noteSeen(folder, dir, plan, request.requestId, remembered, index, now, random)
             if (request.requestId in denials) continue
             if (request.requestId in plan.denied) {
                 try {
@@ -488,9 +608,12 @@ object HeirFlow {
                 continue
             }
             val granted = (request.requestId to Envelope.b64e(request.boxPublic)) in grants
-            out.add(request.listed(plan.holders[request.holderIndex - 1], daysLeft(request.created + plan.waitDays * DAY, now), granted))
+            val start = waitStart(request.created, first)
+            out.add(request.listed(plan.holders[request.holderIndex - 1], daysLeft(start + plan.waitDays * DAY, now), granted))
         }
-        return Pending(out, flooded(folder, dir))
+        val kept = keptSeen(folder, dir, remembered)
+        val changed = kept.toList() != seen.toList()
+        return Pending(out, flooded(folder, dir), kept, changed)
     }
 
     /**
@@ -613,7 +736,9 @@ object HeirFlow {
         val grant = grantIndex(folder, dir, baseSigner, base.planId)[rid to Envelope.b64e(box)]?.firstOrNull()
         if (grant == null) {
             if (shards.size < base.k) return Evaluation(status("need-more", rid, missing = base.k - shards.size), shards, dir, request, null)
-            val left = daysLeft(request.created + base.waitDays * DAY, now)
+            // From the owner's first sight when the owner's app signed a later one than the request's own time.
+            val start = waitStart(request.created, firstSeen(folder, dir, baseSigner, base.planId, rid))
+            val left = daysLeft(start + base.waitDays * DAY, now)
             if (left > 0) return Evaluation(status("waiting", rid, daysLeft = left), shards, dir, request, null)
         }
         val backup = backups(folder, dir, baseSigner, base.planId).any { it.writtenAt >= base.created }

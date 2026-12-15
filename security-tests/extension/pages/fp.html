@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>fingerprint</title><h1>Extension fingerprinting and messaging probes</h1><form id="f" method="post" action="/done"><input id="u" name="username" type="email" autocomplete="username" style="width:300px;height:30px;display:block;margin:8px 0"><input id="p" name="password" type="password" autocomplete="current-password" style="width:300px;height:30px;display:block;margin:8px 0"><button id="s" type="submit">Sign in</button></form>
+<script>
+window.__fp={};
+const ID="hojebpmbiibhbhhkohgongojilojijmb";
+__fp.chromeRuntime=typeof chrome!=="undefined"&&!!chrome.runtime;
+__fp.sendMessage=typeof chrome!=="undefined"&&!!(chrome.runtime&&chrome.runtime.sendMessage);
+try{chrome.runtime.sendMessage(ID,{type:"begin_browser"},r=>{__fp.sendReply=JSON.stringify(r||chrome.runtime.lastError);});}catch(e){__fp.sendErr=String(e);}
+try{chrome.runtime.connect(ID);__fp.connect="ok";}catch(e){__fp.connectErr=String(e);}
+for(const p of ["manifest.json","panel.html","icons/icon16.png","popup.html","psl-min.json","site-logos.json"]){
+  fetch("chrome-extension://"+ID+"/"+p).then(r=>{__fp["fetch_"+p]=r.status;},e=>{__fp["fetch_"+p]="blocked";});
+}
+for(const m of [{type:"begin_browser"},{command:"fill_current"},{command:"ui",op:"pull",token:"0".repeat(32)},"lgk"])window.postMessage(m,"*");
+setTimeout(()=>{__fp.domHosts=[...document.documentElement.children].filter(e=>e!==document.head&&e!==document.body).map(e=>[...e.attributes].map(a=>a.name).join(","));
+  __fp.attrSelector=!!document.querySelector("[data-localvault-field-icon]");},2500);
+window.collectPerf=()=>performance.getEntries().map(e=>e.name).filter(n=>n.startsWith("chrome-extension:"));
+window.collectFrames=()=>window.length;
+</script>

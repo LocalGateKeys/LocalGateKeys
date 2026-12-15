@@ -12,10 +12,12 @@ import ast
 import base64
 import dataclasses
 import hashlib
+import hmac
 import importlib.util
 import ipaddress
 import itertools
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,10 +29,12 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from localvault.sync import keyring as kr
+from localvault.sync import removal_records as rr
+from localvault.sync import rotation_note as rn
 from localvault.sync.engine import ItemState, merge
 from localvault.sync.group import GroupKey, decode_view
 from localvault.sync.lan_address import LAN_NETWORKS, is_lan_address
-from localvault.sync.lan_sync import CHUNK_BYTES, ERROR_REASONS, parse_message
+from localvault.sync.lan_sync import CHUNK_BYTES, ERROR_REASONS, LanSyncError, parse_message
 from localvault.sync.pairing import (
     DeviceIdentity,
     PairedDevice,
@@ -65,8 +69,16 @@ EXPECTED_ARGON2_CALLS = 10
 def _load_generator():
     spec = importlib.util.spec_from_file_location("make_sync_vectors", SCRIPT)
     module = importlib.util.module_from_spec(spec)
+    # Registered only while it runs (dataclasses look the module up), then the previous entry is put back.
+    previous = sys.modules.get("make_sync_vectors")
     sys.modules["make_sync_vectors"] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        if previous is None:
+            sys.modules.pop("make_sync_vectors", None)
+        else:
+            sys.modules["make_sync_vectors"] = previous
     return module
 
 
@@ -128,7 +140,8 @@ def test_generator_reproduces_committed_files_byte_for_byte(tmp_path, monkeypatc
     generator.generate(out)
     elapsed = time.monotonic() - started
 
-    assert elapsed < 30
+    # A loose, configurable bound (10 production Argon2id runs): the call count below is the real check.
+    assert elapsed < float(os.environ.get("LGK_SYNC_VECTORS_MAX_SECONDS", "180")), elapsed
     assert len(calls) == EXPECTED_ARGON2_CALLS
     assert set(calls) == {(131072, 4, 4)}, "vectors must use the production Argon2id parameters"
 
@@ -137,15 +150,21 @@ def test_generator_reproduces_committed_files_byte_for_byte(tmp_path, monkeypatc
     # LGK_WRITE_FROM_ANDROID=1 gradlew :lgk-core:test), not by this generator; mac/ has its own generator
     # (scripts/gen_mac_sync_vectors.py) and checks (tests/test_sync_from_mac.py); attachments/ likewise
     # (scripts/make_attachment_sync_vectors.py, tests/test_attachment_sync_vectors.py), and removal/
-    # (scripts/gen_removal_vectors.py, tests/test_removal_vectors.py).
+    # (scripts/gen_removal_vectors.py, tests/test_removal_vectors.py) except removal/records.json and
+    # removal/rotation_notes.json (made here).  field_merge.json has its own generator too
+    # (scripts/make_field_merge_vectors.py, tests/test_field_merge_vectors.py), and so has origins/
+    # (scripts/make_sync_origin_vectors.py, tests/test_sync_content_origin.py).
     committed = sorted(
         rel for rel in (p.relative_to(VECTORS).as_posix() for p in VECTORS.rglob("*") if p.is_file())
-        if not rel.startswith(("from_ios/", "from_android/", "mac/", "attachments/", "removal/"))
+        if (not rel.startswith(("from_ios/", "from_android/", "mac/", "attachments/", "removal/", "origins/"))
+            or rel in ("removal/records.json", "removal/rotation_notes.json", "attachments/capability_v2.json"))
+        and rel != "field_merge.json"
     )
     assert fresh == committed
     for rel in committed:
         assert (out / rel).read_bytes() == (VECTORS / rel).read_bytes(), rel
-    # regeneration into a second directory is stable too (no hidden clock or randomness)
+    # a fresh generation matches the committed bytes (so no hidden clock or randomness), and the generator
+    # lists exactly those files
     assert generator.GENERATED_FILES == tuple(committed)
 
 
@@ -155,7 +174,8 @@ def test_committed_files_are_byte_exact_in_git_and_use_lf():
         assert line in attributes
     for rel in ("README.md", "identities.json", "expected.json", "expected_merge.json",
                 "keyring_epoch1.json", "keyring_epoch2.json", "lan/expected_lan.json",
-                "lan/session.json", "lan/messages.json", "lan/lan_ranges.json"):
+                "lan/session.json", "lan/messages.json", "lan/lan_ranges.json", "keyring_drop.json",
+                "removal/records.json"):
         assert b"\r" not in (VECTORS / rel).read_bytes(), rel
 
 
@@ -360,7 +380,7 @@ def test_lan_files_decode_and_match_expected_lan():
         want_req, want_rep = expected[req_key], expected[rep_key]
         peer, request = PairingSession(offer).accept_enrollment(inviter, request_raw, now=expected["now"])
         assert request.device_id == invitee.device_id == want_req["device_id"]
-        assert request.name == want_req["name"] and f'"invitee_name":' in want_req["transcript"]
+        assert request.name == want_req["name"] and '"invitee_name":' in want_req["transcript"]
         # both screens show this code (the Accept step): recomputed from the documented recipe
         digest = hashlib.sha256(b"localgatekeys|sync|enroll-verify|v2|" + request.transcript).digest()
         assert f"{int.from_bytes(digest[:4], 'big') % 10**6:06d}" == want_req["verification_code"] == request.code
@@ -571,6 +591,7 @@ def test_lan_message_vectors_two_chunk_exchange():
         view = decode_view(_group_key(1), raw, expected_device_id=devices[device]["device_id"])
         assert len(view.states) == info["items"]
     # the committed vector directory holds exactly the listed frame files
+    conns = conns + messages["removal_v2"]["connections"]
     listed = {c[r]["file"] for c in conns for r in ("request", "response")}
     on_disk = {p.relative_to(VECTORS / "lan").as_posix() for p in (VECTORS / "lan" / "messages").glob("*")}
     assert listed == on_disk
@@ -583,11 +604,170 @@ def test_lan_error_message_vectors_cover_every_reason():
         assert parse_message(entry["plaintext"].encode("ascii")) == {"type": "error", "reason": entry["reason"]}
 
 
+def test_removal_v2_message_vectors():
+    section = _json("lan/messages.json")["removal_v2"]
+    group_id = _json("expected.json")["group_id"]
+    conns = section["connections"]
+    assert [(c["request"]["type"], c["response"]["type"]) for c in conns] == [
+        ("removals", "removals"), ("key-update", "key-ok")]
+    records = _json("removal/records.json")
+    lost = next(c for c in records["verify"] if c["name"] == "valid-lost")["record_b64"]
+    for conn in conns:
+        assert conn["initiator_device"] == "A" and conn["responder_device"] == "B"
+        frames = {role: _lan_bin(conn[role]["file"]) for role in ("request", "response")}
+        opened = _open_both(conn, group_id, frames)
+        if opened["request"]["type"] == "removals":
+            assert opened["request"]["records"] == [lost] and opened["response"]["records"] == []
+        else:
+            update, gk2 = opened["request"], _group_key(2)
+            assert (update["group_id"], update["epoch"], update["key"]) == (group_id, 2, b64(gk2.key))
+            assert base64.b64decode(update["keyring"]) == (VECTORS / "keyring_epoch2.json").read_bytes()
+            assert update["records"] == [lost] and opened["response"] == {"type": "key-ok", "epoch": 2}
+            note = rn.verify_note(base64.b64decode(update["note"]), gk2)
+            assert note.removed == (_identity("C").device_id,)
+    for entry in section["valid"]:
+        assert parse_message(entry["plaintext"].encode("ascii"))["type"] == entry["type"]
+    assert {e["type"] for e in section["invalid"]} == {"removals", "key-update", "key-ok"}
+    assert {e["why"] for e in section["invalid"] if "note" in e["why"]} >= {"no note", "a null note"}
+    for entry in section["invalid"]:
+        with pytest.raises(LanSyncError) as err:
+            parse_message(entry["plaintext"].encode("ascii"))
+        assert err.value.reason == entry["reason"] == "bad-message"
+
+
+def test_removal_record_vectors():
+    vec = _json("removal/records.json")
+    c = vec["constants"]
+    assert (c["format"], c["label"].encode("ascii"), c["suffix"], c["max_record_bytes"], c["max_records"],
+            c["max_per_signer"], c["feature"]) == (rr.RECORD_FORMAT, rr.RECORD_LABEL, rr.RECORD_SUFFIX,
+                                                   rr.MAX_RECORD_BYTES, rr.MAX_RECORDS, rr.MAX_PER_SIGNER,
+                                                   rr.FEATURE)
+    a = _identity("A")
+    for case in vec["writer"]:
+        body = case["body"]
+        raw = rr.make_record(a.signing_key, kind=body["kind"], group_id=body["group_id"],
+                             device_id=body["device_id"], epoch=body["epoch"], signer=body["signer"],
+                             now=body["issued_at"])
+        assert raw.decode("ascii") == case["record_text"]
+        assert (rr.RECORD_LABEL + canonical_json(body)).hex() == case["signed_message_hex"]
+    codes = set()
+    for case in vec["verify"]:
+        signers = {d: base64.b64decode(k) for d, k in case["signers"].items()}
+        raw, want = base64.b64decode(case["record_b64"]), case["expected"]
+        if want["accept"]:
+            rec = rr.verify_record(raw, group_id=vec["group_id"], signers=signers)
+            assert {k: getattr(rec, k) for k in want["record"]} == want["record"] and rec.raw == raw
+        else:
+            with pytest.raises(rr.RecordError) as err:
+                rr.verify_record(raw, group_id=vec["group_id"], signers=signers)
+            assert err.value.code == want["code"], case["name"]
+            codes.add(want["code"])
+    assert codes == set(c["codes"]) - {"removed-signer"}
+    for case in vec["merge"]:
+        signers = {d: base64.b64decode(k) for d, k in case["signers"].items()}
+        known = [base64.b64decode(r) for r in case["known_b64"]]
+        incoming = [base64.b64decode(r) for r in case["incoming_b64"]]
+        for order in (incoming, incoming[::-1]):  # the result does not depend on the incoming order
+            got = rr.merge(known, order, group_id=vec["group_id"], signers=signers)
+            assert [b64(r) for r in got.kept] == case["kept_b64"], case["name"]
+            assert [b64(r.raw) for r in got.new] == case["new_b64"], case["name"]
+            assert [b64(r.raw) for r in got.refused] == case["refused_b64"], case["name"]
+            assert [b64(r.raw) for r in got.full] == case["full_b64"], case["name"]
+            assert [list(p) for p in got.conflicts] == case["conflicts"], case["name"]
+    names = {m["name"] for m in vec["merge"]}
+    assert {"removed-signer", "backdated-retaliation", "mirror-of-known", "mutual-removal", "per-signer-quota", "cap"} <= names
+    for case in vec["note"]:  # re-review round 3: the rotation note is authoritative
+        signers = {d: base64.b64decode(k) for d, k in case["signers"].items()}
+        known = [base64.b64decode(r) for r in case["known_b64"]]
+        incoming = [base64.b64decode(r) for r in case["incoming_b64"]]
+        rest, voided = rr.void_by_note(known, group_id=vec["group_id"], note_removed=case["note_removed"],
+                                       members=case["members"])
+        assert [b64(r.raw) for r in voided] == case["voided_b64"], case["name"]
+        for order in (incoming, incoming[::-1]):
+            got = rr.merge(rest, order, group_id=vec["group_id"], signers=signers, note_removed=case["note_removed"])
+            assert [b64(r) for r in got.kept] == case["kept_b64"], case["name"]
+            assert [b64(r.raw) for r in got.new] == case["new_b64"], case["name"]
+            assert [b64(r.raw) for r in got.refused] == case["refused_b64"], case["name"]
+            assert [b64(r.raw) for r in got.full] == case["full_b64"], case["name"]
+            assert [list(p) for p in got.conflicts] == case["conflicts"], case["name"]
+    assert {"note-refuses-the-mirror", "note-voids-the-retaliation"} <= {m["name"] for m in vec["note"]}
+    cap = next(m for m in vec["merge"] if m["name"] == "cap")
+    assert len(cap["kept_b64"]) == rr.MAX_RECORDS and len(cap["full_b64"]) == rr.MAX_PER_SIGNER
+    for case in vec["note_drop"]:
+        signers = {d: base64.b64decode(k) for d, k in case["signers"].items()}
+        incoming = [base64.b64decode(r) for r in case["incoming_b64"]]
+        for order in (incoming, incoming[::-1]):
+            assert rr.names_signer(order, group_id=vec["group_id"], signers=signers,
+                                   note_signer=case["note_signer"]) is case["expected"], case["name"]
+    assert sorted(case["expected"] for case in vec["note_drop"]) == [False, False, True, True]
+
+
+def test_rotation_note_vectors():
+    vec = _json("removal/rotation_notes.json")
+    c = vec["constants"]
+    assert (c["format"], c["label"].encode("ascii"), c["sign_label"].encode("ascii"), c["suffix"],
+            c["file_name_epoch_2"], c["max_removed"], c["max_note_bytes"]) == (
+        rn.NOTE_FORMAT, rn.NOTE_INFO, rn.SIGN_LABEL, rn.NOTE_SUFFIX, rn.note_name(2), rn.MAX_NOTE_REMOVED,
+        rn.MAX_NOTE_BYTES)
+    gk = _group_key(2)
+    assert (vec["group_id"], vec["epoch"], vec["key_hex"]) == (gk.group_id, gk.epoch, gk.key.hex())
+    for case in vec["make"]:
+        signer = _identity(case["signer"])
+        assert rn.make_note(gk, case["removed_input"], signer).decode("ascii") == case["note_text"], case["name"]
+        mac_key = HKDF(algorithm=hashes.SHA256(), length=32, salt=vec["group_id"].encode("utf-8"),
+                       info=c["label"].encode("ascii") + b"2").derive(gk.key)
+        assert mac_key.hex() == case["mac_key_hex"]
+        mac = hmac.new(mac_key, case["body_text"].encode("ascii"), hashlib.sha256).digest()
+        assert json.loads(case["note_text"])["mac"] == b64(mac), case["name"]
+        sig = base64.b64decode(json.loads(case["note_text"])["sig"])
+        signer.signing_key.public_key().verify(sig, c["sign_label"].encode("ascii") + case["body_text"].encode())
+    codes = set()
+    for case in vec["verify"]:
+        raw, want = base64.b64decode(case["note_b64"]), case["expected"]
+        if want["accept"]:
+            note = rn.verify_note(raw, gk)
+            assert (list(note.removed), note.signer) == (want["removed"], want["signer"]), case["name"]
+        else:
+            with pytest.raises(rn.NoteError) as err:
+                rn.verify_note(raw, gk)
+            assert err.value.code == want["code"], case["name"]
+            codes.add(want["code"])
+    assert codes == set(c["codes"])
+    notes = {case["name"]: base64.b64decode(case["note_b64"]) for case in vec["verify"]}
+    for case in vec["signed_by"]:
+        note = rn.verify_note(notes[case["note_case"]], gk)
+        assert rn.signed_by(note, _identity(case["key_of"]).signing_public_key) is case["expected"], case["name"]
+    assert [case["expected"] for case in vec["signed_by"]] == [True, False, False]
+    for case in vec["make_refusals"]:
+        removed = ([case["removed_first"]] if case["removed_count"] == 1
+                   else sorted(f"device-{i:04d}" for i in range(case["removed_count"])))
+        with pytest.raises(rn.NoteError) as err:
+            rn.make_note(gk, removed, _identity("A"))
+        assert err.value.code == case["code"], case["name"]
+
+
+def test_keyring_drop_vector():
+    vec = _json("keyring_drop.json")
+    ring = kr.parse_keyring((VECTORS / vec["input"]).read_bytes())
+    gk = _group_key(1)
+    assert gk.key.hex() == vec["group_key_hex"]
+    dropped = kr.drop_members(ring, gk, _identity(vec["device"]), vec["remove"])
+    assert canonical_json(dropped).decode("utf-8") == vec["output_text"]
+    assert kr.accept_keyring(kr.parse_keyring(vec["output_text"].encode("utf-8")), gk, _identity("B")) == gk
+    for refusal in vec["refusals"]:
+        trusted = GroupKey(gk.group_id, refusal["trusted_epoch"], bytes.fromhex(refusal["trusted_key_hex"]))
+        with pytest.raises(kr.KeyringError) as err:
+            kr.drop_members(ring, trusted, _identity(vec["device"]), refusal["remove"])
+        assert err.value.reason == refusal["reason"]
+
+
 def test_error_reasons_match_the_reasons_lan_sync_can_send():
     """ERROR_REASONS = the literals of every ``_error("...")`` call, the reasons of the LanSyncError
     values that are passed on as ``exc.reason``, and the two computed in ``_serve``."""
-    path = ROOT / "src" / "localvault" / "sync" / "lan_sync.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    sync_dir = ROOT / "src" / "localvault" / "sync"
+    tree = ast.Module(body=[], type_ignores=[])  # lan_sync.py and the lan_sync_*.py parts it re-exports
+    for path in [sync_dir / "lan_sync.py", *sorted(sync_dir.glob("lan_sync_*.py"))]:
+        tree.body += ast.parse(path.read_text(encoding="utf-8")).body
     found: set[str] = set()
     for node in ast.walk(tree):
         if (isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_error"

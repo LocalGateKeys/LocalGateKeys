@@ -37,7 +37,9 @@ final class FullBackupV2Tests: XCTestCase {
     }
     private static func records() throws -> [JSONValue] {
         let e = try CanonicalJSON.parse(Array(Data(contentsOf: dir.appendingPathComponent("expected.json"))))
-        guard case .object(let o) = e, case .array(let r)? = o["records"] else { throw XCTSkip("no records") }
+        guard case .object(let o) = e, case .array(let r)? = o["records"] else {
+            throw BackupKeyTests.VectorShapeError("expected.json has no records array")   // a failure, never a skip
+        }
         return r
     }
     private static func string(_ key: String) throws -> String { try expected()[key] as! String }
@@ -132,12 +134,19 @@ final class FullBackupV2Tests: XCTestCase {
         XCTAssertThrowsError(try FullBackupV2.open(Data(zip64), password: password)) {
             XCTAssertEqual(($0 as? FullBackupError)?.message, "Could not read full backup")
         }
+        // ...and it is the zip64 marker that the reader refuses, not just an offset out of range.
+        XCTAssertThrowsError(try ZipReader(data: Data(zip64), maxBytes: FullBackupV2.maxBackupBytes,
+                                           maxEntries: FullBackupV2.maxEntries + 2)) {
+            XCTAssertEqual($0 as? ZipReader.Failure, .zip64)
+        }
         // Short and over-long backup passwords, as Windows.
         XCTAssertThrowsError(try FullBackupV2.open(good, password: "short")) {
             XCTAssertEqual(($0 as? FullBackupError)?.message, "Backup password must contain at least 12 characters")
         }
         let tooLong = String(repeating: "a", count: 4097)
-        XCTAssertThrowsError(try FullBackupV2.open(good, password: tooLong))
+        XCTAssertThrowsError(try FullBackupV2.open(good, password: tooLong)) {
+            XCTAssertEqual($0 as? FullBackupError, .passwordLength)
+        }
         // KDF bounds: memory below the vault range.
         XCTAssertThrowsError(try FullBackupV2.write(
             vault: Data("{}".utf8), settings: Data("{}".utf8), attachments: [], password: password,

@@ -3,7 +3,7 @@
 <resources>
     <string name="collections_title">コレクション</string>
     <string name="collections_none">コレクションはまだありません。</string>
-    <string name="collections_footer">メモ、カード、その他の種類の項目はコレクションに追加できます。ログイン情報は追加できません。</string>
+    <string name="collections_footer">どの項目もコレクションに追加できます。共有コレクションでは、ログイン情報と書類はお使いのデバイスに残り、共有されません。</string>
     <string name="collections_add_starters">初期コレクションを追加</string>
     <string name="collections_new">新しいコレクション</string>
     <string name="collections_name">名前</string>
@@ -22,7 +22,6 @@
     <string name="collections_read_only">このコレクションは閲覧のみで共有されているため、このデバイスでは変更できません。</string>
     <string name="collections_shared_delete">共有コレクションは削除できません。先に共有を停止するか、コレクションから退出してください。</string>
     <string name="collections_limit">コレクションは最大 500 個までです。</string>
-    <string name="collections_not_member">ログイン情報と書類はコレクションに追加できません。</string>
     <string name="collections_bad_name">この名前は使用できません。</string>
     <string name="collections_gone">そのコレクションはもう存在しません。</string>
     <string name="collections_failed">コレクションを変更できませんでした。</string>

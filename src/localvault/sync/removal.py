@@ -36,7 +36,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -99,8 +99,8 @@ def _is_int(value: object) -> bool:
 
 
 def _loads(raw: bytes) -> object:
-    def pairs(items: list[tuple[str, object]]) -> dict:
-        out: dict = {}
+    def pairs(items: list[tuple[str, object]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
         for key, value in items:
             if key in out:
                 raise ValueError("duplicate key")
@@ -176,7 +176,7 @@ def _ring_members(raw: bytes) -> tuple[str, int, set[str]]:
     if not is_valid_id(group) or not _is_int(epoch) or not isinstance(members, list):
         raise RemovalError("keyring")
     # Entries that are not objects with a text device id are ignored (an unhashable id must not raise).
-    return group, epoch, {m["device_id"] for m in members
+    return cast(str, group), cast(int, epoch), {m["device_id"] for m in members
                           if isinstance(m, Mapping) and isinstance(m.get("device_id"), str)}
 
 
@@ -208,7 +208,7 @@ def verify_notice(raw: bytes, watch: Watch, folder_keyring: bytes) -> Notice:
 
 # --- watch file ---------------------------------------------------------------------------------------
 
-def watch_path(vault_path: Path | str) -> Path:
+def watch_path(vault_path: Path | str | os.PathLike[str]) -> Path:
     path = Path(vault_path)
     return path.with_name(path.stem + WATCH_SUFFIX)
 

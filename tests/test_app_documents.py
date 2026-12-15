@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import pytest
 
-from localvault.i18n import t
 from localvault.api.result import ApiError
 from localvault.app.controller import WebController
 from localvault.app.documents import (
@@ -11,6 +10,7 @@ from localvault.app.documents import (
     OPEN_WARNING_TEXT,
     DocumentService,
 )
+from localvault.i18n import t
 from localvault.profiles import ProfileManager
 from localvault.settings import AppSettings
 

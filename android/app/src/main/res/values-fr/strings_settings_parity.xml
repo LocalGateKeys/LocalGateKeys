@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Nouveautés</string>
+    <string name="settings_rate">Noter LocalGateKeys</string>
+    <string name="whats_new_title">Nouveautés de LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Mot de passe principal</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys s’ouvre désormais avec un mot de passe principal de votre choix, protégé par une phrase de récupération de 24 mots. Le déverrouillage par empreinte ou par le visage reste un raccourci.</string>
+    <string name="whats_new_select_title">Sélection multiple</string>
+    <string name="whats_new_select_detail">Supprimez, déplacez dans une collection, ajoutez aux favoris ou exportez plusieurs éléments à la fois : Sélectionner dans le coffre.</string>
+    <string name="whats_new_history_title">Historique de l’élément</string>
+    <string name="whats_new_history_detail">Consultez et restaurez les versions précédentes d’un élément.</string>
+    <string name="whats_new_rules_title">Règles d’accès</string>
+    <string name="whats_new_rules_detail">Pour chaque identifiant : confirmer que c’est vous avant d’afficher ou de copier, copier une seule fois, ou lecture seule.</string>
+    <string name="whats_new_travel_title">Mode voyage</string>
+    <string name="whats_new_travel_detail">Masque sur ce téléphone les collections et les tags choisis jusqu’à ce que vous le désactiviez.</string>
+    <string name="whats_new_cleanup_title">Nettoyage</string>
+    <string name="whats_new_cleanup_detail">Trouvez les identifiants en double et fusionnez-les, ou supprimez-en plusieurs à la fois.</string>
+    <string name="whats_new_codes_title">Codes 2FA lors du remplissage</string>
+    <string name="whats_new_codes_detail">Une fois un identifiant rempli par la saisie automatique, son code 2FA est copié pour que vous puissiez le coller sur l’écran suivant.</string>
+    <string name="whats_new_import_title">Imports améliorés</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass et RoboForm, un choix quand un identifiant a plusieurs mots de passe, et Annuler cette importation. Jusqu’à 20 000 éléments, bien plus vite.</string>
+    <string name="whats_new_sync_title">Synchronisation par nom</string>
+    <string name="whats_new_sync_detail">Les appareils apparaissent par leur nom, un appareil garde sa place quand il rejoint à nouveau, et Synchroniser automatiquement peut être désactivé. Mettez à jour LocalGateKeys sur tous vos appareils.</string>
+    <string name="autofill_setup_title">Configurer la saisie automatique</string>
+    <string name="autofill_setup_on">La saisie automatique est activée</string>
+    <string name="autofill_setup_checking">Vérification de la saisie automatique</string>
+    <string name="autofill_setup_step_open">Touchez « Ouvrir les réglages de la saisie automatique » ci-dessous.</string>
+    <string name="autofill_setup_step_choose">Choisissez LocalGateKeys comme service de saisie automatique. Sur les téléphones récents, c’est le service préféré sous « Mots de passe, clés d’accès et comptes ».</string>
+    <string name="autofill_setup_step_return">Revenez ici. Une coche apparaît une fois l’option activée.</string>
+    <string name="autofill_setup_done">LocalGateKeys propose désormais vos identifiants et clés d’identification lorsque vous touchez un champ de connexion.</string>
+    <string name="autofill_setup_chrome_title">Remplir dans Chrome</string>
+    <string name="autofill_setup_chrome_step1">Dans Chrome, ouvrez Paramètres › Services de saisie automatique.</string>
+    <string name="autofill_setup_chrome_step2">Choisissez « Saisie automatique avec un autre service », puis redémarrez Chrome quand il le demande.</string>
+</resources>

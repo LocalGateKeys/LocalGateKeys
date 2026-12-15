@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d identifiant a des mots de passe différents</item>
+        <item quantity="other">%1$d identifiants ont des mots de passe différents</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Choisissez celui à garder</string>
+    <string name="import_conflicts_list_title">À vous de choisir</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d mot de passe</item>
+        <item quantity="other">%1$d mots de passe</item>
+    </plurals>
+    <string name="import_conflict_heading">Quel mot de passe est actuel ?</string>
+    <string name="import_conflict_changed">%1$s · modifié le %2$s</string>
+    <string name="import_conflict_no_date">%1$s · pas de date dans l\'export</string>
+    <string name="import_conflict_and">%1$s et %2$s</string>
+    <string name="import_conflict_your_vault">Votre coffre</string>
+    <string name="import_conflict_note">Les autres sont conservés dans l\'historique des mots de passe. « Conserver les deux » enregistre plutôt le mot de passe importé comme note sécurisée.</string>
+    <string name="import_conflict_keep_this">Garder celui-ci</string>
+    <string name="import_conflict_use_newest">Prendre le plus récent partout</string>
+    <string name="import_conflict_position">%1$d sur %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d identifiant : mot de passe choisi gardé</item>
+        <item quantity="other">%1$d identifiants : mot de passe choisi gardé</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d autre mot de passe enregistré dans l\'historique</item>
+        <item quantity="other">%1$d autres mots de passe enregistrés dans l\'historique</item>
+    </plurals>
+</resources>

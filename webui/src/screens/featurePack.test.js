@@ -22,7 +22,7 @@ describe('feature pack helpers', () => {
   it('names history fields with labels, never raw paths (live check 2026-11-15)', () => {
     expect(historyFieldLabel('username')).toBe('Username');
     expect(historyFieldLabel('password')).toBe('Password');
-    expect(historyFieldLabel('totp.secret')).toBe('Two-factor');
+    expect(historyFieldLabel('totp.secret')).toBe('2FA code');
     expect(historyFieldLabel('payload.card_number')).toBe('Card number');
   });
   it('maps restore errors to their text', () => {

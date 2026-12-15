@@ -235,6 +235,17 @@
     return null;
   }
 
+  // The registrable domain (eTLD+1) of an https origin, or null: no rules, an
+  // IP address, a single-label host, or a host that is itself a public suffix
+  // (github.io) have none. Used for "same site" form destinations.
+  function registrable(origin) {
+    const site = parse(origin, false);
+    if (!site || !rules || site.ip || site.scheme !== "https" || !site.host.includes(".")) return null;
+    const suffix = publicSuffix(site.host);
+    if (!suffix || suffix === site.host) return null;
+    return site.registrable;
+  }
+
   const verdict = (kind, matched, reason) => Object.freeze({ kind, matched, reason });
 
   function classify(origin, savedOrigins) {
@@ -260,5 +271,5 @@
     return verdict("unknown", null, "no-match");
   }
 
-  globalThis.LGKLookalike = Object.freeze({ classify, setRules, punycodeDecode, osaDistance });
+  globalThis.LGKLookalike = Object.freeze({ classify, registrable, setRules, punycodeDecode, osaDistance });
 })();

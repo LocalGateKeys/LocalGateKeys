@@ -27,6 +27,34 @@ final class PasswordGeneratorTests: XCTestCase {
         }
     }
 
+    /// The real random path: minimum digits and symbols other than the defaults are honoured every time.
+    func test_non_default_minimums_hold_with_system_random() throws {
+        var o = GeneratorOptions(); o.minDigits = 5; o.minSymbols = 4
+        let gen = PasswordGenerator(random: SystemRandomSource())
+        for _ in 0..<200 {
+            let pw = try gen.generate(o)
+            XCTAssertEqual(pw.count, 20)
+            XCTAssertGreaterThanOrEqual(pw.filter(\.isNumber).count, 5, pw)
+            XCTAssertGreaterThanOrEqual(pw.filter { o.symbolSet.contains($0) }.count, 4, pw)
+        }
+    }
+
+    /// The real random path picks every character about equally often (a modulo bias or a broken rejection step
+    /// would skew it). 128,000 draws over 26 letters: about 4,900 each; the bounds are many standard deviations wide.
+    func test_system_random_characters_are_evenly_spread() throws {
+        var o = GeneratorOptions()
+        o.uppercase = false; o.digits = false; o.symbols = false; o.avoidAmbiguous = false; o.length = 64
+        o.minDigits = 0; o.minSymbols = 0
+        let gen = PasswordGenerator(random: SystemRandomSource())
+        var counts: [Character: Int] = [:]
+        for _ in 0..<2_000 { for c in try gen.generate(o) { counts[c, default: 0] += 1 } }
+        XCTAssertEqual(Set(counts.keys), Set("abcdefghijklmnopqrstuvwxyz"))
+        let expected = Double(2_000 * 64) / 26
+        for (c, n) in counts {
+            XCTAssertEqual(Double(n), expected, accuracy: expected * 0.15, "character \(c)")
+        }
+    }
+
     func test_fixed_random_is_deterministic_and_lengths_clamp() throws {
         let a = try PasswordGenerator(random: CountingRandom(start: 7)).generate(GeneratorOptions())
         let b = try PasswordGenerator(random: CountingRandom(start: 7)).generate(GeneratorOptions())
@@ -77,7 +105,7 @@ final class PasswordGeneratorG2Tests: XCTestCase {
     }
 
     func test_generator_options_persist_and_reset_to_desktop_defaults() {
-        let settings = AppSettings(defaults: UserDefaults(suiteName: "gen-\(UUID().uuidString)")!)
+        let settings = AppSettings(defaults: scratchDefaults("gen"))
         let store = GeneratorDefaults(settings: settings)
         XCTAssertEqual(store.load(), GeneratorOptions(), "nothing saved: desktop defaults")
         var o = GeneratorOptions(); o.mode = .passphrase; o.length = 32; o.symbols = false; o.words = 9; o.separator = "_"
@@ -89,7 +117,7 @@ final class PasswordGeneratorG2Tests: XCTestCase {
     }
 
     func test_corrupt_saved_options_fall_back_to_defaults() {
-        let settings = AppSettings(defaults: UserDefaults(suiteName: "gen-\(UUID().uuidString)")!)
+        let settings = AppSettings(defaults: scratchDefaults("gen"))
         settings.generatorOptionsData = Data("{nope".utf8)
         XCTAssertEqual(GeneratorDefaults(settings: settings).load(), GeneratorOptions())
     }
@@ -135,5 +163,14 @@ final class PasswordGeneratorAnswerTests: XCTestCase {
         XCTAssertEqual(o.words, 9); XCTAssertEqual(o.length, 30); XCTAssertEqual(o.answerWords, 3)
         var a = GeneratorOptions(); a.mode = .answer; a.answerWords = 5
         XCTAssertEqual(try JSONDecoder().decode(GeneratorOptions.self, from: JSONEncoder().encode(a)), a)
+    }
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
     }
 }

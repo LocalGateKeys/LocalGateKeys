@@ -5,6 +5,7 @@ import app.localgatekeys.android.editor.EditorModel
 import app.localgatekeys.android.editor.SaveResult
 import app.localgatekeys.android.i18n.Txt
 import app.localgatekeys.android.pro.ItemLimit
+import app.localgatekeys.android.vault.StoreBatch
 import app.localgatekeys.android.vault.VaultItem
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.primitives.UnixClock
@@ -15,10 +16,12 @@ import app.localgatekeys.core.sync.AttachmentRef
 import app.localgatekeys.core.sync.AttachmentSync
 import app.localgatekeys.core.sync.CollectionCatalog
 import app.localgatekeys.core.sync.CollectionStates
+import app.localgatekeys.core.sync.IconStates
 import app.localgatekeys.core.sync.DirectoryAttachmentVault
 import app.localgatekeys.core.sync.Documents
 import app.localgatekeys.core.sync.ItemStore
 import app.localgatekeys.core.sync.StoreChange
+import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.core.sync.TravelMode
 import java.io.File
 import kotlin.coroutines.CoroutineContext
@@ -173,14 +176,11 @@ class PhoneTrash(
     fun moveToTrash(id: String): SaveResult = synchronized(lock) {
         val data = local.localData ?: return SaveResult.FAILED
         val snap = try { store.load() } catch (e: Exception) { return SaveResult.FAILED }
-        if (CollectionStates.isStateId(id)) return SaveResult.UNCHANGED
-        val wrapper = snap.records[id] as? JsonValue.Obj ?: return SaveResult.UNCHANGED
-        // The row keeps the item's collections; the store delete drops its membership.
-        val record = trashRecord(wrapper)?.let { CollectionCatalog.trashRecord(it, id, snap) } ?: return SaveResult.UNCHANGED
         val now = clock.now
-        val row = try { LocalData.TrashRow.of(record, now) } catch (e: Exception) { return SaveResult.FAILED }
-        // A document's sealed file waits beside the vault (best effort: one still waiting for sync has none here).
-        Documents.refOf(wrapper)?.let { ref -> keepFile(ref) }
+        val row = when (val p = trashRowFor(id, snap, now)) {
+            is Prepared.Skip -> return p.result
+            is Prepared.Ready -> p.row
+        }
         val next = (data.copy(trash = data.trash + row)).purgeExpiredTrash(now)
         try {
             local.commitLocalData(next)
@@ -196,6 +196,23 @@ class PhoneTrash(
         lastDeleted = id to now
         refresh()
         SaveResult.SAVED
+    }
+
+    private sealed interface Prepared {
+        data class Skip(val result: SaveResult) : Prepared
+        data class Ready(val row: LocalData.TrashRow) : Prepared
+    }
+
+    /** [moveToTrash]'s row for [id] in [snap] (the document's file kept aside), or why there is none. */
+    private fun trashRowFor(id: String, snap: StoreSnapshot, now: Long): Prepared {
+        if (CollectionStates.isStateId(id) || IconStates.isStateId(id)) return Prepared.Skip(SaveResult.UNCHANGED)
+        val wrapper = snap.records[id] as? JsonValue.Obj ?: return Prepared.Skip(SaveResult.UNCHANGED)
+        // The row keeps the item's collections; the store delete drops its membership.
+        val record = trashRecord(wrapper)?.let { CollectionCatalog.trashRecord(it, id, snap) } ?: return Prepared.Skip(SaveResult.UNCHANGED)
+        val row = try { LocalData.TrashRow.of(record, now) } catch (e: Exception) { return Prepared.Skip(SaveResult.FAILED) }
+        // A document's sealed file waits beside the vault (best effort: one still waiting for sync has none here).
+        Documents.refOf(wrapper)?.let { ref -> keepFile(ref) }
+        return Prepared.Ready(row)
     }
 
     // MARK: restore
@@ -222,11 +239,13 @@ class PhoneTrash(
         val record = (try { data.trash[row.index].record() } catch (e: Exception) { null }) as? JsonValue.Obj
         val id = (record?.fields?.get("id") as? JsonValue.Str)?.v
         val kind = (record?.fields?.get("kind") as? JsonValue.Str)?.v
-        if (record == null || id.isNullOrEmpty() || kind == null || CollectionStates.isStateId(id)) {
+        if (record == null || id.isNullOrEmpty() || kind == null || CollectionStates.isStateId(id) || IconStates.isStateId(id)) {
             return RestoreOutcome.Failed(t.s(R.string.trash_cannot_restore))
         }
         val snap = try { store.load() } catch (e: Exception) { return RestoreOutcome.Failed(t.s(R.string.trash_vault_unreadable)) }
-        if (!ItemLimit.allows(ItemLimit.Action.RESTORE, snap, isPro)) return RestoreOutcome.Limit
+        // A waiting item (its id still in the list) always comes back, waiting; any other needs a free place (contract
+        // 2026-12-01 L2, `mayRestore`).
+        if (!ItemLimit.allowsRestore(id, snap, isPro, data.lockedItems)) return RestoreOutcome.Limit
         if (snap.records[id] != null && snap.meta[id]?.deleted != true) return RestoreOutcome.Failed(t.s(R.string.trash_same_id))
         val ns = if (kind == "web" || kind == "desktop") Namespace.ENTRY else Namespace.ITEM
         // The row's collections become its membership again; the stored record never carries them.
@@ -282,6 +301,68 @@ class PhoneTrash(
                 }
                 RestoreOutcome.Limit -> toast.info(t.s(R.string.trash_restore_needs_pro), UndoToast.LONG_MILLIS)
                 is RestoreOutcome.Failed -> toast.info(r.message, UndoToast.LONG_MILLIS)
+            }
+        }
+    }
+
+    /** The items the last multi-select delete moved here (item id, deleted at), for its Undo. */
+    @Volatile private var lastBatch: List<Pair<String, Long>> = emptyList()
+
+    /**
+     * The vault's selection mode: moves each of [ids] to Recently deleted with [moveToTrash]'s rules per item, as ONE
+     * local-data write (every row) and ONE store commit (every delete, `StoreBatch`); when the store commit fails the
+     * rows go again and nothing moved. Returns how many moved; those are what [offerUndoAll] brings back. Blocking.
+     */
+    fun moveAllToTrash(ids: Collection<String>): Int = synchronized(lock) {
+        lastBatch = emptyList()
+        val data = local.localData ?: return 0
+        val now = clock.now
+        val moved = StoreBatch.run(
+            store,
+            beforeCommit = { rows -> local.commitLocalData((data.copy(trash = data.trash + rows.map { it.second })).purgeExpiredTrash(now)) },
+            onCommitFailed = { try { local.commitLocalData(data) } catch (e: Exception) { /* the rows stay; the items are still live */ } },
+        ) { batch ->
+            val rows = ArrayList<Pair<String, LocalData.TrashRow>>()
+            for (id in ids) {
+                val row = (trashRowFor(id, batch.load(), now) as? Prepared.Ready)?.row ?: continue
+                if (EditorModel.delete(id, batch, clock) == SaveResult.SAVED) rows.add(id to row)
+            }
+            rows
+        } ?: emptyList()
+        if (moved.isNotEmpty()) lastDeleted = moved.last().first to now
+        lastBatch = moved.map { it.first to now }
+        refresh()
+        moved.size
+    }
+
+    /** Restores every item of the last [moveAllToTrash] still in the trash; the first failure's outcome otherwise. */
+    fun undoLastBatch(isPro: Boolean): RestoreOutcome = synchronized(lock) {
+        val batch = lastBatch
+        lastBatch = emptyList()
+        if (batch.isEmpty()) return RestoreOutcome.Failed(t.s(R.string.trash_gone))
+        var failure: RestoreOutcome? = null
+        // Newest first, so each row's index is read fresh from the current rows.
+        for ((itemId, at) in batch.reversed()) {
+            val row = computeRows(includeHidden = true).firstOrNull { it.itemId == itemId && it.deletedAt == at }
+            val r = row?.let { restoreRow(it, isPro) } ?: RestoreOutcome.Failed(t.s(R.string.trash_gone))
+            if (r != RestoreOutcome.Restored && failure == null) failure = r
+        }
+        if (lastDeleted?.let { it in batch } == true) lastDeleted = null
+        failure ?: RestoreOutcome.Restored
+    }
+
+    /** "n items moved to Recently deleted" with Undo, after [moveAllToTrash]. */
+    fun offerUndoAll(toast: UndoToast, count: Int) {
+        if (lastBatch.isEmpty()) return
+        val message = t.plural(R.plurals.vault_selection_moved, count, count)
+        toast.show(message, t.s(R.string.trash_undo_announcement, message)) {
+            when (val r = withContext(io) { undoLastBatch(isPro()) }) {
+                RestoreOutcome.Restored -> {
+                    onRestored()
+                    toast.info(t.s(R.string.trash_item_restored))
+                }
+                RestoreOutcome.Limit -> { onRestored(); toast.info(t.s(R.string.trash_restore_needs_pro), UndoToast.LONG_MILLIS) }
+                is RestoreOutcome.Failed -> { onRestored(); toast.info(r.message, UndoToast.LONG_MILLIS) }
             }
         }
     }
@@ -384,7 +465,7 @@ class PhoneTrash(
                 val f = (try { row.record() } catch (e: Exception) { null } as? JsonValue.Obj)?.fields ?: return@forEachIndexed
                 val kind = (f["kind"] as? JsonValue.Str)?.v ?: return@forEachIndexed
                 fun strings(k: String) = (f[k] as? JsonValue.Arr)?.items?.mapNotNull { (it as? JsonValue.Str)?.v } ?: emptyList()
-                items.add(TravelMode.Item(index.toString(), kind, strings("tags"), if (TravelMode.isLogin(kind)) emptyList() else strings("collection_ids")))
+                items.add(TravelMode.Item(index.toString(), kind, strings("tags"), strings("collection_ids")))
             }
             return TravelMode.hiddenIds(items, setting).mapTo(HashSet()) { it.toInt() }
         }

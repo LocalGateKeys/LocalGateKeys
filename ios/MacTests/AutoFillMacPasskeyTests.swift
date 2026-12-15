@@ -3,6 +3,13 @@ import CryptoKit
 import LGKCore
 @testable import AppSharedMac
 
+/// A vector (or fixture) that is missing or has another shape: the test fails, never skips, so a renamed field or a
+/// parser regression cannot leave the check silently green (as `BackupKeyTests.VectorShapeError`).
+private struct VectorShapeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 private struct PasskeyClock: UnixClock { let now: Int64 }
 
 /// Counts every byte asked for: a refused registration generates nothing.
@@ -99,7 +106,7 @@ final class AutoFillMacPasskeyTests: XCTestCase {
         await m.unlockWithTouchID()
         XCTAssertEqual(m.screen, .createPasskey(rpID: "example.com", userName: "sam@example.com"))
         await m.createPasskey()
-        guard case .registration(let r)? = sink.outcomes.last else { throw XCTSkip("no registration: \(sink.outcomes)") }
+        guard case .registration(let r)? = sink.outcomes.last else { throw VectorShapeError("no registration: \(sink.outcomes)") }
         return r
     }
 
@@ -137,6 +144,69 @@ final class AutoFillMacPasskeyTests: XCTestCase {
         other.begin(.passkeyList(urls: [], rpID: "example.com", allowed: [Data([9])], clientDataHash: cdh))
         await other.unlockWithTouchID()
         XCTAssertEqual(other.passkeys, [])
+    }
+
+    /// Adds a web login saved for `url` with `require_master_password` on.
+    private func addStrictLogin(_ store: LocalStore, url: String) throws {
+        var snap = try store.load()
+        var r = EditorModel.newRecord(kind: .web, now: 1_700_000_000, random: SystemRandomSource())
+        let id = try XCTUnwrap(r["id"]?.stringValue)
+        r["label"] = .string("strict"); r["username"] = .string("sam"); r["password"] = .string("pw")
+        r["scope"] = .object(["origin": .string(url), "urls": .array([.object(["url": .string(url), "match": .string("host")])])])
+        r["policy"] = .object(["require_master_password": .bool(true)])
+        snap.records[id] = Wrapper.make(ns: .entry, record: try Normalise.normalForm(ns: .entry, record: .object(r)))
+        try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync))
+    }
+
+    /// Owner decision D17: a strict website login for the passkey's site makes the passkey strict. After Touch ID the
+    /// master password is asked (never Touch ID again) before anything is signed; a master-password unlock of this
+    /// request is that check. A strict login for another site changes nothing.
+    func testStrictLoginForTheSameSiteMakesThePasskeyStrict() async throws {
+        let store = try await createVault(logins: 1)
+        _ = try await register(makeModel())
+        let id = try XCTUnwrap(try store.load().records.compactMap { id, w in PasskeyRecord.from(w, id: id).map { _ in id } }.first)
+
+        // A strict login for another site: Touch ID alone still signs.
+        try addStrictLogin(store, url: "https://example.org")
+        sink = AutoFillOutcomeRecorder()
+        let plain = makeModel()
+        plain.begin(.passkey(recordID: id, rpID: "example.com", clientDataHash: cdh))
+        await plain.unlockWithTouchID()
+        guard case .passkey? = sink.outcomes.first, sink.outcomes.count == 1 else { return XCTFail("\(sink.outcomes)") }
+
+        try addStrictLogin(store, url: "https://example.com")   // the relying party's own site
+        sink = AutoFillOutcomeRecorder()
+        let m = makeModel()
+        m.begin(.passkey(recordID: id, rpID: "example.com", clientDataHash: cdh))
+        await m.unlockWithTouchID()
+        guard case .strictPasskey(let c) = m.screen else { return XCTFail("expected the strict prompt, got \(m.screen)") }
+        XCTAssertEqual(c.itemID, id)
+        XCTAssertTrue(sink.outcomes.isEmpty, "nothing signed on Touch ID alone")
+        await m.confirmStrict(password: "wrong horse!")
+        XCTAssertTrue(sink.outcomes.isEmpty)
+        XCTAssertEqual(m.message, "Wrong master password.")
+        await m.confirmStrict(password: "correct horse")
+        guard case .passkey(let a)? = sink.outcomes.first, sink.outcomes.count == 1 else { return XCTFail("\(sink.outcomes)") }
+        XCTAssertEqual(a.authenticatorData[32] & 0x05, 0x05, "user present and user verified")
+        XCTAssertFalse(m.holdsSnapshot)
+
+        // The list path asks too; Cancel goes back to the list with nothing signed.
+        sink = AutoFillOutcomeRecorder()
+        let l = makeModel()
+        l.begin(.passkeyList(urls: ["https://example.com/"], rpID: "example.com", allowed: [], clientDataHash: cdh))
+        await l.unlockWithTouchID()
+        l.selectPasskey(try XCTUnwrap(l.passkeys.first))
+        guard case .strictPasskey = l.screen else { return XCTFail("expected the strict prompt, got \(l.screen)") }
+        l.cancelStrict()
+        XCTAssertEqual(l.screen, .list)
+        XCTAssertTrue(sink.outcomes.isEmpty)
+
+        // Unlocked with the master password for this request: signed without a second prompt.
+        sink = AutoFillOutcomeRecorder()
+        let p = makeModel()
+        p.begin(.passkey(recordID: id, rpID: "example.com", clientDataHash: cdh))
+        await p.unlock(password: "correct horse")
+        guard case .passkey? = sink.outcomes.first, sink.outcomes.count == 1 else { return XCTFail("\(sink.outcomes)") }
     }
 
     func testRegistrationRefusedOnFullFreeVault() async throws {

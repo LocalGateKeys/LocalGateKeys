@@ -13,7 +13,13 @@ from typing import Any
 from .backup_schedule import WEEKDAYS, parse_time
 from .hotkey import normalize_hotkey
 from .i18n import t
-from .settings import AppSettings, _validated_appearance, validated_mirror_dir
+from .settings import (
+    AppSettings,
+    _validated_appearance,
+    validated_device_name,
+    validated_mirror_dir,
+)
+
 
 class _Labels(Mapping):
     """Menu labels -> stored values, translated each time the table is read.
@@ -60,13 +66,16 @@ CLIPBOARD_LABELS = _Labels({_NEVER: 0, (_SEC, 5): 5, (_SEC, 15): 15, (_SEC, 30):
                             (_MIN, 2): 120, (_MIN, 5): 300})
 TRASH_LABELS = _Labels({('settings.duration.days', n): n for n in (7, 14, 30, 90)})
 BACKUP_COUNT_LABELS = _Labels({('settings.off', 0): 0, **{('settings.count.backups', n): n for n in (3, 5, 10, 20)}})
+# 2FA lock: how long 2FA codes stay unlocked (spec section 3); 0 = until the vault locks.
+TOTP_UNLOCK_LABELS = _Labels({('totpLock.s30', 0): 30, ('totpLock.m1', 0): 60, ('totpLock.m5', 0): 300,
+                              ('totpLock.h1', 0): 3600, ('totpLock.untilVaultLocks', 0): 0})
 # Menu labels for every preference shown as a choice; values are what is stored.
 CHOICE_LABELS: dict[str, Mapping[str, Any]] = {
     'auto_lock_seconds': TIMEOUTS, 'max_session_seconds': TIMEOUTS, 'idle_source': ACTIVITY,
     'appearance': APPEARANCE_LABELS, 'clipboard_clear_seconds': CLIPBOARD_LABELS,
     'trash_retention_days': TRASH_LABELS, 'automatic_backup_count': BACKUP_COUNT_LABELS,
     'scheduled_backup_frequency': FREQUENCY_LABELS, 'scheduled_backup_weekday': WEEKDAY_LABELS,
-    'scheduled_backup_keep': KEEP_LABELS,
+    'scheduled_backup_keep': KEEP_LABELS, 'totp_unlock_seconds': TOTP_UNLOCK_LABELS,
     'language': {},  # filled by language_labels(): the system label follows the language
 }
 _CUSTOM_UNITS = {'trash_retention_days': 'settings.duration.days', 'automatic_backup_count': 'settings.count.backups'}
@@ -78,13 +87,13 @@ BOOLEAN_KEYS = ('fill_and_sign_in', 'lock_on_session_lock', 'lock_on_sleep',
                 'quick_access_palette', 'windows_passkey_provider', 'restore_test_weekly')
 INTEGER_KEYS = ('auto_lock_seconds', 'max_session_seconds', 'clipboard_clear_seconds',
                 'trash_retention_days', 'automatic_backup_count',
-                'scheduled_backup_weekday', 'scheduled_backup_keep')
+                'scheduled_backup_weekday', 'scheduled_backup_keep', 'totp_unlock_seconds')
 
 
 # Each language under its own name, so it can be found whatever language is showing.
 LANGUAGE_NAMES = {'en': 'English', 'es': 'Español', 'it': 'Italiano', 'pl': 'Polski', 'zh-Hans': '简体中文',
                   'ja': '日本語', 'de': 'Deutsch', 'pt-BR': 'Português (Brasil)', 'ko': '한국어', 'nl': 'Nederlands',
-                  'fr': 'Français'}
+                  'fr': 'Français', 'sv': 'Svenska', 'nb': 'Norsk bokmål'}
 
 
 def language_labels() -> dict[str, str]:
@@ -104,7 +113,7 @@ def settings_candidate(original: AppSettings, values: dict[str, Any]) -> AppSett
     """Validate a settings draft without writing a file or touching the vault."""
     candidate = replace(original)
     allowed = {*BOOLEAN_KEYS, *INTEGER_KEYS, 'idle_source', 'quick_access_hotkey', 'appearance', 'language',
-               'scheduled_backup_frequency', 'scheduled_backup_time', 'backup_mirror_dir'}
+               'scheduled_backup_frequency', 'scheduled_backup_time', 'backup_mirror_dir', 'device_name'}
     if set(values) - allowed:
         raise ValueError(t('settings.error.unknownPreference'))
     for key, value in values.items():
@@ -131,6 +140,10 @@ def settings_candidate(original: AppSettings, values: dict[str, Any]) -> AppSett
             value = f'{hour:02d}:{minute:02d}'
         if key == 'scheduled_backup_frequency' and value not in FREQUENCY_LABELS.values():
             raise ValueError(t('settings.error.unknownFrequency'))
+        if key == 'device_name':
+            if not isinstance(value, str) or (value.strip() and not validated_device_name(value)):
+                raise ValueError(t('settings.error.deviceName'))
+            value = validated_device_name(value)
         if key == 'backup_mirror_dir':
             if not isinstance(value, str) or (value.strip() and not validated_mirror_dir(value)):
                 raise ValueError(t('settings.error.backupFolder'))
@@ -150,6 +163,8 @@ def settings_candidate(original: AppSettings, values: dict[str, Any]) -> AppSett
         raise ValueError(t('settings.error.unknownWeekday'))
     if candidate.scheduled_backup_keep not in KEEP_LABELS.values():
         raise ValueError(t('settings.error.keepScheduled'))
+    if candidate.totp_unlock_seconds not in TOTP_UNLOCK_LABELS.values():
+        raise ValueError(t('totpLock.err.unlockFor'))
     if candidate.idle_source not in ACTIVITY.values():
         raise ValueError(t('settings.error.unknownActivity'))
     candidate.appearance = _validated_appearance(candidate.appearance)
@@ -176,7 +191,7 @@ def choice_options(key: str, current: Any) -> dict[str, Any]:
     A value set outside the menu (an older build, an edited settings file) is
     shown under its own label instead of being silently reset.
     """
-    options = language_labels() if key == 'language' else dict(CHOICE_LABELS[key])  # translated now
+    options: dict[str, Any] = language_labels() if key == 'language' else dict(CHOICE_LABELS[key])  # translated now
     if current in options.values():
         return options
     if key in ('auto_lock_seconds', 'max_session_seconds', 'clipboard_clear_seconds') and type(current) is int:

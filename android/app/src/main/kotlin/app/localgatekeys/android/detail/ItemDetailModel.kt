@@ -51,10 +51,23 @@ class ItemDetailModel(
     private val copyOnce: CopyOnceLedger = CopyOnceLedger(),
     today: String = AccessGate.today(),
 ) {
-    val fields: List<DetailField> = fields(item, t)
+    /**
+     * The item waits for Pro (contract 2026-12-01 L4): only its metadata is listed (website or app, username), nothing
+     * can be revealed or copied, no code is computed, and the model never even holds its secrets.
+     */
+    val waiting: Boolean = item.locked || AccessGate.isWaiting(item.record)
 
-    /** The login's access rules on this phone (contract section 4); none for other kinds (typed items are deferred). */
-    val access: AccessRules.Effective = if (item.isLogin) AccessGate.effective(item.record, today) else AccessRules.NONE
+    val fields: List<DetailField> = if (waiting) waitingFields(item, t) else fields(item, t)
+
+    /**
+     * The login's access rules on this phone (contract section 4); none for other kinds (typed items are deferred).
+     * Every kind is marked when it waits for Pro, so every reveal and copy is refused.
+     */
+    val access: AccessRules.Effective = when {
+        waiting -> AccessRules.NONE.copy(waiting = true)
+        item.isLogin -> AccessGate.effective(item.record, today)
+        else -> AccessGate.typed(item.record)
+    }
 
     private val _revealed = MutableStateFlow(if (concealSecrets || access.reauth || access.phoneView) emptySet() else fields.filter { it.isSecret }.map { it.id }.toSet())
     val revealed: StateFlow<Set<String>> = _revealed.asStateFlow()
@@ -81,6 +94,10 @@ class ItemDetailModel(
     /** The code now and the time left in its period; null when the item has no usable secret. */
     val totp: StateFlow<TotpState?> = _totp.asStateFlow()
 
+    private val _totpLocked = MutableStateFlow(false)
+    /** The item has a 2FA secret behind the 2FA lock and codes are locked: "2FA locked" with Unlock, never a code. */
+    val totpLocked: StateFlow<Boolean> = _totpLocked.asStateFlow()
+
     private val _lastCopied = MutableStateFlow<String?>(null)
     /** The label of the last thing copied ("Password", "Code"), for the footnote. */
     val lastCopied: StateFlow<String?> = _lastCopied.asStateFlow()
@@ -105,6 +122,7 @@ class ItemDetailModel(
      * once: 10 seconds and noted). The caller checks [copyNeed] first, exactly as for the current password.
      */
     fun copyHistoryPassword(index: Int): Boolean {
+        if (waiting) return false
         val old = app.localgatekeys.core.records.PasswordHistory.entries(item.record).getOrNull(index) ?: return false
         copySecret(old.password)
         return true
@@ -131,7 +149,7 @@ class ItemDetailModel(
 
     /** A Wi-Fi item whose security type a plain QR can express: "Show QR" is offered. */
     val offersWifiQr: Boolean
-        get() = item.kind == "wifi" && WifiQr.text("", "", wifiSecurity, false) != null
+        get() = !waiting && item.kind == "wifi" && WifiQr.text("", "", wifiSecurity, false) != null
 
     /** A Wi-Fi item of a type a QR cannot carry (enterprise): the screen explains instead of offering the button. */
     val isWifiEnterprise: Boolean
@@ -173,12 +191,15 @@ class ItemDetailModel(
         info.expires?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate().toString() }
 
     fun copy(field: DetailField) {
+        // A waiting item's rows (website, username) are shown, not copied.
+        if (waiting) return
         if (field.isSecret) copySecret(field.value) else clipboard.copy(field.value)
         _lastCopied.value = field.label
     }
 
     /** True when there was a code to copy. */
     fun copyTotp(): Boolean {
+        if (waiting) return false
         val code = _totp.value?.code ?: return false
         copySecret(code)
         _lastCopied.value = t.s(R.string.detail_code)
@@ -187,7 +208,8 @@ class ItemDetailModel(
 
     /** Recomputes the code; the screen calls this once a second. */
     fun tick() {
-        _totp.value = TotpState.of(item, clock.now)
+        _totp.value = if (waiting) null else TotpState.of(item, clock.now)
+        _totpLocked.value = !waiting && TotpState.isLocked(item.record)
     }
 
     /** Never shows field values, the code or the item's record. */
@@ -203,6 +225,7 @@ class ItemDetailModel(
             "ssh_key" to listOf("private_key" to R.string.typed_field_passkey_private_key, "passphrase" to R.string.generator_passphrase),
             "api_key" to listOf("key" to R.string.typed_field_api_key_key, "secret" to R.string.typed_field_api_key_secret),
             "wifi" to listOf("password" to R.string.detail_pane_password),
+            "app_login" to listOf("password" to R.string.detail_pane_password),
             "passkey" to listOf("private_key" to R.string.typed_field_passkey_private_key), // never shown: passkeys take the passkeyFields path
             "license" to listOf("license_value" to R.string.typed_field_license_license_value_short),
         )
@@ -212,7 +235,7 @@ class ItemDetailModel(
         val dateKeys: Set<String> = setOf("purchase_date", "expiration_date", "renewal_date", "expires")
         /** Payload keys whose row label is a known resource; any other key shows its name capitalised. */
         val labelIds: Map<String, Int> = mapOf(
-            "url" to R.string.field_url, "ssid" to R.string.typed_field_wifi_ssid_short, "routing" to R.string.typed_field_bank_account_routing,
+            "url" to R.string.field_url, "website" to R.string.detail_pane_website, "ssid" to R.string.typed_field_wifi_ssid_short, "routing" to R.string.typed_field_bank_account_routing,
             "license_value" to R.string.detail_license_key, "hidden" to R.string.typed_field_wifi_hidden,
             "key_format" to R.string.detail_key_format, "job_title" to R.string.typed_identity_job_title,
             "product" to R.string.typed_field_license_product, "vendor" to R.string.typed_field_license_vendor, "provider" to R.string.typed_field_purchase_provider,
@@ -224,7 +247,7 @@ class ItemDetailModel(
             "city" to R.string.typed_identity_city, "state" to R.string.field_state_region, "postal_code" to R.string.typed_identity_postal_code,
             "country" to R.string.typed_identity_country, "bank" to R.string.typed_field_bank_account_bank, "account_holder" to R.string.typed_field_bank_account_account_holder,
             "service" to R.string.typed_field_api_key_service, "expires" to R.string.typed_field_api_key_expires_short, "public_key" to R.string.typed_field_ssh_key_public_key_short,
-            "fingerprint" to R.string.typed_field_ssh_key_fingerprint, "body" to R.string.detail_body,
+            "fingerprint" to R.string.typed_field_ssh_key_fingerprint, "app" to R.string.typed_field_app_login_app, "android_package" to R.string.typed_field_app_login_android_package, "username" to R.string.detail_pane_username, "body" to R.string.detail_body,
         )
 
         fun label(key: String, t: Txt): String = labelIds[key]?.let { t.s(it) } ?: VaultItem.kindLabel(key, t)
@@ -245,6 +268,9 @@ class ItemDetailModel(
                 add("password", t.s(R.string.detail_pane_password), r["password"].str(), secret = true)
                 add("target", t.s(if (item.kind == "web") R.string.detail_pane_website else R.string.detail_application), item.target)
                 add("notes", t.s(R.string.detail_pane_notes), r["notes"].str())
+                // A login's custom fields (web or desktop) sit in the record's "custom_fields"; a row with no "hidden" is
+                // hidden, as on Windows and the Mac. Hidden rows use the same reveal/copy gate as the password.
+                customRows((r["custom_fields"] as? JsonValue.Arr)?.items, hiddenWhenAbsent = true, t, ::add)
                 return out
             }
             if (item.kind == "passkey") return passkeyFields(item, t)
@@ -267,12 +293,50 @@ class ItemDetailModel(
                     else -> add(key, label(key, t), v.str())
                 }
             }
-            val custom = (payload["fields"] as? JsonValue.Arr)?.items ?: emptyList()
-            for ((i, f) in custom.withIndex()) {
-                val o = (f as? JsonValue.Obj)?.fields ?: continue
-                add("field-$i", o["name"].str() ?: t.s(R.string.detail_field), o["value"].str(), secret = o["hidden"] == JsonValue.Bool(true))
+            customRows((payload["fields"] as? JsonValue.Arr)?.items, hiddenWhenAbsent = false, t, ::add)
+            return out
+        }
+
+        /**
+         * What a waiting item shows (contract 2026-12-01 L4): its website or app and its username, never a secret, a
+         * note, a custom field or any payload value. The title and kind are in the screen's header.
+         */
+        fun waitingFields(item: VaultItem, t: Txt): List<DetailField> {
+            val out = mutableListOf<DetailField>()
+            fun add(id: String, label: String, value: String?) {
+                if (!value.isNullOrEmpty()) out.add(DetailField(id, label, value, false))
+            }
+            val payload = (item.record["payload"] as? JsonValue.Obj)?.fields ?: emptyMap()
+            when {
+                item.isLogin -> {
+                    add("target", t.s(if (item.kind == "web") R.string.detail_pane_website else R.string.detail_application), item.target)
+                    add("username", t.s(R.string.detail_pane_username), item.username)
+                }
+                item.kind == "passkey" -> {
+                    add("relying_party_id", t.s(R.string.detail_pane_website), payload["relying_party_id"].str())
+                    add("user_name", t.s(R.string.detail_user), payload["user_name"].str())
+                }
+                else -> {
+                    add("target", t.s(R.string.detail_pane_website), item.target)
+                    add("username", t.s(R.string.detail_pane_username), item.username)
+                }
             }
             return out
+        }
+
+        /** Custom-field rows as "field-<i>" detail rows; a nameless row is labelled "Field". */
+        private fun customRows(
+            rows: List<JsonValue>?, hiddenWhenAbsent: Boolean, t: Txt, add: (String, String, String?, Boolean) -> Unit,
+        ) {
+            for ((i, f) in (rows ?: emptyList()).withIndex()) {
+                val o = (f as? JsonValue.Obj)?.fields ?: continue
+                val hidden = when (val h = o["hidden"]) {
+                    is JsonValue.Bool -> h.v
+                    null, JsonValue.Null -> hiddenWhenAbsent
+                    else -> false
+                }
+                add("field-$i", o["name"].str()?.ifEmpty { null } ?: t.s(R.string.detail_field), o["value"].str(), hidden)
+            }
         }
 
         private val isoDay: DateTimeFormatter =

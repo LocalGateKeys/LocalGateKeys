@@ -15,7 +15,8 @@ service's rounds.  This service:
 * removes a member with a NEW share password (the removed person knows the old one), writing the
   owner's removal notice and the rotated keyring to the folder; this works after Pro lapsed;
 * turns the share run's issues into copy: ``keyring-merged`` is information, ``superseded`` says
-  "join again", ``share-removed`` says the collection's items went to the trash.
+  "join again", ``share-removed`` says the collection's items went to the trash, ``share-removed-kept`` that
+  they stayed because another of this person's devices may still be in the share (Rule A).
 
 Pro: creating and joining show the upgrade sheet on the free plan (``pro_required``).  Share
 passwords are only ever in the call's arguments and are dropped when it returns; nothing here logs,
@@ -30,10 +31,10 @@ from typing import Any
 
 from ..api.result import ApiError
 from ..i18n import t
+from ..secret_text import SecretText, is_blank_secret
 from .licence_view import pro_required
 from .sync_view import (
     check_sync_password,
-    default_device_name,
     error_text,
     issue_text,
     sanitize_name,
@@ -43,6 +44,7 @@ from .sync_view import (
 ISSUE_COPY = {
     "superseded": "collectionShare.superseded",
     "share-removed": "collectionShare.removedFromShare",
+    "share-removed-kept": "collectionShare.removedKept",
     "keyring-merged": "collectionShare.keyringMerged",
     "awaiting-approval": "collectionShare.awaitingApproval",
     "pro-required": "vault.proNeededSharing",
@@ -96,11 +98,42 @@ def _refusals() -> tuple[type[BaseException], ...]:
 
 
 def _member_name(value: Any) -> str:
-    """The name the other people see for this PC: what the user typed, else the generic PC name."""
+    """The name the other people see for this PC: what the user typed, else the "Device name" set in Settings,
+    else the generic PC name (never the computer's own name: other people see it)."""
+    # sanitize_name turns a blank value into "Unnamed device"; blank must reach the fallback below instead.
+    from ..sync.keyring import DEFAULT_DEVICE_NAME_PC, UNNAMED_DEVICE
+    from ..sync.pairing import stored_device_name
+
     name = sanitize_name(value, limit=40).strip()
+    if name == UNNAMED_DEVICE and not (isinstance(value, str) and value.strip() == UNNAMED_DEVICE):
+        name = ""
     while name and len(name.encode("utf-8")) > _NAME_BYTES:
         name = name[:-1].rstrip()
-    return name or default_device_name()
+    if name:
+        return name
+    return stored_device_name() or DEFAULT_DEVICE_NAME_PC
+
+
+def _totp_share_lock(session: Any, row: dict[str, Any]) -> dict[str, Any] | None:
+    """The collection's 2FA lock (docs/superpowers/specs/2026-12-02-totp-lock.md section 8) for the share page:
+    ``totp_share_lock_status`` plus the page route that opens its sheet (``totp_share_lock``).  The owner turns
+    it on / off / changes it there; a member sees "2FA codes here are locked" with Unlock."""
+    status = getattr(session, "totp_share_lock_status", None)
+    if status is None:
+        return None
+    try:
+        state = dict(status(str(row["id"])))
+    except Exception:  # noqa: BLE001 - the share page must open even if this line cannot be read
+        return None
+    name = str(row.get("name", ""))
+    state["route"] = {"route": "totp_share_lock", "params": {"collection_id": str(row["id"]), "name": name}}
+    if state.get("owner"):
+        state["label"] = t("totpLock.shareOn") if state.get("enabled") else t("totpLock.shareRow")
+    elif state.get("enabled"):
+        state["label"] = t("totpLock.shareLockedHere")
+    else:
+        state["label"] = ""
+    return state
 
 
 class CollectionShareService:
@@ -115,6 +148,10 @@ class CollectionShareService:
         self._install_id = install_id
         self._kdf = kdf  # tests only: a cheap key derivation
         self._folders: dict[str, str] = {}
+        # A picked folder belongs to the unlock session it was chosen in: a lock (or a profile switch) drops it.
+        hooks = getattr(controller, "on_lock", None)
+        if isinstance(hooks, list):
+            hooks.append(self._folders.clear)
         from .secrets import SecretService
 
         self._auth = SecretService(controller, port)
@@ -177,7 +214,7 @@ class CollectionShareService:
         return FolderSync(folder, install_id=self._install_id(), share=group_id, _kdf_override=self._kdf)
 
     @staticmethod
-    def _require_strong(password: str, confirm: str) -> None:
+    def _require_strong(password: str | SecretText, confirm: str | SecretText) -> None:
         check = check_sync_password(password, confirm)
         if not check.ok:
             raise ApiError("invalid", check.message)
@@ -274,7 +311,7 @@ class CollectionShareService:
         status = getattr(self._sync, "status", None)
         for run in getattr(status, "shares", ()) or ():
             for issue in getattr(run, "issues", ()) or ():
-                if issue.kind == "share-removed" and issue.detail == collection_id:
+                if issue.kind in ("share-removed", "share-removed-kept") and issue.detail == collection_id:
                     return self._issue(issue)
         return None
 
@@ -296,7 +333,8 @@ class CollectionShareService:
                                     else "collectionShare.linkedMember"),
                           "forget_hint": t("collectionShare.forgetLinkHint")}
             return {**base, "shared": False, "linked": linked, "intro": t("collectionShare.intro"),
-                    "mode_hint": t("collectionShare.modeFixed"), "status": self._removed_notice(collection_id)}
+                    "mode_hint": t("collectionShare.modeFixed"), "status": self._removed_notice(collection_id),
+                    "totp_lock": _totp_share_lock(session, row) if link is not None else None}
         try:
             info = sg.share_info(session, group.group_id)
             state = sg.share_state(session, group.group_id)
@@ -327,7 +365,8 @@ class CollectionShareService:
                             if is_owner and group.version == 1 else None),
                 "status": self._status(group.group_id),
                 # Shared from two of this person's devices (re-review wave B, B1): one share should go.
-                "twice": t("collectionShare.sharedTwice") if sg.shared_twice(session, collection_id) else None}
+                "twice": t("collectionShare.sharedTwice") if sg.shared_twice(session, collection_id) else None,
+                "totp_lock": _totp_share_lock(session, row)}
 
     # ------------------------------------------------------------------ actions
     def choose_folder(self) -> dict[str, Any]:
@@ -339,8 +378,8 @@ class CollectionShareService:
         self._folders[token] = str(folder)
         return {"token": token, "path": str(folder)}
 
-    def create(self, collection_id: str, token: str, password: str, confirm: str, can_edit: bool,
-               name: str = "") -> dict[str, Any]:
+    def create(self, collection_id: str, token: str, password: str | SecretText, confirm: str | SecretText,
+               can_edit: bool, name: str = "") -> dict[str, Any]:
         sg = self._sg()
         session = self._session()
         self._require_pro()
@@ -369,10 +408,10 @@ class CollectionShareService:
         self._after_change()
         return {"message": t("collectionShare.sharedDone", name=str(row.get("name", ""))), **self.view(collection_id)}
 
-    def _join(self, folder: str, password: str, name: str) -> Any:
+    def _join(self, folder: str, password: str | SecretText, name: str) -> Any:
         sg = self._sg()
         session = self._session()
-        if not password:
+        if is_blank_secret(password):
             raise ApiError("invalid", t("collectionShare.enterPassword"))
         try:
             raw = self._fs(folder).read_keyring_bytes()
@@ -390,7 +429,7 @@ class CollectionShareService:
         self._after_change()
         return group
 
-    def join(self, token: str, password: str, name: str = "") -> dict[str, Any]:
+    def join(self, token: str, password: str | SecretText, name: str = "") -> dict[str, Any]:
         self._session()
         self._require_pro()
         folder = self._folder(token)
@@ -402,7 +441,7 @@ class CollectionShareService:
         return {"message": t("collectionShare.joinedDone", name=sanitize_name(group.name)),
                 "collection_id": group.collection_id, **self.view(group.collection_id)}
 
-    def rejoin(self, collection_id: str, password: str, name: str = "") -> dict[str, Any]:
+    def rejoin(self, collection_id: str, password: str | SecretText, name: str = "") -> dict[str, Any]:
         """Join again after someone else's join at the same moment won (``superseded``), from the same folder."""
         sg = self._sg()
         session = self._session()
@@ -440,7 +479,8 @@ class CollectionShareService:
         self._after_change()
         return {"message": t("collectionShare.approvedDone", names=names), **self.view(collection_id)}
 
-    def remove(self, collection_id: str, device_id: str, password: str, confirm: str) -> dict[str, Any]:
+    def remove(self, collection_id: str, device_id: str, password: str | SecretText,
+               confirm: str | SecretText) -> dict[str, Any]:
         """Remove one person (owner only, also after Pro lapsed) with a NEW share password."""
         sg = self._sg()
         session = self._session()
@@ -472,7 +512,7 @@ class CollectionShareService:
             message = f"{message} {t('collectionShare.removedNotWritten')}"
         return {"message": message, **self.view(collection_id)}
 
-    def upgrade(self, collection_id: str, password: str, confirm: str) -> dict[str, Any]:
+    def upgrade(self, collection_id: str, password: str | SecretText, confirm: str | SecretText) -> dict[str, Any]:
         """Owner only (also after Pro lapsed): upgrade a share v1 group to share v2.
 
         The share password is typed twice (the current one may be kept: it no longer opens any item).
@@ -520,9 +560,17 @@ class CollectionShareService:
         owner = sg.share_info(session, group.group_id)["role"] == "owner"
         collection = sanitize_name(group.name)
         if owner:
+            # Keys under the collection's 2FA lock are stored again under the personal lock (or plain): that
+            # needs them unlocked, so ask for the unlock first (totp_locked naming the collection).
+            sg.restore_unshared_totp(session, collection_id, check_only=True)
             self._ask(t("collectionShare.stopTitle"), t("collectionShare.stopText", name=collection))
         else:
-            self._ask(t("collectionShare.leaveTitle"), t("collectionShare.leaveText", name=collection))
+            # Never refused for 2FA reasons: codes under the collection's locked 2FA lock leave this copy (N5).
+            text = t("collectionShare.leaveText", name=collection)
+            locked = sg.release_share_totp(session, collection_id, count_only=True)
+            if locked:
+                text = text + "\n\n" + t("totpLock.leaveLocked", count=locked)
+            self._ask(t("collectionShare.leaveTitle"), text)
         sg.leave_share_group(session, group.group_id)
         self._after_change()
         return {"message": t("collectionShare.stoppedDone" if owner else "collectionShare.leftDone", name=collection),

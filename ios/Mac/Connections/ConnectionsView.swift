@@ -30,6 +30,7 @@ struct ConnectionsView: View {
                 }
                 .background(theme.card, in: RoundedRectangle(cornerRadius: MacTheme.radiusGroup, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: MacTheme.radiusGroup, style: .continuous).strokeBorder(theme.panelBorder))
+                browserSection
                 if let message = model.message { Text(message).font(.system(size: 12.5)).foregroundStyle(theme.warning) }
                 HStack { Button("Refresh") { Task { await model.refresh() } }.buttonStyle(PillButtonStyle(primary: false)) }
                 Text(ConnectionsModel.footer).font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
@@ -45,12 +46,39 @@ struct ConnectionsView: View {
         }
     }
 
+    private var browserSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ConnectionsModel.browserTitle).font(.system(size: 15, weight: .semibold)).padding(.top, 6)
+            Text(ConnectionsModel.browserSubtitle).font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                Toggle(ConnectionsModel.browserToggle, isOn: $model.browsersEnabled)
+                    .toggleStyle(.switch).padding(.horizontal, 14).padding(.vertical, 10)
+                ForEach(model.browserRows) { row in
+                    Rectangle().fill(theme.line).frame(height: 1)
+                    rowView(row)
+                }
+            }
+            .background(theme.card, in: RoundedRectangle(cornerRadius: MacTheme.radiusGroup, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: MacTheme.radiusGroup, style: .continuous).strokeBorder(theme.panelBorder))
+            HStack(spacing: 8) {
+                Button(ConnectionsModel.browserRepair) { model.repairBrowsers() }
+                    .buttonStyle(PillButtonStyle(primary: false)).disabled(!model.browsersEnabled)
+                Text(ConnectionsModel.browserGet).font(.system(size: 12.5)).foregroundStyle(theme.textMuted).padding(.leading, 6)
+                ForEach(ConnectionsModel.storeLinks) { link in
+                    Link(link.title, destination: link.url).font(.system(size: 12.5))
+                }
+            }
+        }
+    }
+
     private func rowView(_ row: ConnectionsModel.Row) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(row.title).frame(width: 130, alignment: .leading)
             Text(row.state).font(.system(size: 12.5, weight: row.ok == nil ? .regular : .semibold))
                 .foregroundStyle(row.ok == nil ? theme.textMuted : (row.ok == true ? theme.success : theme.warning))
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
             if let action = row.action {
                 Button(action) {
                     switch row.id {

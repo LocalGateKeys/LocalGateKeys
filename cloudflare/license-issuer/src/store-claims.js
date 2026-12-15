@@ -103,8 +103,12 @@ export async function revokeStoreClaim(env, table, originalId, { adjustmentId, a
 // revocation-list script report the licence as reinstated.
 export async function reinstateStoreClaim(env, table, originalId, { adjustmentId, action, occurredAt }, now = Date.now()) {
   const provider = checkTable(table);
-  const update = await env.CLAIMS.prepare(markReinstated(table)).bind(originalId, eventMs(occurredAt, now)).run();
-  if (!update?.meta?.changes) return null; // no row, or a newer revoke already applied
+  const at = eventMs(occurredAt, now);
+  // A purchase never claimed gets a row too, so the reinstate's date is kept and
+  // an older REFUND that arrives later (Apple retries) is seen as stale.
+  await env.CLAIMS.prepare(insert(table)).bind(originalId, null, null, 0, Math.floor(now / 1000), at).run();
+  const update = await env.CLAIMS.prepare(markReinstated(table)).bind(originalId, at).run();
+  if (!update?.meta?.changes) return null; // a newer revoke already applied
   const row = await readRow(env, table, originalId);
   if (row === null || row.licence_id === null) return null;
   await writeRevocation(env, provider, adjustmentId, {

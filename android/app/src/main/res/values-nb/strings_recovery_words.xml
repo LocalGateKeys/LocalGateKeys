@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Gjenopprettingsord</string>
+    <string name="recovery_words_ask">Skriv inn hovedpassordet ditt for å se de 24 gjenopprettingsordene for denne enheten.</string>
+    <string name="recovery_words_show">Skriv ned disse ordene eller skriv dem ut. De tilbakestiller bare hovedpassordet på denne enheten.</string>
+    <string name="recovery_words_none">Ingen gjenopprettingsord er lagret på denne enheten ennå. Lag nye ord for å se og lagre dem. De gamle ordene slutter å virke.</string>
+    <string name="recovery_words_new">Lag nye gjenopprettingsord</string>
+    <string name="recovery_words_new_ask">De nåværende gjenopprettingsordene dine slutter å virke. Skriv inn hovedpassordet ditt for å lage nye.</string>
+    <string name="recovery_words_show_button">Vis</string>
+    <string name="recovery_words_make_button">Lag nye ord</string>
+</resources>

@@ -36,7 +36,7 @@ final class MacScreenshotsUITests: XCTestCase {
         let hide = app.buttons["Hide"].firstMatch
         if hide.waitForExistence(timeout: 2) { hide.click() }
         if unfold {
-            let expand = app.buttons["Expand one-time codes"].firstMatch
+            let expand = app.buttons["Expand 2FA codes"].firstMatch
             if expand.waitForExistence(timeout: 2) { expand.click() }
         }
         prepare(app)
@@ -62,5 +62,36 @@ final class MacScreenshotsUITests: XCTestCase {
         capture("clean-mac-3-sync", ["LGK_MAC_TOOL": "sync", "LGK_MAC_SYNC_PREVIEW": "page", "LGK_MAC_APPEARANCE": "light"])
         capture("clean-mac-4-security", ["LGK_MAC_TOOL": "security", "LGK_MAC_APPEARANCE": "dark"])
         capture("clean-mac-5-settings", ["LGK_MAC_TOOL": "settings", "LGK_MAC_APPEARANCE": "light"])
+    }
+
+    /// The App Store set (docs/store/campaign/apple-raw/mac/), full demo vault, Pro, setup card hidden, light and dark
+    /// alternating; the last two are the real lock screen (no shell preview) in both themes.
+    @MainActor
+    func testStoreSet() throws {
+        let pro = ["LGK_DEBUG_PRO": "1", "LGK_MAC_HIDE_SETUP": "1", "LGK_MAC_TRASH": "", "LGK_MAC_RECOVERY_PREVIEW": "page"]
+        func env(_ e: [String: String]) -> [String: String] { pro.merging(e) { $1 } }
+        capture("store-vault-light", env(["LGK_MAC_SELECT": "github.com", "LGK_MAC_APPEARANCE": "light"]))
+        capture("store-detail-dark", env(["LGK_MAC_SELECT": "google.com", "LGK_MAC_APPEARANCE": "dark"]))
+        capture("store-security-light", env(["LGK_MAC_TOOL": "security", "LGK_MAC_APPEARANCE": "light"]))
+        capture("store-generator-dark", env(["LGK_MAC_TOOL": "generator", "LGK_MAC_APPEARANCE": "dark"]))
+        capture("store-newitem-light", env(["LGK_MAC_NEW": "1", "LGK_MAC_APPEARANCE": "light"]))
+        capture("store-sync-dark", env(["LGK_MAC_TOOL": "sync", "LGK_MAC_SYNC_PREVIEW": "page", "LGK_MAC_APPEARANCE": "dark"]))
+        // The lock screen needs a vault in the UI-test app's own container: made once with a throwaway test password.
+        let setup = XCUIApplication()
+        setup.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        setup.launchEnvironment["LGK_MAC_ALLOW_CAPTURE"] = "1"
+        setup.launch()
+        let create = setup.secureTextFields["Confirm master password"]
+        if create.waitForExistence(timeout: 10) {
+            let field = setup.secureTextFields["Master password"]
+            field.click(); field.typeText("store-shots-test-1")
+            create.click(); create.typeText("store-shots-test-1")
+            setup.buttons["Create vault"].click()
+            sleep(5)
+        }
+        setup.terminate()
+        for theme in ["light", "dark"] {
+            capture("store-unlock-\(theme)", ["LGK_MAC_SHELL_PREVIEW": "0", "LGK_MAC_APPEARANCE": theme], tidy: false)
+        }
     }
 }

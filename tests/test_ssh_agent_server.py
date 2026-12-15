@@ -227,10 +227,10 @@ def test_persistent_connection_multiple_frames(fake):
     bind = p.SessionBind(b"HK", b"SID", b"good", False)
     for frame in _frames(p.AgentMessage(p.REQUEST_IDENTITIES),
                          p.AgentMessage(p.EXTENSION, extension=p.SESSION_BIND, bind=bind),
-                         p.AgentMessage(p.SIGN_REQUEST, key_blob=b"BLOB", data=b"D", flags=2),
+                         p.AgentMessage(p.SIGN_REQUEST, key_blob=b"BLOB", data=p.ssh_string(b"SID") + b"2D", flags=2),
                          p.AgentMessage(17),  # ADD_IDENTITY: refused
                          p.AgentMessage(p.EXTENSION, extension="query"),
-                         p.AgentMessage(p.SIGN_REQUEST, key_blob=b"BLOB", data=b"E", flags=0)):
+                         p.AgentMessage(p.SIGN_REQUEST, key_blob=b"BLOB", data=p.ssh_string(b"SID") + b"2E", flags=0)):
         handle.incoming.put(frame)
     handle.incoming.put(None)  # client closes
     identities = []
@@ -293,7 +293,7 @@ def test_second_bind_refused_and_host_kept(fake):
                                         bind=p.SessionBind(b"HK", b"SID", b"good", False)),
                          p.AgentMessage(p.EXTENSION, extension=p.SESSION_BIND,
                                         bind=p.SessionBind(b"HK2", b"SID2", b"good", False)),
-                         p.AgentMessage(p.SIGN_REQUEST, key_blob=b"BLOB", data=b"D", flags=2)):
+                         p.AgentMessage(p.SIGN_REQUEST, key_blob=b"BLOB", data=p.ssh_string(b"SID") + b"2D", flags=2)):
         handle.incoming.put(frame)
     handle.incoming.put(None)
     server._identify = lambda pid: NS(pid=pid)

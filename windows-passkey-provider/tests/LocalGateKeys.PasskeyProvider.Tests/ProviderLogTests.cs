@@ -23,7 +23,7 @@ public partial class ProviderLogTests : IDisposable
     private string LogPath => Path.Join(_dir, "logs", "passkey-provider.log");
 
     // Every line: time, op, txn (8 hex), outcome, hr, then optional check/stage/detail/api_hr, then ms.
-    [GeneratedRegex(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z op=[a-z0-9_]+ txn=[0-9a-f]{8} outcome=[a-z0-9_]+ hr=0x[0-9A-F]{8}( check=[a-z0-9_]+)?( stage=[a-z0-9_]+)?( detail=[a-z0-9_]+)?( api_hr=0x[0-9A-F]{8})? ms=\d+$")]
+    [GeneratedRegex(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z op=[a-z0-9_]+ txn=[0-9a-f]{8} outcome=[a-z0-9_]+ hr=0x[0-9A-F]{8}( check=[a-z0-9_]+)?( stage=[a-z0-9_]+)?( detail=[a-z0-9_]+)?( api_hr=0x[0-9A-F]{8})?( caller=caller_[a-z_]+)? ms=\d+$")]
     private static partial Regex LineShape();
 
     [Fact]

@@ -9,6 +9,7 @@ import app.localgatekeys.android.unlock.TestClock
 import app.localgatekeys.android.vault.CodeTileModel
 import app.localgatekeys.android.vault.VaultItem
 import app.localgatekeys.android.vault.card
+import app.localgatekeys.android.vault.deskLogin
 import app.localgatekeys.android.vault.i
 import app.localgatekeys.android.vault.note
 import app.localgatekeys.android.vault.rec
@@ -100,7 +101,7 @@ class ItemDetailModelTest {
     @Test fun test_card_protected_fields_are_masked() {
         val m = model(card)
         assertEquals(true, m.fields.first { it.label == "Card number" }.isSecret)
-        assertEquals(true, m.fields.first { it.label == "CVV" }.isSecret)
+        assertEquals(true, m.fields.first { it.label == "Security code (CVV)" }.isSecret)
     }
 
     @Test fun test_totp_uses_lgkcore_and_ring_reflects_remaining_period() {
@@ -181,7 +182,7 @@ class ItemDetailModelTest {
         assertTrue(m.copyTotp())
         assertEquals(FakeClipboardSink.Write(m.totp.value!!.code, true), c.sink.history.single())
         assertEquals(1_790_000_560, c.scheduler.timers.single().due)
-        assertEquals("Code", m.lastCopied.value)
+        assertEquals("2FA code", m.lastCopied.value)
     }
 
     @Test fun test_passkey_detail_hides_private_key() {
@@ -254,6 +255,41 @@ class ItemDetailModelTest {
         assertEquals(listOf(false, true, false), m.fields.takeLast(3).map { it.isSecret })
         val none = rec("id" to s("p2"), "kind" to s("purchase"), "payload" to rec("amount_minor" to i(0), "currency" to s("XXX"), "product" to s("Pen")))
         assertEquals("no amount: no Amount row", listOf("Product"), model(none).fields.map { it.label })
+    }
+
+    // Contract 2026-11-18 F4: every kind shows its custom fields. The purchase above keeps a nameless row on purpose: the
+    // normal form refuses one, but the detail pane still reads whatever an older or damaged record holds ("Field").
+
+    @Test fun login_custom_fields_show_after_notes_and_hidden_rows_are_masked() {
+        val rows = Arr(
+            listOf(
+                rec("name" to s("Security answer"), "value" to s("Blue"), "hidden" to Bool(true)),
+                rec("name" to s("Account no"), "value" to s("123"), "hidden" to Bool(false)),
+                // No "hidden": a login's row is hidden then, as on Windows and the Mac.
+                rec("name" to s("Recovery"), "value" to s("r-1")),
+            ),
+        )
+        for (base in listOf(webLogin, deskLogin)) {
+            val m = model(Obj(base.fields + ("custom_fields" to rows)))
+            val custom = m.fields.filter { it.id.startsWith("field-") }
+            assertEquals(listOf("Security answer", "Account no", "Recovery"), custom.map { it.label })
+            assertEquals(listOf(true, false, true), custom.map { it.isSecret })
+            assertEquals(listOf("Blue", "123", "r-1"), custom.map { it.value })
+            // They follow the login's own rows.
+            assertEquals(m.fields.size - 3, m.fields.indexOf(custom[0]))
+        }
+        assertTrue("no custom_fields: no extra rows", model(webLogin).fields.none { it.id.startsWith("field-") })
+    }
+
+    @Test fun every_typed_kind_shows_payload_fields() {
+        val fields = Arr(listOf(rec("name" to s("Code"), "value" to s("C-9"), "hidden" to Bool(true))))
+        val kinds = listOf("card", "identity", "bookmark", "license", "purchase", "warranty", "subscription", "bank_account", "ssh_key", "api_key", "wifi", "note")
+        for (kind in kinds) {
+            val r = rec("id" to s("k-$kind"), "kind" to s(kind), "title" to s("T"), "payload" to rec("fields" to fields))
+            val row = model(r).fields.single { it.id == "field-0" }
+            assertEquals(kind, "Code", row.label)
+            assertTrue(kind, row.isSecret)
+        }
     }
 
     @Test fun label_overrides_and_kind_label_fallback() {

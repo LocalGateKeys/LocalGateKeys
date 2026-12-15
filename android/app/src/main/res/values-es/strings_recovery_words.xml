@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Palabras de recuperación</string>
+    <string name="recovery_words_ask">Introduce tu contraseña maestra para ver las 24 palabras de recuperación de este dispositivo.</string>
+    <string name="recovery_words_show">Anota estas palabras o imprímelas. Solo restablecen la contraseña maestra en este dispositivo.</string>
+    <string name="recovery_words_none">Aún no hay palabras de recuperación guardadas en este dispositivo. Crea palabras nuevas para verlas y guardarlas. Las palabras anteriores dejarán de funcionar.</string>
+    <string name="recovery_words_new">Crear palabras de recuperación nuevas</string>
+    <string name="recovery_words_new_ask">Tus palabras de recuperación actuales dejarán de funcionar. Introduce tu contraseña maestra para crear otras nuevas.</string>
+    <string name="recovery_words_show_button">Mostrar</string>
+    <string name="recovery_words_make_button">Crear palabras nuevas</string>
+</resources>

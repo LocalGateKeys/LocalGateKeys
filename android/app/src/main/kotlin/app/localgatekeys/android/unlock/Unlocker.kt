@@ -155,6 +155,13 @@ class VaultOpener(
     private val alwaysAskFactors: () -> Boolean = { false },
     /** Sub-plan 08: the duress password (a second app password); null or not set up: today's unlock. */
     private val duress: DuressVault? = null,
+    /**
+     * New installs (the master password is required): the first run asks for no fingerprint or screen lock. The new
+     * local key stays in memory, held for the one-time setup screen, and nothing is written for it until the setup
+     * writes the checked password file. Killed before that: no key, no store files, so the next start is a first run
+     * again. False: today's first run (a Keystore key and `vault-key.bin`, through the prompt).
+     */
+    private val newVaultNeedsPassword: Boolean = false,
 ) {
     suspend fun open(
         authenticate: suspend (Cipher?) -> Cipher?,
@@ -218,7 +225,8 @@ class VaultOpener(
             }
             is UnlockCredential.Recovery -> withContext(Dispatchers.IO) {
                 val previous = lock.failureCount()
-                val k = lock.unwrapPhrase(credential.phrase)
+                // Commas, numbers and line breaks between the words are fine (RecoveryPhraseInput).
+                val k = lock.unwrapPhrase(RecoveryPhraseInput.cleaned(credential.phrase))
                 if (duress?.held() == true) {
                     // Held after a duress unlock: the same work, then refused as a wrong phrase and counted on top of
                     // the earlier count (the counted try reset it), so the delay grows as for a wrong phrase.
@@ -373,7 +381,16 @@ class VaultOpener(
             if (dirs.secrets.exists() && !dirs.secrets.delete()) {
                 throw LocalStoreException(LocalStoreException.Kind.IO, "stale secrets")
             }
-            vaultKey.create()
+            if (!newVaultNeedsPassword) vaultKey.create()
+        }
+        if (newVaultNeedsPassword) {
+            // No prompt and no key on disk: the setup screen's password file is the vault's only key.
+            val localKey = random.bytes(32)
+            try {
+                return withContext(Dispatchers.IO) { openWith(localKey) }
+            } finally {
+                localKey.fill(0)
+            }
         }
         val cipher = authorised(authenticate) { vaultKey.cipherForWrap() }
         val localKey = random.bytes(32)

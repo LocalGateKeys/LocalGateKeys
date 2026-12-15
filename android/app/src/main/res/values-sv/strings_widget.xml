@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sub-plan 06: the pinned-codes home-screen widget and the detail screen's "Show in widget" switch. -->
+    <string name="widget_codes_name">Fästa koder</string>
+    <string name="widget_codes_description">Dina fästa 2FA-koder.</string>
+    <string name="widget_codes_locked">Lås upp för att visa koder</string>
+    <string name="widget_codes_empty">Fäst en kod i LocalGateKeys</string>
+    <string name="detail_pin_code">Visa i widget</string>
+    <string name="detail_pin_code_note">Widgeten på startskärmen visar den här koden medan LocalGateKeys är olåst, tills det låses automatiskt.</string>
+    <string name="detail_pin_full">Du kan fästa upp till %1$d koder.</string>
+    <string name="widget_codes_locked_immediately">Ställ in Autolås på 1 minut eller längre för att se koder här</string>
+    <string name="detail_pin_code_note_immediately">Autolås är inställt på Omedelbart, så LocalGateKeys låses när du lämnar det och widgeten kan inte visa den här koden. Ställ in Autolås på 1 minut eller längre i Inställningar för att se den på startskärmen.</string>
+    <!-- Sub-plan 06: the Quick Settings tile (it never shows a code). -->
+    <string name="tile_codes_name">Kopiera kod</string>
+    <string name="tile_codes_empty">Inga fästa koder</string>
+    <string name="tile_codes_locked">Lås upp för att kopiera</string>
+    <string name="tile_codes_locked_subtitle">Låst</string>
+    <string name="tile_codes_tap_to_copy">Tryck för att kopiera</string>
+    <string name="tile_codes_copied">Kopierad</string>
+    <string name="tile_codes_no_code">Ingen kod</string>
+</resources>

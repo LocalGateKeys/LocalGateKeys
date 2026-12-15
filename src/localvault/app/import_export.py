@@ -9,9 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 from ..export import EXPORT_FORMATS
+from ..i18n import t
 from ..importers.chrome import MAPPING_TARGETS
 from ..secret_text import SecretText, as_secret, secrets_match
-from ..i18n import t
+from .ui_port import confirm_action
 
 EXPORT_MIN_PASSWORD = 12
 _MAPPING_NONE = "importExport.notImported"
@@ -58,11 +59,14 @@ def import_summary_text(plan: Any, written: int) -> str:
              t("importExport.countsSummary", add=counts.get('add', 0), replace=counts.get('replace', 0),
                merge=counts.get('merge', 0), keepBoth=counts.get('keep_both', 0), skip=counts.get('skip', 0),
                total=counts.get('total', 0))]
-    if counts.get("limited"):
+    if counts.get("limited") or counts.get("waiting"):
         note = plan.limit_note() if callable(getattr(plan, "limit_note", None)) else ""
-        lines.append(f"{note}." if note else t("importExport.rowsNeedPro", count=counts['limited']))
+        lines.append(f"{note}." if note else t("importExport.rowsNeedPro", count=counts.get('limited', 0)))
     if counts.get("skipped_rows"):
         lines.append(t("importExport.sourceRowsUnreadable", count=counts['skipped_rows']))
+    conflicts = conflict_report_line(getattr(plan, "conflict_stats", None))
+    if conflicts:
+        lines.append(conflicts)
     diagnostics = tuple(getattr(plan, "diagnostics", ()) or ())
     if diagnostics:
         lines.append("")
@@ -126,11 +130,16 @@ def coverage_lines(left_out: dict[str, int], partial: dict[str, int], done: bool
 
     left_key, part_key = (("importExport.coverageLeftOutDone", "importExport.coveragePartialDone") if done
                           else ("importExport.coverageLeftOut", "importExport.coveragePartial"))
-    from ..export import TRAVEL_LEFT_OUT
+    from ..export import TOTP_LOCKED_LEFT_OUT, TRAVEL_LEFT_OUT
 
-    lines = [t("travel.exportLeftOut", count=count) if kind == TRAVEL_LEFT_OUT
-             else t(left_key, kind=kind_label(kind), count=count)
-             for kind, count in sorted(left_out.items()) if count > 0]
+    def line(kind: str, count: int) -> str:
+        if kind == TRAVEL_LEFT_OUT:
+            return t("travel.exportLeftOut", count=count)
+        if kind == TOTP_LOCKED_LEFT_OUT:
+            return t("totpLock.leftOut", count=count)
+        return t(left_key, kind=kind_label(kind), count=count)
+
+    lines = [line(kind, count) for kind, count in sorted(left_out.items()) if count > 0]
     lines += [t(part_key, kind=kind_label(kind), count=count)
               for kind, count in sorted(partial.items()) if count > 0]
     return lines
@@ -145,6 +154,27 @@ from ..api.result import ApiError  # noqa: E402
 
 IMPORT_SUBTITLE = ("importExport.recordsLocalOnlyNothingIs")
 EXPORT_INTRO = ("importExport.writesACopyOfEvery")
+
+
+# Reader messages that only make sense to a developer (they stay frozen in the shared import vectors, so the
+# page shows a plain sentence instead and the exact reason goes to the error log; audit M9).
+_TECHNICAL_IMPORT_KEYS = (
+    "bitwarden.invalidJson", "bitwarden.decryptedExportIsNotValid", "bitwarden.expectedABitwardenJsonExport",
+    "bitwarden.expectedABitwardenJsonExport2", "bitwarden.bitwardenEncryptionStringIsMalformed",
+    "bitwarden.encryptedExportKdfParametersAre", "onepassword.exportDataIsNotValid",
+    "protonpass.dataJsonIsEncryptedOr", "protonpass.protonPassDataJsonIs2", "detect.theFileLooksLikeJson",
+    "detect.unsupportedJsonDocument",
+)
+
+
+def _import_unavailable(exc: BaseException, label: str | None = None) -> ApiError:
+    """The page's error for an import file that could not be read: plain words for a technical reason."""
+    text = str(exc)
+    if text and any(text == t(key) for key in _TECHNICAL_IMPORT_KEYS):
+        _log_after_import(exc)
+        message = t("importExport.fileNotReadable", label=label) if label else t("importExport.fileNotReadableAny")
+        return ApiError("import_unavailable", message, error_log=True)
+    return ApiError("import_unavailable", text)
 
 
 def _session_lease(controller: Any) -> tuple[Any, Any]:
@@ -162,6 +192,49 @@ def _summary_line(plan: Any) -> str:
               keepBoth=counts.get('keep_both', 0), skip=counts['skip'], total=counts['total'])
             + (t("importExport.unreadableRows", count=counts['skipped_rows']) if counts.get("skipped_rows") else "")
             + (f" · {note}" if note else ""))
+
+
+_REVIEW_WORDS = {"importExport.status": ("new", "duplicate", "conflict"),
+                 "importExport.decision": ("add", "replace", "merge", "keep_both", "skip")}
+
+
+def _label(prefix: str, value: str) -> str:
+    """The review table's status or decision in the app language; an unknown value is shown as it is."""
+    return t(f"{prefix}.{value}") if value in _REVIEW_WORDS[prefix] else value
+
+
+def _review_row(row: Any, kind_label: Any) -> dict[str, Any]:
+    """One review table row. A row that waits for Pro keeps its decision picker (it is imported) and shows the lock."""
+    waiting = bool(getattr(row, "waiting", False)) and row.decision != "skip"
+    if getattr(row, "limited", False):
+        decision = t("importExport.needsPro")
+    else:
+        decision = _label("importExport.decision", row.decision)
+    view = {"row": row.row, "name": row.label, "website": row.origin, "username": row.username,
+            "kind": kind_label("web" if row.kind == "login" else row.kind),
+            "status": _label("importExport.status", row.status), "decision": decision}
+    if waiting:
+        view["waiting"] = True
+        view["state"] = t("importExport.waitsForPro")
+    return view
+
+
+def _conflict_groups(plan: Any) -> list[dict[str, Any]]:
+    views = plan.conflict_views() if callable(getattr(plan, "conflict_views", None)) else []
+    for view in views:
+        for option in view["options"]:
+            option["sources"] = [t("importConflicts.yourVault") if source == "vault"
+                                 else t("importConflicts.thisFile") if source == "import" else source
+                                 for source in option["sources"]]
+    return views
+
+
+def conflict_report_line(stats: Any) -> str:
+    """"N logins: kept the password you chose, M other passwords saved in history" (empty when N is 0)."""
+    logins = int((stats or {}).get("logins", 0) or 0)
+    if not logins:
+        return ""
+    return t("importConflicts.reportLine", count=logins, history=int(stats.get("history", 0) or 0))
 
 
 class ImportService:
@@ -208,7 +281,7 @@ class ImportService:
         try:
             source = inspect_source(_Path(path))
         except (ImporterError, ImportWorkflowError, VaultError, OSError, ValueError) as exc:
-            raise ApiError("import_unavailable", str(exc)) from None
+            raise _import_unavailable(exc) from None
         handle = _secrets.token_urlsafe(12)
         with self._lock:
             self._pending[handle] = {"path": _Path(path), "source": source, "plan": None,
@@ -226,7 +299,12 @@ class ImportService:
 
     def plan(self, handle: str, password: str | None, mapping: dict[str, str] | None) -> dict[str, Any]:
         from ..import_workflow import ImportWorkflowError, build_import_plan
-        from ..importers import ImporterError, ImportFormatError, ImportPasswordError, ImportPasswordRequired
+        from ..importers import (
+            ImporterError,
+            ImportFormatError,
+            ImportPasswordError,
+            ImportPasswordRequired,
+        )
         from ..session_guard import StaleSession
         from ..vault import VaultError
 
@@ -243,8 +321,9 @@ class ImportService:
             if any(v not in source.fields for v in column_mapping.values()):
                 raise ApiError("invalid", t("importExport.chooseColumnsFromThisFile"))
         try:
+            # waiting=True: on the free plan rows beyond the free places are imported to wait for Pro (2026-12-01).
             plan = build_import_plan(session, entry["path"], password=password or None,
-                                     source_format=source.source_format, column_mapping=column_mapping)
+                                     source_format=source.source_format, column_mapping=column_mapping, waiting=True)
         except ImportPasswordRequired:
             raise ApiError("password_required", t("importExport.enterThePasswordThatOpens")) from None
         except ImportPasswordError as exc:
@@ -252,7 +331,7 @@ class ImportService:
         except StaleSession:
             raise ApiError("session_changed", t("importExport.sessionChangedOrExpiredImport")) from None
         except (ImportFormatError, ImporterError, ImportWorkflowError, VaultError, OSError, ValueError) as exc:
-            raise ApiError("import_unavailable", str(exc)) from None
+            raise _import_unavailable(exc, source.label) from None
         finally:
             password = ""
         with self._lock:
@@ -276,12 +355,15 @@ class ImportService:
         return {
             "handle": handle,
             "subtitle": t(IMPORT_SUBTITLE, label=source.label, count=len(plan.rows)),
-            "rows": [{"row": r.row, "name": r.label, "website": r.origin, "username": r.username,
-                      "kind": kind_label("web" if r.kind == "login" else r.kind), "status": r.status,
-                      "decision": t("importExport.needsPro") if getattr(r, "limited", False) else r.decision}
-                     for r in plan.rows],
+            # Rows of a conflict group are decided in the conflicts panel, not in the table (spec 2026-11-21).
+            "rows": [_review_row(r, kind_label) for r in plan.rows if getattr(r, "group", None) is None],
+            "conflicts": _conflict_groups(plan),
             "summary": _summary_line(plan), "diagnostics": list(plan.diagnostics or ()),
             "applying": entry["applying"],
+            # Rows the free plan leaves out: the page says so plainly before anything is written (audit M14).
+            "limited": sum(1 for r in plan.rows if getattr(r, "limited", False)),
+            # Rows imported to wait for Pro (free plan): written, shown with the lock and "Waits for Pro" (L9).
+            "waiting": plan.waiting_count() if callable(getattr(plan, "waiting_count", None)) else 0,
         }
 
     def decide(self, handle: str, rows: list[int], mode: str) -> dict[str, Any]:
@@ -315,6 +397,43 @@ class ImportService:
         plan.set_all(decision, statuses=statuses)
         return self.review(handle)
 
+    def _open_plan(self, handle: str) -> Any:
+        entry = self._entry(handle)
+        plan = entry["plan"]
+        if plan is None or entry["applying"]:
+            raise ApiError("invalid", t("importExport.thisImportCannotBeChanged"))
+        return plan
+
+    def conflicts(self, handle: str) -> dict[str, Any]:
+        """The conflict groups of a review: same site and username, different passwords (masked)."""
+        return {"handle": handle, "groups": _conflict_groups(self._open_plan(handle))}
+
+    def decide_group(self, handle: str, group: str, decision: str, option: int | None) -> dict[str, Any]:
+        """One decision for a conflict group: ``pick`` (with the option), ``keep_both`` or ``skip``."""
+        from ..import_workflow import ImportWorkflowError
+
+        plan = self._open_plan(handle)
+        try:
+            plan.set_group_decision(group, decision, option)
+        except ImportWorkflowError as exc:
+            raise ApiError("invalid", str(exc) or t("importExport.unknownDecision")) from None
+        return self.review(handle)
+
+    def use_newest(self, handle: str) -> dict[str, Any]:
+        """"Use newest for all": every conflict group back to its newest password."""
+        self._open_plan(handle).use_newest()
+        return self.review(handle)
+
+    def reveal(self, handle: str, group: str, option: int) -> dict[str, Any]:
+        """One option's password for the Show toggle (on request only; never logged)."""
+        from ..import_workflow import ImportWorkflowError
+
+        plan = self._open_plan(handle)
+        try:
+            return {"password": plan.reveal(group, option)}
+        except ImportWorkflowError as exc:
+            raise ApiError("invalid", str(exc)) from None
+
     def _upgrade(self, limit: Any) -> None:
         self._port.show_upgrade(limit=limit.limit, message=str(limit), on_enter=lambda: None)
 
@@ -330,7 +449,7 @@ class ImportService:
         plan = entry["plan"]
         if plan is None or entry["applying"]:
             raise ApiError("invalid", t("importExport.thisImportCannotBeApplied"))
-        count = sum(r.decision != "skip" and not r.limited for r in plan.rows)
+        count = sum(bool(getattr(r, "writes", r.decision != "skip" and not r.limited)) for r in plan.rows)
         limited = plan.summary()["limited"]
         if not count and limited:
             notify_item_limit(self._upgrade, plan.limit_summary())
@@ -338,6 +457,9 @@ class ImportService:
         if not count:
             raise ApiError("nothing_selected", t("importExport.chooseAddReplaceOrMerge"))
         extra = t("importExport.limitedExtra", count=limited) if limited else ""
+        if plan.summary().get("waiting"):
+            # Rows that wait for Pro are written too: no "item_limit" refusal, the confirm says which wait (L9).
+            extra = f" {plan.limit_note()}."
         if not self._port.confirm(t("importExport.applyImport"), t("importExport.writeRecords", count=count, extra=extra)):
             raise ApiError("cancelled", t("error.cancelled"))
         self._controller.require_lease(lease)
@@ -380,10 +502,12 @@ class ImportService:
             arrived = landed(before, census(session))
             notes = plan.report_notes() if hasattr(plan, "report_notes") else tuple(plan.diagnostics or ())
             report = build_report(facts, arrived, written, notes, entry["source"].label,
-                                  plan.summary().get("skipped_rows", 0))
+                                  plan.summary().get("skipped_rows", 0),
+                                  waiting=len(getattr(plan, "waiting_ids", ()) or ()))
             undo = self._undo.add(_undo_scope(session), arrived, changed_entries, changed_items,
                                   written=getattr(plan, "written", None))
             report["undo"] = undo.token if (arrived or changed_entries or changed_items) else None
+            report["conflicts"] = conflict_report_line(getattr(plan, "conflict_stats", None))
         except Exception as exc:  # noqa: BLE001 - logged; the import itself succeeded
             _log_after_import(exc)
             self.close(handle)
@@ -410,7 +534,7 @@ class ImportService:
             record = self._undo.take(token, _undo_scope(session))
         except UndoError as exc:
             raise ApiError("expired", str(exc)) from None
-        if not self._port.confirm(t("switchReport.undoTitle"), t("switchReport.undoConfirm")):
+        if not confirm_action(self._port, t("switchReport.undoTitle"), t("switchReport.undoConfirm"), confirm_label=t("confirm.undoImport"), cancel_label=t("common.cancel")):
             raise ApiError("cancelled", t("error.cancelled"))
         self._controller.require_lease(lease)
         try:
@@ -434,7 +558,7 @@ class ImportService:
         with self._lock:
             entry = self._pending.get(str(handle))
             applying = entry is not None and entry["applying"]
-            if applying:
+            if applying and entry is not None:
                 entry["cancel"].set()
         if applying:
             return {"text": t("importExport.cancelling")}
@@ -482,7 +606,9 @@ class ExportService:
         from ..export import ExportWarning
 
         return {"intro": t(EXPORT_INTRO),
-                "formats": [{"key": k, "label": t(v)} for k, v in EXPORT_FORMATS.items()],
+                # The password-protected KDBX file first: it is the recommended choice (audit H6).
+                "formats": [{"key": k, "label": t(v), "recommended": k == "kdbx", "protected": k == "kdbx"}
+                            for k, v in sorted(EXPORT_FORMATS.items(), key=lambda kv: kv[0] != "kdbx")],
                 "warnings": list(ExportWarning.for_format(fmt, include_totp=include_totp))
                 if fmt in EXPORT_FORMATS else [],
                 "min_password": EXPORT_MIN_PASSWORD}
@@ -520,7 +646,9 @@ class ExportService:
             if not self._port.confirm(t("importExport.cxfReleasePasskeys"), t("importExport.cxfReleasePasskeysText")):
                 raise PasskeyReleaseDeclined()
             self._controller.require_lease(lease)
-            return {item_id: session.item_service.reveal_secret(item_id, "private_key", intent=CXF_RELEASE_INTENT)
+            # A passkey waiting for Pro is exported too (L4: export is always allowed).
+            return {item_id: session.item_service.reveal_secret(item_id, "private_key", intent=CXF_RELEASE_INTENT,
+                                                                allow_locked=True)
                     for item_id in item_ids}
         return release
 
@@ -557,12 +685,18 @@ class ExportService:
             path = _Path(target)
             if path.suffix.lower() != suffix:
                 path = path.with_suffix(suffix)
+            # The save dialog's overwrite question covered the name the user typed, not one with a new suffix.
+            overwrite = path == _Path(target)
             warnings = "\n\n".join(ExportWarning.for_format(fmt, include_totp=include_totp))
             if fmt != "cxf":
                 gaps = self.coverage()["lines"]
                 if gaps:
                     warnings += "\n\n" + "\n".join(gaps)
-            if not self._port.confirm(t("importExport.exportNow"), warnings + "\n\n" + t("importExport.writeFileQuestion", name=path.name)):
+            # An unprotected file gets a red "Export unprotected file" button, never a plain Allow.
+            if not confirm_action(self._port, t("importExport.exportNow"),
+                                  warnings + "\n\n" + t("importExport.writeFileQuestion", name=path.name),
+                                  confirm_label=t("confirm.export" if fmt == "kdbx" else "confirm.exportUnprotected"),
+                                  cancel_label=t("common.cancel"), danger=fmt != "kdbx"):
                 raise ApiError("cancelled", t("error.cancelled"))
             self._controller.require_lease(lease)
             extra: dict[str, Any] = {}
@@ -571,7 +705,7 @@ class ExportService:
             try:
                 summary = export_records(session, path, fmt, include_totp=include_totp,
                                          password=_kdbx_password(password) if fmt == "kdbx" else None,
-                                         overwrite=True, **extra)
+                                         overwrite=overwrite, **extra)
             except PasskeyReleaseDeclined:
                 raise ApiError("cancelled", t("importExport.cxfReleaseDeclined")) from None
             except (ExportError, StaleSession, VaultError, OSError, ValueError) as exc:

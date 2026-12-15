@@ -81,6 +81,9 @@ public enum Heir {
     public static let minWaitDays = 1
     public static let maxWaitDays = 30
     public static let deniedLimit = 64
+    /// The most first sights of requests kept (desktop `heir.SEEN_LIMIT`).
+    public static let seenLimit = deniedLimit
+    static let seenVersion: Int64 = 1
     /// Sync namespace and the one state id of the owner's plan (desktop `vault_bridge.HEIR_NS` / `HEIR_STATE_ID`).
     public static let ns = "heir"
     public static let stateID = "heir:plan"
@@ -384,6 +387,45 @@ public enum Heir {
     /// only to peers that advertise the `heir` feature, so older apps never see a namespace they would refuse.
     public static func publishable(_ states: [ItemState], heir: Bool) -> [ItemState] {
         heir ? states : states.filter { $0.itemID != stateID }
+    }
+
+    // MARK: the owner's first sights (desktop `heir.seen_times` / `remember_seen`)
+
+    /// The remembered first sights of `planID`'s requests (oldest first) from
+    /// `{"version": 1, "plan_id", "seen": [{"request_id", "first_seen"}, ...]}`. Empty for another plan or a damaged
+    /// value (the owner's app then counts from the seen files in the folder, or from its next look). Kept beside the
+    /// plan record, never in it and never synced, so apps that check the record's exact keys still read it.
+    public static func parseSeen(_ value: JSONValue?, planID: String) -> [HeirSeen] {
+        guard case .object(let r)? = value, Set(r.keys) == ["version", "plan_id", "seen"], r["version"] == .int(seenVersion),
+              r["plan_id"] == .string(planID), case .array(let items)? = r["seen"], items.count <= seenLimit else { return [] }
+        var out: [HeirSeen] = []
+        for item in items {
+            guard case .object(let e) = item, Set(e.keys) == ["request_id", "first_seen"],
+                  case .string(let rid)? = e["request_id"], Envelope.isID(rid),
+                  case .int(let at)? = e["first_seen"], at >= 0, at <= HeirFlow.maxTime else { return [] }
+            HeirFlow.keepEarliest(&out, rid, at)
+        }
+        return out
+    }
+
+    /// What to keep when `incoming` (`HeirFlow.pending`'s `HeirPending.seen`) arrives over `stored`: `incoming`'s ids in
+    /// its order, each keeping the earlier of the two times (a time once remembered never moves later), the newest
+    /// `seenLimit`.
+    public static func mergeSeen(stored: [HeirSeen], incoming: [HeirSeen]) -> [HeirSeen] {
+        var out: [HeirSeen] = []
+        for s in incoming where Envelope.isID(s.requestID) && s.firstSeen >= 0 && s.firstSeen <= HeirFlow.maxTime {
+            let old = stored.first(where: { $0.requestID == s.requestID })?.firstSeen ?? s.firstSeen
+            HeirFlow.keepEarliest(&out, s.requestID, min(s.firstSeen, old))
+        }
+        return Array(out.suffix(seenLimit))
+    }
+
+    /// The stored form of `seen` for `planID` (read back by `parseSeen`).
+    public static func seenRecord(planID: String, seen: [HeirSeen]) -> JSONValue {
+        .object([
+            "version": .int(seenVersion), "plan_id": .string(planID),
+            "seen": .array(seen.map { JSONValue.object(["request_id": .string($0.requestID), "first_seen": .int($0.firstSeen)]) }),
+        ])
     }
 
     /// `record` with `requestID` remembered as refused (the newest `deniedLimit` kept; desktop `add_denied`).

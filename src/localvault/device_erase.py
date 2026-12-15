@@ -91,8 +91,18 @@ def erase_tree(folder: Path, *, last: Path | None = None) -> list[str]:
     left: list[str] = []
     if not folder.exists():
         return left
-    for current, dirs, files in os.walk(folder, topdown=False):
+    links: list[Path] = []
+    visited: list[Path] = []
+    for current, dirs, files in os.walk(folder, topdown=True, followlinks=False):
         base = Path(current)
+        for name in list(dirs):
+            # os.walk descends into a Windows directory junction: only the link itself goes, never what
+            # it points to (files outside the profile folder).
+            if (base / name).is_symlink() or os.path.isjunction(base / name):
+                dirs.remove(name)
+                links.append(base / name)
+            else:
+                visited.append(base / name)
         for name in files:
             if last is not None and base / name == last:
                 continue
@@ -100,12 +110,19 @@ def erase_tree(folder: Path, *, last: Path | None = None) -> list[str]:
                 _overwrite_and_delete(base / name)
             except OSError:
                 left.append(str(base / name))
-        for name in dirs:
-            target = base / name
+    for link in links:
+        try:
+            os.rmdir(link)  # removes a junction or directory link, not its target
+        except OSError:
             try:
-                target.unlink() if target.is_symlink() else target.rmdir()
+                os.unlink(link)
             except OSError:
-                left.append(str(target))
+                left.append(str(link))
+    for target in reversed(visited):  # deepest first
+        try:
+            target.rmdir()
+        except OSError:
+            left.append(str(target))
     if left:
         return left
     if last is not None and last.exists():

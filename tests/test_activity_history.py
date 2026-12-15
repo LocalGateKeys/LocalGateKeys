@@ -15,10 +15,12 @@ MASTER = "m5 activity test master password"
 
 
 @pytest.fixture
-def session() -> object:
-    directory = Path(".m5-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
-    return create_vault(directory / "vault.json", MASTER, kdf_overrides=KDF)
+def session(tmp_path: Path) -> object:
+    directory = tmp_path / "activity-vault"
+    directory.mkdir()
+    vault = create_vault(directory / "vault.json", MASTER, kdf_overrides=KDF)
+    yield vault
+    vault.lock()
 
 
 def test_activity_is_allowlisted_content_free_and_retentive(session) -> None:

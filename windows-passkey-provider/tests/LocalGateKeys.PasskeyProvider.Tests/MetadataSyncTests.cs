@@ -98,6 +98,21 @@ public class MetadataSyncTests
     }
 
     [Fact]
+    public void ARejectedBatchFallsBackToOneByOne()
+    {
+        // Windows refuses the batch and the entry for b.example; a.example still reaches the cache.
+        var (code, output, api) = Sync(Credentials(Entry(), Entry("BAUG", "dg", "b.example", "bob")),
+            setup: api => api.AddCredentialsBy = batch =>
+                batch.Count > 1 || batch[0].RpId == "b.example" ? HResults.EFail : HResults.SOk);
+        Assert.Equal(0, code);
+        Assert.True((bool)output["ok"]!);
+        Assert.Equal("partial", (string?)output["error"]);
+        Assert.Equal(1, (int)output["count"]!);
+        Assert.Equal(1, (int)output["skipped"]!);
+        Assert.Equal(["remove_all", "add_credentials", "add_credentials", "add_credentials"], api.Calls.ToArray());
+    }
+
+    [Fact]
     public void InvalidEntriesAreSkipped()
     {
         var (_, output, api) = Sync(Credentials(

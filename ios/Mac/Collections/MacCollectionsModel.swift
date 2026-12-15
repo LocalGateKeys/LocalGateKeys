@@ -9,9 +9,9 @@ import AppSharedMac
 /// Tags live on the synced record (`tags`, every kind). Collections live in the item store as their own states
 /// (`col:` catalog rows and `cm:` memberships, `CollectionCatalog`), so they sync with this person's other devices and
 /// can be shared: this wraps the iPhone's `CollectionsModel` (list, counts, create, rename, delete, starters,
-/// memberships, shared and view-only collections) and adds the Mac's activity events and tag rules. Logins and
-/// documents are never added to a collection; an item is in at most 20. Deleting a collection keeps its items; a shared
-/// or view-only one is never deleted, and a view-only one is never renamed.
+/// memberships, shared and view-only collections) and adds the Mac's activity events and tag rules. Any item, logins and
+/// documents included, is in at most 20 collections. Deleting a collection keeps its items; a shared or view-only one
+/// is never deleted, and a view-only one is never renamed.
 ///
 /// Before sub-plan 07 the Mac kept collections in its local data (`LocalData.collections`/`memberships`): they move
 /// into the store once, at unlock (`unlock`), and again from `reload` if that move could not be committed. Starter
@@ -37,9 +37,6 @@ final class MacCollectionsModel {
     }
 
     // MARK: - Rules (pure)
-
-    /// Whether `item` can be put in a collection: typed items only, never logins or documents.
-    nonisolated static func canBeMember(_ item: VaultItem) -> Bool { CollectionsModel.offersPicker(kind: item.kind) }
 
     /// Tags from the editor's text: comma-separated, normalised like `Normalise.normalizeTags`.
     nonisolated static func tags(fromText text: String) throws -> [String] {
@@ -128,6 +125,16 @@ final class MacCollectionsModel {
         let known = Set(collections.map(\.id))
         let unknown = (memberships[itemID] ?? []).filter { !known.contains($0) }
         return shared.setMemberships(itemID: itemID, kind: kind, to: ids.union(unknown))
+    }
+
+    /// The same for many items, in one store commit (the bulk Move to collection). The number refused, or nil (and
+    /// `message`) when the vault could not be read or written.
+    @discardableResult
+    func setMemberships(of items: [(id: String, kind: String)], to ids: Set<String>) -> Int? {
+        let known = Set(collections.map(\.id))
+        return shared.setMemberships(items.map { item in
+            (itemID: item.id, kind: item.kind, ids: ids.union((memberships[item.id] ?? []).filter { !known.contains($0) }))
+        })
     }
 
     // MARK: - Unlock

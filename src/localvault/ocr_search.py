@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -192,17 +192,114 @@ def _require_runner_proof(runner: NoEgressRunner | None) -> NoEgressProof:
     return proof
 
 
+# Object streams (PDF 1.5+) are inflated, within these bounds, so the objects inside them meet the same rules.
+MAX_OBJECT_STREAMS = 1024
+MAX_OBJECT_STREAM_BYTES = 8 * 1024 * 1024  # one inflated object stream
+MAX_OBJECT_STREAM_TOTAL = 32 * 1024 * 1024  # every inflated object stream of one PDF together
+MAX_OBJECT_STREAM_OBJECTS = 100_000  # objects declared (/N) by every object stream of one PDF together
+_ACTIVE = re.compile(rb"/(?:JavaScript|JS|Launch|OpenAction|AA|RichMedia|URI)\b")
+_HEX_NAME = re.compile(rb"/[^\s/<>\[\]()%{}]*#[0-9A-Fa-f]{2}")
+_OBJSTM = re.compile(rb"/ObjStm\b")
+_XFA = re.compile(rb"/XFA\b")
+_NESTED = re.compile(rb"(?<![A-Za-z])(?:stream(?:\r\n|\n|\r)|endstream\b)|\d+\s+\d+\s+obj\b")
+# An object stream: header, a flat dictionary (no nested dictionary) naming /Type /ObjStm, then "stream" + EOL.
+_OBJSTM_HEADER = re.compile(rb"\d+\s+\d+\s+obj\s*<<((?:(?!<<|>>)[\s\S]){0,1024})>>\s*stream(?:\r\n|\n)")
+
+
+class _Unchecked(OcrError):
+    """An object stream outside what the pre-filter can inspect."""
+
+
+def _inflate(raw: bytes, limit: int) -> bytes:
+    """zlib-inflate ``raw`` to at most ``limit`` bytes; anything else (too large, truncated, damaged) refuses."""
+    import zlib
+
+    inflater = zlib.decompressobj()
+    try:
+        out = inflater.decompress(raw, limit + 1)
+    except zlib.error as exc:
+        raise _Unchecked("object stream is damaged") from exc
+    if len(out) > limit or inflater.unconsumed_tail or not inflater.eof:
+        raise _Unchecked("object stream is too large or truncated")
+    return out
+
+
+def _object_streams(data: bytes) -> list[bytes]:
+    """The inflated content of every compressed object stream in ``data``.
+
+    Only flat ``/FlateDecode`` (or unfiltered) object streams with a direct ``/N`` are read; any other filter, a
+    ``/DecodeParms``, a ``/Type /ObjStm`` that is not such a stream header, or the bounds above being passed raises
+    ``_Unchecked``. No stream other than an object stream is inflated.
+    """
+    declared = len(_OBJSTM.findall(data))
+    if not declared:
+        return []
+    if declared > MAX_OBJECT_STREAMS:
+        raise _Unchecked("too many object streams")
+    contents: list[bytes] = []
+    total = objects = found = 0
+    for header in _OBJSTM_HEADER.finditer(data):
+        entries = header.group(1)
+        if not re.search(rb"/Type\s*/ObjStm\b", entries):
+            continue
+        if re.search(rb"/DecodeParms\b|/F\b|/FFilter\b|/FDecodeParms\b", entries):
+            raise _Unchecked("object stream has decode parameters or an external file")
+        count = re.search(rb"/N\s+(\d{1,7})\b", entries)
+        if count is None:
+            raise _Unchecked("object stream has no object count")
+        objects += int(count.group(1))
+        if objects > MAX_OBJECT_STREAM_OBJECTS:
+            raise _Unchecked("object streams hold too many objects")
+        filters = re.search(rb"/Filter\s*(\[[^\]]{0,64}\]|/[A-Za-z0-9]+)", entries)
+        if filters is not None and re.sub(rb"[\s\[\]]", b"", filters.group(1)) != b"/FlateDecode":
+            raise _Unchecked("object stream uses a filter other than FlateDecode")
+        if filters is None and re.search(rb"/Filter\b", entries):
+            raise _Unchecked("object stream filter is malformed")
+        start = header.end()
+        end = data.find(b"endstream", start)
+        if end < 0:
+            raise _Unchecked("object stream is not terminated")
+        raw = data[start:end]
+        limit = min(MAX_OBJECT_STREAM_BYTES, MAX_OBJECT_STREAM_TOTAL - total)
+        content = _inflate(raw, limit) if filters is not None else raw
+        if len(content) > limit:
+            raise _Unchecked("object streams are too large")
+        total += len(content)
+        # Objects inside an object stream are never streams: one that names a stream or another object stream
+        # is nesting the pre-filter does not follow.
+        if _NESTED.search(content) or _OBJSTM.search(content):
+            raise _Unchecked("object stream nests streams or objects")
+        found += 1
+        if filters is not None:  # an unfiltered one is already part of the scanned file
+            contents.append(content)
+    if found != declared:
+        raise _Unchecked("an object stream could not be located")
+    return contents
+
+
 def _pdf_page_count(data: bytes) -> int:
     """Count only passive PDF page objects without parsing or executing PDF code."""
     if not isinstance(data, bytes) or len(data) < 5 or not data.startswith(b"%PDF-"):
         raise OcrError("PDF header is malformed")
     # Active content and remote references are rejected before any adapter is
-    # started.  The parser is deliberately conservative and byte oriented.
-    if re.search(rb"/(?:JavaScript|JS|Launch|OpenAction|AA|RichMedia|URI)\b", data):
+    # started.  The parser is deliberately conservative and byte oriented, so it is a pre-filter only: the
+    # adapter still runs under the no-egress runner.  Objects packed into object streams are inflated within
+    # fixed bounds (``_object_streams``) and meet the same rules. What a byte scan cannot see is refused outright:
+    # a hex-escaped name (/J#61vaScript), an object stream that cannot be inspected, and XFA forms.
+    try:
+        packed = _object_streams(data)
+    except _Unchecked as exc:
+        raise OcrError("PDF contains content that cannot be checked") from exc
+    parts = [data, *packed]
+    if any(_ACTIVE.search(part) for part in parts):
         raise OcrError("PDF contains active or remote content")
-    pages = len(re.findall(rb"/Type\s*/Page(?!s)\b", data))
+    if any(_HEX_NAME.search(part) or _XFA.search(part) for part in parts):
+        raise OcrError("PDF contains content that cannot be checked")
+    pages = sum(len(re.findall(rb"/Type\s*/Page(?!s)\b", part)) for part in parts)
     if pages == 0:
-        count_match = re.search(rb"/Type\s*/Pages\b[\s\S]{0,2048}?/Count\s+(\d+)", data)
+        count_match = next((found for part in parts
+                            if (found := re.search(rb"/Type\s*/Pages\b[\s\S]{0,2048}?/Count\s+(\d+)", part))),
+                           None)
         if count_match is None:
             raise OcrError("PDF page tree is malformed")
         try:
@@ -252,7 +349,7 @@ class _FixedCommandAdapter:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
-            completed = self.runner.run(
+            completed = cast(NoEgressRunner, self.runner).run(  # _require_runner_proof refused None above
                 [self.executable, str(temp), *argv_suffix],
                 timeout=self.timeout,
                 cancel=cancel,
@@ -435,6 +532,7 @@ class OcrSearchService:
                 raise error
             raise OcrError("OCR adapter failed") from error
         value = result.get("value")
+        text: object
         if isinstance(value, OcrResult):
             if value.pages is not None and (type(value.pages) is not int or
                                              value.pages < 0 or value.pages > MAX_OCR_PAGES):
@@ -479,7 +577,7 @@ class OcrSearchService:
             raise OcrError("OCR input exceeds the bounded size")
         if _cancelled(cancel):
             raise OcrCancelled("OCR was cancelled")
-        pages = self._preflight_pages(self.adapter, raw, mime_type)
+        pages = self._preflight_pages(cast(OcrAdapter, self.adapter), raw, mime_type)  # boundary check refused None
         text = self._extract_bounded(raw, mime_type=mime_type, cancel=cancel, pages=pages)
         # A document can be replaced while an OCR process is running. Recheck
         # before publication so a stale derivative can never become current.
@@ -564,7 +662,7 @@ class OcrSearchService:
                 item_id = str(row.get("item_id"))
                 attachment_id = str(row.get("attachment_id"))
                 self._current_source(payload, item_id, attachment_id,
-                                     int(row.get("source_revision")))
+                                     int(cast(Any, row.get("source_revision"))))
                 source = self.attachments.read_bytes(attachment_id)
                 if len(source) > MAX_OCR_INPUT or hashlib.sha256(source).hexdigest() != row.get("source_hash"):
                     continue

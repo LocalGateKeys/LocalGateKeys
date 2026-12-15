@@ -384,6 +384,29 @@ class PhoneBackupTest {
     }
 
     @Test
+    fun a_full_file_budget_still_fits_under_the_read_limit() {
+        // Blobs are base64 in the payload, the ciphertext (payload + 16-byte tag) base64 again in the file.
+        fun b64(n: Long) = 4 * ((n + 2) / 3)
+        val payloadFiles = b64(PhoneBackupFormat.MAX_BACKUP_FILES_BYTES) + PhoneBackupFormat.MAX_FILES * 128L // per-file JSON
+        val onDisk = b64(payloadFiles + 16) + 1024 // header and envelope
+        assertTrue(onDisk < PhoneBackupFormat.MAX_FILE_BYTES - (16L shl 20), "$onDisk leaves under 16 MiB for the states")
+    }
+
+    @Test
+    fun write_refuses_a_file_that_read_would_refuse() {
+        val size = blob().size
+        val saved = PhoneBackupFormat.maxWriteBytes
+        try {
+            PhoneBackupFormat.maxWriteBytes = size
+            assertEquals(size, blob().size) // exactly at the limit: written
+            PhoneBackupFormat.maxWriteBytes = size - 1
+            assertEquals("too-large", assertFailsWith<PhoneBackupException> { blob() }.reason)
+        } finally {
+            PhoneBackupFormat.maxWriteBytes = saved
+        }
+    }
+
+    @Test
     fun lone_surrogate_password_never_reaches_argon() {
         val data = blob()
         withoutArgon { assertEquals("wrong-password-or-damaged", reasonOf(data, "ab\uD800c")) }
@@ -726,5 +749,67 @@ class PhoneBackupTest {
         assertEquals(1, tight.leftOut.size)
         val missing = PhoneBackupFormat.selectFiles(backup.states, { null })
         assertEquals(1, missing.leftOut.size)
+    }
+    /**
+     * Pending check 2026-11-20: a backup near the 128 MiB of files ran the phone out of memory. [PhoneBackupFormat.readFrom]
+     * streams a large file (two AES-GCM passes, blobs to disk); with the threshold lowered every vector takes that path
+     * and must give the same backup, and the writer reads each blob once, one at a time.
+     */
+    @Test
+    fun streamed_read_of_the_format2_vector_matches_the_in_memory_read() {
+        val e = f2Expected()
+        val raw = Vectors.backup("format2/backup.lgkm").readBytes()
+        val password = e["password"]!!.str()
+        val expected = PhoneBackupFormat.read(raw, password)
+        val saved = PhoneBackupFormat.streamAbove
+        val dir = kotlin.io.path.createTempDirectory("blobs").toFile()
+        try {
+            PhoneBackupFormat.streamAbove = 0
+            assertEquals(expected.header, PhoneBackupFormat.inspectFrom({ raw.inputStream() }, raw.size.toLong()))
+            val streamed = PhoneBackupFormat.readFrom({ raw.inputStream() }, raw.size.toLong(), password, dir)
+            assertEquals(expected.header, streamed.header)
+            assertEquals(expected.states, streamed.states)
+            assertEquals(expected.deviceId, streamed.deviceId)
+            assertEquals(expected.files.keys, streamed.files.keys)
+            for ((k, v) in expected.files) assertContentEquals(v, streamed.files[k])
+            assertEquals("wrong-password-or-damaged", assertFailsWith<PhoneBackupException> {
+                PhoneBackupFormat.readFrom({ raw.inputStream() }, raw.size.toLong(), "nope", dir)
+            }.reason)
+            // A damaged byte in the ciphertext: refused before anything is parsed.
+            val bad = raw.copyOf().also { it[40] = if (it[40] == 'A'.code.toByte()) 'B'.code.toByte() else 'A'.code.toByte() }
+            assertEquals("wrong-password-or-damaged", assertFailsWith<PhoneBackupException> {
+                PhoneBackupFormat.readFrom({ bad.inputStream() }, bad.size.toLong(), password, dir)
+            }.reason)
+            // The rejected format-2 vectors are refused on the streamed path too.
+            val rejected = e["rejected"]!!.obj().fields
+            val rdir = File(Vectors.backup("format2/backup.lgkm").parentFile, "rejected")
+            for ((name, entry) in rejected) {
+                val bytes = File(rdir, name).readBytes()
+                assertFailsWith<PhoneBackupException>(name) {
+                    PhoneBackupFormat.readFrom({ bytes.inputStream() }, bytes.size.toLong(), entry.obj().fields["password"]!!.str(), dir)
+                }
+            }
+        } finally {
+            PhoneBackupFormat.streamAbove = saved
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun the_writer_reads_each_blob_once_and_one_at_a_time() {
+        val raw = Vectors.backup("format2/backup.lgkm").readBytes()
+        val password = f2Expected()["password"]!!.str()
+        val backup = PhoneBackupFormat.read(raw, password)
+        val h = backup.header
+        val blob = backup.files.values.single()
+        var loads = 0
+        val lazy = LazyBlobMap(LinkedHashMap(mapOf(backup.files.keys.single() to blob.size.toLong()))) { loads++; blob.copyOf() }
+        val out = java.io.ByteArrayOutputStream()
+        PhoneBackupFormat.writeTo(
+            out, backup.states, password, backup.deviceId, h.platform, backup.appVersion, h.createdAt, backup.proHint,
+            QueueRandom(listOf(h.salt, h.nonce)), files = lazy,
+        )
+        assertContentEquals(raw, out.toByteArray())
+        assertEquals(2, loads) // once for the shape check, once to write it
     }
 }

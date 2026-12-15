@@ -9,6 +9,7 @@
   import QrCameraView from './QrCameraView.svelte';
   import AgentExposureNotice from './AgentExposureNotice.svelte';
   import Generator from './Generator.svelte';
+  import Modal from './Modal.svelte';
 
   // draft: an editor the Scan sheet already opened in Python (with a scanned 2FA key applied).
   let { ref = null, draft = null, newPassword = false, onclose, onbinding = undefined } = $props();
@@ -30,11 +31,13 @@
   }
 
   $effect(() => {
+    // Read every prop before the first await: one editor instance belongs to one item (Home keys it).
+    const opened = draft, target = ref, generate = newPassword;
     (async () => {
-      const result = draft ?? (ref ? await call('login_open', ref) : await call('login_new'));
+      const result = opened ?? (target ? await call('login_open', target) : await call('login_new'));
       if (!okOrToast(result, t('loginEditor.couldNotOpen'))) { onclose(null); return; }
       view = result;
-      if (newPassword) {
+      if (generate) {
         // From Password health: a new password is ready; the user still changes it on the website.
         await regenerate('Random');
         banner = t('loginEditor.newPasswordReady');
@@ -47,13 +50,17 @@
   const errorFor = (field) => view?.errors?.find((e) => e.field === field || e.field.startsWith(`${field}[`))?.message;
   let shownErrors = $state(false);
 
-  // Replies can arrive out of order (pywebview runs calls on worker threads):
-  // only the newest one may replace the view, or typed characters would vanish.
+  // pywebview runs each call on its own worker thread, so updates are sent one after another (an older one can
+  // never land last) and save, close and the dirty check wait for them, or the last typed characters would vanish.
+  // Only the newest reply may replace the view.
   let updateSeq = 0;
-  async function change(changes) {
+  let updates = Promise.resolve();
+  function change(changes) {
     const mine = ++updateSeq;
-    const result = await call('login_update', view.draft_id, changes);
-    if (result.ok && mine === updateSeq) view = result;
+    const id = view.draft_id;
+    const request = updates.then(() => call('login_update', id, changes));
+    updates = request.catch(() => {});
+    return request.then((result) => { if (result.ok && mine === updateSeq) view = result; });
   }
 
   function setUrl(index, url) {
@@ -85,6 +92,7 @@
     busy = true;
     if (changingPassword && password) await change({ password });
     if (totp.trim()) await change({ totp_text: totp });
+    await updates;
     const result = await call('login_save', view.draft_id);
     busy = false;
     password = '';
@@ -190,10 +198,36 @@
     banner = t('loginEditor.keyImported');
   }
 
+  // "Discard your changes?" in the app's own dialog. While it is open, another close request (Escape, Cancel,
+  // Home opening another item) is turned down instead of asking a second time.
+  let asking = $state(null); // the pending answer's resolve
+  function askDiscard() {
+    return new Promise((resolve) => { asking = resolve; });
+  }
+  function answerDiscard(yes) {
+    const resolve = asking;
+    asking = null;
+    resolve?.(yes);
+  }
+
+  let discarding = false;
   async function discard() {
-    if (view?.dirty && !window.confirm?.(t('loginEditor.discard'))) return false;
-    if (view) await call('login_close', view.draft_id);
-    return true;
+    if (discarding) return false;
+    discarding = true;
+    try {
+      await updates;
+      const typed = (changingPassword && password) || totp.trim();
+      if ((view?.dirty || typed) && !(await askDiscard())) return false;
+      if (view) await call('login_close', view.draft_id);
+      return true;
+    } finally {
+      discarding = false;
+    }
+  }
+
+  /** Before Home puts another item in this editor's place: ask about unsaved changes, then close the draft. */
+  export function release() {
+    return discard();
   }
 
   async function cancel() {
@@ -263,7 +297,7 @@
       {#if view.totp_allowed === false}
         <div class="field">
           <span class="k">{t('loginEditor.setupKey')}</span>
-          <span class="muted">{view.totp_configured ? t('loginEditor.configured') : t('loginEditor.notSet')}</span>
+          <span class="muted">{view.totp_configured ? (view.totp_locked ? t('totpLock.lockedEditor') : t('loginEditor.configured')) : t('loginEditor.notSet')}</span>
           {#if view.totp_configured}<button class="text-btn" onclick={() => change({ totp_remove: true })}>{t('loginEditor.remove')}</button>{/if}
         </div>
         <p class="muted small">{t('loginEditor.needsPro')}</p>
@@ -274,6 +308,7 @@
           placeholder={view.totp_configured ? t('loginEditor.keyPlaceholderConfigured') : t('loginEditor.keyPlaceholder')} />
         {#if view.totp_configured}<button class="text-btn" onclick={() => change({ totp_remove: true })}>{t('loginEditor.remove')}</button>{/if}
       </div>
+      {#if view.totp_locked && view.totp_configured}<p class="muted small" role="note">{t('totpLock.lockedEditor')}</p>{/if}
       {#if shownErrors && errorFor('totp')}<p class="error">{errorFor('totp')}</p>{/if}
       <div class="field scan">
         <span class="k"></span>
@@ -309,6 +344,10 @@
 </div>
 {#if scanning === 'camera'}<QrCameraView />{/if}
 {#if generatorOpen}<Generator onclose={() => (generatorOpen = false)} onuse={useGenerated} />{/if}
+{#if asking}
+  <Modal title={t('loginEditor.discard')} allowLabel={t('loginEditor.discardAction')} denyLabel={t('loginEditor.keepEditing')} danger
+    onanswer={answerDiscard} />
+{/if}
 
 <style>
   .sheet {

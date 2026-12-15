@@ -11,15 +11,17 @@ from __future__ import annotations
 
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .. import face_unlock, fido_unlock, hello_unlock
-from ..duress import is_decoy
 from ..api.result import ApiError
+from ..duress import is_decoy
+from ..i18n import t
 from ..unlock_policy import master_unlock_required
 from ..vault import FactorMismatch, FactorRequired, InvalidMasterPassword, VaultError
-from ..i18n import t
+from .ui_port import confirm_action
 
 NO_WINDOW = "hello.error.windowRequired"
 HELLO_TIMEOUT = 65
@@ -347,7 +349,7 @@ class SecurityKeyService(_Methods):
         self._hwnd = hwnd
         self._timeout = timeout
         self._enroll_timeout = enroll_timeout
-        self._provider_kwargs = {} if provider_factory is None else {"provider_factory": provider_factory}
+        self._provider_kwargs: dict[str, Any] = {} if provider_factory is None else {"provider_factory": provider_factory}
         self._availability = availability
         self._busy = threading.Lock()
         controller.offers["security_key"] = self.offered
@@ -428,7 +430,7 @@ class SecurityKeyService(_Methods):
         self._refuse_in_duress()
         session, lease = self._session_lease()
         self._auth.reauthenticate(t("securityKey.authorizeRemove"), lease)
-        if not self._port.confirm(t("securityKey.removeTitle"), t("securityKey.removeText")):
+        if not confirm_action(self._port, t("securityKey.removeTitle"), t("securityKey.removeText"), confirm_label=t("confirm.remove"), cancel_label=t("confirm.keep")):
             raise ApiError("cancelled", t("error.cancelled"))
         self._controller.require_lease(lease)
         try:
@@ -620,7 +622,7 @@ class FaceService(_Methods):
             had_security_key = bool(session.fido_binding()) if rotate else False
             text = (t(FACE_DISABLE_NEW_PHRASE_CONFIRM) if new_phrase else
                     t(FACE_DISABLE_ROTATE_CONFIRM) if rotate else t(FACE_DISABLE_CONFIRM))
-            if not self._port.confirm(t("unlockMethods.removeCameraVerification2"), text):
+            if not confirm_action(self._port, t("unlockMethods.removeCameraVerification2"), text, confirm_label=t("confirm.remove"), cancel_label=t("confirm.keep")):
                 raise ApiError("cancelled", t("error.cancelled"))
             self._controller.require_lease(lease)
             try:

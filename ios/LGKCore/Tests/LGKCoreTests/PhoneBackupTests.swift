@@ -80,8 +80,10 @@ final class PhoneBackupTests: XCTestCase {
         if ProcessInfo.processInfo.environment["LGK_WRITE_FROM_IOS"] == "1" {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try file.write(to: url)
+            XCTFail("from_ios/backup.lgkm rewritten; run again without LGK_WRITE_FROM_IOS to check it")
+        } else {
+            XCTAssertEqual(file, try Data(contentsOf: url), "from_ios/backup.lgkm is stale")
         }
-        XCTAssertEqual(file, try Data(contentsOf: url))
         // The same inputs as backup.lgkm except the platform: identical up to the header (AAD) and tag.
         let desktop = try String(contentsOf: Self.root.appendingPathComponent("backup.lgkm"), encoding: .utf8)
         XCTAssertTrue(desktop.contains("\"platform\":\"android\""))
@@ -149,6 +151,27 @@ final class PhoneBackupTests: XCTestCase {
                                       deviceID: p.deviceID, proHint: p.proHint, now: Date(), random: SystemRandomSource())
         XCTAssertTrue(String(decoding: v1, as: UTF8.self).contains("\"version\":1"))
         XCTAssertTrue(try PhoneBackup.open(v1, password: Self.password).files.isEmpty)
+    }
+
+    func testSealRefusesFileOverReadCap() throws {
+        let p = try PhoneBackup.open(Data(contentsOf: Self.root.appendingPathComponent("format2/backup.lgkm")),
+                                     password: Self.password)
+        let fits = try PhoneBackup.seal(states: p.states, password: Self.password, appVersion: p.appVersion,
+                                        deviceID: p.deviceID, proHint: false, now: Date(), random: SystemRandomSource(),
+                                        files: p.files, writerPlatform: PhoneBackup.platform)
+        XCTAssertNoThrow(try PhoneBackup.seal(states: p.states, password: Self.password, appVersion: p.appVersion,
+                                              deviceID: p.deviceID, proHint: false, now: Date(),
+                                              random: SystemRandomSource(), files: p.files,
+                                              writerPlatform: PhoneBackup.platform, maxBytes: fits.count))
+        XCTAssertThrowsError(try PhoneBackup.seal(states: p.states, password: Self.password, appVersion: p.appVersion,
+                                                  deviceID: p.deviceID, proHint: false, now: Date(),
+                                                  random: SystemRandomSource(), files: p.files,
+                                                  writerPlatform: PhoneBackup.platform, maxBytes: fits.count - 1)) {
+            XCTAssertEqual($0 as? PhoneBackup.Error, .tooLarge)
+        }
+        // A full file budget, base64-encoded twice, plus room for the states, stays under the readers' cap.
+        XCTAssertEqual(PhoneBackup.maxBackupFilesBytes, 128 * 1024 * 1024)
+        XCTAssertLessThan(PhoneBackup.maxBackupFilesBytes / 9 * 16, PhoneBackup.maxFileBytes)
     }
 
     func testSealRefusesFilesNoDocumentNames() throws {

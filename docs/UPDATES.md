@@ -112,8 +112,11 @@ run from a clean checkout on an offline machine.
 ### 1. Generate a signing key (once per key)
 
 ```powershell
-python scripts/sign_release_manifest.py keygen --out .\release-signing-key.pem
+python scripts/sign_release_manifest.py keygen --out $env:USERPROFILE\lgk-keys\release-signing-key.pem
 ```
+
+Write it outside the checkout (the script creates the folder), so the key can never be
+committed or copied with the repository.
 
 You are prompted for a password (or pass `--password-env NAME` to read it from
 an environment variable in CI). The private key is written as an encrypted
@@ -165,7 +168,7 @@ artifacts and `sequence` can be placeholders; the `sign` step fills them.
 ```powershell
 python scripts/sign_release_manifest.py sign `
   --manifest .\release-manifest.json `
-  --key .\release-signing-key.pem `
+  --key $env:USERPROFILE\lgk-keys\release-signing-key.pem `
   --artifact .\dist\installer\LocalGateKeys-Setup-Personal.exe `
   --sequence 12 `
   --published 2026-10-05T12:00:00Z `
@@ -270,13 +273,15 @@ client trusts no extra key, and it is separate from `stable.json`, which never
 carries licence data.
 
 ```powershell
-python scripts/sign_release_manifest.py revocations --key .\release-signing-key.pem `
+python scripts/sign_release_manifest.py revocations --key $env:USERPROFILE\lgk-keys\release-signing-key.pem `
   --ids-file .\revoked.txt --out .\revocations.json
 npx --prefix cloudflare/license-issuer wrangler r2 object put localgatekeys-releases/revocations.json --file .\revocations.json --content-type application/json --remote
 ```
 
 `.\scripts\publish_revocations.ps1 -IdsFile <ids> -Key <release key PEM>` does
-both steps (sign, verify, upload; `-NoUpload` or `-WhatIf` to stop short).
+both steps (sign, verify, upload; `-NoUpload` or `-WhatIf` to stop short). It
+refuses an empty list (no `-IdsFile`, or a file with no ids) unless you pass
+`-Empty`, because an empty list lifts every revocation.
 `revoked.txt` has one licence id per line and must list every id that should
 stay revoked. The client reads at most 1 MiB and 10,000 ids. See [LICENSING.md](LICENSING.md) for when and why.
 

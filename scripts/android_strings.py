@@ -14,7 +14,7 @@ import argparse
 import json
 import re
 import sys
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml -- parses only the repo's own Android strings files
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +23,7 @@ CATALOGS = ROOT / "src" / "localvault" / "assets" / "i18n"
 
 FOLDERS = {
     "es": "es", "it": "it", "pl": "pl", "zh-Hans": "b+zh+Hans", "ja": "ja",
-    "de": "de", "pt-BR": "pt-rBR", "ko": "ko", "nl": "nl", "fr": "fr",
+    "de": "de", "pt-BR": "pt-rBR", "ko": "ko", "nl": "nl", "fr": "fr", "sv": "sv", "nb": "nb",
 }
 ORDER = ("zero", "one", "two", "few", "many", "other")
 _PH = re.compile(r"\{([^{}]*)\}")

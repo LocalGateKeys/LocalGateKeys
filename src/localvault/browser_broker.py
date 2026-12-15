@@ -5,12 +5,13 @@ import hmac
 import json
 import secrets
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .access_policy import enforced_policy, may_sign_in, normalized_policy
 from .agent_gate import agents_may_use, site_passkeys
 from .app.ui_port import safe_confirm
 from .bridge_status import record_warning
+from .i18n import t
 from .identity_fill import (
     CARD_FILL_LABELS,
     CARD_FILL_PROTOCOL,
@@ -26,25 +27,39 @@ from .identity_fill import (
 )
 from .origin import (
     MATCH_MODES,
-    base_domain,
-    canonicalize_origin,
-    entry_urls,
-    match_rank,
-    matches,
     OriginError,
     _split_url,
+    base_domain,
+    canonicalize_browser_origin,
+    entry_urls,
+    has_trailing_dot_host,
+    match_rank,
+    matches,
     normalize_url,
     origin_of,
 )
-from .passkey_broker import PASSKEY_ACTIONS, PASSKEY_PROTOCOL, PasskeyBrokerMixin, validate_passkey_context
+from .passkey_broker import (
+    PASSKEY_ACTIONS,
+    PASSKEY_PROTOCOL,
+    PasskeyBrokerMixin,
+    validate_passkey_context,
+)
 from .passkey_system import SystemPasskeyMixin
 from .session_guard import StaleSession
-from .i18n import t
-from .vault import ItemLimitReached, VaultError
+from .totp_lock import TotpLocked, has_totp, is_sealed
+from .vault import ItemLimitReached, ItemLocked, VaultError
 from .version import APP_VERSION, PROTOCOL_VERSION
 
 
 class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
+    if TYPE_CHECKING:  # provided by the host class (Api)
+        active_profile: Any
+        settings: Any
+        session: Any
+        guard: Any
+        run_on_ui: Any
+        require_lease: Any
+
     # Broker-issued gesture nonces: 16 random bytes (32 hex chars), single use,
     # bound to origin + browser context, expiring after GESTURE_NONCE_TTL seconds.
     GESTURE_NONCE_TTL = 30
@@ -56,7 +71,8 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
     # always presents a nonce).
     _GESTURE_GATES = {"get_browser": "grant", "get_totp_browser": "grant",
                       "release_card_browser": "grant",
-                      "save_browser": "gesture", "save_pending_browser": "gesture"}
+                      "save_browser": "gesture", "save_pending_browser": "gesture",
+                      "save_generated_browser": "gesture"}
 
     def dispatch_remote(self, request: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(request, dict): return {"ok": False, "error": "invalid_request"}
@@ -67,7 +83,7 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         def run() -> dict[str, Any]:
             if self.guard.stamp() != stamp or time.monotonic() > until:
                 return {"ok": False, "error": "session_changed"}
-            action = request.get("action")
+            action: Any = request.get("action")
             if request.get("protocol") == PROTOCOL_VERSION:
                 self.last_extension_seen = time.monotonic()
                 self.last_extension_version = str(request.get("extension_version", "unknown"))[:30]
@@ -98,10 +114,17 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                 if passkey_action and request.get("passkey_protocol") != PASSKEY_PROTOCOL:
                     return {"ok": False, "error": "version_mismatch",
                             "message": "Update and reload the passkey extension."}
-                origin = canonicalize_origin(request.get("origin", ""))
-                context = request.get("context", "")
-                if not isinstance(context, str) or not 16 <= len(context) <= 8192:
-                    raise ValueError("Missing browser document context")
+                # A trailing-dot host is a different browser origin (EXT-1): refused, never folded.
+                if action == "record_generated_browser" and request.get("origin") is None:
+                    # A popup copy on a tab that is not a web page has no origin (and no context): G6.
+                    origin, context = "", ""
+                    if request.get("context") is not None:
+                        raise ValueError("A browser context without an origin")
+                else:
+                    origin = canonicalize_browser_origin(request.get("origin", ""))
+                    context = request.get("context", "")
+                    if not isinstance(context, str) or not 16 <= len(context) <= 8192:
+                        raise ValueError("Missing browser document context")
                 if passkey_action:
                     # The same four-element context, plus the browser-read
                     # top origin for a get from a cross-origin frame.
@@ -139,7 +162,11 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                             "new_site_username_browser": self._new_site_username_browser,
                             "fill_grant_browser": self._fill_grant_browser,
                             "site_logins_browser": self._site_logins_browser,
-                            "passkey_hint_browser": self._passkey_hint_browser}
+                            "passkey_hint_browser": self._passkey_hint_browser,
+                            "record_generated_browser": self._record_generated_browser,
+                            "generated_offer_browser": self._generated_offer_browser,
+                            "save_generated_browser": self._save_generated_browser,
+                            "unlock_browser": self._unlock_browser}
                 handler = handlers.get(action)
                 if handler is None: return {"ok": False, "error": "unsupported_action"}
                 gate = self._GESTURE_GATES.get(action)
@@ -151,7 +178,8 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                                          "release_identity_browser", "begin_card_browser",
                                          "approve_card_browser", "release_card_browser",
                                          "begin_totp_browser", "get_totp_browser",
-                                         "passkey_create_browser", "passkey_get_browser"}
+                                         "passkey_create_browser", "passkey_get_browser",
+                                         "save_generated_browser"}
                 if interactive and self._remote_busy:
                     return {"ok": False, "error": "busy", "message": "Finish the open LocalGateKeys prompt first."}
                 if interactive: self._remote_busy = True
@@ -163,6 +191,9 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                 return {"ok": False, "error": "session_changed", "message": "Vault/profile changed or the request expired. Click Fill again."}
             except ItemLimitReached as exc:
                 return self._item_limit_reply(exc.limit)
+            except ItemLocked:
+                # An item waiting for Pro is never released to a page (L4); the extension only shows the message.
+                return {"ok": False, "error": "item_locked", "message": "This item waits for LocalGateKeys Pro."}
             except (ValueError, TypeError, VaultError):
                 return {"ok": False, "error": "invalid_request", "message": "The operation could not be validated."}
         return self.run_on_ui(run, timeout=95)
@@ -196,7 +227,7 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
             return origin
         if not isinstance(url, str) or not url or len(url) > 4096:
             raise ValueError("Invalid page URL")
-        if origin_of(url) != origin:
+        if has_trailing_dot_host(url) or origin_of(url) != origin:
             raise ValueError("Page URL does not belong to the request origin")
         return normalize_url(url)
 
@@ -264,6 +295,61 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         if request.get("user_gesture") is not True:
             return {"ok": False, "error": "user_gesture_required"}
         return {"ok": True, **self._gesture_fields(origin, context)}
+
+    # -- the popup's Unlock button (unlock_browser) ------------------------
+    # At most UNLOCK_PROMPT_LIMIT prompts in UNLOCK_PROMPT_WINDOW seconds, and none for UNLOCK_PROMPT_COOLDOWN
+    # seconds after a prompt that ended without an unlock (cancel, timeout).
+    UNLOCK_PROMPT_LIMIT = 4
+    UNLOCK_PROMPT_WINDOW = 60.0
+    UNLOCK_PROMPT_COOLDOWN = 5.0
+
+    def unlock_prompt_available(self) -> bool:
+        """Whether ``ensure_unlocked`` may show its prompt now; the host narrows it (e.g. while the app starts)."""
+        return True
+
+    def _unlock_prompt_allowed(self) -> bool:
+        """Count one prompt when it is within the budget and past the cool-down."""
+        log = getattr(self, "_unlock_prompt_log", None)
+        if log is None:
+            log = []
+            self._unlock_prompt_log = log
+        now = time.monotonic()
+        if now < float(getattr(self, "_unlock_prompt_quiet_until", 0.0)):
+            return False
+        log[:] = [stamp for stamp in log if 0 <= now - stamp < self.UNLOCK_PROMPT_WINDOW]
+        if len(log) >= self.UNLOCK_PROMPT_LIMIT:
+            return False
+        log.append(now)
+        return True
+
+    def _unlock_browser(self, request, origin, context):
+        """The popup's Unlock button: the same unlock prompt a fill shows (``ensure_unlocked``), nothing else.
+
+        Reply: ``{"ok": True, "unlocked": True}`` or ``{"ok": False, "unlocked": False, "error": code}`` with code
+        ``user_gesture_required``, ``busy`` (another prompt is open), ``not_available`` (the app cannot prompt now),
+        ``rate_limited`` or ``cancelled``. No item, count, name or lease ever; nothing is filled, copied or touched.
+        """
+        def refused(error: str) -> dict[str, Any]:
+            return {"ok": False, "unlocked": False, "error": error}
+        if request.get("user_gesture") is not True:
+            return refused("user_gesture_required")
+        if self._session_available():
+            return {"ok": True, "unlocked": True}
+        if self._remote_busy:
+            return refused("busy")
+        if not self.unlock_prompt_available():
+            return refused("not_available")
+        if not self._unlock_prompt_allowed():
+            return refused("rate_limited")
+        self._remote_busy = True
+        try:
+            unlocked = self.ensure_unlocked() is True and self._session_available()
+        finally:
+            self._remote_busy = False
+        if unlocked:
+            return {"ok": True, "unlocked": True}
+        self._unlock_prompt_quiet_until = time.monotonic() + self.UNLOCK_PROMPT_COOLDOWN
+        return refused("cancelled")
 
     def _begin_browser(self, request, origin, context):
         if request.get("user_gesture") is not True:
@@ -362,6 +448,9 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
 
     def _release_browser(self, request, origin, context):
         lease = self._permission(request, origin, context)
+        if request["entry_id"] in self._travel_hidden():
+            # A grant made before travel mode was turned on releases nothing while the login is hidden.
+            raise StaleSession()
         page_url = self._page_url(request, origin)
         entry = self.session.get_entry(request["entry_id"])
         if not entry or entry["kind"] != "web" or not matches(entry_urls(entry), page_url):
@@ -387,13 +476,22 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                   "sign_in": not username_only and may_sign_in(entry, self.settings.fill_and_sign_in)}
         entry.clear()
         self._touch_secret()
+        if not username_only:
+            for hook in list(getattr(getattr(self, "_controller", None), "on_login_fill", None) or []):
+                try:
+                    hook()
+                except Exception:  # a counter must never break a fill
+                    pass
         return result
 
     def _travel_hidden(self) -> frozenset[str]:
-        """Ids travel mode hides on this device: never offered or released to a page (contract 2.3)."""
+        """Ids travel mode hides on this device: never offered or released to a page (contract 2.3).
+
+        Items waiting for Pro are left out the same way (L4): no fill, code, card, identity or site check."""
+        from . import waiting_items
         from .travel import hidden_id_set
 
-        return hidden_id_set(self.session)
+        return frozenset(hidden_id_set(self.session)) | waiting_items.waiting_set(self.session)
 
     def _begin_totp_browser(self, request, origin, context):
         """List exact-origin logins that have 2FA; metadata only, no codes."""
@@ -408,8 +506,7 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
             if str(summary.id) in hidden: continue
             entry = self.session.get_entry(summary.id)
             try:
-                totp = entry.get("totp")
-                if not isinstance(totp, dict) or not totp.get("secret"): continue
+                if not has_totp(entry.get("totp")): continue
                 if enforced_policy(entry)["fill"] == "never": continue
                 choices.append({"entry_id": summary.id, "username": summary.username, "label": summary.label,
                                 "favorite": summary.favorite})
@@ -441,16 +538,21 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         lease = self._permission(request, origin, context, kind="totp")
         entry = self.session.get_entry(request["entry_id"])
         key = None
+        opened = None
         try:
             if not entry or entry["kind"] != "web" or entry["scope"].get("origin") != origin:
                 raise StaleSession()
             if str(entry.get("id")) in self._travel_hidden():
                 raise StaleSession()
             totp = entry.get("totp")
-            if not isinstance(totp, dict) or not totp.get("secret"):
+            if not has_totp(totp):
                 return {"ok": False, "error": "totp_not_found"}
             policy = enforced_policy(entry)
             if policy["fill"] == "never": return {"ok": False, "error": "fill_disabled"}
+            if is_sealed(totp) and not self.session.totp_can_open(totp):  # type: ignore[attr-defined]
+                # 2FA locked (2FA lock spec section 4): no prompt, no code, and the grant is not used up, so a
+                # click after unlocking in the app works.
+                return {"ok": False, "error": "totp_locked"}
             if policy["require_master_password"] and not self.reauthenticate(t("broker.confirmMasterCode"), lease):
                 return {"ok": False, "error": "user_cancelled"}
             if requires_totp_confirmation(self.settings):
@@ -465,10 +567,15 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                 if not approved:
                     return {"ok": False, "error": "user_cancelled"}
             try:
+                if is_sealed(totp):
+                    opened = self.session.totp_plain(totp)  # type: ignore[attr-defined]
+                    totp = opened
                 key = decode_secret(totp["secret"])
                 algorithm = str(totp.get("algorithm", "SHA1"))
                 digits, period = int(totp.get("digits", 6)), int(totp.get("period", 30))
-            except (TotpError, TypeError, ValueError):
+            except TotpLocked:
+                return {"ok": False, "error": "totp_locked"}
+            except (TotpError, TypeError, ValueError, VaultError):
                 return {"ok": False, "error": "totp_not_found"}
             self._permission(request, origin, context, release=True, kind="totp")
             now = int(time.time())
@@ -479,6 +586,7 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                                                   algorithm=algorithm)
         finally:
             if key is not None: wipe(key)
+            if opened is not None: opened.clear()
             if entry: entry.clear()
         self._touch_secret()
         return {"ok": True, "code": code, "next_code": next_code, "remaining": remaining, "session_id": lease.token}
@@ -1009,7 +1117,7 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
 
         entries = self.session.find_web(origin)
         try:
-            return _classify_browser_submission(entries, username, password)["status"]
+            return cast(str, _classify_browser_submission(entries, username, password)["status"])
         finally:
             for entry in entries:
                 entry.clear()
@@ -1192,7 +1300,10 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         limit = getattr(session, "item_limit", None)
         if limit is None:
             return None
-        if session.live_item_count() >= limit:
+        # Same count as the create gate: waiting items take no place, the user's other vaults do (L6.7).
+        counter = getattr(session, "usable_item_count", None)
+        count = counter() if callable(counter) else session.live_item_count()
+        if count >= limit:
             return self._item_limit_reply(limit)
         return None
 
@@ -1337,8 +1448,8 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         """Every URL row of every saved web login (the legacy origin when a login has none)."""
         saved: dict[str, None] = {}  # insertion-ordered: the order breaks ties in lookalike.classify
         for summary in self.session.summaries():  # type: ignore[attr-defined]  # host attribute
-            if summary.kind != "web":
-                continue
+            if summary.kind != "web" or getattr(summary, "locked", False):
+                continue  # a login waiting for Pro takes no part in site checks (L4)
             for row in entry_urls({"scope": summary.scope}):
                 saved.setdefault(row["url"], None)
         return list(saved)
@@ -1411,7 +1522,7 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         wanted = username.strip().casefold().encode("utf-8")
         found = False
         for summary in self.session.summaries():
-            if summary.kind == "web" and hmac.compare_digest(summary.username.strip().casefold().encode("utf-8"), wanted):
+            if summary.kind == "web" and not getattr(summary, "locked", False) and hmac.compare_digest(summary.username.strip().casefold().encode("utf-8"), wanted):
                 found = True
         return {"ok": True, "elsewhere": found}
 
@@ -1444,6 +1555,11 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         if request.get("session_id") is not None:
             if not self._session_id_matches(request.get("session_id"), self.guard.lease()): raise StaleSession()
         if not self.ensure_unlocked(): return {"ok": False, "error": "user_cancelled"}
+        return self._save_browser_login(request, origin, context, username, password)
+
+    def _save_browser_login(self, request, origin, context, username: str, password: str) -> dict[str, Any]:
+        """The save path once the vault is open: lookalike guard, desktop confirmation, write (save_browser and
+        save_generated_browser)."""
         lease = self.guard.lease()
         refusal, lookalike_host = self._lookalike_save_refusal(origin, request)
         if refusal is not None: return refusal
@@ -1470,3 +1586,103 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         self.refresh_entries()
         self._touch_secret()
         return {"ok": True, "status": written}
+
+    # -- recently generated passwords (contract 2026-12-01, G6/G7) ----------
+    GENERATED_RECORD_WINDOW = 60.0
+    GENERATED_RECORD_LIMIT = 30
+    GENERATED_OFFER_SECONDS = 86400
+
+    def _broker_clipboard(self) -> Any:
+        """The app's clipboard guard (clears only what it wrote, after the app's timeout); None without one."""
+        return getattr(self, "clipboard", None)
+
+    def _generated_record_allowed(self) -> bool:
+        """A bound on record requests (a page script can reach the worker): 30 a minute for all sites together."""
+        log = getattr(self, "_generated_record_log", None)
+        if log is None:
+            log = []
+            self._generated_record_log = log
+        now = time.monotonic()
+        log[:] = [stamp for stamp in log if now - stamp < self.GENERATED_RECORD_WINDOW]
+        if len(log) >= self.GENERATED_RECORD_LIMIT:
+            return False
+        log.append(now)
+        return True
+
+    def _record_generated_browser(self, request, origin, context):
+        """Keep a password the extension generated and the user took (page fill or popup copy); never prompts.
+
+        With ``clear: true`` and ``via: "copy"`` the app writes the clipboard itself through its clipboard guard,
+        which clears it after the app's timeout only if nothing else was copied since (G7). The reply never
+        carries the value. A value already in the list is not recorded again and not copied (the popup copies)."""
+        from . import generated_history as gh
+        from .app import generated_store
+
+        value = request.get("value")
+        via = request.get("via")
+        clear = request.get("clear", False)
+        if not gh.valid_value(value) or via not in ("fill", "copy") or not isinstance(clear, bool):
+            return {"ok": False, "error": "invalid"}
+        if not self._session_available():
+            return {"ok": False, "error": "locked"}
+        if not self._generated_record_allowed():
+            return self._probe_limited()
+        session = self.session
+        if any(entry["value"] == value for entry in generated_store.read(session)):
+            return {"ok": True, "recorded": False}
+        if not generated_store.record(session, value, origin=origin or None):
+            return {"ok": True, "recorded": False}
+        clipboard = self._broker_clipboard()
+        seconds = int(getattr(clipboard, "timeout_seconds", 0) or 0) if clipboard is not None else 0
+        if clear and via == "copy":
+            if clipboard is None:
+                return {"ok": True, "recorded": False}
+            clipboard.copy(value)
+        return {"ok": True, "recorded": True, "clear_seconds": seconds}
+
+    def _origin_has_login(self, origin: str) -> bool:
+        """Whether a saved web login matches ``origin`` (the popup list's rule), travel-hidden logins included,
+        so the offer never tells that a hidden login exists (G8)."""
+        entries = self.session.all_entries()
+        try:
+            return any(entry.get("kind", "web") == "web" and match_rank(entry_urls(entry), origin) is not None
+                       for entry in entries if isinstance(entry, dict))
+        finally:
+            for entry in entries:
+                if isinstance(entry, dict):
+                    entry.clear()
+
+    def _generated_offer_browser(self, request, origin, context):
+        """The popup's "Save the password you generated here": yes when the list has an entry for exactly this
+        origin from the last 24 hours and no saved login matches the origin. Never returns the value."""
+        from .app import generated_store
+
+        if not self._session_available():
+            return {"ok": False, "error": "locked"}
+        if not self._probe_allowed(origin):  # any top-frame script can ask (as for site_logins_browser)
+            return self._probe_limited()
+        now = int(time.time())
+        entry = next((e for e in generated_store.read(self.session, now)
+                      if e.get("origin") == origin and e["created_at"] >= now - self.GENERATED_OFFER_SECONDS), None)
+        if entry is None or self._origin_has_login(origin):
+            return {"ok": True, "offer": False}
+        return {"ok": True, "offer": True, "entry_id": entry["id"]}
+
+    def _save_generated_browser(self, request, origin, context):
+        """Save a login for the tab's origin with a generated password from the list (gesture-gated, interactive,
+        confirmed in the app like every browser save). The entry leaves the list once the login holds it (G2)."""
+        from . import generated_history as gh
+        from .app import generated_store
+
+        entry_id = request.get("entry_id")
+        if not isinstance(entry_id, str) or not gh.valid_id(entry_id):
+            return {"ok": False, "error": "invalid_entry_id"}
+        username = self._validate_remote_text(request.get("username", ""), "username", 512, True)
+        if not self.ensure_unlocked():
+            return {"ok": False, "error": "user_cancelled"}
+        entry = generated_store.find(self.session, entry_id)
+        if entry is None:
+            return {"ok": False, "error": "not_found"}
+        if entry.get("origin") != origin:
+            return {"ok": False, "error": "entry_not_for_site"}
+        return self._save_browser_login(request, origin, context, username, entry["value"])

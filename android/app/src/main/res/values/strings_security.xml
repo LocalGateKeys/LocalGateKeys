@@ -10,7 +10,7 @@
     <string name="security_expl_reused">These passwords are used for more than one login. If one site leaks, the others are exposed.</string>
     <string name="security_expl_weak">These passwords are short or easy to guess.</string>
     <string name="security_expl_old">These passwords have not changed for over a year. Age alone is not a reason to change them.</string>
-    <string name="security_expl_no_2fa">This site offers two-factor codes, but this login has none.</string>
+    <string name="security_expl_no_2fa">This site offers 2FA codes, but this login has none.</string>
     <string name="security_blocked_offline">Strict offline mode is on, so breach checks are blocked. Turn it off in Settings › Breach checks.</string>
     <string name="security_blocked_disabled">Breach checks are off. Turn them on in Settings › Breach checks.</string>
     <string name="security_status_cancelled">Breach check cancelled.</string>

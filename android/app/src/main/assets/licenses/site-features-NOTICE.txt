@@ -2,13 +2,13 @@ Site feature data (which sites offer two-factor codes and passkeys)
 
 TOTP data: 2FA Directory (https://2fa.directory), by 2factorauth.
 Source: https://api.2fa.directory/v3/totp.json
-Licence: MIT, https://github.com/2factorauth/twofactorauth/blob/master/LICENSE.md
+License: MIT, https://github.com/2factorauth/twofactorauth/blob/master/LICENSE.md
 Data reduced to registrable domains.
 
 Passkey data: Passkeys.2FA.Directory (https://passkeys.2fa.directory), by 2factorauth.
 Source: https://passkeys.2fa.directory
-Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
-https://creativecommons.org/licenses/by/4.0/ (data licence file:
+License: Creative Commons Attribution 4.0 International (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/ (data license file:
 https://github.com/2factorauth/passkeys/blob/master/LICENSE.md)
 Changes: data reduced to registrable domains and the two flags (passkey, totp) per domain.
 

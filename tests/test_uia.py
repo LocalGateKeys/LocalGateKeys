@@ -1,3 +1,5 @@
+import contextlib
+
 import pytest
 
 from localvault import uia as uia
@@ -229,15 +231,16 @@ def test_strict_identity_rehashes_but_reuses_signer_for_identical_digest(monkeyp
     hashes = []
     signer_calls = []
 
-    def fake_hash(path: str) -> str:
-        hashes.append(path)
+    def fake_hash(handle) -> str:
+        hashes.append(handle)
         return "C" * 64
 
     def fake_signer(path: str):
         signer_calls.append(path)
         return {"status": "Valid", "thumbprint": "D" * 40}
 
-    monkeypatch.setattr(uia, "file_sha256", fake_hash)
+    monkeypatch.setattr(uia, "held_executable", lambda path: contextlib.nullcontext((path, path)))
+    monkeypatch.setattr(uia, "sha256_of_file", fake_hash)
     monkeypatch.setattr(uia, "authenticode_info", fake_signer)
 
     first = uia._executable_identity("/apps/example.exe", allow_cache=False)

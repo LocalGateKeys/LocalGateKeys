@@ -3,6 +3,7 @@ package app.localgatekeys.core.passkey
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.primitives.Base64Url
 import app.localgatekeys.core.primitives.Casefold
+import app.localgatekeys.core.primitives.Scalars
 import app.localgatekeys.core.records.PyStrip
 
 /** The item title and payload fields [PasskeyRecord.newPayload] returns. */
@@ -49,6 +50,12 @@ data class PasskeyRecord(
         /** desktop `passkeys.MAX_CREDENTIAL_ID` */
         private const val MAX_CREDENTIAL_ID = 1023
 
+        /** desktop `passkeys.MAX_NAME`: rp_name, user_name and user_display_name, in code points. */
+        private const val MAX_NAME = 256
+
+        /** The normaliser's item title limit, in code points. */
+        private const val MAX_TITLE = 512
+
         /** The stored form of a relying party id (stripped, casefolded), for matching what the phone passes. */
         fun normaliseRpId(rpId: String): String = Casefold.fold(PyStrip.strip(rpId))
 
@@ -93,16 +100,20 @@ data class PasskeyRecord(
             today: String,
         ): NewPayload {
             val rp = normaliseRpId(rpId)
-            var title = rpName.ifEmpty { rp }
-            if (userName.isNotEmpty()) title += " ($userName)"
+            // WebAuthn lets an authenticator shorten the names; the normaliser refuses longer ones (desktop MAX_NAME).
+            val site = Scalars.truncate(rpName, MAX_NAME)
+            val user = Scalars.truncate(userName, MAX_NAME)
+            var title = site.ifEmpty { rp }
+            if (user.isNotEmpty()) title += " ($user)"
+            title = Scalars.truncate(title, MAX_TITLE)
             fun s(v: String): JsonValue = JsonValue.Str(v)
             val fields = JsonValue.Obj(
                 linkedMapOf(
                     "relying_party_id" to s(rp),
-                    "rp_name" to s(rpName),
+                    "rp_name" to s(site),
                     "user_handle" to s(Base64Url.encodeNoPad(userHandle)),
-                    "user_name" to s(userName),
-                    "user_display_name" to s(userDisplayName),
+                    "user_name" to s(user),
+                    "user_display_name" to s(Scalars.truncate(userDisplayName, MAX_NAME)),
                     "credential_id" to s(Base64Url.encodeNoPad(credentialId)),
                     "private_key" to s(key.pkcs8B64Url),
                     "algorithm" to s("ES256"),

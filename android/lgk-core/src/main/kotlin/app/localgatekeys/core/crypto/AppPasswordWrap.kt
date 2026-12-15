@@ -111,6 +111,31 @@ class AppPasswordRecord private constructor(
         }
     }
 
+    /**
+     * Same password wrapper (and factors), a new recovery wrapper from a fresh 24-word phrase: the old phrase stops
+     * opening this record. The new wrapper is opened once with the same key before it is returned.
+     */
+    fun withNewPhrase(localKey: ByteArray, random: RandomSource): Created {
+        require(localKey.size == 32) { "local key must be 32 bytes" }
+        val entropy = random.bytes(32)
+        try {
+            val phrase = Bip39.phrase(entropy)
+            val salt = random.bytes(SALT)
+            val nonce = random.bytes(NONCE)
+            val aad = header(params) + RECOVERY
+            val rk = recoveryKey(entropy, salt)
+            try {
+                val sealed = CryptoBox.sealGcm(rk, nonce, localKey, aad)
+                CryptoBox.openGcm(rk, nonce, sealed, aad).fill(0)
+                return Created(AppPasswordRecord(params, factors, pwSalt, pwNonce, pwSealed, salt, nonce, sealed), phrase)
+            } finally {
+                rk.fill(0)
+            }
+        } finally {
+            entropy.fill(0)
+        }
+    }
+
     override fun toString(): String = "AppPasswordRecord($params, factors=${factors.map { it.kind.id }})"
 
     /** A new record and the recovery phrase to show once. */

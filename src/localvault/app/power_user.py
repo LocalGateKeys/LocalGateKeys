@@ -68,7 +68,10 @@ class PowerUserService:
 
     # ------------------------------------------------------- change password page
     def change_password_open(self, entry_id: str) -> dict[str, Any]:
+        from .secrets import refuse_waiting
+
         session = self._session()
+        refuse_waiting(session, entry_id)  # no change-password page for an item waiting for Pro (L4)
         entry = session.get_entry(entry_id)
         if not entry:
             raise ApiError("not_found", t("share.thisItemNoLongerExists"))
@@ -127,7 +130,7 @@ class PowerUserService:
             holders = []
         item_id = estate_pack.create(session, holders)
         try:
-            self._controller._publish()
+            self._controller.publish()
         except Exception:  # noqa: BLE001, S110
             pass
         return {"id": item_id, "message": t("estate.created")}

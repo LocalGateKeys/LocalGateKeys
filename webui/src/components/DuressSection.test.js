@@ -24,7 +24,7 @@ describe('duress password section', () => {
     await fireEvent.input(screen.getByLabelText('Master password'), { target: { value: 'real password' } });
     await fireEvent.input(screen.getByLabelText('Duress password'), { target: { value: 'second password' } });
     await fireEvent.input(screen.getByLabelText('Repeat duress password'), { target: { value: 'second password' } });
-    await fireEvent.input(screen.getByLabelText(/Hours to refuse/), { target: { value: '6' } });
+    await fireEvent.input(screen.getByLabelText(/Keep the vault closed for/), { target: { value: '6' } });
     await fireEvent.click(screen.getByLabelText('Alpha'));
     await fireEvent.click(screen.getByLabelText('Gamma'));
     expect(screen.getByLabelText('Beta').disabled).toBe(true); // at most max_items

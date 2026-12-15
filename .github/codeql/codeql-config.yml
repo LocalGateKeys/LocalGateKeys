@@ -1,6 +1,9 @@
-# Test, test-vector and screenshot-demo code holds fake secrets on purpose.
+# Test, test-vector and screenshot-demo code holds fake secrets on purpose. The release, signing and
+# licence tooling in scripts/ is scanned; only its test-vector generators and test page are left out.
 paths-ignore:
   - tests
-  - scripts
+  - scripts/make_*_vectors.py
+  - scripts/gen_*_vectors.py
+  - scripts/safari_test_page
   - webui/src/screenshot
   - android/app/src/debug

@@ -121,6 +121,45 @@ final class MacSettingsTests: XCTestCase {
         XCTAssertNotEqual(bridge.pendingPage, first)   // a second press is a new request
     }
 
+    /// Someone at a locked Mac cannot weaken a protection through the model either (the controls are disabled too).
+    func testLockedModelRefusesProtectiveSettings() {
+        let fake = FakePasswords()
+        fake.isUnlocked = false
+        let m = model(fake)
+        m.autoLock = .oneMinute
+        m.maxSession = 3600
+        m.lockOnScreenLock = false
+        m.lockOnSleep = false
+        m.clipboardExpiry = .fiveMinutes
+        m.breachCheckEnabled = true
+        m.strictOfflineMode = false
+        m.eraseOnSyncRemoval = false
+        m.showItemNamesInReminders = false
+        m.restoreTestWeekly = false
+        m.idleSource = .vault
+        m.totpConfirm = true
+        m.documentOpenEnabled = false
+        m.automaticBackupCount = 0
+        let fresh = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+        XCTAssertNotEqual(fresh.idleLock, .oneMinute)
+        XCTAssertNil(fresh.maxSessionSeconds)
+        XCTAssertTrue(fresh.lockOnScreenLock)
+        XCTAssertTrue(fresh.lockOnSleep)
+        XCTAssertEqual(fresh.clipboardExpiry, .sixtySeconds)
+        XCTAssertFalse(fresh.breachCheckEnabled)
+        XCTAssertTrue(fresh.strictOfflineMode)
+        XCTAssertTrue(fresh.eraseOnSyncRemoval)
+        XCTAssertTrue(fresh.showItemNamesInReminders)
+        XCTAssertTrue(RestoreTestModel(folder: FileManager.default.temporaryDirectory, defaults: fresh.defaults).weekly)
+        XCTAssertEqual(MacExtraSettings.idleSource(fresh.defaults), .computer)
+        XCTAssertFalse(MacExtraSettings.totpConfirm(fresh.defaults))
+        XCTAssertTrue(MacExtraSettings.documentOpenEnabled(fresh.defaults))
+        XCTAssertEqual(MacExtraSettings.automaticBackupCount(fresh.defaults), MacExtraSettings.defaultAutomaticBackupCount)
+        // Appearance is not a protection: it changes while locked.
+        m.appearance = .dark
+        XCTAssertEqual(settings.appearance, .dark)
+    }
+
     func testAppearanceOverride() {
         let m = model()
         XCTAssertEqual(m.appearance, .system)
@@ -147,7 +186,7 @@ final class MacSettingsTests: XCTestCase {
         fake.error = MacVaultError.throttled(until: now.addingTimeInterval(4))
         ok = await m.changePassword(current: "correct horse", new: "new password 1", confirm: "new password 1")
         XCTAssertFalse(ok)
-        XCTAssertEqual(m.passwordMessage, "Too many attempts. Try again in 4 s.")
+        XCTAssertEqual(m.passwordMessage, "Too many wrong tries. Try again in 4 seconds.")
         fake.error = nil
 
         ok = await m.changePassword(current: "correct horse", new: "short", confirm: "short")

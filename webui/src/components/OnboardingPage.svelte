@@ -3,6 +3,7 @@
    *  Opening the guide offers skipped steps again; steps done on another page are picked up when it reloads. */
   import { call, on } from '../lib/api.js';
   import { t } from '../lib/i18n.svelte.js';
+  import { dialog } from '../lib/dialog.js';
   import { okOrToast } from '../lib/toast.js';
   import Button from './Button.svelte';
 
@@ -36,18 +37,40 @@
     } finally { busy = false; }
   }
 
-  async function skip(step) {
+  // Skipping the recovery phrase is allowed, but only as a deliberate choice after a clear warning (audit H2):
+  // without a phrase, a forgotten master password means nobody can open the vault.
+  let askSkip = $state(null); // null | 'phrase' | 'all'
+  let understood = $state(false);
+  const phraseOpen = $derived(!!view && view.steps.some((s) => s.key === 'phrase' && s.state !== 'done'));
+
+  async function skip(step, confirmed = false) {
+    if (step === 'phrase' && !confirmed) { askSkip = 'phrase'; understood = false; return; }
     const r = await call('onboarding_skip', step);
     if (okOrToast(r)) view = r;
   }
 
-  async function skipAll() {
+  async function skipAll(confirmed = false) {
+    if (phraseOpen && !confirmed) { askSkip = 'all'; understood = false; return; }
     const r = await call('onboarding_skip_all');
     if (okOrToast(r)) onclose();
   }
+
+  function skipAnyway() {
+    const what = askSkip;
+    askSkip = null;
+    understood = false;
+    if (what === 'all') skipAll(true);
+    else if (what === 'phrase') skip('phrase', true);
+  }
+
+  function makePhrase() {
+    askSkip = null;
+    understood = false;
+    perform('phrase');
+  }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('onboardingPage.title')}>
+<div class="sheet glass" role="dialog" aria-modal="true" use:dialog aria-label={t('onboardingPage.title')}>
   <header>
     <h2>{view?.title ?? t('onboardingPage.title')}</h2>
     <button class="close" aria-label={t('onboardingPage.closeSetup')} onclick={onclose}>✕</button>
@@ -76,9 +99,20 @@
         </li>
       {/each}
     </ol>
+    {#if askSkip}
+      <div class="warn" role="alertdialog" aria-labelledby="phrase-skip-title" aria-describedby="phrase-skip-text">
+        <h3 id="phrase-skip-title">{t('onboardingPage.phraseSkipTitle')}</h3>
+        <p id="phrase-skip-text">{t('onboardingPage.phraseSkipText')}</p>
+        <label class="agree"><input type="checkbox" bind:checked={understood} /> {t('onboardingPage.phraseSkipAgree')}</label>
+        <div class="actions">
+          <Button label={t('onboardingPage.phraseSkipConfirm')} disabled={!understood} onclick={skipAnyway} />
+          <Button label={t('onboarding.openRecoveryPhrase')} variant="primary" disabled={busy} onclick={makePhrase} />
+        </div>
+      </div>
+    {/if}
     <footer>
       {#if first && current}
-        <button type="button" class="link" onclick={skipAll}>{t('onboardingPage.skipSetup')}</button>
+        <button type="button" class="link" onclick={() => skipAll()}>{t('onboardingPage.skipSetup')}</button>
       {/if}
       <Button label={view.complete ? t('common.done') : t('onboardingPage.finishLater')} variant={view.complete ? 'primary' : undefined} onclick={onclose} />
     </footer>
@@ -110,5 +144,9 @@
   footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
   .link { margin-right: auto; background: none; border: none; color: var(--accent-text, var(--accent)); cursor: pointer;
     font-size: 13px; text-decoration: underline; padding: 4px 0; }
+  .warn { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--warning);
+    background: color-mix(in srgb, var(--warning) 12%, var(--wash-base)); }
+  .warn p { margin: 0; font-size: 13px; }
+  .agree { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

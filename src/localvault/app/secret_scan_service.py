@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 from .. import lgk_refs, secret_scan
@@ -123,7 +123,7 @@ class SecretScanService:
 
         def worker() -> None:
             try:
-                found = secret_scan.scan(paths, cancel=_Stop(stopped), progress=progress)
+                found = secret_scan.scan(paths, cancel=cast(threading.Event, _Stop(stopped)), progress=progress)
                 with self._state_lock:
                     committed = not stopped()
                     if committed:
@@ -193,7 +193,8 @@ class SecretScanService:
         if not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, str) for i in ids):
             raise ApiError("invalid", t("bridge.invalidSelection"))
         wanted = [(finding_id, self._finding(finding_id)) for finding_id in dict.fromkeys(ids)]  # all ids first
-        done, failures = [], []
+        done: list[str] = []
+        failures: list[dict[str, str]] = []
         for finding_id, finding in wanted:
             with self._state_lock:
                 if finding_id in self._imported:
@@ -328,12 +329,12 @@ class SecretScanService:
     def _allow_in_cli(self, item_id: str) -> None:
         controller = self._controller
         ids = [i for i in controller.settings.developer_cli_items if i != item_id][: MAX_ID_LIST - 1] + [item_id]
-        candidate = replace(controller.settings, developer_cli_items=ids)
+        from . import developer_prefs
+
         try:
-            candidate.save()
-        except OSError:
+            developer_prefs.save(controller, developer_cli_items=ids)  # kept in the vault, not the settings file
+        except (RuntimeError, VaultError):
             raise ApiError("invalid", t("settings.error.notSaved")) from None
-        controller.settings = candidate
 
 
 class _TooLong(Exception):

@@ -357,6 +357,17 @@ class CollectionShareModel(
         }
     }
 
+    /** A member's leave: how many 2FA codes here are locked and would be removed from this copy (round 5). */
+    fun lockedCodesOnLeave(): Int {
+        val summary = _state.value.summary ?: return 0
+        if (summary.isOwner) return 0
+        return try {
+            app.localgatekeys.android.vault.TotpLockVault.current?.lockedOnLeave(summary.collectionId) ?: 0
+        } catch (e: Exception) {
+            0
+        }
+    }
+
     /** Leave (a member) or stop sharing (the owner): the collection and its items stay here. */
     suspend fun leave(): Boolean {
         val summary = _state.value.summary ?: return false
@@ -402,7 +413,13 @@ class CollectionShareModel(
 
     private suspend fun refused(): Boolean {
         val reason = sync.shareActionReason.value ?: "error"
-        _state.update { it.copy(showUpgrade = it.showUpgrade || reason == "pro-required", error = reasonText(reason, t)) }
+        // 2FA lock section 8: stopping the share needs the collection's 2FA codes unlocked (named here).
+        val text = when (reason) {
+            "totp-locked" -> t.s(R.string.totp_lock_stop_needs_unlock, words.sanitize(_state.value.summary?.collectionName ?: ""))
+            "totp-share-multi" -> t.s(R.string.totp_lock_share_multi)
+            else -> reasonText(reason, t)
+        }
+        _state.update { it.copy(showUpgrade = it.showUpgrade || reason == "pro-required", error = text) }
         reloaded()
         return false
     }

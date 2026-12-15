@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">no se pudo leer la copia de seguridad</string>
     <string name="restore_test_reason_old_password">la contraseña no la abrió</string>
     <string name="restore_test_reason_no_backup">no se encontró ninguna copia de seguridad</string>
-    <string name="restore_test_weekly">Probar la restauración de mi copia de seguridad cada semana</string>
+    <string name="restore_test_weekly">Probar la restauración de una copia de seguridad cada semana</string>
     <string name="restore_test_due">Toca la prueba semanal de restauración. Elige tu copia de seguridad más reciente para probarla.</string>
     <string name="restore_test_password">Contraseña de la copia de seguridad</string>
     <string name="restore_test_start">Probar</string>
@@ -34,7 +34,7 @@
     <string name="health_report_licence">Licencia</string>
     <string name="health_report_unknown">no registrado</string>
     <string name="health_report_no_secrets">Este informe no contiene contraseñas, nombres de elementos ni otros secretos.</string>
-    <string name="health_report_factor_password">contraseña</string>
+    <string name="health_report_factor_password">contraseña maestra</string>
     <string name="estate_pack">Paquete de herencia</string>
     <string name="estate_pack_hint">Crea una nota con encabezados para tu testamento, albacea, cuentas que cerrar, dispositivos y titulares de fragmentos.</string>
     <string name="estate_pack_created">Nota del paquete de herencia creada.</string>

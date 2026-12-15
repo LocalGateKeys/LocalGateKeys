@@ -13,20 +13,27 @@ final class BackupKeyTests: XCTestCase {
         try obj(CanonicalJSON.parse(Array(Data(contentsOf: dir.appendingPathComponent(name)))))
     }
 
+    /// A vector field that is missing or has another type: the test fails (never a skip), so a renamed or retyped
+    /// field in the Windows generator, or a parser regression, cannot leave the interop checks silently green.
+    struct VectorShapeError: Error, CustomStringConvertible {
+        let description: String
+        init(_ description: String) { self.description = description }
+    }
+
     static func obj(_ v: JSONValue?) throws -> [String: JSONValue] {
-        guard case .object(let o)? = v else { throw XCTSkip("not an object") }
+        guard case .object(let o)? = v else { throw VectorShapeError("vector field is not an object") }
         return o
     }
     static func arr(_ v: JSONValue?) throws -> [JSONValue] {
-        guard case .array(let a)? = v else { throw XCTSkip("not an array") }
+        guard case .array(let a)? = v else { throw VectorShapeError("vector field is not an array") }
         return a
     }
     static func str(_ v: JSONValue?) throws -> String {
-        guard case .string(let s)? = v else { throw XCTSkip("not a string") }
+        guard case .string(let s)? = v else { throw VectorShapeError("vector field is not a string") }
         return s
     }
     static func int(_ v: JSONValue?) throws -> Int64 {
-        guard case .int(let n)? = v else { throw XCTSkip("not an int") }
+        guard case .int(let n)? = v else { throw VectorShapeError("vector field is not an int") }
         return n
     }
     static func hex(_ v: JSONValue?) throws -> [UInt8] { Vectors.hex(try str(v)) }
@@ -346,6 +353,19 @@ final class BackupKeyTests: XCTestCase {
             XCTAssertEqual(Self.message($0), try? Self.str(wrong["error"]))
         }
         XCTAssertEqual(BackupKeyError.notCurrentPassword.message, try Self.str(wrong["error"]))
+    }
+
+    func testMissingOrRetypedVectorFieldFailsInsteadOfSkipping() {
+        let checks: [(String, () throws -> Any)] = [
+            ("obj", { try Self.obj(.string("x")) }), ("arr", { try Self.arr(nil) }),
+            ("str", { try Self.str(.int(1)) }), ("int", { try Self.int(.string("1")) }),
+        ]
+        for (name, check) in checks {
+            XCTAssertThrowsError(try check(), name) {
+                XCTAssertFalse($0 is XCTSkip, name)
+                XCTAssertTrue($0 is VectorShapeError, name)
+            }
+        }
     }
 
     func testPasswordKeyMatchesOnlyItsPassword() throws {

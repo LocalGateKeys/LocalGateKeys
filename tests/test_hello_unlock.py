@@ -165,7 +165,7 @@ def test_another_vault_with_same_password_rejects_setup_before_native_prompt(vau
     other = create_vault(tmp_path / "other.json", MASTER, kdf_overrides=KDF)
     hello.envelope_path(other.path).write_bytes(hello.envelope_path(vault.path).read_bytes())
     count = len(provider.calls)
-    with pytest.raises(HelloError, match="header changed"):
+    with pytest.raises(HelloError, match="the vault changed"):
         unlock(other, provider)
     assert len(provider.calls) == count
     other.lock()
@@ -209,7 +209,7 @@ def test_master_change_invalidates_old_envelope_before_prompt(vault, provider, m
     vault.change_master_password(MASTER, new_master)
     assert not vault.hello_binding()
     count = len(provider.calls)
-    with pytest.raises(HelloError, match="header changed"):
+    with pytest.raises(HelloError, match="the vault changed"):
         unlock(vault, provider)
     assert len(provider.calls) == count
     new = unlock_vault(vault.path, new_master); new.lock()

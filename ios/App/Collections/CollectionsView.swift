@@ -53,8 +53,8 @@ struct CollectionsView: View {
                                     }
                                 }
                             }
-                            if sync?.removedShares[row.id] != nil {
-                                Text(CollectionShareModel.removedBadgeText).font(.caption).foregroundStyle(Palette.warning)
+                            if let removed = sync?.removedShares[row.id] {
+                                Text(CollectionShareModel.removedBadge(for: removed)).font(.caption).foregroundStyle(Palette.warning)
                             }
                         }
                         Spacer()
@@ -91,7 +91,7 @@ struct CollectionsView: View {
                     }
                 }
             } footer: {
-                Text("Notes, cards and other typed items can be added to collections. Logins can't.")
+                Text("Any item can be added to a collection. In a shared collection, logins and documents stay on your devices and are not shared.")
             }
             .listRowBackground(Palette.groupSurface)
             if model.missingStarters {

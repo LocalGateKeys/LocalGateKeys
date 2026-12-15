@@ -43,6 +43,62 @@ final class LocalStoreTests: XCTestCase {
                            sync: sync)
     }
 
+    /// As on Android: once CURRENT has been renamed, a failed directory sync after it still counts as a committed
+    /// save (the previous generation is kept); a failed sync before the rename fails the commit and changes nothing.
+    func test_directory_sync_failure_after_publish_still_commits() throws {
+        let store = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
+        store.limitHints = nil
+        try store.commit(sampleChange(base: 0))
+        let vault = dir.standardizedFileURL.path
+        var vaultSyncs = 0
+        store.directorySyncFault = { url in
+            guard url.standardizedFileURL.path == vault else { return false }
+            vaultSyncs += 1
+            return vaultSyncs == 2 // the first runs before CURRENT moves, the second right after
+        }
+        XCTAssertNoThrow(try store.commit(sampleChange(base: 1)))
+        XCTAssertEqual(vaultSyncs, 2)
+        store.directorySyncFault = nil
+        let reopened = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
+        XCTAssertEqual(try reopened.load().revision, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("g1").path), "previous generation kept")
+    }
+
+    func test_directory_sync_failure_before_publish_fails_the_commit() throws {
+        let store = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
+        store.limitHints = nil
+        try store.commit(sampleChange(base: 0))
+        let vault = dir.standardizedFileURL.path
+        store.directorySyncFault = { $0.standardizedFileURL.path == vault }
+        XCTAssertThrowsError(try store.commit(sampleChange(base: 1)))
+        store.directorySyncFault = nil
+        let reopened = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
+        XCTAssertEqual(try reopened.load().revision, 1)
+    }
+
+    /// 2026-11-25: every item blob was flushed with its own F_FULLFSYNC (about 4 ms each), so a commit of a 500-item
+    /// vault took 2.7 s and adding many items to a collection minutes. Each blob is now fsynced and the generation
+    /// gets one drive-cache flush before CURRENT moves: the count must not grow with the number of items.
+    func test_commit_flushes_the_drive_cache_a_fixed_number_of_times_whatever_the_item_count() throws {
+        let store = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
+        store.limitHints = nil
+        func notes(_ n: Int) -> [String: JSONValue] {
+            Dictionary(uniqueKeysWithValues: (0..<n).map { i in
+                ("n\(i)", .object(["ns": .string("item"), "record": .object(["id": .string("n\(i)"), "kind": .string("note")])]))
+            })
+        }
+        var flushes = store.driveCacheFlushes
+        try store.commit(StoreChange(baseRevision: 0, records: notes(2), meta: [:], sync: nil))
+        let small = store.driveCacheFlushes - flushes
+        flushes = store.driveCacheFlushes
+        try store.commit(StoreChange(baseRevision: 1, records: notes(500), meta: [:], sync: nil))
+        XCTAssertEqual(store.driveCacheFlushes - flushes, small, "one flush per generation, not one per item")
+        XCTAssertLessThanOrEqual(small, 4)
+        let reopened = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
+        XCTAssertEqual(try reopened.load().records, notes(500))
+        XCTAssertEqual(try reopened.load().revision, 2)
+    }
+
     func test_commit_publishes_plan_full_hint() throws {
         let hints = AppSettings(defaults: UserDefaults(suiteName: "hint-\(UUID().uuidString)")!)
         let store = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
@@ -63,6 +119,23 @@ final class LocalStoreTests: XCTestCase {
         try store.commit(StoreChange(baseRevision: 2, records: records, meta: [:], sync: nil))
         XCTAssertNil(hints.planFullRevision)
         XCTAssertNil(LocalStore.committedRevision(directory: dir.appendingPathComponent("missing")))
+    }
+
+    /// Items waiting for Pro (contract 2026-12-01): a waiting-list save with no store commit republishes through the
+    /// same path a commit uses (Safari index, then `onCommit`), with the snapshot given, and commits nothing.
+    func test_republish_uses_the_after_commit_path() throws {
+        let store = try LocalStore(directory: dir, key: Array(repeating: 9, count: 32), random: FixedRandom())
+        let index = RecordingSafariIndexPublisher()
+        let commits = RecordingSafariIndexPublisher()
+        store.safariIndex = index
+        store.onCommit = { snap in commits.publish(snap) }
+        try store.commit(try sampleChange(base: 0))
+        XCTAssertEqual(index.published.map(\.revision), [1])
+        XCTAssertEqual(commits.published.map(\.revision), [1])
+        store.republish(try store.load())
+        XCTAssertEqual(index.published.map(\.revision), [1, 1])
+        XCTAssertEqual(commits.published.map(\.revision), [1, 1])
+        XCTAssertEqual(try store.load().revision, 1)
     }
 
     func test_store_round_trip() throws {
@@ -140,13 +213,11 @@ final class LocalStoreTests: XCTestCase {
 
         let extVault = InMemoryKeychainVault()
         try extVault.write(.localKey, try XCTUnwrap(appVault.read(.localKey)))
-        let start = Date()
         let ext = try LocalStore.open(directory: dir, vault: extVault)
         let snap = try ext.load()
         XCTAssertEqual(snap.records.count, 2)
+        // Only the stored local key is read: no Argon2id derivation (the old timing check depended on machine speed).
         XCTAssertEqual(extVault.reads, [.localKey])
-        // Argon2id at 128 MiB / 4 iterations takes far longer than this on any device.
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
 
         let fresh = InMemoryKeychainVault()
         XCTAssertThrowsError(try LocalStore.open(directory: dir, vault: fresh)) {
@@ -172,11 +243,15 @@ final class LocalStoreTests: XCTestCase {
         let localKey = try XCTUnwrap(vault.read(.localKey))
         let needles: [Data] = [Data(localKey), Data(Base64.encode(localKey).utf8), Data(Self.secretPassword.utf8),
                                Data(identity.signingPrivateKey), Data(Base64.encode(identity.signingPrivateKey).utf8)]
+        // A known non-secret value makes sure the host's own domain exists, so the scan below cannot pass vacuously.
+        UserDefaults.standard.set(true, forKey: "probeNonSecret")
+        defer { UserDefaults.standard.removeObject(forKey: "probeNonSecret") }
         // Only the app's own persistent domains (the test host's bundle and the app group), not system globals.
         var domains: [[String: Any]] = []
         if let bid = Bundle.main.bundleIdentifier, let d = UserDefaults.standard.persistentDomain(forName: bid) { domains.append(d) }
         if let d = UserDefaults.standard.persistentDomain(forName: AppGroup.identifier) { domains.append(d) }
         if let g = UserDefaults(suiteName: AppGroup.identifier), let d = g.persistentDomain(forName: AppGroup.identifier) { domains.append(d) }
+        XCTAssertFalse(domains.isEmpty, "no UserDefaults domain was inspected")
         for domain in domains {
             for (k, v) in domain {
                 let lower = k.lowercased()
@@ -371,6 +446,99 @@ final class LocalStoreTests: XCTestCase {
         XCTAssertThrowsError(try LocalStore.decodeSync(.object(o))) { XCTAssertEqual($0 as? LocalStoreError, .corrupt("attachment_peers")) }
     }
 
+    /// Removal v2 (Task 9): the kept removal records, the Wi-Fi peers that read them, a LAN peer's `seen_epoch` (an
+    /// unknown `lan_peers` field, kept in `LanPeer.extras`) and the phone's paired host's `seen_epoch` survive a save;
+    /// none is written while empty, and an older state decodes without them.
+    func test_sync_state_removal_fields_round_trip_only_when_set() throws {
+        let plain = try XCTUnwrap(try sampleChange(base: 0).sync)
+        guard case .object(let p) = LocalStore.encodeSync(plain) else { return XCTFail() }
+        for k in ["removals", "rekey_peers", "host_seen_epoch", "lan_removed"] { XCTAssertNil(p[k], k) }
+        XCTAssertEqual(try LocalStore.decodeSync(.object(p)), plain)
+        var sync = plain
+        let record = Base64.encode(Array(repeating: 7, count: 300))
+        sync.removals = [record]
+        sync.rekeyPeers = ["b-device", "desk"]
+        sync.hostSeenEpoch = ["host-pc": 3]
+        sync.lanRemoved = true
+        sync.lanPeers = [LanPeer(deviceID: "desk", groupID: "grp", signingPublic: Array(repeating: 1, count: 32),
+                                 exchangePublic: Array(repeating: 2, count: 32), pairedAt: 9,
+                                 extras: [LanRemoval.seenEpochField: .int(2)])]
+        guard case .object(var o) = LocalStore.encodeSync(sync) else { return XCTFail() }
+        XCTAssertEqual(o["removals"], .array([.string(record)]))
+        XCTAssertEqual(o["rekey_peers"], .array([.string("b-device"), .string("desk")]))
+        XCTAssertEqual(o["host_seen_epoch"], .object(["host-pc": .int(3)]))
+        XCTAssertEqual(o["lan_removed"], .bool(true))
+        let back = try LocalStore.decodeSync(.object(o))
+        XCTAssertEqual(back, sync)
+        XCTAssertEqual(LanRemoval.peerEpoch(back, "desk"), 2)
+        XCTAssertEqual(LanRemoval.peerEpoch(back, "host-pc"), 3)
+        // Through the sealed store too: a commit and a fresh open keep all of it (the app was killed in between).
+        let vault = InMemoryKeychainVault()
+        let store = try LocalStore.bootstrap(directory: dir, vault: vault, random: FixedRandom())
+        var change = try sampleChange(base: 0)
+        change.sync = sync
+        try store.commit(change)
+        XCTAssertEqual(try LocalStore.open(directory: dir, vault: vault).load().sync, sync)
+        // Bad values are refused like the other fields.
+        o["rekey_peers"] = .array([.string("desk"), .string("desk")])
+        XCTAssertThrowsError(try LocalStore.decodeSync(.object(o))) { XCTAssertEqual($0 as? LocalStoreError, .corrupt("rekey_peers")) }
+        o["rekey_peers"] = nil
+        o["removals"] = .array([.int(1)])
+        XCTAssertThrowsError(try LocalStore.decodeSync(.object(o))) { XCTAssertEqual($0 as? LocalStoreError, .corrupt("removals")) }
+        o["removals"] = nil
+        o["host_seen_epoch"] = .object(["host-pc": .int(0)])
+        XCTAssertThrowsError(try LocalStore.decodeSync(.object(o))) { XCTAssertEqual($0 as? LocalStoreError, .corrupt("host_seen_epoch")) }
+        o["host_seen_epoch"] = nil
+        o["lan_removed"] = .int(1)
+        XCTAssertThrowsError(try LocalStore.decodeSync(.object(o))) { XCTAssertEqual($0 as? LocalStoreError, .corrupt("lan_removed")) }
+    }
+
+    /// Removal fix wave (desktop `record_signers`, `rotation_note`, `note_bound`, `cloud_lag_since`): written only when
+    /// not default, kept by a save and a fresh open, an older state decodes without them, bad values are refused.
+    func test_sync_state_fix_wave_fields_round_trip_only_when_set() throws {
+        let plain = try XCTUnwrap(try sampleChange(base: 0).sync)
+        guard case .object(let p) = LocalStore.encodeSync(plain) else { return XCTFail() }
+        for k in ["record_signers", "rotation_note", "note_bound", "cloud_lag_since"] { XCTAssertNil(p[k], k) }
+        XCTAssertEqual(try LocalStore.decodeSync(.object(p)), plain)
+        var sync = plain
+        let pinned = Base64.encode(Array(repeating: 3, count: 32))
+        let note = Array("a rotation note".utf8)
+        sync.recordSigners = ["desk": pinned]
+        sync.rotationNote = note
+        sync.noteBound = true
+        sync.cloudLagSince = 1_790_000_000
+        guard case .object(var o) = LocalStore.encodeSync(sync) else { return XCTFail() }
+        XCTAssertEqual(o["record_signers"], .object(["desk": .string(pinned)]))
+        XCTAssertEqual(o["rotation_note"], .string(Base64.encode(note)))
+        XCTAssertEqual(o["note_bound"], .bool(true))
+        XCTAssertEqual(o["cloud_lag_since"], .int(1_790_000_000))
+        XCTAssertEqual(try LocalStore.decodeSync(.object(o)), sync)
+        let vault = InMemoryKeychainVault()
+        let store = try LocalStore.bootstrap(directory: dir, vault: vault, random: FixedRandom())
+        var change = try sampleChange(base: 0)
+        change.sync = sync
+        try store.commit(change)
+        XCTAssertEqual(try LocalStore.open(directory: dir, vault: vault).load().sync, sync)
+        func refused(_ key: String, _ value: JSONValue) {
+            var bad = o
+            bad[key] = value
+            XCTAssertThrowsError(try LocalStore.decodeSync(.object(bad)), "\(key): \(value)") {
+                XCTAssertEqual($0 as? LocalStoreError, .corrupt(key))
+            }
+        }
+        refused("record_signers", .object(["desk": .string(Base64.encode(Array(repeating: 3, count: 31)))]))
+        refused("record_signers", .object(["not an id": .string(pinned)]))
+        refused("record_signers", .array([]))
+        refused("rotation_note", .string(""))
+        refused("rotation_note", .string("not base64!"))
+        refused("rotation_note", .string(Base64.encode(Array(repeating: 1, count: RotationNote.maxBytes + 1))))
+        refused("note_bound", .int(1))
+        refused("cloud_lag_since", .int(-1))
+        refused("cloud_lag_since", .string("1"))
+        o["rotation_note"] = .string(Base64.encode(Array(repeating: 1, count: RotationNote.maxBytes)))
+        XCTAssertNoThrow(try LocalStore.decodeSync(.object(o)), "the largest note")
+    }
+
     /// Share groups (sub-plan 07) live in the sealed state only: kept by every commit that is not about them, set or
     /// cleared by one that is, and absent from a store that has none (an older build reads it unchanged).
     func test_share_groups_are_kept_until_a_commit_sets_them() throws {
@@ -423,6 +591,24 @@ final class LocalStoreTests: XCTestCase {
         for bad: JSONValue in [.array([.string("b-device"), .string("b-device")]), .array([.string("bad id")]), .string("b-device")] {
             o["collection_peers"] = bad
             XCTAssertThrowsError(try LocalStore.decodeSync(.object(o))) { XCTAssertEqual($0 as? LocalStoreError, .corrupt("collection_peers")) }
+        }
+    }
+
+    func test_sync_state_icon_peers_round_trip_only_when_set() throws {
+        let plain = try XCTUnwrap(try sampleChange(base: 0).sync)
+        guard case .object(let p) = LocalStore.encodeSync(plain) else { return XCTFail() }
+        XCTAssertNil(p["icon_peers"])   // default is not written: an older state decodes the same
+        XCTAssertEqual(try LocalStore.decodeSync(.object(p)).iconPeers, [])
+        var sync = plain
+        sync.iconPeers = ["b-device", "c-device"]
+        guard case .object(var o) = LocalStore.encodeSync(sync) else { return XCTFail() }
+        XCTAssertEqual(o["icon_peers"], .array([.string("b-device"), .string("c-device")]))
+        XCTAssertEqual(try LocalStore.decodeSync(.object(o)), sync)
+        o["icon_peers"] = .array([.string("c-device"), .string("b-device")])
+        XCTAssertEqual(try LocalStore.decodeSync(.object(o)).iconPeers, ["b-device", "c-device"])   // kept sorted
+        for bad: JSONValue in [.array([.string("b-device"), .string("b-device")]), .array([.string("bad id")]), .string("b-device")] {
+            o["icon_peers"] = bad
+            XCTAssertThrowsError(try LocalStore.decodeSync(.object(o))) { XCTAssertEqual($0 as? LocalStoreError, .corrupt("icon_peers")) }
         }
     }
 }

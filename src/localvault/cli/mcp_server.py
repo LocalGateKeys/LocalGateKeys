@@ -170,7 +170,8 @@ class McpServer:
         if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
             return _error(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid request")
         method = message["method"]
-        params = message.get("params") if isinstance(message.get("params"), dict) else {}
+        params_raw = message.get("params")
+        params: dict[str, Any] = params_raw if isinstance(params_raw, dict) else {}
         if "id" not in message:
             return None  # a notification (notifications/initialized, cancelled, ...): no reply
         request_id = message["id"]
@@ -185,7 +186,8 @@ class McpServer:
         return _error(request_id, -32601, f"Method not found: {method[:64]}")
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
-        info = params.get("clientInfo") if isinstance(params.get("clientInfo"), dict) else {}
+        info_raw = params.get("clientInfo")
+        info: dict[str, Any] = info_raw if isinstance(info_raw, dict) else {}
         name = info.get("name")
         self.client_name = name[:80] if isinstance(name, str) else ""
         wanted = params.get("protocolVersion")
@@ -197,7 +199,8 @@ class McpServer:
     def _call(self, params: dict[str, Any]) -> dict[str, Any]:
         """A tool result. A refusal or failure is an ``isError`` result the agent can read, never an exception."""
         name = params.get("name")
-        arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+        arguments_raw = params.get("arguments")
+        arguments: dict[str, Any] = arguments_raw if isinstance(arguments_raw, dict) else {}
         if not isinstance(name, str) or name not in _ACTIONS:
             return _tool_error("unknown_tool", "Unknown tool.")
         if name == "run_with_secrets":
@@ -287,11 +290,19 @@ class McpServer:
             return _error(request_id, -32603, "Internal error")
 
     def serve(self, stdin: TextIO, stdout: TextIO) -> int:
-        for line in stdin:
-            if not line.strip():
-                continue
+        while True:
+            # Bounded reads: a line with no newline in sight never grows past MAX_LINE in memory.
+            line = stdin.readline(MAX_LINE + 1)
+            if not line:
+                break
             if len(line) > MAX_LINE:
+                while not line.endswith("\n"):  # skip the rest of the oversized line, a bounded piece at a time
+                    line = stdin.readline(MAX_LINE)
+                    if not line:
+                        break
                 reply: dict[str, Any] | None = _error(None, -32600, "Message too large")
+            elif not line.strip():
+                continue
             else:
                 try:
                     message = json.loads(line)
@@ -329,7 +340,8 @@ def _app_error(code: str, message: str) -> dict[str, Any]:
 
 
 def _secret_row(row: dict[str, Any]) -> dict[str, Any]:
-    fields = row.get("fields") if isinstance(row.get("fields"), list) else []
+    fields_raw = row.get("fields")
+    fields: list[Any] = fields_raw if isinstance(fields_raw, list) else []
     return {"id": str(row.get("id", ""))[:128], "title": str(row.get("title", ""))[:200],
             "kind": str(row.get("kind", ""))[:32],
             "fields": [name[:128] for name in fields if isinstance(name, str)][:50]}

@@ -66,6 +66,8 @@ final class SiteIconStore {
         if let at = failed[host], now().timeIntervalSince(at) < Self.retryFailureAfter { return }
         if inFlight.contains(host) || queue.contains(host) { return }
         if let cached = loadCached(host) { images[host] = cached; return }
+        // Strict offline mode blocks new downloads, as on Windows; logos already saved still show.
+        guard !settings.strictOfflineMode else { return }
         queue.append(host)
         pump()
     }
@@ -90,6 +92,7 @@ final class SiteIconStore {
     private func load(_ host: String) async {
         defer { inFlight.remove(host); pump() }
         for path in ["/apple-touch-icon.png", "/favicon.ico"] {
+            guard settings.showWebsiteIcons, !settings.strictOfflineMode else { return }
             guard let url = URL(string: "https://\(host)\(path)") else { continue }
             guard let data = try? await fetch(url), let png = Self.normalized(data) else { continue }
             guard settings.showWebsiteIcons, let image = PlatformImage(data: png) else { return }
@@ -195,7 +198,9 @@ enum SiteIconFetcher {
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.timeoutIntervalForRequest = 5; c.timeoutIntervalForResource = 5
         c.httpMaximumConnectionsPerHost = 1
-        c.httpAdditionalHeaders = ["Accept": "image/*"]
+        // A fixed User-Agent instead of URLSession's default, which names the app bundle, build and OS versions.
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        c.httpAdditionalHeaders = ["Accept": "image/*", "User-Agent": "LocalGateKeys/\(version)"]
         return URLSession(configuration: c, delegate: Delegate(), delegateQueue: nil)
     }()
 
@@ -296,7 +301,26 @@ struct ItemAvatar: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
         Group {
-            if let host = item.iconHost, let image = store.image(for: host) {
+            // A custom icon first (contract 2026-11-30 I6): picture, chosen logo, chosen symbol in the kind's tint.
+            if let custom = item.customIcon {
+                switch custom {
+                case .picture(let image):
+                    Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
+                        .frame(width: size, height: size)
+                case .logo(let logo):
+                    Image(logo.imageName).renderingMode(.template).resizable().scaledToFit()
+                        .foregroundStyle(logo.isLight ? Color.black : Color.white)
+                        .padding(size * 0.24)
+                        .frame(width: size, height: size)
+                        .background(logo.color, in: shape)
+                case .symbol(let symbol):
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.43, weight: .medium))
+                        .foregroundStyle(VaultRow.tint(item.kind))
+                        .frame(width: size, height: size)
+                        .background(VaultRow.tint(item.kind).opacity(0.14), in: shape)
+                }
+            } else if let host = item.iconHost, let image = store.image(for: host) {
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
                     .padding(size * 0.14)
                     .background(Color.white, in: shape)

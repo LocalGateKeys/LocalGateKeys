@@ -281,7 +281,8 @@ final class MacBackupScheduler {
         model.resolveProtectOld(in: directory)
         let protectOld = model.protectedOld
         BackupSchedule.prune(in: directory, tag: BackupScheduleModel.profileTag, keep: keep, protect: destination, protectOld: protectOld)
-        let sha256 = try? ChecksumManifest.sha256(of: destination)
+        // Hashing the whole backup (and the mirror copy below) runs off the main thread, so the app stays responsive.
+        let sha256 = await Task.detached(priority: .utility) { try? ChecksumManifest.sha256(of: destination) }.value
         do { try BackupSchedule.writeLastSuccess(directory, when, sha256: sha256) } catch {
             Self.log.error("Scheduled backup state not saved: \(String(describing: type(of: error)), privacy: .public)")
         }
@@ -293,7 +294,10 @@ final class MacBackupScheduler {
         do {
             guard isUnlocked() else { return }   // locked meanwhile: nothing more runs
             guard let mirror else { throw RecoveryError(BackupScheduleModel.chooseMirrorAgainText) }
-            try Self.mirror(destination, to: mirror, keep: keep, protectOld: protectOld, expectedSHA256: sha256)
+            // A large backup or a network folder can take a while: copied and hashed off the main thread.
+            try await Task.detached(priority: .utility) {
+                try MacBackupScheduler.mirror(destination, to: mirror, keep: keep, protectOld: protectOld, expectedSHA256: sha256)
+            }.value
             model.lastNotice = BackupScheduleModel.mirroredText
         } catch {
             Self.log.error("Mirror copy failed: \(String(describing: type(of: error)), privacy: .public)")

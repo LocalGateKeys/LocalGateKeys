@@ -242,9 +242,8 @@ def test_desktop_login_edits_username_password_and_totp_and_keeps_binding(env):
 
 
 def test_answer_mode_preference_gives_random_password_and_chip(env):
-    from localvault.password_tools import generate_from_preferences
     from localvault.app.login_editor import chip_for
-    from localvault.password_tools import normalize_generator_options
+    from localvault.password_tools import generate_from_preferences, normalize_generator_options
 
     editor, controller, _port = env
     controller.settings.generator_preferences = {"mode": "answer"}

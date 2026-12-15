@@ -34,13 +34,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from .i18n import t
 from .importers import ImportedRecord
 from .importers import kdbx as _kdbx
 from .importers._source import iso_timestamp
 from .importers.bitwarden import BITWARDEN_CSV_COLUMNS
 from .item_schema import PROTECTED_FIELDS_BY_KIND
 from .winpaths import system32
-from .i18n import t
 
 EXPORT_FORMATS: dict[str, str] = {
     "csv": "export.bitwardenCompatibleCsvPlaintext",
@@ -139,10 +139,18 @@ def _custom_fields(values: Any) -> list[dict[str, Any]]:
 def entry_to_record(entry: Mapping[str, Any]) -> ImportedRecord | None:
     """Convert a vault credential (``web`` or ``desktop`` entry) into a record."""
     kind = entry.get("kind")
-    scope = entry.get("scope") if isinstance(entry.get("scope"), dict) else {}
+    raw_scope = entry.get("scope")
+    scope: dict[str, Any] = raw_scope if isinstance(raw_scope, dict) else {}
     label = str(entry.get("label") or "")
     if kind == "web":
+        from .origin import entry_urls
+
+        # The origin first, then every other URL row of the login (scan 2026-11-19: extra rows were dropped).
+        # No export format carries the match mode; each URL is written as a plain address.
         urls = [str(scope.get("origin"))] if scope.get("origin") else []
+        for row in entry_urls(entry):
+            if row["url"] and row["url"] not in urls:
+                urls.append(row["url"])
         folder = ""
     elif kind == "desktop":
         urls = []
@@ -175,8 +183,9 @@ _HIDDEN_PAYLOAD_KEYS = {"license_value", "serial", "key", "password", "secret", 
 def item_to_record(item: Mapping[str, Any]) -> ImportedRecord | None:
     """Convert a typed catalog item (note, bookmark, identity, licence, ...) into a record."""
     kind = str(item.get("kind") or "")
-    payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
-    base = {
+    raw_payload = item.get("payload")
+    payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
+    base: dict[str, Any] = {
         "title": str(item.get("title") or ""), "favorite": bool(item.get("favorite")),
         "tags": [str(tag) for tag in item.get("tags") or []],
         "created": int(item["created_at"]) if item.get("created_at") else None,
@@ -188,10 +197,11 @@ def item_to_record(item: Mapping[str, Any]) -> ImportedRecord | None:
     if kind == "bookmark":
         url = str(payload.get("url") or "")
         return ImportedRecord(kind="login", urls=[url] if url else [], notes=str(payload.get("notes") or ""),
-                              folder="Bookmarks", **base)
+                              folder="Bookmarks", custom_fields=_custom_fields(payload.get("fields")), **base)
     if kind == "identity":
         values = {key: str(value) for key, value in payload.items() if key != "template_id" and isinstance(value, str) and value}
-        return ImportedRecord(kind="identity", identity=values, **base)
+        return ImportedRecord(kind="identity", identity=values, custom_fields=_custom_fields(payload.get("fields")),
+                              **base)
     if kind in {"license", "purchase", "warranty", "subscription"}:
         record = ImportedRecord(kind="note", folder=kind.capitalize() + "s", **base)
         for key, value in payload.items():
@@ -210,6 +220,17 @@ def item_to_record(item: Mapping[str, Any]) -> ImportedRecord | None:
                   for key, label in labels if payload.get(key) not in (None, "")]
         record = ImportedRecord(kind="card", folder="Cards", notes=str(payload.get("notes") or ""),
                                 custom_fields=fields, **base)
+        record.custom_fields.extend(_custom_fields(payload.get("fields")))
+        return record
+    if kind == "app_login":
+        # A login with no website: username, password and its 2FA key travel in the login columns.
+        title = base["title"]
+        record = ImportedRecord(kind="login", folder=_NOTE_EXPORT_KINDS[kind], username=str(payload.get("username") or ""),
+                                password=str(payload.get("password") or ""), notes=str(payload.get("notes") or ""),
+                                totp_uri=_totp_uri(payload.get("totp"), title), **base)
+        for key, label in (("app", "App"), ("android_package", "Android package")):
+            if payload.get(key):
+                record.custom_fields.append({"name": label, "value": str(payload[key]), "hidden": False})
         record.custom_fields.extend(_custom_fields(payload.get("fields")))
         return record
     if kind in _NOTE_EXPORT_KINDS:
@@ -231,6 +252,7 @@ def item_to_record(item: Mapping[str, Any]) -> ImportedRecord | None:
 # Exported as secure notes (folder name per kind).  Passkeys are never exported here:
 # no format below carries them, so they are counted as left out instead.
 _NOTE_EXPORT_KINDS = {"bank_account": "Bank accounts", "ssh_key": "SSH keys", "api_key": "API keys",
+                      "app_login": "App logins",
                       "wifi": "Wi-Fi", "document": "Documents"}
 # Exported, but without part of their contents (the document file itself).
 PARTIAL_EXPORT_KINDS = frozenset({"document"})
@@ -241,6 +263,8 @@ def _protected(kind: str) -> frozenset[str]:
 
 
 TRAVEL_LEFT_OUT = "travel_hidden"
+# 2FA lock (spec 2026-12-02 section 4): sealed 2FA keys left out of the file while 2FA is locked.
+TOTP_LOCKED_LEFT_OUT = "totp_locked"
 
 
 def export_coverage(session: Any) -> dict[str, dict[str, int]]:
@@ -263,13 +287,17 @@ def _collect(session: Any) -> tuple[list[ImportedRecord], list[str], dict[str, i
         raise ExportError("Vault is locked")
     records: list[ImportedRecord] = []
     diagnostics: list[str] = []
+    from . import waiting_items
     from .travel import hidden_id_set
 
     hidden = hidden_id_set(session)  # travel mode (feature pack 2026-11-15, 2.3): left out with a count
-    for entry in session.all_entries():
+    # Items waiting for Pro are exported with their secrets (L4: export is always allowed); the file has no marker.
+    opt_in = waiting_items.opt_in(session)
+    for entry in session.all_entries(**opt_in):
         if str(entry.get("id")) in hidden:
             left_out[TRAVEL_LEFT_OUT] = left_out.get(TRAVEL_LEFT_OUT, 0) + 1
             continue
+        _open_totp(session, entry, left_out)
         record = entry_to_record(entry)
         if record is None:
             diagnostics.append(t("export.credentialHasAnUnsupportedKind", v1=entry.get('id', '?')))
@@ -283,9 +311,12 @@ def _collect(session: Any) -> tuple[list[ImportedRecord], list[str], dict[str, i
             if str(summary.get("id")) in hidden:
                 left_out[TRAVEL_LEFT_OUT] = left_out.get(TRAVEL_LEFT_OUT, 0) + 1
                 continue
-            item = items.get_item(str(summary.get("id")), include_protected=True)
+            item = items.get_item(str(summary.get("id")), include_protected=True, **opt_in)
             if item is None:
                 continue
+            typed = item.get("payload")
+            if isinstance(typed, dict):
+                _open_totp(session, typed, left_out)
             record = item_to_record(item)
             kind = str(item.get("kind") or "item")
             if record is None:
@@ -296,6 +327,22 @@ def _collect(session: Any) -> tuple[list[ImportedRecord], list[str], dict[str, i
                 if kind in PARTIAL_EXPORT_KINDS:
                     partial[kind] = partial.get(kind, 0) + 1
     return records, diagnostics, left_out, partial
+
+
+def _open_totp(session: Any, holder: dict[str, Any], left_out: dict[str, int]) -> bool:
+    """Put the plain 2FA key on ``holder`` (a login or typed payload copy); a sealed key while 2FA is locked
+    is left out and counted.  Returns whether one was left out."""
+    from .totp_lock import is_sealed, opened_or_left_out
+
+    if not is_sealed(holder.get("totp")):
+        return False
+    opened, dropped = opened_or_left_out(session, holder.get("totp"))
+    if dropped:
+        holder["totp"] = None
+        left_out[TOTP_LOCKED_LEFT_OUT] = left_out.get(TOTP_LOCKED_LEFT_OUT, 0) + 1
+        return True
+    holder["totp"] = opened
+    return False
 
 
 def _records_from(source: Any) -> tuple[list[ImportedRecord], list[str]]:
@@ -456,7 +503,7 @@ def _plain_entry(path: Path) -> os.stat_result | None:
         info = path.lstat()
     except OSError:
         return None
-    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0):
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", False):
         return None
     return info
 
@@ -565,6 +612,8 @@ def _summary(path: Path, export_format: str, records: list[ImportedRecord], diag
     for record in records:
         by_kind[record.kind] = by_kind.get(record.kind, 0) + 1
     warnings = list(ExportWarning.for_format(export_format, include_totp=include_totp))
+    if not include_totp and left_out:
+        left_out = {kind: count for kind, count in left_out.items() if kind != TOTP_LOCKED_LEFT_OUT}
     if restrict_requested and not restricted:
         warnings.append(t(ExportWarning.PERMISSIONS))
     return ExportSummary(
@@ -592,6 +641,17 @@ def _fields_column(record: ImportedRecord) -> str:
     return "\n".join(lines)
 
 
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _inert(value: str) -> str:
+    """A free-text cell (folder, title, notes, fields, URLs) that starts with ``=``, ``+``, ``-``, ``@``, tab or
+    CR gets a leading ``'``, so a spreadsheet shows it as text instead of running it as a formula (as the
+    Android and Apple exports do).  User names and passwords stay exact: they must sign in as they are after
+    an import (a phone-number user name starts with ``+``, a generated password often with a symbol)."""
+    return "'" + value if value.startswith(_FORMULA_STARTS) else value
+
+
 def render_csv(records: Iterable[ImportedRecord], *, include_totp: bool) -> bytes:
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
@@ -599,8 +659,9 @@ def render_csv(records: Iterable[ImportedRecord], *, include_totp: bool) -> byte
     for record in records:
         is_login = record.kind == "login"
         writer.writerow([
-            record.folder, "1" if record.favorite else "", "login" if is_login else "note", record.title,
-            record.notes, _fields_column(record), "0", ",".join(record.urls) if is_login else "",
+            _inert(record.folder), "1" if record.favorite else "", "login" if is_login else "note",
+            _inert(record.title), _inert(record.notes), _inert(_fields_column(record)), "0",
+            _inert(",".join(record.urls)) if is_login else "",
             record.username if is_login else "", record.password if is_login else "",
             record.totp_uri if (is_login and include_totp) else "",
         ])
@@ -644,7 +705,7 @@ def render_json(records: Iterable[ImportedRecord], *, include_totp: bool) -> byt
             }
         elif record.kind == "identity":
             item["type"] = 4
-            identity = {key: None for key in ("title", "firstName", "middleName", "lastName", "address1", "address2", "address3",
+            identity: dict[str, str | None] = {key: None for key in ("title", "firstName", "middleName", "lastName", "address1", "address2", "address3",
                                               "city", "state", "postalCode", "country", "company", "email", "phone", "ssn",
                                               "username", "passportNumber", "licenseNumber")}
             for key, value in record.identity.items():

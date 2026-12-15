@@ -6,6 +6,7 @@
   import { readPicture } from '../lib/picture.js';
   import Button from './Button.svelte';
   import QrCameraView from './QrCameraView.svelte';
+  import Modal from './Modal.svelte';
 
   let { onclose, onedit, ondone = undefined } = $props();
 
@@ -17,6 +18,13 @@
   let scanning = $state(null); // 'image' | 'camera'
   let busy = $state(false);
   let dragging = $state(false);
+  let confirmReplace = $state(null); // { names, resolve } while "Replace it with the scanned one?" is open
+
+  function answerReplace(yes) {
+    const ask = confirmReplace;
+    confirmReplace = null;
+    ask?.resolve(yes);
+  }
 
   const guess = (issuer) => (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(issuer.trim()) ? issuer.trim().toLowerCase() : '');
   const name = (account) => account.issuer || account.label || t('scanSheet.account', { number: formatNumber(account.index + 1) });
@@ -110,14 +118,14 @@
     && selected.every((row) => row.target !== 'new' || row.website.trim()));
 
   async function add() {
-    if (busy || !ready) return;
-    busy = true;
+    if (busy || !ready || confirmReplace) return; // never a second question over an open one
     const replacing = selected.map((row) => result.accounts.find((a) => a.index === row.index).matches.find((m) => m.id === row.target))
       .filter((login) => login?.has_totp);
-    if (replacing.length && !window.confirm?.(t('scanSheet.replaceConfirm', { names: replacing.map((l) => l.label).join(', ') }))) {
-      busy = false;
-      return;
-    }
+    if (replacing.length && !(await new Promise((resolve) => {
+      confirmReplace = { names: replacing.map((l) => l.label).join(', '), resolve };
+    }))) return;
+    if (busy || !result) return;
+    busy = true;
     const choices = selected.map((row) => ({ index: row.index, target: row.target, website: row.target === 'new' ? row.website.trim() : '',
       replace: replacing.some((l) => l.id === row.target) }));
     const reply = await call('qr_sheet_add', result.token, choices);
@@ -144,7 +152,7 @@
   }
 </script>
 
-<div class="sheet glass" class:dragging role="dialog" aria-label={t('scanSheet.title')} tabindex="-1"
+<div class="sheet glass" class:dragging role="region" aria-label={t('scanSheet.title')} tabindex="-1"
   onkeydown={keys} onpaste={pasted} ondragover={dragover} ondragleave={() => (dragging = false)} ondrop={dropped}>
   <header><h2>{t('scanSheet.title')}</h2><button class="close" aria-label={t('common.close')} onclick={close}>✕</button></header>
   <p class="lead">{t('scanSheet.lead')}</p>
@@ -232,6 +240,10 @@
   {/if}
 </div>
 {#if scanning === 'camera'}<QrCameraView />{/if}
+{#if confirmReplace}
+  <Modal title={t('scanSheet.replaceConfirm', { names: confirmReplace.names })} allowLabel={t('scanSheet.replaceAction')}
+    denyLabel={t('common.cancel')} danger onanswer={answerReplace} />
+{/if}
 
 <style>
   .sheet {

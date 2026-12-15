@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using System.Text.Json;
@@ -45,7 +44,8 @@ public sealed record ProviderTimings(
 /// with nothing sent. webauthn.dll is called only on the incoming COM thread (see <c>Ceremony</c>); the process's
 /// own work runs on the thread pool, which the COM thread waits for at most <see cref="ProviderTimings.Total"/> from
 /// entry (pipe, app start and follow-up cancel included). None throws. One instance serves every COM object of
-/// the process, so a <c>CancelOperation</c> on a new object still finds the transaction. Nothing is logged.
+/// the process, so a <c>CancelOperation</c> on a new object still finds the transaction. Nothing is logged. Every
+/// timer, wait and elapsed time comes from the <see cref="TimeProvider"/> given (the system one by default).
 /// </summary>
 [GeneratedComClass]
 internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
@@ -61,9 +61,12 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
     private readonly IdleTracker _idle;
     private readonly ProviderTimings _timings;
     private readonly ConcurrentDictionary<Guid, Transaction> _transactions = new();
-    private readonly ReplayCache _replays = new();
-    private readonly PendingCancels _pendingCancels = new();
+    private readonly ReplayCache _replays;
+    private readonly PendingCancels _pendingCancels;
     private readonly IProviderLog _log;
+    private readonly TimeProvider _time;
+    private readonly Func<string> _callerClass;
+    private readonly LockStatusCache _lockStatus;
 
     /// <summary>
     /// What one operation did, for the diagnostics log only (reason words, HRESULTs, the pipe stage). Written by the
@@ -75,6 +78,7 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
         public volatile string? Outcome;
         public volatile string? Stage;
         public volatile string? Detail;
+        public volatile string? Caller;
         public int? ApiHResult;
         public volatile PipeProgress? Progress;
     }
@@ -101,9 +105,16 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
 
     public PluginAuthenticator(Guid clsid, IWebAuthnApi api, IPipeConnector pipe, IProcessLauncher launcher,
                                ICallerHints callers, IForegroundGrant foreground, IdleTracker idle,
-                               ProviderTimings timings, IProviderLog? log = null)
+                               ProviderTimings timings, IProviderLog? log = null, TimeProvider? time = null,
+                               ReplayCache? replays = null, Func<string>? callerClass = null)
     {
         _log = log ?? NullProviderLog.Instance;
+        _time = time ?? TimeProvider.System;
+        _callerClass = callerClass ?? CallerClass.Current;
+        _lockStatus = new LockStatusCache(_time, LockStatusCache.DefaultLifetime, timings.LockStatusGuard);
+        // The default shares accepted signatures with every provider process of this user (SharedReplayStore).
+        _replays = replays ?? ReplayCache.ForCurrentUser(_time);
+        _pendingCancels = new PendingCancels(_time);
         _clsid = clsid;
         _api = api;
         _pipe = pipe;
@@ -137,8 +148,8 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
     public int CancelOperation(WebAuthnPluginCancelOperationRequest* request)
     {
         using var _ = _idle.Begin();
-        var watch = Stopwatch.StartNew();
-        var trace = new Trace();
+        var watch = _time.GetTimestamp();
+        var trace = new Trace { Caller = Caller() };
         var id = request is null ? Guid.Empty : request->transactionId;
         var hr = CancelCore(request, trace);
         Record("cancel", id, hr, trace, watch);
@@ -161,10 +172,16 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
             {
                 // Perhaps its ceremony is still fetching the signing key: remember it, checked at registration.
                 _pendingCancels.Remember(id, signature);
-                return Ends(trace, "remembered", HResults.NteNotFound);  // as the sample [S4]
+                // The ceremony may have registered and taken its pending cancels between the lookup and the
+                // Remember: look again so this cancel is not lost.
+                if (!_transactions.TryGetValue(id, out transaction) || _pendingCancels.Take(id) is not { } pending)
+                    return Ends(trace, "remembered", HResults.NteNotFound);  // as the sample [S4]
+                signature = pending;
             }
             if (!Verified(CancelSignedData(transaction), signature, trace))
                 return HResults.NteBadSignature;
+            // A verified cancel signature is also a valid signature over the request: never accept it as a ceremony.
+            _ = _replays.TryAccept(signature);
             transaction.TryCancel();
             return Ends(trace, "cancelled_transaction", HResults.SOk);
         }
@@ -186,7 +203,8 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
 
     /// <summary>
     /// Asks the app with a 2 s budget and never starts it; no pipe, no answer or anything odd is
-    /// <c>PluginLocked</c>. Unsigned in the IDL (design note section 9 residual).
+    /// <c>PluginLocked</c>. Unsigned in the IDL (design note section 9 residual), so one pipe request is shared by
+    /// every call within <see cref="LockStatusCache.DefaultLifetime"/> (<see cref="LockStatusCache"/>).
     /// </summary>
     public int GetLockStatus(int* lockStatus)
     {
@@ -194,19 +212,25 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
         if (lockStatus is null)
             return HResults.EInvalidArg;
         *lockStatus = PluginLockStatus.PluginLocked;
-        var watch = Stopwatch.StartNew();
-        var trace = new Trace { Check = "pipe", Outcome = "locked" };
+        var watch = _time.GetTimestamp();
+        var trace = new Trace { Check = "pipe", Outcome = "locked", Caller = Caller() };
         var id = Guid.NewGuid();
         try
         {
-            var runner = new OperationRunner(_pipe, _launcher, _timings.LockStatus, TimeSpan.Zero)
+            var task = _lockStatus.Get(() =>
             {
-                StartsApp = false,
-                RetryInterval = _timings.RetryInterval,
-                CancelTimeout = _timings.Cancel,
-            };
-            var task = runner.RunAsync(SystemMessages.LockStatus(), id, CancellationToken.None);
-            if (!task.Wait(_timings.LockStatusGuard))
+                var runner = new OperationRunner(_pipe, _launcher, _timings.LockStatus, TimeSpan.Zero, _time)
+                {
+                    StartsApp = false,
+                    RetryInterval = _timings.RetryInterval,
+                    CancelTimeout = _timings.Cancel,
+                };
+                // Only scheduled here: the cache calls this under its lock.
+                return Task.Run(() => runner.RunAsync(SystemMessages.LockStatus(), id, CancellationToken.None));
+            }, out var shared);
+            if (shared)
+                trace.Check = "shared";
+            if (!Wait(task, _timings.LockStatusGuard))
             {
                 trace.Detail = "guard_timeout";
             }
@@ -245,8 +269,8 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
     private int Ceremony(WebAuthnPluginOperationRequest* request, WebAuthnPluginOperationResponse* response, bool create)
     {
         using var activity = _idle.Begin();
-        var entry = Stopwatch.StartNew();
-        var trace = new Trace();
+        var entry = _time.GetTimestamp();
+        var trace = new Trace { Caller = Caller() };
         var id = request is null ? Guid.Empty : request->transactionId;
         var hr = CeremonyCore(request, response, create, entry, trace);
         Record(create ? "make_credential" : "get_assertion", id, hr, trace, entry);
@@ -254,7 +278,7 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
     }
 
     private int CeremonyCore(WebAuthnPluginOperationRequest* request, WebAuthnPluginOperationResponse* response,
-                             bool create, Stopwatch entry, Trace trace)
+                             bool create, long entry, Trace trace)
     {
         try
         {
@@ -275,8 +299,14 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
             if (!Verified(encoded, signature, trace))
                 return HResults.NteBadSignature;
             trace.Check = "replay";
-            if (!_replays.TryAccept(signature))
-                return Ends(trace, "replay", HResults.NteBadSignature);
+            switch (_replays.Check(signature))
+            {
+                case ReplayVerdict.Replay:
+                    return Ends(trace, "replay", HResults.NteBadSignature);
+                case ReplayVerdict.StoreUnavailable:
+                    // Fails closed; the store is rebuilt, so Windows' next request (fresh signature) goes through.
+                    return Ends(trace, "replay_store_unavailable", HResults.NteBadSignature);
+            }
 
             // Not disposed while the work may still hold its token.
             var abort = new CancellationTokenSource();
@@ -294,6 +324,7 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
                 if (_pendingCancels.Take(transactionId) is { } early
                     && Verified(CancelSignedData(transaction), early, new Trace()))
                 {
+                    _ = _replays.TryAccept(early);
                     transaction.TryCancel();
                     trace.Detail = "early_cancel_applied";
                 }
@@ -320,8 +351,8 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
                     trace.Check = "pipe";
                     work = Task.Run(() => GetWork(input, message, transaction, transactionId, entry, trace));
                 }
-                var left = _timings.Total - ProviderTimings.DeliverMargin - entry.Elapsed;
-                if (left <= TimeSpan.Zero || !work.Wait(left))
+                var left = _timings.Total - ProviderTimings.DeliverMargin - _time.GetElapsedTime(entry);
+                if (left <= TimeSpan.Zero || !Wait(work, left))
                 {
                     abort.Cancel();  // the runner sends passkey_cancel_system if the app may hold a prompt
                     trace.Stage = trace.Progress?.Stage ?? trace.Stage;
@@ -358,11 +389,48 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
     }
 
     /// <summary>One line in the diagnostics log; reason words and HRESULTs only.</summary>
-    private void Record(string operation, Guid transactionId, int hr, Trace trace, Stopwatch watch)
+    private void Record(string operation, Guid transactionId, int hr, Trace trace, long started)
     {
         var outcome = trace.Outcome ?? (hr == HResults.SOk ? "ok" : "failed");
         _log.Write(new OperationRecord(operation, transactionId, outcome, hr, trace.Check, trace.Stage, trace.Detail,
-                                       trace.ApiHResult, watch.ElapsedMilliseconds));
+                                       trace.ApiHResult, (long)_time.GetElapsedTime(started).TotalMilliseconds,
+                                       trace.Caller));
+    }
+
+    /// <summary>The caller's class word (<see cref="CallerClass"/>), on the incoming COM thread; never throws.</summary>
+    private string Caller()
+    {
+        try
+        {
+            return _callerClass();
+        }
+        catch (Exception)
+        {
+            return CallerClass.Unknown;
+        }
+    }
+
+    /// <summary>
+    /// Blocks the calling (COM) thread until <paramref name="task"/> ends or <paramref name="timeout"/> passes on
+    /// this instance's clock; false on the timeout, unless the task ended at that same moment. A fault of the task is
+    /// thrown as by <see cref="Task.Wait()"/>.
+    /// </summary>
+    private bool Wait(Task task, TimeSpan timeout)
+    {
+        if (task.IsCompleted)
+        {
+            task.Wait();
+            return true;
+        }
+        try
+        {
+            task.WaitAsync(timeout, _time).Wait();
+            return true;
+        }
+        catch (AggregateException ex) when (ex.InnerExceptions is [TimeoutException])
+        {
+            return task.IsCompleted;
+        }
     }
 
     /// <summary>The outcome word for a finished pipe call.</summary>
@@ -408,7 +476,7 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
     private static Outcome Fail(int hr) => new(hr, null, null);
 
     private Outcome CreateWork(MakeCredentialInput input, JsonObject message, Transaction transaction, Guid transactionId,
-                               Stopwatch entry, Trace trace)
+                               long entry, Trace trace)
     {
         try
         {
@@ -438,7 +506,7 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
     }
 
     private Outcome GetWork(GetAssertionInput input, JsonObject message, Transaction transaction, Guid transactionId,
-                            Stopwatch entry, Trace trace)
+                            long entry, Trace trace)
     {
         try
         {
@@ -491,11 +559,11 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
         return HResults.SOk;
     }
 
-    private OperationResult Forward(JsonObject message, Transaction transaction, Guid transactionId, Stopwatch entry,
+    private OperationResult Forward(JsonObject message, Transaction transaction, Guid transactionId, long entry,
                                     Trace trace)
     {
         // Out of time or aborted (the COM thread already answered): stop before granting foreground rights.
-        var timeout = _timings.RunnerTimeout(entry.Elapsed);
+        var timeout = _timings.RunnerTimeout(_time.GetElapsedTime(entry));
         if (timeout <= TimeSpan.Zero)
             return new OperationResult(HResults.Timeout, null) { Stage = "before_pipe" };
         if (transaction.Cancel.IsCancellationRequested)
@@ -505,11 +573,13 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
         PipeProgress.Current = progress;
         trace.Progress = progress;
         _foreground.AllowAgent();
-        var runner = new OperationRunner(_pipe, _launcher, timeout, _timings.ConnectWindow)
+        var runner = new OperationRunner(_pipe, _launcher, timeout, _timings.ConnectWindow, _time)
         {
             RetryInterval = _timings.RetryInterval,
             CancelTimeout = _timings.Cancel,
         };
+        // A signed ceremony may start or unlock the app: no lock-status answer from before or during it is reused.
+        _lockStatus.Invalidate();
         try
         {
             // The runner bounds itself (timer + bounded cancel); the COM thread's wait bounds everything again.
@@ -518,6 +588,10 @@ internal sealed unsafe partial class PluginAuthenticator : IPluginAuthenticator
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return new OperationResult(HResults.EFail, null) { Stage = progress.Stage, Detail = "error" };
+        }
+        finally
+        {
+            _lockStatus.Invalidate();
         }
     }
 

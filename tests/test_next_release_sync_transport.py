@@ -49,25 +49,15 @@ def _paired_transports():
     return SyncTransport(left_state), SyncTransport(right_state)
 
 
-def _free_endpoints(count: int = 1) -> tuple[LANEndpoint, ...]:
-    probes = []
-    try:
-        for _ in range(count):
-            probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            probe.bind(("127.0.0.1", 0))
-            probes.append(probe)
-        return tuple(LANEndpoint("127.0.0.1", int(probe.getsockname()[1])) for probe in probes)
-    finally:
-        for probe in probes:
-            probe.close()
+#: Listeners bind 127.0.0.1 on a port the system picks (``start(..., any_port=True)`` returns it).
+_LOOPBACK = LANEndpoint("127.0.0.1", 1)
 
 
 def test_two_paired_states_exchange_one_authenticated_request_response():
     client, server = _paired_transports()
-    server_endpoint, client_endpoint = _free_endpoints(2)
     server.set_request_handler(lambda payload: payload.upper())
-    server.start(server_endpoint)
-    client.start(client_endpoint)
+    server_endpoint = server.start(_LOOPBACK, any_port=True)
+    client.start(_LOOPBACK, any_port=True)
     try:
         assert client.connect(server_endpoint, b"opaque request", peer_id="transport-b") == b"OPAQUE REQUEST"
     finally:
@@ -87,9 +77,8 @@ def _wait_until(check, seconds: float = 3.0) -> bool:
 def test_replayed_hello_without_valid_encrypted_frame_does_not_verify_address():
     """F-01: a signed hello alone (replayable from a capture) never marks the address as verified."""
     client, server = _paired_transports()
-    endpoint, = _free_endpoints()
     server.set_request_handler(lambda payload: payload)
-    server.start(endpoint)
+    endpoint = server.start(_LOOPBACK, any_port=True)
     try:
         hello = client._local_hello(b"\x07" * 16)
         try:
@@ -110,8 +99,7 @@ def test_replayed_hello_without_valid_encrypted_frame_does_not_verify_address():
         assert _wait_until(lambda: not server._inbound)
         assert server._verified == {}
         # A real exchange (the first encrypted frame opens) does mark the address.
-        client_endpoint, = _free_endpoints()
-        client.start(client_endpoint)
+        client.start(_LOOPBACK, any_port=True)
         assert client.connect(endpoint, b"ok", peer_id="transport-b") == b"ok"
         assert _wait_until(lambda: "127.0.0.1" in server._verified)
     finally:
@@ -121,20 +109,23 @@ def test_replayed_hello_without_valid_encrypted_frame_does_not_verify_address():
 
 def test_oversized_socket_frame_is_rejected_without_killing_listener():
     _client, server = _paired_transports()
-    endpoint, = _free_endpoints()
     server.set_request_handler(lambda payload: payload)
-    server.start(endpoint)
+    endpoint = server.start(_LOOPBACK, any_port=True)
     try:
         with socket.create_connection((endpoint.host, endpoint.port), timeout=1) as raw:
             raw.sendall((MAX_FRAME_PAYLOAD + 1).to_bytes(4, "big"))
             raw.settimeout(0.1)
             deadline = time.monotonic() + 2
+            closed = False
             while time.monotonic() < deadline:
                 try:
                     assert raw.recv(1) == b""
+                    closed = True
                     break
                 except TimeoutError:
                     continue
+            assert closed, "the server kept the connection open after an oversized frame length"
+        assert _wait_until(lambda: not server._inbound)  # the pre-auth slot is released
         assert server.running
     finally:
         server.stop()
@@ -143,7 +134,6 @@ def test_oversized_socket_frame_is_rejected_without_killing_listener():
 @pytest.mark.parametrize("close_operation", ["cancel", "stop"])
 def test_cancel_or_stop_closes_active_request_and_unblocks_waiting_client(close_operation: str):
     client, server = _paired_transports()
-    server_endpoint, client_endpoint = _free_endpoints(2)
     entered = threading.Event()
     release = threading.Event()
 
@@ -153,8 +143,8 @@ def test_cancel_or_stop_closes_active_request_and_unblocks_waiting_client(close_
         return b"done"
 
     server.set_request_handler(blocked_handler)
-    server.start(server_endpoint)
-    client.start(client_endpoint)
+    server_endpoint = server.start(_LOOPBACK, any_port=True)
+    client.start(_LOOPBACK, any_port=True)
     result: queue.Queue[BaseException | bytes] = queue.Queue()
 
     def run_request() -> None:

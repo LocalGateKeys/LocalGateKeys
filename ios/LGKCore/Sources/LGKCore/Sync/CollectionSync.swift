@@ -28,13 +28,14 @@ public struct CollectionShares: Equatable, Sendable {
 /// `_collection_states` and `_Collections`; module docs of `CollectionStates`). The store holds the `col:`/`cm:`/`csl:`
 /// states as records (`CollectionCatalog`), so:
 ///
-/// - Published (`addStates`): every well-formed catalog row; the membership of every live item (`ns` `item`); a share
-///   link for each collection shared on this device (`CollectionShares.links`, only for a row this device has); the
-///   links learned from another device, relayed only exactly as received. A state this device no longer has becomes a
+/// - Published (`addStates`): every well-formed catalog row; the membership of every live item (`ns` `item` or
+///   `entry`); a share link for each collection shared on this device (`CollectionShares.links`, only for a row this
+///   device has); the links learned from another device, relayed only exactly as received. A state this device no longer has becomes a
 ///   tombstone; an unreadable record is left alone (no state, meta untouched). Collection states never push the view
 ///   past the record cap: then none is published and their meta stays (they wait; everything else still syncs).
 /// - Applied (`Applier`), in the order catalog, then items, then memberships and links:
-///   - two collections of one name: the larger id gets " (n)", the same on every device, `updated_at` untouched;
+///   - two collections of one name merge into the smaller id (its memberships gain the other's); when either is
+///     shared, the larger id gets " (n)" instead; the same on every device, `updated_at` untouched;
 ///   - a catalog tombstone deletes the row and takes it out of every membership (the items stay), unless it is shared
 ///     on this device (republished); a change of a read-only share's row is refused the same way;
 ///   - a membership waits (no meta) until its item and every named collection are here; collections this device
@@ -54,10 +55,12 @@ enum CollectionSync {
         return false
     }
 
-    /// Whether `id` is a live item (a typed item, namespace `item`) in `records`.
+    /// Whether `id` is a live item in `records`: a typed item or document (namespace `item`) or a login (`entry`);
+    /// every kind may be in a collection.
     static func isLiveItem(_ id: String, _ records: [String: JSONValue]) -> Bool {
         guard let w = records[id], !States.isReserved(id, w) else { return false }
-        return SyncMeta.nsName(w) == Namespace.item.rawValue
+        let ns = SyncMeta.nsName(w)
+        return ns == Namespace.item.rawValue || ns == Namespace.entry.rawValue
     }
 
     /// The well-formed catalog rows: collection id -> checked record.
@@ -120,7 +123,7 @@ enum CollectionSync {
             } else if hasPrefix(id, States.membershipPrefix) {
                 let item = String(id.dropFirst(States.membershipPrefix.count))
                 if skipped[item] != nil { quiet.insert(id); continue }
-                // The membership of an item that is not live here (deleted, or a login) is not published.
+                // The membership of an item that is not live here (deleted) is not published.
                 if isLiveItem(item, records) { own[id] = States.wrapper(.object(r)) }
             } else {
                 relay[id] = States.wrapper(.object(r))
@@ -180,6 +183,10 @@ enum CollectionSync {
         let device: String
         let now: Int64
         let shares: CollectionShares
+        /// Collections merged away in this run -> the one that stays: memberships naming them follow.
+        var merged: [String: String] = [:]
+        /// Collections with a share link in this outcome: shared on another device, so never merged.
+        var incomingLinks: Set<String> = []
 
         init(records: [String: JSONValue], meta: [String: SyncMeta], device: String, now: Int64, shares: CollectionShares) {
             self.records = records; self.meta = meta; self.device = device; self.now = now; self.shares = shares
@@ -227,6 +234,25 @@ enum CollectionSync {
 
         // MARK: catalog rows
 
+        /// Whether `cid` may merge with a collection of the same name (desktop `_mergeable`): shared on no device (no
+        /// own share, no read-only share, no link stored or arriving), and this device's own shares are readable.
+        func mergeable(_ cid: String) -> Bool {
+            guard let links = shares.links else { return false }
+            return links[cid] == nil && !readOnly.contains(cid) && records[States.linkPrefix + cid] == nil
+                && !incomingLinks.contains(cid)
+        }
+
+        /// Every item in `drop` is in `keep` instead (their meta is untouched: the next view publishes it).
+        mutating func moveMembers(_ drop: String, to keep: String) throws {
+            for (mid, wrapper) in records where CollectionSync.hasPrefix(mid, States.membershipPrefix) {
+                guard let r = CollectionCatalog.checked(mid, wrapper), case .string(let item)? = r["item_id"] else { continue }
+                let ids = CollectionCatalog.strings(r["collection_ids"])
+                guard ids.contains(where: { CollectionCatalog.same($0, drop) }) else { continue }
+                let moved = ShareKeyring.sortedIDs(Array(Set(ids.map { CollectionCatalog.same($0, drop) ? keep : $0 })))
+                records[mid] = try CollectionCatalog.membershipWrapper(itemID: item, ids: moved)
+            }
+        }
+
         mutating func storeRow(_ cid: String, _ record: [String: JSONValue]) throws {
             guard case .string(let name)? = record["name"], case .string(let description)? = record["description"],
                   case .int(let created)? = record["created_at"], case .int(let updated)? = record["updated_at"] else {
@@ -260,9 +286,30 @@ enum CollectionSync {
             // The smallest such id when duplicates already exist, so the choice never depends on dictionary order.
             if let match = rows.filter({ !CollectionCatalog.same($0.key, cid) && Self.sameName($0.value, folded) })
                 .min(by: { scalarOrder($0.key, $1.key) }),
+               case .string(_)? = match.value["name"], mergeable(cid), mergeable(match.key) {
+                // Two collections of one name made on two devices (the starters added on each, say): one collection,
+                // the smaller id, holding the items of both. The same on every device.
+                let otherID = match.key
+                if scalarOrder(otherID, cid) {
+                    if row != nil {
+                        rows[cid] = nil
+                        records[sid] = nil
+                        try moveMembers(cid, to: otherID)
+                    }
+                    merged[cid] = otherID
+                    meta[sid] = SyncMeta.tomb(vv: try bump(s.vv), deletedAt: now)
+                    return true
+                }
+                // The incoming row stays; this device's row goes (the next view publishes its tombstone).
+                rows[otherID] = nil
+                records[States.catalogPrefix + otherID] = nil
+                try moveMembers(otherID, to: cid)
+                merged[otherID] = cid
+            } else if let match = rows.filter({ !CollectionCatalog.same($0.key, cid) && Self.sameName($0.value, folded) })
+                .min(by: { scalarOrder($0.key, $1.key) }),
                case .string(let otherName)? = match.value["name"] {
                 let otherID = match.key, other = match.value
-                // Two collections of one name (made on two devices): the larger id gets a number, the same on every
+                // Two collections of one name, one of them shared: the larger id gets a number, the same on every
                 // device, and its updated_at stays, so devices that rename alike agree.
                 let names = rows.filter { !CollectionCatalog.same($0.key, cid) && !CollectionCatalog.same($0.key, otherID) }
                     .compactMap { entry -> String? in
@@ -324,7 +371,8 @@ enum CollectionSync {
         /// read-only-share ones; nil while a wanted collection is not known here yet (or past 20).
         func target(_ wanted: [String], current: [String]) -> [String]? {
             var known: [String] = []
-            for cid in wanted {
+            for wantedID in wanted {
+                let cid = merged[wantedID] ?? wantedID   // merged away in this run: the collection that stayed
                 if rows[cid] != nil { known.append(cid); continue }
                 let m = meta[States.catalogPrefix + cid]
                 if m == nil || !m!.deleted { return nil }   // its catalog row has not arrived yet: wait (no meta)

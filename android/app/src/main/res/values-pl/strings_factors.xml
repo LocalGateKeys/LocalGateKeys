@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Zapamiętaj ten plik klucza na tym telefonie</string>
     <string name="factors_prompt_yubikey">Przyłóż klucz YubiKey do tyłu telefonu albo podłącz go i dotknij (gniazdo %1$d).</string>
     <string name="factors_sheet_title">Otwórz LocalGateKeys, aby odblokować</string>
-    <string name="factors_sheet_text">Hasło aplikacji wymaga pliku klucza lub klucza YubiKey, o które może poprosić tylko aplikacja.</string>
+    <string name="factors_sheet_text">Hasło główne wymaga pliku klucza lub klucza YubiKey, o które może poprosić tylko aplikacja.</string>
     <string name="factors_sheet_open">Otwórz LocalGateKeys</string>
-    <string name="factors_needs_app_password">Włącz hasło aplikacji, aby dodać plik klucza lub klucz YubiKey</string>
-    <string name="factors_footer">Wtedy oprócz hasła aplikacji potrzebny będzie plik klucza lub klucz YubiKey. Fraza odzyskiwania nadal odblokowuje bez nich.</string>
+    <string name="factors_needs_app_password">Włącz hasło główne, aby dodać plik klucza lub klucz YubiKey</string>
+    <string name="factors_footer">Wtedy oprócz hasła głównego potrzebny będzie plik klucza lub klucz YubiKey. Fraza odzyskiwania nadal odblokowuje bez nich.</string>
     <string name="factors_always_ask_note">Wyłącza odblokowywanie odciskiem palca lub twarzą, dopóki ustawiony jest plik klucza lub klucz YubiKey.</string>
     <string name="factors_remember">Zapamiętaj położenie pliku klucza na tym telefonie</string>
-    <string name="factors_password_text">Wpisz hasło aplikacji. Ustawiony już plik klucza lub klucz YubiKey też będzie potrzebny.</string>
-    <string name="factors_add_confirm">Od teraz do odblokowania potrzebne są hasło aplikacji i ten czynnik. Fraza odzyskiwania nadal odblokowuje bez niego.</string>
+    <string name="factors_password_text">Wpisz hasło główne. Ustawiony już plik klucza lub klucz YubiKey też będzie potrzebny.</string>
+    <string name="factors_add_confirm">Od teraz do odblokowania potrzebne są hasło główne i ten czynnik. Fraza odzyskiwania nadal odblokowuje bez niego.</string>
 </resources>

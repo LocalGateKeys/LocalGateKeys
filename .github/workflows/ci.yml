@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# Pull requests: a new push replaces the running check. Pushes to main each get their own group
+# (by commit), so no commit on main goes unchecked when two land close together.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -30,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -50,11 +52,14 @@ jobs:
         continue-on-error: true
         run: python -m ruff check src tests scripts --output-format=github
 
-      # mypy is advisory until the strict modules (vault, protocol, native_host,
-      # origin, pipe_transport, sync) are clean. Flip continue-on-error to false
-      # once `python -m mypy` passes locally; the job then becomes a gate.
-      - name: mypy (advisory)
-        continue-on-error: true
+      # Pyflakes correctness checks are gated while the broader style backlog
+      # remains advisory. Keep this selector narrow so existing formatting debt
+      # does not hide new undefined-name and import errors.
+      - name: Ruff (correctness gate)
+        run: python -m ruff check src tests scripts --select F --output-format=github
+
+      # mypy gates: `python -m mypy` reports no errors on the whole package.
+      - name: mypy
         run: python -m mypy
 
       - name: pytest
@@ -82,13 +87,56 @@ jobs:
       - name: npm test
         run: npm test
 
+      - name: Click retention and website function tests
+        run: node --test cloudflare/click-retention/test/retention.test.mjs tests/website_functions.test.mjs
+
       - name: Syntax-check extension scripts
         shell: pwsh
-        run: |
-          Get-ChildItem browser-extension -Filter *.js -File | ForEach-Object {
-            node --check $_.FullName
-            if ($LASTEXITCODE -ne 0) { throw "Syntax error in $($_.Name)" }
-          }
+        run: ./scripts/check-extension-syntax.ps1
+
+  webui:
+    name: WebUI tests (Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      - name: npm ci (WebUI)
+        working-directory: webui
+        run: npm ci
+
+      - name: WebUI tests
+        working-directory: webui
+        run: npm test
+
+  android:
+    name: Android core and app JVM tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Install Android SDK components
+        run: sdkmanager --install "platforms;android-37" "build-tools;36.0.0"
+
+      - name: Android core and app JVM tests
+        working-directory: android
+        run: bash ./gradlew --no-daemon :lgk-core:test :app:testDebugUnitTest
 
   # The Windows passkey provider (C#, windows-passkey-provider/): pipe client, peer checks, error mapping.
   # Restores are locked to the committed packages.lock.json files (RestoreLockedMode under CI).
@@ -101,15 +149,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: windows-passkey-provider/global.json
 
       - name: dotnet test
+        working-directory: windows-passkey-provider
         env:
           DOTNET_CLI_TELEMETRY_OPTOUT: "1"
           DOTNET_NOLOGO: "1"
-        run: dotnet test windows-passkey-provider\LocalGateKeys.PasskeyProvider.sln -c Release
+        run: dotnet test LocalGateKeys.PasskeyProvider.sln -c Release
 
   # Supply-chain and source scanners (scripts/security_scan.py): pip-audit on the
   # three hash-pinned locks, npm audit (high and above) for every npm project with
@@ -123,7 +172,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
@@ -212,9 +261,62 @@ jobs:
       # through SKTestSession, bundled as a test resource). Unsigned on CI.
       - name: xcodebuild test (LocalGateKeys scheme)
         if: hashFiles('ios/project.yml') != ''
+        env:
+          SIM_UDID: ${{ steps.sim.outputs.udid }}
         run: |
           set -o pipefail
-          xcodebuild test             -project ios/LocalGateKeys.xcodeproj             -scheme LocalGateKeys             -destination "id=${{ steps.sim.outputs.udid }}"             CODE_SIGNING_ALLOWED=NO
+          xcodebuild test             -project ios/LocalGateKeys.xcodeproj             -scheme LocalGateKeys             -destination "id=$SIM_UDID"             CODE_SIGNING_ALLOWED=NO
+
+      - name: xcodebuild test (LocalGateKeysMac scheme)
+        if: hashFiles('ios/project.yml') != ''
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project ios/LocalGateKeys.xcodeproj \
+            -scheme LocalGateKeysMac \
+            -destination "platform=macOS" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Pick a watchOS Simulator
+        id: watchsim
+        if: hashFiles('ios/project.yml') != ''
+        run: |
+          pick_watch() {
+            xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          def version(runtime):
+              m = re.search(r"watchOS-(\d+)-(\d+)", runtime)
+              return (int(m.group(1)), int(m.group(2))) if m else None
+          for runtime in sorted((r for r in devices if version(r)), key=version, reverse=True):
+              watches = [d for d in devices[runtime] if d.get("isAvailable") and d["name"].startswith("Apple Watch")]
+              if watches:
+                  print(watches[0]["udid"]); print(runtime, watches[0]["name"], file=sys.stderr); break
+            '
+          }
+          udid="$(pick_watch)"
+          if [ -z "$udid" ]; then
+            xcodebuild -downloadPlatform watchOS
+            udid="$(pick_watch)"
+          fi
+          if [ -z "$udid" ]; then
+            echo "::error::No available watchOS simulator after downloading the runtime"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: xcodebuild test (LocalGateKeysWatch scheme)
+        if: hashFiles('ios/project.yml') != ''
+        env:
+          WATCH_SIM_UDID: ${{ steps.watchsim.outputs.udid }}
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project ios/LocalGateKeys.xcodeproj \
+            -scheme LocalGateKeysWatch \
+            -destination "platform=watchOS Simulator,id=$WATCH_SIM_UDID" \
+            CODE_SIGNING_ALLOWED=NO
 
   build-smoke:
     name: Build smoke (PyInstaller frozen executables for the MSIX; the installer is retired)
@@ -225,7 +327,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip

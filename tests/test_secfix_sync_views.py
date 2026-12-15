@@ -8,7 +8,16 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
-from test_sync_folder_transport import CHEAP, NOW, PW2, _group, _older_app_members, _ring_path, _web, kinds
+from test_sync_folder_transport import (
+    CHEAP,
+    NOW,
+    PW2,
+    _group,
+    _older_app_members,
+    _ring_path,
+    _web,
+    kinds,
+)
 
 from localvault.sync import folder_transport as ft
 from localvault.sync.engine import ItemState
@@ -359,4 +368,7 @@ def test_a_changed_keyring_key_replaces_the_pin_and_is_reported(root: Path, tmp_
     path.write_bytes(kr.canonical_json(kr._finish(ring, a.gk(), None, ring["prev_mac"])))
     report = a.sync(NOW + 1)
     assert "signer-changed" in kinds(report) and old_pin != new_b64
+    assert a.state.view_signers[b.device_id] == old_pin  # replaced only once the user confirms b
+    ft.acknowledge_members(a.session, a.lease, [b.device_id], install_id=a.install)
+    a.sync(NOW + 2)
     assert a.state.view_signers[b.device_id] == new_b64

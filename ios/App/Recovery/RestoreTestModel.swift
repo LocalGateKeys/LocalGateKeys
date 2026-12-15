@@ -13,12 +13,13 @@ import AppShared
 ///
 /// The backup and its password come from the caller for each run and are dropped when it finishes: nothing here
 /// stores a password. A weekly test needs the backup password (backups are sealed with it, or with a key only it
-/// opens), so after unlock a due test is shown on the row ("A weekly test is due") for "Test now".
+/// opens), so after unlock a due test is shown on the row ("A weekly test is due") for "Test backup restore now".
 @MainActor @Observable
 final class RestoreTestModel {
     nonisolated static let weeklyKey = "restoreTestWeekly"
     nonisolated static let title = String(localized: "Last backup restore test")
-    nonisolated static let testNow = String(localized: "Test now")
+    /// The same label on the iPhone, the iPad, the Mac and Android (canonical Settings layout 2026-12-02).
+    nonisolated static let testNow = String(localized: "restoreTest.runNow", defaultValue: "Test backup restore now")
     nonisolated static let weeklyLabel = String(localized: "Test a backup restore every week")
     nonisolated static let dueText = String(localized: "A weekly test is due.")
     nonisolated static let neverRun = String(localized: "Never run")

@@ -347,6 +347,8 @@ struct EmergencyAccessView: View {
     private func grant(_ r: HeirRequest, phrase typed: String) async -> String? {
         guard await confirmOwner(EmergencyAccessText.grantTitle) else { return EmergencyAccessText.grantTitle }
         let access = access
+        // Commas, numbers and line breaks between the words are fine: anything that is not a letter separates words.
+        let typed = String(typed.map { $0.isLetter ? $0 : " " })
         let outcome = await Task.detached(priority: .userInitiated) { () -> String? in
             do { _ = try access.grant(requestID: r.requestID, phrase: typed); return nil } catch {
                 return EmergencyAccessText.message(error)

@@ -82,7 +82,7 @@ def test_create_verify_and_restore_round_trip(env):
     service, controller, port, dialogs, tmp = env
     dialogs.save_to = tmp / "b.lgk"
     created = service.create_backup(BACKUP, BACKUP, MASTER)
-    assert created["message"] == "Encrypted backup created. Your vault password was not stored in the backup."
+    assert created["message"] == "Encrypted backup created. Your master password was not stored in the backup."
     dialogs.open_from = tmp / "b.lgk"
     assert service.verify(BACKUP, MASTER)["message"] == "Backup verified. No profile data was changed."
     before = {p.id for p in controller.profiles.list_profiles()}

@@ -1,12 +1,16 @@
 <script>
   /** An item's tile: its own icon (captured site icon, desktop app icon), else the bundled site logo for
-   *  its origin, else a glyph for its kind. */
-  import { logoFor, glyphFor } from '../lib/siteLogos.js';
+   *  its origin, else a glyph for its kind. `choice` is the user's own pick ({type:'logo', slug} or
+   *  {type:'glyph', name}); a custom picture arrives as `icon` and wins; an unknown pick falls back. */
+  import { logoFor, glyphFor, logoBySlug, glyphPath } from '../lib/siteLogos.js';
 
-  let { kind, origin = null, icon = null, size = 26 } = $props();
+  let { kind, origin = null, icon = null, choice = null, size = 26 } = $props();
 
-  const logo = $derived(icon || !origin ? null : logoFor(origin));
-  const glyph = $derived(glyphFor(kind));
+  const chosenLogo = $derived(!icon && choice?.type === 'logo' ? logoBySlug(choice.slug) : null);
+  const chosenGlyph = $derived(!icon && !chosenLogo && choice?.type === 'glyph' ? glyphPath(choice.name) : null);
+  const logo = $derived(icon ? null : chosenLogo ?? (chosenGlyph || !origin ? null : logoFor(origin)));
+  const kindGlyph = $derived(glyphFor(kind));
+  const glyph = $derived(chosenGlyph ? { path: chosenGlyph, tint: kindGlyph.tint } : kindGlyph);
 </script>
 
 {#if icon}

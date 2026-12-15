@@ -54,10 +54,16 @@ struct CredentialListView: View {
     private var loginBody: some View {
         VStack(spacing: 12) {
             HStack {
-                Text(model.isOneTimeCode ? String(localized: "Choose a verification code") : String(localized: "Choose a login"))
+                Text(model.isOneTimeCode ? String(localized: "Choose a 2FA code") : String(localized: "Choose a login"))
                     .font(.headline).foregroundStyle(Palette.text)
                 Spacer()
                 Button("Cancel", role: .cancel) { model.cancel() }.keyboardShortcut(.cancelAction)
+            }
+            if model.isOneTimeCode, let message = model.message {
+                // 2FA lock: the codes are locked, so none can be filled here.
+                Label { Text(verbatim: message) } icon: { Image(systemName: "lock.fill") }
+                    .font(.callout).foregroundStyle(Palette.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             TextField("Search all logins", text: $model.query)
                 .textFieldStyle(.plain).padding(.horizontal, 12).padding(.vertical, 8)
@@ -79,6 +85,17 @@ struct CredentialListView: View {
         }
         .padding(20)
         .frame(width: 420, height: 440)
+        // A searched login saved for another site: filled only after the user confirms (the page may be a
+        // look-alike), as on iPhone.
+        .alert(String(localized: "Fill a login from another site?"),
+               isPresented: Binding(get: { model.otherSite != nil }, set: { if !$0 { model.cancelOtherSite() } }),
+               presenting: model.otherSite) { _ in
+            Button(String(localized: "Cancel"), role: .cancel) { model.cancelOtherSite() }
+            Button(String(localized: "Fill anyway")) { model.confirmOtherSite() }
+        } message: { row in
+            let site = row.login.origin.flatMap { URL(string: $0)?.host } ?? row.login.title
+            Text(String(localized: "This login is saved for \(site), not for this site. Fill it only if you are sure this site is the right one."))
+        }
     }
 
     @ViewBuilder

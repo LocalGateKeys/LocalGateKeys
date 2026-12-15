@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">Données</string>
+    <string name="settings_import_export">Import et export</string>
+    <string name="settings_import_header">Importer</string>
+    <string name="settings_export_header">Exporter</string>
+    <string name="settings_restore_backup">Restaurer depuis une sauvegarde</string>
+    <string name="settings_export_encrypted">Exporter une sauvegarde chiffrée</string>
+    <string name="settings_export_csv">Exporter en CSV</string>
+    <string name="csv_export_confirm">Exporter en CSV ?</string>
+    <string name="csv_export_warning">Ce fichier n’est pas chiffré. Quiconque l’obtient peut lire tous les mots de passe qu’il contient.</string>
+    <string name="csv_export_spreadsheet_warning">N’ouvrez pas ce CSV dans un tableur. Les valeurs commençant par =, +, - ou @ peuvent être interprétées comme des formules. Importez le fichier directement dans le gestionnaire de mots de passe de destination.</string>
+    <string name="csv_export_passkeys">Les clés d’accès ne peuvent pas être placées dans un fichier CSV. Seuls les identifiants de sites web sont exportés.</string>
+    <string name="csv_export_failed">Le fichier CSV n’a pas pu être créé.</string>
+    <string name="csv_export_totp_left_out">Les codes 2FA sont verrouillés, les secrets 2FA des identifiants verrouillés ont donc été omis.</string>
+    <string name="csv_export_saved">Fichier CSV enregistré. Il n’est pas chiffré : supprimez-le dès que vous n’en avez plus besoin.</string>
+    <string name="duress_advanced_header">Protection avancée</string>
+    <string name="totp_lock_row">Verrouiller les codes 2FA avec un mot de passe distinct</string>
+</resources>

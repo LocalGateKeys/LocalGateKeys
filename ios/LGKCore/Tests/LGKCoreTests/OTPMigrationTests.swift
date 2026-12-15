@@ -12,6 +12,20 @@ final class OTPMigrationTests: XCTestCase {
         OTPMigration.Entry(secret: secret, name: name, issuer: issuer, algorithm: algorithm, digits: digits, type: type)
     }
 
+    /// A real Google Authenticator export link (MigrationPayload: version 1, batch_size 1, batch_index 0, batch_id).
+    func testReadsARealGoogleAuthenticatorExport() throws {
+        let uri = "otpauth-migration://offline?data=CjEKCkhlbGxvId6tvu8SGEV4YW1wbGU6YWxpY2VAZ29vZ2xlLmNvbRoHRXhhbXBsZSAB"
+            + "KAEwAhABGAEgACjr4JKk%2Bv%2F%2F%2F%2F8B"
+        let batch = try OTPMigration.parse(uri)
+        XCTAssertEqual(batch.batchIndex, 0)
+        XCTAssertEqual(batch.batchSize, 1)
+        XCTAssertEqual(batch.skipped, [])
+        XCTAssertEqual(batch.accounts.count, 1)
+        XCTAssertEqual(batch.accounts.first?.issuer, "Example")
+        XCTAssertEqual(batch.accounts.first?.account, "alice@google.com")
+        XCTAssertEqual(batch.accounts.first?.config, TOTPConfig(secret: "JBSWY3DPEHPK3PXP"))
+    }
+
     func testDecodesAccountsWithLabelsAndSettings() throws {
         let uri = OTPMigration.encode([entry(alpha, name: "Alpha:ann@alpha.test", issuer: "Alpha"),
                                        entry(beta, name: "bob", issuer: "", algorithm: 2, digits: 2)])
@@ -93,7 +107,10 @@ final class OTPMigrationTests: XCTestCase {
     }
 
     func testErrorTextNeverHoldsTheSecret() {
-        do { _ = try OTPMigration.parse("otpauth-migration://offline?data=GAYTEMZUGU3DOOBZ") } catch let e as OTPMigrationError {
+        do {
+            _ = try OTPMigration.parse("otpauth-migration://offline?data=GAYTEMZUGU3DOOBZ")
+            XCTFail("expected a refusal")
+        } catch let e as OTPMigrationError {
             XCTAssertFalse(e.message.contains("GAYTEMZUGU3DOOBZ"))
         } catch { XCTFail("unexpected \(error)") }
     }

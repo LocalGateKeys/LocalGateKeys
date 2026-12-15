@@ -3,7 +3,7 @@ import LGKCore
 import AppSharedMac
 
 /// The sidebar's Trash (Windows `TrashPage.svelte`): the retention note with a Settings link, the deleted
-/// items newest first with a checkbox each, and the counts with Empty trash, Delete selected and Restore selected.
+/// items newest first with a checkbox each, and the counts with Empty Recently deleted, Delete selected and Restore selected.
 struct TrashView: View {
     @Bindable var model: TrashModel
     let onSettings: () -> Void
@@ -44,7 +44,7 @@ struct TrashView: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .alert("Permanently delete?", isPresented: Binding(get: { confirmingPurge != nil }, set: { if !$0 { confirmingPurge = nil } })) {
-            Button("Delete", role: .destructive) { if let ids = confirmingPurge { model.purge(ids) }; confirmingPurge = nil }
+            Button("Delete forever", role: .destructive) { if let ids = confirmingPurge { model.purge(ids) }; confirmingPurge = nil }
             Button("Cancel", role: .cancel) { confirmingPurge = nil }
         } message: { Text(confirmingPurge.map(model.purgeConfirmText) ?? "") }
     }
@@ -63,20 +63,27 @@ struct TrashView: View {
         .onTapGesture { model.toggle(row.id) }
     }
 
+    /// One row when it fits; in a narrow window (760 pt) the count goes above and the buttons onto two lines, so the
+    /// page never grows wider than the window (it pushed the sidebar out of view).
     private func footer(_ rows: [TrashModel.Row]) -> some View {
         let picked = model.selected.intersection(rows.map(\.id))
-        return HStack(spacing: 8) {
-            Text(model.countText).font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
-            Spacer()
-            Button("Empty trash") { confirmingPurge = Set(rows.map(\.id)) }
-                .buttonStyle(PillButtonStyle(primary: false)).foregroundStyle(theme.danger)
-                .disabled(rows.isEmpty)
-            Button("Delete selected") { confirmingPurge = picked }
-                .buttonStyle(PillButtonStyle(primary: false)).foregroundStyle(theme.danger)
-                .disabled(picked.isEmpty)
-            Button("Restore selected") { model.restore(picked) }
-                .buttonStyle(PillButtonStyle(primary: true))
-                .disabled(picked.isEmpty)
+        let count = Text(model.countText).font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
+        let empty = Button("Empty Recently deleted") { confirmingPurge = Set(rows.map(\.id)) }
+            .buttonStyle(PillButtonStyle(primary: false)).foregroundStyle(theme.danger)
+            .disabled(rows.isEmpty)
+        let delete = Button("Delete selected") { confirmingPurge = picked }
+            .buttonStyle(PillButtonStyle(primary: false)).foregroundStyle(theme.danger)
+            .disabled(picked.isEmpty)
+        let restore = Button("Restore selected") { model.restore(picked) }
+            .buttonStyle(PillButtonStyle(primary: true))
+            .disabled(picked.isEmpty)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { count; Spacer(); empty; delete; restore }
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack { count; Spacer() }
+                HStack(spacing: 8) { Spacer(); delete; restore }
+                HStack(spacing: 8) { Spacer(); empty }
+            }
         }
     }
 

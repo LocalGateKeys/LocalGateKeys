@@ -328,7 +328,10 @@ class LanHostServerTest {
         val snap = h.store.load()
         h.store.commit(StoreChange(snap.revision, snap.records, snap.meta, LanPeers.revoking(joiner.deviceId, snap.sync!!).first))
         val refused = runCatching { client.exchange(hostPeer, aStates, 1, LoopbackConnector(port), null) }
-        assertTrue(refused.isFailure)
+        // The host closes the connection after the hello, so the joiner sees a peer that did not answer (after its
+        // one retry), not some other failure.
+        val why = refused.exceptionOrNull()
+        assertTrue(why is LanPeerNotAnswering, "expected LanPeerNotAnswering, got $why")
 
         server.stop()
         assertFalse(server.isRunning)

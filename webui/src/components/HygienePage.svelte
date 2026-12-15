@@ -20,6 +20,7 @@
     data = result;
     canUndo = !!result.can_undo;
     picked = new Set();
+    keepers = {}; // keyed by group index, which shifts after a merge or delete
     review = null;
   }
   $effect(() => { load(); });
@@ -75,7 +76,7 @@
   const hasSameLogin = $derived(!!data?.groups.some((g) => g.type === 'same_login'));
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('hygiene.title')}>
+<div class="sheet glass" role="region" aria-label={t('hygiene.title')}>
   <header>
     <h2>{t('hygiene.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

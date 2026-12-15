@@ -12,7 +12,7 @@ import org.junit.Test
 /** strings_factors.xml: every language has every string, with the same placeholders. */
 class FactorStringsTest {
     private val res = File(checkNotNull(System.getProperty("lgk.repoRoot")), "android/app/src/main/res")
-    private val locales = listOf("de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-rBR", "b+zh+Hans")
+    private val locales = listOf("de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-rBR", "b+zh+Hans", "sv", "nb")
 
     private fun read(dir: String): Map<String, String> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(res, "$dir/strings_factors.xml"))
@@ -43,7 +43,7 @@ class FactorStringsTest {
 
     @Test fun the_windows_wording_is_reused() {
         val t = EnglishTxt()
-        assertEquals("Turn on the app password to add a key file or YubiKey", t.s(R.string.factors_needs_app_password))
+        assertEquals("Turn on the master password to add a key file or YubiKey", t.s(R.string.factors_needs_app_password))
         assertEquals("Touch your YubiKey again.", t.s(R.string.factors_yubikey_removed))
         assertEquals("Key file / YubiKey removed; add them again.", t.s(R.string.factors_removed_by_phrase))
         assertEquals("YubiKey set (slot 1)", t.s(R.string.factors_yubikey_set, 1))

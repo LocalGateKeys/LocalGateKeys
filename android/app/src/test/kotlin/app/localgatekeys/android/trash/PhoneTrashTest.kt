@@ -292,4 +292,14 @@ class PhoneTrashTest {
         assertTrue(tomb.deleted)
         assertNull(tomb.item)
     }
+
+    @Test fun travel_mode_hides_a_deleted_login_by_its_collection() {
+        val col = "3f2a6c1e-8b4d-4e7a-9c05-d1e2f3a4b5c6"
+        fun row(kind: String, ids: List<String>) = LocalData.TrashRow.of(
+            JsonValue.Obj(mapOf("kind" to JsonValue.Str(kind), "collection_ids" to JsonValue.Arr(ids.map { JsonValue.Str(it) }))), 1,
+        )
+        val rows = listOf(row("web", listOf(col)), row("document", listOf(col)), row("note", emptyList()))
+        val setting = app.localgatekeys.core.sync.TravelMode.Setting(on = true, collections = listOf(col))
+        assertEquals(setOf(0, 1), PhoneTrash.hiddenRows(rows, setting))
+    }
 }

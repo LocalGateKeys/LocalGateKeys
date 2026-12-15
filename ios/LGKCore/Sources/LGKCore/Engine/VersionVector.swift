@@ -44,6 +44,17 @@ public enum VersionVector {
         return out
     }
 
+    /// Element-wise minimum (a missing entry is 0), zero entries dropped (desktop `field_merge.meet`): the newest
+    /// version both vectors have seen, where a field merge looks for its base.
+    public static func meet(_ a: [String: Int64], _ b: [String: Int64]) -> [String: Int64] {
+        var out: [String: Int64] = [:]
+        for dev in Set(a.keys).union(b.keys) {
+            let n = Swift.min(a[dev] ?? 0, b[dev] ?? 0)
+            if n != 0 { out[dev] = n }
+        }
+        return out
+    }
+
     /// Element-wise maximum, zero entries dropped.
     public static func max(_ a: [String: Int64], _ b: [String: Int64]) -> [String: Int64] {
         var out: [String: Int64] = [:]

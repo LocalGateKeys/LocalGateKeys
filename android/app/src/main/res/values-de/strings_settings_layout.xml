@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">Daten</string>
+    <string name="settings_import_export">Import &amp; Export</string>
+    <string name="settings_import_header">Importieren</string>
+    <string name="settings_export_header">Exportieren</string>
+    <string name="settings_restore_backup">Aus einem Backup wiederherstellen</string>
+    <string name="settings_export_encrypted">Verschlüsseltes Backup exportieren</string>
+    <string name="settings_export_csv">Als CSV exportieren</string>
+    <string name="csv_export_confirm">Als CSV exportieren?</string>
+    <string name="csv_export_warning">Diese Datei ist nicht verschlüsselt. Jeder, der sie bekommt, kann jedes Passwort darin lesen.</string>
+    <string name="csv_export_spreadsheet_warning">Öffnen Sie diese CSV-Datei nicht in einer Tabellenkalkulation. Werte, die mit =, +, - oder @ beginnen, können als Formeln interpretiert werden. Importieren Sie die Datei direkt in den Ziel-Passwortmanager.</string>
+    <string name="csv_export_passkeys">Passkeys können nicht in eine CSV-Datei. Es werden nur Website-Anmeldungen exportiert.</string>
+    <string name="csv_export_failed">Die CSV-Datei konnte nicht erstellt werden.</string>
+    <string name="csv_export_totp_left_out">2FA-Codes sind gesperrt, daher wurden die 2FA-Geheimnisse gesperrter Logins ausgelassen.</string>
+    <string name="csv_export_saved">CSV-Datei gespeichert. Sie ist nicht verschlüsselt: Löschen Sie sie, sobald Sie sie nicht mehr brauchen.</string>
+    <string name="duress_advanced_header">Erweiterter Schutz</string>
+    <string name="totp_lock_row">2FA-Codes mit einem separaten Passwort sperren</string>
+</resources>

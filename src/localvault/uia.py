@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .access_policy import is_sign_in_label
-from .signature import authenticode_info, file_sha256
+from .signature import authenticode_info, held_executable, is_running_image, sha256_of_file
 from .win_input import clear_focused_control, input_blocked_by_uipi, type_unicode
 
 
@@ -116,6 +116,25 @@ def _cached_authenticode_for_digest(
     return authenticode_info(exe_path)
 
 
+def _hash_and_signer(exe_path: str, pid: int | None = None) -> tuple[str, dict[str, Any] | None]:
+    """The executable's digest and signer, both of one file content.
+
+    The file is held open with write and delete sharing denied while it is hashed and while its
+    signature is checked (by its final path), so it cannot be swapped between the two reads and a
+    signer result is never cached under the digest of other bytes.  With *pid* (bind and fill),
+    the held file must also be the very file that process runs from, compared by file identity
+    while it is held; otherwise (for example the program file was renamed and another one put in
+    its place after the app started) the check fails closed.
+    """
+
+    with held_executable(exe_path) as (handle, final_path):
+        if pid is not None and not is_running_image(handle, pid):
+            raise UIAutomationError(
+                "This app's program file is not the one it is running from. Restart the app and try again")
+        digest = sha256_of_file(handle)
+        return digest, _cached_authenticode_for_digest(final_path, digest)
+
+
 @lru_cache(maxsize=32)
 def _cached_executable_identity(
     exe_path: str, mtime_ns: int, size: int
@@ -123,19 +142,21 @@ def _cached_executable_identity(
     """Cache overlay/background identity checks until file metadata changes."""
 
     del mtime_ns, size  # They intentionally participate in the cache key.
-    digest = file_sha256(exe_path)
-    return digest, _cached_authenticode_for_digest(exe_path, digest)
+    return _hash_and_signer(exe_path)
 
 
 def _executable_identity(
-    exe_path: str, *, allow_cache: bool
+    exe_path: str, *, allow_cache: bool, pid: int | None = None
 ) -> tuple[str, dict[str, Any] | None]:
     if not allow_cache:
         # Security-sensitive bind/fill operations still hash the entire current
         # executable every time. Only Authenticode metadata is cached, and only
-        # for the exact full-file SHA-256 digest just recomputed above.
-        digest = file_sha256(exe_path)
-        return digest, _cached_authenticode_for_digest(exe_path, digest)
+        # for the exact full-file SHA-256 digest just recomputed above.  With the
+        # target's pid the hashed file must be the image that process runs from.
+        try:
+            return _hash_and_signer(exe_path, pid)
+        except OSError as exc:
+            raise UIAutomationError(f"Could not fingerprint the foreground executable: {exc}") from exc
     try:
         stat = Path(exe_path).stat()
     except OSError as exc:
@@ -260,7 +281,7 @@ def scan_window(
 
     if include_identity:
         exe_sha256, signer = _executable_identity(
-            exe_path, allow_cache=allow_identity_cache
+            exe_path, allow_cache=allow_identity_cache, pid=None if allow_identity_cache else int(pid)
         )
     else:
         # Showing the overlay is not authorization to release a secret. Avoid
@@ -285,13 +306,27 @@ def scan_foreground_window(
     include_identity: bool = True,
     include_buttons: bool = False,
     include_all_buttons: bool = False,
+    skip_own_process: bool = False,
 ) -> WindowSnapshot:
+    """Scan the foreground window.
+
+    ``skip_own_process`` refuses before any UI Automation call when the
+    foreground window belongs to this process: walking our own WebView2 host
+    through UIA from a background thread can deadlock with COM releases on
+    other threads.
+    """
     _require_windows()
     import win32gui  # type: ignore[import-not-found]
 
     hwnd = int(win32gui.GetForegroundWindow())
     if not hwnd:
         raise UIAutomationError("No foreground window was found")
+    if skip_own_process:
+        import win32process  # type: ignore[import-not-found]
+
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        if int(pid) == os.getpid():
+            raise UIAutomationError("The foreground window belongs to LocalGateKeys")
     return scan_window(
         hwnd,
         allow_identity_cache=allow_identity_cache,

@@ -622,7 +622,8 @@ final class LanListenerTests: XCTestCase {
         // Connection 1: the ack Python recorded, byte for byte.
         XCTAssertEqual(answers[0], Array(str(obj(conns[0]["response"])["plaintext"]).utf8))
         // Connection 2: A's view merged (20 items committed) and the Mac's own view sent back in chunks.
-        XCTAssertEqual(store.commits, 1)
+        // Two commits: the peer's key epoch, noted once on its first exchange (removal fix wave), then the merge.
+        XCTAssertEqual(store.commits, 2)
         XCTAssertEqual(store.snapshot.records.count, 20)
         guard case let .view(g, e, transfer, 0, total, size, first) = try LanMessages.parse(answers[1]) else { return XCTFail("no view") }
         XCTAssertEqual(g, groupID); XCTAssertEqual(e, 1)

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">データ</string>
+    <string name="settings_import_export">インポートとエクスポート</string>
+    <string name="settings_import_header">インポート</string>
+    <string name="settings_export_header">エクスポート</string>
+    <string name="settings_restore_backup">バックアップから復元</string>
+    <string name="settings_export_encrypted">暗号化バックアップを書き出す</string>
+    <string name="settings_export_csv">CSVとして書き出す</string>
+    <string name="csv_export_confirm">CSVとして書き出しますか?</string>
+    <string name="csv_export_warning">このファイルは暗号化されていません。入手した人は誰でも、中のすべてのパスワードを読めます。</string>
+    <string name="csv_export_spreadsheet_warning">このCSVをスプレッドシートアプリで開かないでください。=、+、-、@で始まる値は数式として解釈されることがあります。ファイルは移行先のパスワードマネージャーに直接インポートしてください。</string>
+    <string name="csv_export_passkeys">パスキーはCSVファイルに入れられません。書き出されるのはウェブサイトのログインのみです。</string>
+    <string name="csv_export_failed">CSVファイルを作成できませんでした。</string>
+    <string name="csv_export_totp_left_out">2FAコードがロックされているため、ロックされたログインの2FAシークレットは除外されました。</string>
+    <string name="csv_export_saved">CSVファイルを保存しました。暗号化されていないため、不要になったら削除してください。</string>
+    <string name="duress_advanced_header">高度な保護</string>
+    <string name="totp_lock_row">2FAコードを別のパスワードでロック</string>
+</resources>

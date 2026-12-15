@@ -15,7 +15,7 @@ struct CodeComplication: Widget {
             CodeComplicationView(entry: entry)
         }
         .configurationDisplayName("Pinned codes")
-        .description("Your pinned two-factor codes.")
+        .description("Your pinned 2FA codes.")
         .supportedFamilies([.accessoryRectangular, .accessoryCircular])
     }
 }

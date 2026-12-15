@@ -24,6 +24,7 @@ def session(tmp_path, monkeypatch):
     vault.items.create_ssh_key("Server", private_key=KEY, public_key="ssh-ed25519 AAAA")
     vault.items.create_api_key("API", service="svc", key="k-1", secret="s-1")
     vault.items.create_wifi("Home", ssid="home", password="wifi-pass")
+    vault.items.create_app_login("Game", app="Steam", username="player1", password="app-pass")
     vault.items.create_bank_account("Bank", bank="B", account_number="DE89370400440532013000", pin="9999")
     vault.items.create_passkey("PK", relying_party_id="example.test", user_handle="dXNlcg",
                                credential_id="Y3JlZA", private_key="cHJpdg", algorithm="ES256", user_name="me")
@@ -43,7 +44,8 @@ def test_json_export_carries_cards_and_secret_kinds(session, tmp_path):
     assert items["Visa"]["card"]["code"] == "123"
     ssh = {field["name"]: field for field in items["Server"]["fields"]}
     assert ssh["Private key"]["value"] == KEY and ssh["Private key"]["type"] == 1
-    assert {"API", "Home", "Bank"} <= set(items)
+    assert {"API", "Home", "Bank", "Game"} <= set(items)
+    assert "app-pass" in json.dumps(items["Game"])
 
 
 def test_csv_round_trips_multi_line_values(session, tmp_path):

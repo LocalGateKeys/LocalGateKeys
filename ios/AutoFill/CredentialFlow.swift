@@ -41,6 +41,8 @@ final class CredentialFlow {
         case notFound
         /// The app's "Erase this iPhone's vault" has not finished: never fill from a partly wiped vault.
         case erasePending
+        /// 2FA lock: the page's logins have 2FA secrets, all of them locked (no code can be given here).
+        case totpLocked
     }
 
     let auth: any AutoFillAuthenticating
@@ -60,6 +62,11 @@ final class CredentialFlow {
     var travel: (any ItemStore) -> TravelMode = { store in
         // A local data file that can't be read hides everything (scan 2026-11-15 S-L4).
         (store as? LocalStore).map { PhoneLocalDataFile.travel(for: $0) } ?? .off
+    }
+    /// Reads this vault's items waiting for Pro (contract 2026-12-01 L3: every listed id is waiting here, with no Pro
+    /// check); tests replace it.
+    var lockedIDs: (any ItemStore) -> Set<String> = { store in
+        (store as? LocalStore).map { PhoneLocalDataFile.lockedIDs(for: $0) } ?? []
     }
 
     static let reason = String(localized: "Unlock LocalGateKeys to fill your password.")
@@ -107,7 +114,9 @@ final class CredentialFlow {
         }
         AutoFillTrace.log("unlock snapshot loaded records=\(s.records.count) revision=\(s.revision)")
         snapshot = s; store = opened
-        omitted = AutoFillGate.omitted(s, travel: travel(opened), today: RecordDigest.today())
+        let locked = lockedIDs(opened)
+        LockedItemsBox.shared.ids = locked   // the extension's own limit checks (a new passkey) use it too
+        omitted = AutoFillGate.omitted(s, travel: travel(opened), today: RecordDigest.today(), locked: locked)
         return s
     }
 
@@ -132,25 +141,57 @@ final class CredentialFlow {
         return matcher.matches(snapshot, urls: urls).filter { !omitted.contains($0.id) }
     }
 
-    /// The login for a QuickType identity (`prepareInterfaceToProvideCredential`).
-    func login(recordID: String) async throws -> AutoFillLogin {
+    /// Every login this request may fill, whatever its site ("All logins" under the page's matches), by title. The
+    /// same filter as `candidates`: travel-hidden logins and logins whose rules refuse a phone are never listed.
+    func allLogins() async throws -> [AutoFillLogin] {
         let snapshot = try await unlock()
-        guard !omitted.contains(recordID), let l = matcher.login(id: recordID, in: snapshot) else {
+        return AutoFillMatcher.logins(snapshot).map(\.login).filter { !omitted.contains($0.id) }.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
+
+    /// The logins whose title, username or saved website contains `query` (case-insensitive); all of them for an
+    /// empty query.
+    nonisolated static func search(_ logins: [AutoFillLogin], query: String) -> [AutoFillLogin] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return logins }
+        return logins.filter {
+            $0.title.localizedCaseInsensitiveContains(q) || $0.username.localizedCaseInsensitiveContains(q)
+                || ($0.origin ?? "").localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    /// The login for a QuickType identity (`prepareInterfaceToProvideCredential`), only for the identity's own
+    /// service: `AutoFillMatcher.recordRequestAllows` under the app's "Include exact-site logins" setting. A missing
+    /// or non-matching service is `notFound`, as an unknown record is.
+    func login(recordID: String, service: RequestService?) async throws -> AutoFillLogin {
+        let snapshot = try await unlock()
+        guard !omitted.contains(recordID), let entry = matcher.entry(id: recordID, in: snapshot) else {
             AutoFillTrace.log("lookup recordID=\(rid: recordID) found=false \(AutoFillMatcher.traceKind(id: recordID, in: snapshot))")
             throw Failure.notFound
         }
+        guard matcher.recordRequestAllows(entry.record, service: service, exactSites: settings.quickTypeExactSites) else {
+            AutoFillTrace.log("lookup recordID=\(rid: recordID) found=true siteMatches=false hasService=\(service != nil)")
+            throw Failure.notFound
+        }
+        let l = entry.login
         AutoFillTrace.log("lookup recordID=\(rid: recordID) found=true kind=web hasUser=\(!l.username.isEmpty) hasPassword=\(!l.password.isEmpty) hasTOTP=\(l.totp != nil)")
         return l
     }
 
     /// Logins for the page that hold a 2FA secret, best first (`prepareOneTimeCodeCredentialList`, iOS 18+).
     func codeCandidates(urls: [String]) async throws -> [AutoFillLogin] {
-        try await candidates(urls: urls).filter { $0.totp != nil }
+        let all = try await candidates(urls: urls)
+        let codes = all.filter { $0.totp != nil }
+        // 2FA lock: nothing to offer but locked secrets, so say so instead of an empty list.
+        if codes.isEmpty, all.contains(where: \.totpLocked) { throw Failure.totpLocked }
+        return codes
     }
 
-    /// The login of a one-time-code identity: like `login(recordID:)`, and it must still hold a 2FA secret.
-    func codeLogin(recordID: String) async throws -> AutoFillLogin {
-        let l = try await login(recordID: recordID)
+    /// The login of a one-time-code identity: like `login(recordID:service:)`, and it must still hold a 2FA secret.
+    func codeLogin(recordID: String, service: RequestService?) async throws -> AutoFillLogin {
+        let l = try await login(recordID: recordID, service: service)
+        if l.totp == nil, l.totpLocked { throw Failure.totpLocked }
         guard l.totp != nil else { throw Failure.notFound }
         return l
     }
@@ -181,6 +222,8 @@ final class CredentialFlow {
     /// ask to save the sign-in that follows. Nothing when no origin is one the Safari extension saves for, while an
     /// erase is pending or during a duress session or hold. Best effort: never throws, never stops a fill.
     func recordFill(origins: [String], username: String) {
+        // One more fill toward the rating prompt (`ReviewPrompt`; the app counts it at the next unlock).
+        if !settings.erasePending, !duressBlocked() { ReviewPrompt.noteFill(settings: settings) }
         let usable = SafariFillMarker.usableOrigins(origins)
         guard !usable.isEmpty, !username.isEmpty else { return }
         guard !settings.erasePending, !duressBlocked() else {
@@ -206,11 +249,12 @@ enum MainThreadEntry {
 /// What a credential request names, read on the delivering thread (`ASCredentialRequest` is not Sendable)
 /// before the hop to the main actor.
 enum CredentialRequestRoute: Equatable, Sendable {
-    /// A password (QuickType) identity: its record identifier is the store item id.
-    case password(recordID: String)
+    /// A password (QuickType) identity: its record identifier is the store item id; `service` its service
+    /// identifier (nil when the identity has none, which is refused).
+    case password(recordID: String, service: RequestService?)
     case passkey(recordID: String, rpID: String, clientDataHash: Data)
-    /// A one-time-code identity (iOS 18+): its record identifier is the login's item id.
-    case oneTimeCode(recordID: String)
+    /// A one-time-code identity (iOS 18+): its record identifier is the login's item id; `service` as for passwords.
+    case oneTimeCode(recordID: String, service: RequestService?)
     /// No record identifier: answered at once, without unlocking.
     case identityNotFound
 
@@ -222,10 +266,12 @@ enum CredentialRequestRoute: Equatable, Sendable {
         }
         if #available(iOS 18.0, *), request.type == .oneTimeCode {
             guard let id = request.credentialIdentity.recordIdentifier else { return .identityNotFound }
-            return .oneTimeCode(recordID: id)
+            let service = (request.credentialIdentity as? ASOneTimeCodeCredentialIdentity).map { RequestService($0.serviceIdentifier) }
+            return .oneTimeCode(recordID: id, service: service)
         }
         guard let id = request.credentialIdentity.recordIdentifier else { return .identityNotFound }
-        return .password(recordID: id)
+        let service = (request.credentialIdentity as? ASPasswordCredentialIdentity).map { RequestService($0.serviceIdentifier) }
+        return .password(recordID: id, service: service)
     }
 }
 
@@ -320,6 +366,12 @@ final class CredentialRequestDriver {
     /// the login's own saved origin. Nil for every other request (QuickType identities, which name no page, codes,
     /// passkeys, text); cleared by each new request. A QuickType fill's marker uses the login's saved origin only.
     private(set) var fillOrigin: String?
+    /// The open password list's "All logins" (`CredentialFlow.allLogins`): every fillable login, for search and for a
+    /// login saved for another site. Empty for every other request; cleared with the request.
+    private(set) var allLogins: [AutoFillLogin] = []
+    /// Ids of the logins that match the open password list's page (`candidates`). A login outside it is saved for
+    /// another site: the list confirms before filling it, and its fill leaves no marker for this page.
+    private(set) var matchedIDs: Set<String> = []
     /// Set by the first Create: a second tap must not restart the registration (a second Face ID prompt,
     /// or a second passkey once the first one has committed).
     private var registrationStarted = false
@@ -382,6 +434,7 @@ final class CredentialRequestDriver {
         generation += 1
         finished = false
         fillOrigin = nil
+        allLogins = []; matchedIDs = []
         let gen = generation
         AutoFillTrace.log("driver.start generation=\(gen)")
         let isLive: @MainActor () -> Bool = { [weak self] in
@@ -412,7 +465,10 @@ final class CredentialRequestDriver {
             guard isLive() else { return }
             do {
                 let logins = try await self.flow.candidates(urls: urls)
+                let all = try await self.flow.allLogins()
                 guard isLive() else { return self.dropStale() }
+                self.matchedIDs = Set(logins.map(\.id))
+                self.allLogins = all
                 self.sink?.showList(logins)
             } catch {
                 guard isLive() else { return self.dropStale() }
@@ -422,7 +478,7 @@ final class CredentialRequestDriver {
     }
 
     /// `prepareOneTimeCodeCredentialList` (iOS 18+): the page's logins that hold a 2FA secret.
-    static let codeReason = String(localized: "Unlock LocalGateKeys to fill a verification code.")
+    static let codeReason = String(localized: "Unlock LocalGateKeys to fill a 2FA code.")
 
     func beginCodeList(urls: [String]) {
         AutoFillTrace.log("driver.beginCodeList services=\(hosts: urls)")
@@ -442,8 +498,8 @@ final class CredentialRequestDriver {
         }
     }
 
-    /// `prepareInterfaceToProvideCredential` for a one-time-code identity (iOS 18+).
-    func beginOneTimeCode(recordID: String) {
+    /// `prepareInterfaceToProvideCredential` for a one-time-code identity (iOS 18+), for its own service only.
+    func beginOneTimeCode(recordID: String, service: RequestService?) {
         AutoFillTrace.log("driver.beginOneTimeCode recordID=\(rid: recordID)")
         listsCodes = true
         start { [weak self] isLive in
@@ -451,12 +507,13 @@ final class CredentialRequestDriver {
             guard isLive() else { return }
             do {
                 _ = try await self.flow.unlock(reason: Self.codeReason)
-                let login = try await self.flow.codeLogin(recordID: recordID)
+                let login = try await self.flow.codeLogin(recordID: recordID, service: service)
                 guard isLive() else { return self.dropStale() }
                 self.complete(login)
             } catch {
                 AutoFillTrace.log("driver.beginOneTimeCode error=\(error: error)")
                 guard isLive() else { return self.dropStale() }
+                if error as? CredentialFlow.Failure == .totpLocked { return self.fail(error) }
                 self.cancel(error as? CredentialFlow.Failure == .notFound ? .credentialIdentityNotFound
                                                                            : AutoFillErrorMapping.code(for: error))
             }
@@ -466,27 +523,27 @@ final class CredentialRequestDriver {
     /// `prepareInterfaceToProvideCredential`: a password identity, a passkey, or none.
     func begin(_ route: CredentialRequestRoute) {
         switch route {
-        case .password(let id): AutoFillTrace.log("driver.begin route=password recordID=\(rid: id)")
+        case .password(let id, _): AutoFillTrace.log("driver.begin route=password recordID=\(rid: id)")
         case .passkey(let id, let rp, _): AutoFillTrace.log("driver.begin route=passkey recordID=\(rid: id) rp=\(host: rp)")
-        case .oneTimeCode(let id): AutoFillTrace.log("driver.begin route=oneTimeCode recordID=\(rid: id)")
+        case .oneTimeCode(let id, _): AutoFillTrace.log("driver.begin route=oneTimeCode recordID=\(rid: id)")
         case .identityNotFound: AutoFillTrace.log("driver.begin route=identityNotFound")
         }
         switch route {
-        case .password(let id): beginIdentity(recordID: id)
+        case let .password(id, service): beginIdentity(recordID: id, service: service)
         case let .passkey(id, rpID, hash): beginPasskey(recordID: id, rpID: rpID, clientDataHash: hash)
-        case .oneTimeCode(let id): beginOneTimeCode(recordID: id)
+        case let .oneTimeCode(id, service): beginOneTimeCode(recordID: id, service: service)
         case .identityNotFound: finishImmediately(.credentialIdentityNotFound)
         }
     }
 
-    /// `prepareInterfaceToProvideCredential` for a QuickType identity.
-    func beginIdentity(recordID: String) {
+    /// `prepareInterfaceToProvideCredential` for a QuickType identity, for its own service only.
+    func beginIdentity(recordID: String, service: RequestService?) {
         AutoFillTrace.log("driver.beginIdentity recordID=\(rid: recordID)")
         start { [weak self] isLive in
             guard let self else { return }
             guard isLive() else { return }
             do {
-                let login = try await self.flow.login(recordID: recordID)
+                let login = try await self.flow.login(recordID: recordID, service: service)
                 guard isLive() else { return self.dropStale() }
                 self.complete(login)
             } catch {
@@ -599,7 +656,9 @@ final class CredentialRequestDriver {
             do {
                 let snapshot = try await self.flow.unlock(reason: Self.textReason)
                 guard isLive() else { return self.dropStale() }
-                self.sink?.showTextFields(TextInsertionCatalog.fields(snapshot))
+                // Travel-hidden items and items whose rules refuse autofill are never offered (as on the Mac).
+                let omitted = self.flow.omitted
+                self.sink?.showTextFields(TextInsertionCatalog.fields(snapshot).filter { !omitted.contains($0.recordID) })
             } catch {
                 guard isLive() else { return self.dropStale() }
                 self.fail(error)
@@ -608,10 +667,10 @@ final class CredentialRequestDriver {
     }
 
     /// The user picked a field: its text goes back once and the snapshot is dropped. Nothing is inserted
-    /// without the unlock that built the list.
+    /// without the unlock that built the list, and never a field of an item this request omits.
     func selectText(_ field: TextInsertionField) {
         AutoFillTrace.log("driver.selectText isCard=\(field.isCard) finished=\(finished)")
-        guard !finished, flow.snapshot != nil else { return }
+        guard !finished, flow.snapshot != nil, !flow.omitted.contains(field.recordID) else { return }
         finished = true
         flow.reset()
         sink?.completeText(field.value)
@@ -651,10 +710,13 @@ final class CredentialRequestDriver {
         finished = true
         let filled = flow.fill(login)
         flow.reset()
+        // A login saved for another site (picked from "All logins") marks its own origin only, never this page's.
+        let pageOrigin = matchedIDs.contains(login.id) ? fillOrigin : nil
+        allLogins = []; matchedIDs = []
         sink?.completeRequest(user: filled.user, password: filled.password)
         // After the fill is handed over, so the marker never delays it. Passwords only: codes returned above, passkeys
         // and text never come here.
-        flow.recordFill(origins: [login.origin, fillOrigin].compactMap { $0 }, username: filled.user)
+        flow.recordFill(origins: [login.origin, pageOrigin].compactMap { $0 }, username: filled.user)
     }
 
     func cancel(_ code: ASExtensionError.Code) {
@@ -664,6 +726,7 @@ final class CredentialRequestDriver {
         finished = true
         task?.cancel()
         passkeyRequest = nil
+        allLogins = []; matchedIDs = []
         flow.reset()
         sink?.cancelRequest(code)
     }
@@ -684,10 +747,19 @@ enum AutoFillErrorMapping {
         return .failed   // notInteractive (-1004) too, once its one retry has failed
     }
 
-    /// Task 8: the line shown instead of finishing the request; nil for every other failure.
-    static func message(for error: Error) -> String? {
-        guard (error as? AppPasswordError) == .openAppForFactors else { return nil }
-        return String(localized: "autofill.factorsNeedApp", defaultValue: "Open LocalGateKeys to unlock this vault (it needs a key file or YubiKey).")
+    /// Task 8: the line shown instead of finishing the request; nil for every other failure. `.openAppFirst` (master
+    /// password on, no biometric shortcut) reads the same whether the shortcut is off or a duress hold blocks it: the
+    /// text depends only on the device's biometry (open point 1, `AutoFillBiometryText`).
+    static func message(for error: Error, biometry: Biometry = .current, biometrySetUp: Bool = Biometry.isSetUp) -> String? {
+        if error as? CredentialFlow.Failure == .totpLocked { return AutoFillLogin.totpLockedMessage }
+        switch error as? AppPasswordError {
+        case .openAppForFactors?:
+            return String(localized: "autofill.factorsNeedApp", defaultValue: "Open LocalGateKeys to unlock this vault (it needs a key file or YubiKey).")
+        case .openAppFirst?:
+            return AutoFillBiometryText.extensionMessage(biometry: biometry, setUp: biometrySetUp)
+        default:
+            return nil
+        }
     }
 
     /// `LAError.notInteractive` (-1004): Face ID was asked for before the extension's UI was on screen. Not a

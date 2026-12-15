@@ -145,12 +145,15 @@ class Api:
 
 
 SHIFT_DOWN, SHIFT_UP = ("down", "0x10"), ("up", "0x10")
+# Every text and key starts by releasing held modifiers (D13): the mask key down and up, then each modifier up.
+RELEASE = [("down", "0xe8"), ("up", "0xe8"), ("up", "0xa0"), ("up", "0xa1"), ("up", "0xa2"), ("up", "0xa3"),
+           ("up", "0xa4"), ("up", "0xa5"), ("up", "0x5b"), ("up", "0x5c")]
 
 
 def test_send_text_uses_real_keys_and_one_shift_press_per_run_of_capitals():
     api = Api()
     api.platform().send_text("aBC.d")
-    assert api.events == [("down", "0x41"), ("up", "0x41"),
+    assert api.events == [*RELEASE, ("down", "0x41"), ("up", "0x41"),
                           SHIFT_DOWN, ("down", "0x42"), ("up", "0x42"), ("down", "0x43"), ("up", "0x43"), SHIFT_UP,
                           ("down", "0xbe"), ("up", "0xbe"), ("down", "0x44"), ("up", "0x44")]
 
@@ -164,7 +167,7 @@ def test_every_key_stays_down_key_hold_with_nothing_else_sent():
     for char in ("0x41", "0x42", "€", "é"):
         at = log.index(("down", char))
         assert log[at + 1:at + 3] == [("sleep", w.KEY_HOLD), ("up", char)], char
-    assert api.events == [("down", "0x41"), ("up", "0x41"), SHIFT_DOWN, ("down", "0x42"), ("up", "0x42"), SHIFT_UP,
+    assert api.events == [*RELEASE, ("down", "0x41"), ("up", "0x41"), SHIFT_DOWN, ("down", "0x42"), ("up", "0x42"), SHIFT_UP,
                           ("down", "€"), ("up", "€"), ("down", "é"), ("up", "é")]
 
 
@@ -172,7 +175,7 @@ def test_every_key_down_and_shift_change_is_preceded_by_a_settle_check():
     api = Api()
     api.platform().send_text("Ab€")
     events = [i for i, entry in enumerate(api.log) if entry[0] == "down" or entry == SHIFT_UP]
-    assert len(events) == 5 and all(api.log[i - 1] == ("settle",) for i in events)
+    assert len(events) == 6 and all(api.log[i - 1] == ("settle",) for i in events)
 
 
 def test_shift_is_released_when_the_window_changes_mid_run():
@@ -180,15 +183,16 @@ def test_shift_is_released_when_the_window_changes_mid_run():
     with pytest.raises(AutoTypeError) as caught:
         api.platform().send_text("ABC")
     assert caught.value.code == "foreground_changed"
-    assert api.events == [SHIFT_DOWN, ("down", "0x41"), ("up", "0x41"), ("down", "0x42"), ("up", "0x42"), SHIFT_UP]
+    assert api.events == [*RELEASE, SHIFT_DOWN, ("down", "0x41"), ("up", "0x41"), ("down", "0x42"), ("up", "0x42"),
+                          SHIFT_UP]
 
 
 def test_shift_is_released_when_a_key_cannot_be_sent():
-    api = Api(fail_at=1)  # Shift goes down, the "A" key down is refused
+    api = Api(fail_at=len(RELEASE) + 1)  # Shift goes down, the "A" key down is refused
     with pytest.raises(AutoTypeError) as caught:
         api.platform().send_text("Ab")
     assert caught.value.code == "send_failed"
-    assert api.events == [SHIFT_DOWN, SHIFT_UP]
+    assert api.events == [*RELEASE, SHIFT_DOWN, SHIFT_UP]
 
 
 def test_busy_target_stops_typing_and_never_leaves_shift_down():
@@ -199,13 +203,13 @@ def test_busy_target_stops_typing_and_never_leaves_shift_down():
     def flaky(*args):
         calls["n"] += 1
         api.log.append(("settle",))
-        return 1 if calls["n"] <= 2 else 0  # Shift down and "A" settle; then the target hangs
+        return 1 if calls["n"] <= 3 else 0  # the release, Shift down and "A" settle; then the target hangs
 
     p._SendMessageTimeoutW = flaky
     with pytest.raises(AutoTypeError) as caught:
         p.send_text("AB")
     assert caught.value.code == "target_busy"
-    assert api.events == [SHIFT_DOWN, ("down", "0x41"), ("up", "0x41"), SHIFT_UP]
+    assert api.events == [*RELEASE, SHIFT_DOWN, ("down", "0x41"), ("up", "0x41"), SHIFT_UP]
     assert p._settle_hwnd == 0
 
 
@@ -213,7 +217,7 @@ def test_send_key_settles_on_the_foreground_window():
     api = Api()
     p = api.platform()
     p.send_key("tab")
-    assert api.log == [("settle",), ("down", "0x9"), ("sleep", w.KEY_HOLD), ("up", "0x9"), ("sleep", w.CHAR_DELAY)]
+    assert api.log == [("settle",), *RELEASE, ("sleep", w.CHAR_DELAY), ("settle",), ("down", "0x9"), ("sleep", w.KEY_HOLD), ("up", "0x9"), ("sleep", w.CHAR_DELAY)]
     assert p._settle_hwnd == 0
 
 
@@ -222,7 +226,8 @@ def test_sent_inputs_are_zeroed():
     p = Api().platform()
     p._SendInput = lambda count, array, size: seen.append(array) or 1
     p.send_text("aZ")
-    assert len(seen) == 6  # a down and up, Shift down, Z down and up, Shift up; each zeroed after the call
+    # The modifier release, a down and up, Shift down, Z down and up, Shift up; each zeroed after the call.
+    assert len(seen) == len(RELEASE) + 6
     assert all(ctypes.string_at(ctypes.addressof(a), ctypes.sizeof(a)) == bytes(ctypes.sizeof(a)) for a in seen)
 
 
@@ -237,3 +242,48 @@ def test_real_layout_calls_round_trip_without_typing():
     for plan in plans:
         if not plan.unicode:
             assert layout.to_unicode(plan.vk, plan.scan, plan.shift, layout.caps_lock()) == plan.char
+
+
+# ------------------------------------------------------------------------------- held modifiers (D13)
+def test_modifier_release_events_mask_first_then_every_modifier_up_on_both_sides():
+    up, ext = w.KEYEVENTF_KEYUP, w.KEYEVENTF_EXTENDEDKEY
+    assert w.modifier_release_events() == [
+        (0xE8, 0, 0), (0xE8, 0, up),  # unassigned key: a held Alt or Windows key released next is no tap
+        (0xA0, 0x2A, up), (0xA1, 0x36, up),  # left, right Shift
+        (0xA2, 0x1D, up), (0xA3, 0x1D, up | ext),  # left, right Ctrl
+        (0xA4, 0x38, up), (0xA5, 0x38, up | ext),  # left, right Alt
+        (0x5B, 0x5B, up | ext), (0x5C, 0x5C, up | ext),  # left, right Windows key
+    ]
+
+
+def test_release_goes_through_sendinput_before_the_first_key_with_flags_and_scan_codes():
+    sent = []
+    p = Api().platform()
+
+    def record(count, array, size):
+        ki = array[0].ki
+        sent.append((ki.wVk, ki.wScan, ki.dwFlags))
+        return 1
+    p._SendInput = record
+    p.send_text("a")
+    assert sent[:len(RELEASE)] == w.modifier_release_events()
+    assert sent[len(RELEASE):] == [(0x41, 0x42, 0), (0x41, 0x42, w.KEYEVENTF_KEYUP)]
+
+
+def test_release_comes_first_for_send_key_and_a_busy_target_types_nothing():
+    api = Api(busy=True)
+    p = api.platform()
+    with pytest.raises(AutoTypeError) as caught:
+        p.send_key("enter")
+    assert caught.value.code == "target_busy" and api.events == [] and p._settle_hwnd == 0
+    with pytest.raises(AutoTypeError):
+        p.send_text("abc")
+    assert api.events == []
+
+
+def test_a_refused_release_stops_typing():
+    api = Api(fail_at=0)
+    with pytest.raises(AutoTypeError) as caught:
+        api.platform().send_text("ab")
+    assert caught.value.code == "send_failed"
+    assert not any(event == ("down", "0x41") for event in api.events)

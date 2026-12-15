@@ -42,13 +42,27 @@ final class MacChecksUITests: XCTestCase {
         return out
     }
 
+    /// Swedish and Norwegian Bokmål: the main window and Settings, saved as screenshots to look over for clipped text.
+    @MainActor
+    func testSwedishAndNorwegianScreens() throws {
+        for lang in ["sv", "nb"] {
+            let app = launch(arguments: ["-AppleLanguages", "(\(lang))", "-AppleLocale", lang])
+            sleep(2)
+            shot(app, "\(lang)-main")
+            app.typeKey(",", modifierFlags: .command)
+            sleep(2)
+            shot(app, "\(lang)-settings")
+            app.terminate()
+        }
+    }
+
     @MainActor
     func testOneTimeCodesFoldIsKeptAfterARelaunch() throws {
         var app = launch()
-        let collapse = app.buttons["Collapse one-time codes"]
+        let collapse = app.buttons["Collapse 2FA codes"]
         let codes = app.buttons["Copy 2FA code for github.com"]
         // A previous run may have left the section folded: start unfolded.
-        let unfold = app.buttons["Expand one-time codes"]
+        let unfold = app.buttons["Expand 2FA codes"]
         if unfold.waitForExistence(timeout: 3) { unfold.click() }
         XCTAssertTrue(collapse.waitForExistence(timeout: 5))
         XCTAssertTrue(codes.exists, "codes shown at first")
@@ -63,7 +77,7 @@ final class MacChecksUITests: XCTestCase {
         expand.click()
         XCTAssertTrue(app.buttons["Copy 2FA code for github.com"].waitForExistence(timeout: 3), "unfolding shows the codes")
         // Keyboard: the button folds again from the keyboard (focus it, Space).
-        app.buttons["Collapse one-time codes"].firstMatch.click()
+        app.buttons["Collapse 2FA codes"].firstMatch.click()
         app.typeKey(" ", modifierFlags: [])
         shot(app, "codes-after-keyboard")
         XCTAssertTrue(app.buttons["Copy 2FA code for github.com"].waitForNonExistence(timeout: 3), "Space on the button folds too")

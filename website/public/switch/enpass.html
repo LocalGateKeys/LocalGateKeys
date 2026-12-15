@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/switch/enpass">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/switch/enpass">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/switch/enpass">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/switch/enpass">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/switch/enpass">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/switch/enpass">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac and iPhone.">
+  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac, iPhone and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Switch from Enpass to LocalGateKeys">
   <meta name="twitter:description" content="How to export your passwords from Enpass, import them into LocalGateKeys, and what does not transfer.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../brand/icon-256.png">
-  <link rel="stylesheet" href="../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
 </head>
 <body class="page">
   <a class="skip" href="#main">Skip to content</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Language</span></summary>
-        <ul class="lang-menu-list"><li><a href="../switch/enpass" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/switch/enpass" hreflang="es" lang="es">Español</a></li><li><a href="../it/switch/enpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/switch/enpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/switch/enpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/switch/enpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/switch/enpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/switch/enpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/switch/enpass" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/switch/enpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/switch/enpass" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../switch/enpass" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/switch/enpass" hreflang="es" lang="es">Español</a></li><li><a href="../it/switch/enpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/switch/enpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/switch/enpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/switch/enpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/switch/enpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/switch/enpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/switch/enpass" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/switch/enpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/switch/enpass" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/switch/enpass" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/switch/enpass" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -106,7 +109,7 @@
   </ol>
 
   <h2>2. Import into LocalGateKeys</h2>
-  <p>In LocalGateKeys, choose Import, pick the CSV file and check the preview. LocalGateKeys recognises the format and maps the columns; nothing is saved until you confirm. Then delete the CSV file, because it holds your passwords unencrypted.</p>
+  <p>In LocalGateKeys, choose Import, pick the CSV file and tell the app which column is which. Check the preview; nothing is saved until you confirm. Then delete the CSV file, because it holds your passwords unencrypted.</p>
   <p class="quiet">LocalGateKeys reads it as: Generic CSV (choose columns)</p>
   <p class="callout">Passkeys do not transfer in a CSV export; LocalGateKeys imports them from CXF files (Apple Passwords and other apps that export CXF) on PC, Android, iPhone and Mac.</p>
 
@@ -127,8 +130,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>A password manager for Windows, Mac and iPhone that keeps your vault on your own devices.</p>
-        <p class="quiet">This website uses Cloudflare Web Analytics, which is cookieless, to count page visits. It uses no advertising trackers and sets no cookies.</p>
+        <p>A password manager for Windows, Mac, iPhone and Android that keeps your vault on your own devices.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
@@ -166,7 +168,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. Contact: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows is a trademark of the Microsoft group of companies. Chrome is a trademark of Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID and Safari are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
-      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../switch/enpass" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/switch/enpass" hreflang="es" lang="es">Español</a></li><li><a href="../it/switch/enpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/switch/enpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/switch/enpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/switch/enpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/switch/enpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/switch/enpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/switch/enpass" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/switch/enpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/switch/enpass" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../switch/enpass" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/switch/enpass" hreflang="es" lang="es">Español</a></li><li><a href="../it/switch/enpass" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/switch/enpass" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/switch/enpass" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/switch/enpass" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/switch/enpass" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/switch/enpass" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/switch/enpass" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/switch/enpass" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/switch/enpass" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/switch/enpass" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/switch/enpass" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

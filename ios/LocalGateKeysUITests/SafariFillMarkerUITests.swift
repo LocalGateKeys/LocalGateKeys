@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 /// The Safari "just filled" marker (`SafariFillMarker`) end to end on the iPhone simulator, against the local page
@@ -43,6 +44,280 @@ final class SafariFillMarkerUITests: SafariExtensionUITestCase {
         XCTAssertTrue(promptAppears(), "after the marker's time a typed login gets the prompt again")
         shot("typed-prompt-again")
         dismissPrompt()
+    }
+
+    /// PENDING "fill, let the site refuse it, wait 20 seconds, type another password and sign in: the prompt appears":
+    /// `login-refuse.html` refuses the first sign-in (the form stays, the password is cleared) and accepts the next.
+    @MainActor
+    func testAFilledLoginTheSiteRefusedIsOfferedAfterTheMarkerTime() throws {
+        unlockAppRetrying()
+        allowAutoFill()
+        allowExtension()
+        dismissSafariFirstRun()
+        open(page())                                     // the site is allowed and saving is on
+        let url = "https://loginlab.localhost:\(port)/login-refuse.html"
+        XCUIDevice.shared.system.open(URL(string: url)!)
+        XCTAssertTrue(safari.textFields["Email"].firstMatch.waitForExistence(timeout: 20), "the refusing page's form")
+        sleep(2)
+        fillWithAutoFill()
+        shot("refuse-filled")
+        let signInButton = element(safari, "label == 'Sign in' AND elementType == %d", XCUIElement.ElementType.button.rawValue)
+        signInButton.tap()
+        XCTAssertTrue(element(safari, "label == 'Wrong password'").waitForExistence(timeout: 10), "the site refused the filled login")
+        let askedAtRefusal = promptAppears(timeout: 6)
+        shot("refuse-refused")
+        print("SF-REFUSE askedAtRefusal=\(askedAtRefusal)")
+        XCTAssertFalse(askedAtRefusal, "a refused, just filled login gets no prompt")
+        sleep(22)                                        // the marker's 20 seconds
+        typeChecked(safari.secureTextFields["Password"].firstMatch, "typed-after-refusal-3", secure: true)
+        signInButton.tap()
+        XCTAssertTrue(element(safari, "label == 'Signed in'").waitForExistence(timeout: 10), "signed in with the typed password")
+        let asked = promptAppears()
+        shot("refuse-typed-prompt")
+        if !asked { print("SF-LABELS", labels(safari)) }
+        XCTAssertTrue(asked, "after the marker's time the typed password gets the prompt")
+        dismissPrompt()
+    }
+
+    // MARK: - PENDING "Set Up Codes In": the 2FA code fills from the QuickType suggestion and from the key icon
+
+    /// RFC 6238 code (SHA-1, 6 digits, 30 s) for `secret` (Base32) at `date`, to check what was filled.
+    static func totp(_ secret: String, at date: Date) -> String {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+        var bits = 0, value = 0
+        var key: [UInt8] = []
+        for c in secret.uppercased() where c != "=" {
+            guard let i = alphabet.firstIndex(of: c) else { continue }
+            value = (value << 5) | i; bits += 5
+            if bits >= 8 { key.append(UInt8((value >> (bits - 8)) & 0xFF)); bits -= 8 }
+        }
+        var counter = UInt64(date.timeIntervalSince1970 / 30).bigEndian
+        let msg = Data(bytes: &counter, count: 8)
+        let mac = Array(HMAC<Insecure.SHA1>.authenticationCode(for: msg, using: SymmetricKey(data: Data(key))))
+        let o = Int(mac[19] & 0x0F)
+        let bin = (Int(mac[o] & 0x7F) << 24) | (Int(mac[o + 1]) << 16) | (Int(mac[o + 2]) << 8) | Int(mac[o + 3])
+        return String(format: "%06d", bin % 1_000_000)
+    }
+
+    /// The codes `secret` gives around now (one step either side: the fill and this check may straddle a step).
+    static func codesNow(_ secret: String) -> Set<String> {
+        Set([-30.0, 0, 30].map { totp(secret, at: Date().addingTimeInterval($0)) })
+    }
+
+    /// A new website login with a 2FA key, made the way "Set Up Codes In" makes one: an `otpauth://` link opened
+    /// from outside gives the new login's editor with the title, username and key filled; the website is typed.
+    @MainActor
+    func addCodeLogin(_ app: XCUIApplication, issuer: String, account: String, secret: String, website: String) {
+        let link = "otpauth://totp/\(issuer):\(account)?secret=\(secret)&issuer=\(issuer)"
+        XCUIDevice.shared.system.open(URL(string: link)!)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the app opened the otpauth link")
+        let editor = app.navigationBars["New website login"]
+        if !editor.waitForExistence(timeout: 15) { shot("otp-link-no-editor"); print("OTP-APP-LABELS", labels(app)) }
+        XCTAssertTrue(editor.exists, "the otpauth link opened the new login's editor")
+        let site = app.textFields["Website"].firstMatch
+        XCTAssertTrue(site.waitForExistence(timeout: 5), "the Website field")
+        site.tap()
+        var rest = Substring(website)
+        while !rest.isEmpty { site.typeText(String(rest.prefix(3))); rest = rest.dropFirst(3) }
+        let pw = app.secureTextFields["Password"].firstMatch
+        if pw.exists { pw.tap(); pw.typeText("demo-Otp-orbit-1") }
+        shot("otp-editor-\(issuer)")
+        print("OTP-EDITOR", labels(app))
+        editor.buttons["Save"].tap()
+        if !editor.waitForNonExistence(timeout: 10) { shot("otp-editor-not-saved"); print("OTP-EDITOR-STUCK", labels(app)) }
+        XCTAssertFalse(editor.exists, "the login saved")
+    }
+
+    /// Settings › AutoFill › "Include exact-site logins" in the app, turned off and on again so the AutoFill
+    /// identities are published afresh with the new logins.
+    @MainActor
+    func republishWithExactSites(_ app: XCUIApplication) {
+        let tab = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "the Settings tab")
+        tab.tap()
+        // Settings › AutoFill is a page of its own.
+        let page = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'AutoFill'")).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "Settings › AutoFill")
+        page.tap()
+        sleep(1)
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Include exact-site logins'")).firstMatch
+        for _ in 0..<12 where !(toggle.exists && toggle.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(toggle.exists, "Include exact-site logins")
+        func on() -> Bool { (toggle.value as? String) == "1" }
+        for target in (on() ? [false, true] : [true]) {
+            for _ in 0..<3 where on() != target {
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+                for _ in 0..<6 where on() != target { usleep(500_000) }
+            }
+            XCTAssertEqual(on(), target, "Include exact-site logins \(target ? "on" : "off")")
+            sleep(2)                                        // the identity store is replaced in the background
+        }
+        shot("otp-exact-sites-on")
+    }
+
+    /// The code field of `otp.html`, focused afresh on a newly loaded page.
+    @MainActor
+    func openCodePage(_ page: String = "otp.html") -> XCUIElement {
+        let url = "https://loginlab.localhost:\(port)/\(page)"
+        XCUIDevice.shared.system.open(URL(string: url)!)
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 10))
+        let field = safari.textFields["Verification code"].firstMatch
+        if !field.waitForExistence(timeout: 20) { XCUIDevice.shared.system.open(URL(string: url)!) }
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "the 2FA page's code field")
+        sleep(1)
+        field.tap()
+        return field
+    }
+
+    @MainActor
+    func codeIn(_ field: XCUIElement) -> String {
+        let v = (field.value as? String) ?? ""
+        return v == field.placeholderValue ? "" : v
+    }
+
+    /// Deletes the logins this test made (username otp.a@ or otp.b@example.com) through each one's Edit › Delete
+    /// item, so the next Safari test's vault stays under the free limit the extension applies.
+    @MainActor
+    func removeCodeLogins(_ app: XCUIApplication) {
+        let mine = NSPredicate(format: "label == 'otp.a@example.com' OR label == 'otp.b@example.com'")
+        let rows = app.descendants(matching: .any).matching(NSPredicate(
+            format: "(label CONTAINS 'otp.a@example.com' OR label CONTAINS 'otp.b@example.com') AND (elementType == %d OR elementType == %d)",
+            XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue))
+        var removed = 0
+        for _ in 0..<16 {
+            let onDetail = app.staticTexts.matching(mine).firstMatch.exists && app.buttons["Edit"].exists
+            if onDetail {
+                app.buttons["Edit"].tap()
+                let delete = app.buttons["Delete item"].firstMatch
+                for _ in 0..<6 where !delete.exists { app.swipeUp(velocity: .fast) }
+                guard delete.waitForExistence(timeout: 3) else { print("OTP-CLEANUP-NO-DELETE", labels(app)); break }
+                delete.tap()
+                let confirm = app.buttons.matching(NSPredicate(format: "label == 'Delete'")).firstMatch
+                if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+                removed += 1
+                sleep(2)
+                continue
+            }
+            // The list: the Vault tab at its root, then the next of these logins.
+            let tab = app.tabBars.buttons["Vault"].firstMatch
+            if tab.exists { tab.tap(); usleep(500_000); tab.tap(); sleep(1) }
+            let row = rows.firstMatch
+            guard row.waitForExistence(timeout: 3) else { break }
+            row.tap()
+            sleep(2)
+        }
+        print("OTP-CLEANUP removed=\(removed) left=\(rows.count)")
+    }
+
+    /// Only the clean-up of `testOneTimeCodeFillsFromQuickTypeAndTheKeyIcon`, for a run that stopped before its end.
+    @MainActor
+    func testRemoveOneTimeCodeTestLogins() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-LGKDemoData", "YES", "-LGKScreen", "vault"]
+        app.launchEnvironment["LGK_DEBUG_PRO"] = "1"
+        app.launchEnvironment["LGK_DEMO_SLIM"] = "1"
+        app.launch()
+        let unlocked = app.buttons["Settings"].firstMatch
+        let retry = app.buttons["Unlock"]
+        for _ in 0..<12 where !unlocked.waitForExistence(timeout: 5) { if retry.exists, retry.isHittable { retry.tap() } }
+        XCTAssertTrue(unlocked.exists, "unlocked (Face ID from the Mac)")
+        removeCodeLogins(app)
+        let left = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'otp.a@example.com' OR label CONTAINS 'otp.b@example.com'"))
+        shot("otp-cleanup-done")
+        XCTAssertEqual(left.count, 0, "no test login left")
+    }
+
+    @MainActor
+    func testOneTimeCodeFillsFromQuickTypeAndTheKeyIcon() throws {
+        continueAfterFailure = true                         // both fill paths are reported
+        dumpAutoFillPage = true
+        let stamp = Int(Date().timeIntervalSince1970) % 1_000_000
+        // A: website without a port (an https exact-site row on the default port, the only kind QuickType gets);
+        // B: the page's own origin with its port (what the list behind the key icon matches).
+        let issuerA = "OTPA\(stamp)", secretA = "JBSWY3DPEHPK3PXP"
+        let issuerB = "OTPB\(stamp)", secretB = "GEZDGNBVGY3TQOJQ"
+        let app = XCUIApplication()
+        app.launchArguments += ["-LGKDemoData", "YES", "-LGKScreen", "vault"]
+        app.launchEnvironment["LGK_DEBUG_PRO"] = "1"        // 2FA keys are Pro
+        app.launchEnvironment["LGK_DEMO_SLIM"] = "1"
+        app.launch()
+        let unlocked = app.buttons["Settings"].firstMatch
+        let retry = app.buttons["Unlock"]
+        for _ in 0..<12 where !unlocked.waitForExistence(timeout: 5) { if retry.exists, retry.isHittable { retry.tap() } }
+        if !unlocked.exists { print("APP-LABELS", labels(app)) }
+        XCTAssertTrue(unlocked.exists, "unlocked (Face ID from the Mac)")
+        removeCodeLogins(app)                               // what earlier runs left
+        addCodeLogin(app, issuer: issuerA, account: "otp.a@example.com", secret: secretA, website: "loginlab.localhost")
+        addCodeLogin(app, issuer: issuerB, account: "otp.b@example.com", secret: secretB, website: "loginlab.localhost:\(port)")
+        // AutoFill on first: the app publishes its identities only while it is the AutoFill provider.
+        allowAutoFill()
+        app.activate()
+        for _ in 0..<12 where !unlocked.waitForExistence(timeout: 5) { if retry.exists, retry.isHittable { retry.tap() } }
+        republishWithExactSites(app)
+        dismissSafariFirstRun()
+
+        // Both pages: otp.html (inputmode numeric: the number pad) and otp-text.html (a text keyboard, which has
+        // the QuickType bar and its key).
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for page in ["otp.html", "otp-text.html"] {
+            let tag = page == "otp.html" ? "numeric" : "text"
+            // 1. QuickType: the suggestion for login A (its title) over the keyboard.
+            var field = openCodePage(page)
+            sleep(2)
+            shot("otp-\(tag)-1-focused")
+            print("OTP-QT-SAFARI", tag, labels(safari))
+            print("OTP-QT-SPRINGBOARD", tag, labels(springboard))
+            var picked = false
+            for host in [safari, springboard] where !picked {
+                let s = host.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", issuerA, issuerB)).firstMatch
+                if s.waitForExistence(timeout: 4) { print("OTP-QT-SUGGESTION", tag, s.elementType.rawValue, s.label); s.tap(); picked = true }
+            }
+            XCTAssertTrue(picked, "\(tag): a QuickType suggestion for \(issuerA)")
+            if picked {
+                for _ in 0..<40 where codeIn(field).isEmpty { usleep(500_000) }   // Face ID from the Mac, then the fill
+                let got = codeIn(field)
+                shot("otp-\(tag)-2-quicktype-filled")
+                print("OTP-QT-FILLED", tag, got, Self.codesNow(secretA).sorted())
+                XCTAssertTrue(Self.codesNow(secretA).union(Self.codesNow(secretB)).contains(got), "\(tag): QuickType filled a current code (got '\(got)')")
+            }
+
+            // 2. The key icon: the keyboard's Passwords key, LocalGateKeys, then login B in the extension's list.
+            field = openCodePage(page)
+            sleep(2)
+            let key = element(safari, "label == 'Passwords' OR label == 'AutoFill Password' OR label == 'Passwords…'")
+            let keySB = element(springboard, "label == 'Passwords' OR label == 'AutoFill Password' OR label == 'Passwords…'")
+            shot("otp-\(tag)-3-focused-again")
+            var keyed = true
+            if key.waitForExistence(timeout: 4) { print("OTP-KEY", tag, key.elementType.rawValue, key.label); key.tap() }
+            else if keySB.exists { print("OTP-KEY-SB", tag, keySB.label); keySB.tap() }
+            else { keyed = false; print("OTP-NO-KEY", tag); XCTFail("\(tag): the key icon") }
+            guard keyed else { continue }
+            sleep(2)
+            shot("otp-\(tag)-4-after-key")
+            print("OTP-AFTER-KEY-SAFARI", tag, labels(safari))
+            print("OTP-AFTER-KEY-SPRINGBOARD", tag, labels(springboard))
+            let provider = element(safari, "label BEGINSWITH 'LocalGateKeys'")
+            let providerSB = element(springboard, "label BEGINSWITH 'LocalGateKeys'")
+            if provider.waitForExistence(timeout: 3) { provider.tap() } else if providerSB.exists { providerSB.tap() }
+            sleep(4)                                            // Face ID from the Mac, then the list
+            shot("otp-\(tag)-5-list")
+            print("OTP-LIST-SAFARI", tag, labels(safari))
+            let row = element(safari, "label CONTAINS %@", issuerB)
+            for i in 0..<30 where codeIn(field).isEmpty {
+                if row.exists, row.isHittable { row.tap() }
+                else if i % 6 == 2 { safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.197)).tap() }
+                usleep(500_000)
+            }
+            let got = codeIn(field)
+            shot("otp-\(tag)-6-list-filled")
+            print("OTP-LIST-FILLED", tag, got, "A", Self.codesNow(secretA).sorted(), "B", Self.codesNow(secretB).sorted())
+            XCTAssertTrue(Self.codesNow(secretB).contains(got), "\(tag): the key icon's list filled login B's current code (got '\(got)')")
+        }
+
+        // Leave the vault as it was.
+        app.activate()
+        for _ in 0..<12 where !unlocked.waitForExistence(timeout: 5) { if retry.exists, retry.isHittable { retry.tap() } }
+        removeCodeLogins(app)
     }
 
     /// `unlockApp`, tapping Unlock again when a Face ID match from the Mac landed badly ("Could not unlock", seen on
@@ -121,6 +396,8 @@ final class SafariFillMarkerUITests: SafariExtensionUITestCase {
     /// Settings › General › AutoFill & Passwords › LocalGateKeys on.
     @MainActor
     func allowAutoFill() {
+        // Set by hand on a device whose Settings layout the walk below does not know (the iPad's split view).
+        if ProcessInfo.processInfo.environment["LGK_SETTINGS_DONE"] == "1" { return }
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.terminate()
         settings.launch()
@@ -163,7 +440,12 @@ final class SafariFillMarkerUITests: SafariExtensionUITestCase {
         }
         if !isOn() { print("SETTINGS-TOGGLE", toggle.elementType.rawValue, toggle.frame, String(describing: toggle.value)); print("SETTINGS-LABELS", labels(settings)) }
         XCTAssertTrue(isOn(), "LocalGateKeys AutoFill is on")
+        if dumpAutoFillPage { shot("settings-autofill-page"); print("SETTINGS-AUTOFILL-PAGE", labels(settings)) }
     }
+
+    /// `testOneTimeCodeFillsFromQuickTypeAndTheKeyIcon` records the AutoFill & Passwords page (its "Set Up Codes In"
+    /// row and the providers as iOS 27 lists them).
+    var dumpAutoFillPage = false
 
     /// Taps the email field and picks the LocalGateKeys suggestion (the QuickType bar, else the list behind the
     /// keyboard's Passwords key). Face ID is matched from the Mac. Returns once the password field is filled.

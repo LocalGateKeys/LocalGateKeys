@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from localvault.app.recovery_center import RecoveryCenter
 from localvault.backup import export_encrypted_backup
 from localvault.config import atomic_write_json
 from localvault.profiles import ProfileManager
 from localvault.recovery import RecoveryService, create_recovery_backup, sha256_file
-from localvault.app.recovery_center import RecoveryCenter
 from localvault.vault import create_vault, unlock_vault
 
 MASTER_PASSWORD = "synthetic source vault password"

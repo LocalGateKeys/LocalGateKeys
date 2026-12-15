@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">これは新しいリカバリーフレーズです。以前に印刷したり書き留めたりしたフレーズは使えなくなります。それは破棄して、このフレーズを保管してください。</string>
+    <string name="autofill_password_copied">パスワードをコピーしました。保存できるようになるまで、安全な場所に貼り付けておいてください。</string>
+    <string name="autofill_copy_password">パスワードをコピー</string>
+    <string name="autofill_get_pro">Proを入手</string>
+    <string name="autofill_app_website_placeholder">例: mybank.com</string>
+    <string name="autofill_app_website_help">このアプリが属しているウェブサイトです。LocalGateKeysはこれを使って、こことブラウザーでこのログインを入力します。</string>
+    <string name="setup_autofill_passkeys">パスキーにもLocalGateKeysを使う</string>
+    <string name="sync_plain_protect">項目を守るため、同期を停止しました。</string>
+    <string name="sync_plain_connection">同期を最後まで完了できないデバイスがあります。</string>
+    <string name="sync_plain_folder">同期フォルダーを使用できませんでした。</string>
+    <string name="sync_plain_safe">このスマートフォンの項目は安全です。</string>
+    <string name="sync_plain_details">詳細</string>
+    <string name="sync_plain_hide_details">詳細を隠す</string>
+    <string name="sync_plain_copy_details">サポート用に詳細をコピー</string>
+    <string name="sync_plain_copied">詳細をコピーしました</string>
+    <string name="sync_master_password_which">PCのLocalGateKeysでマスターパスワードを変更してください。このスマートフォン専用のマスターパスワードを設定している場合は、そちらも変更してください(設定)。</string>
+    <string name="editor_idn_suggestion">ブラウザーではこのアドレスは%1$sと表示されます。</string>
+    <string name="editor_idn_use">このアドレスを使う</string>
+    <string name="access_pick_date">日付を選択</string>
+    <string name="import_keep_export_note">一部の項目にはProが必要です。エクスポートファイルは自分だけが開ける場所に保管し(暗号化されていません)、Proを入手してからもう一度インポートし、その後ファイルを削除してください。</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="other">無料プランがいっぱいです(%1$d件)。このログインを保存するにはProを入手するか、今のうちにパスワードをコピーして失くさないようにしてください。</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="other">%d時間</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="other">%d日</item>
+    </plurals>
+    <string name="duress_duration_week">1週間</string>
+</resources>

@@ -10,29 +10,29 @@ public enum WhatsNew {
     }
 
     /// The version these notes describe. Bump it (and `items`) with each release that has something to show.
-    public static let version = "1.2"
+    public static let version = "1.4"
 
     public static let title = String(localized: "What's new in LocalGateKeys \(version)")
 
     public static let items: [Item] = [
-        Item(symbol: "globe", title: String(localized: "whatsNew.1.2.languages.title", defaultValue: "Eleven languages"),
-             detail: (DeviceText.isPad ? String(localized: "ipad.whatsNew.1.2.languages.detail", defaultValue: "LocalGateKeys follows your iPad's language: English, French, German, Spanish, Italian, Dutch, Polish, Brazilian Portuguese, Japanese, Korean or Simplified Chinese.") : String(localized: "whatsNew.1.2.languages.detail", defaultValue: "LocalGateKeys follows your iPhone's language: English, French, German, Spanish, Italian, Dutch, Polish, Brazilian Portuguese, Japanese, Korean or Simplified Chinese."))),
-        Item(symbol: "key.horizontal", title: String(localized: "whatsNew.1.2.factors.title", defaultValue: "Key file and YubiKey"),
-             detail: String(localized: "whatsNew.1.2.factors.detail", defaultValue: "Add a key file or a YubiKey (NFC) to your app password, so the vault needs both to open.")),
-        Item(symbol: "arrow.counterclockwise", title: String(localized: "whatsNew.1.2.restore.title", defaultValue: "Restore a backup"),
-             detail: String(localized: "whatsNew.1.2.restore.detail", defaultValue: "Bring back a phone backup (.lgkm) from Settings › Import & Export. It is merged in, and nothing is wiped.")),
-        Item(symbol: "checkmark.shield", title: String(localized: "whatsNew.1.2.security.title", defaultValue: "A sharper Security check"),
-             detail: String(localized: "whatsNew.1.2.security.detail", defaultValue: "Spot logins on sites without HTTPS, and sites that offer two-factor codes or passkeys you don't use yet.")),
-        Item(symbol: "text.alignleft", title: String(localized: "whatsNew.1.2.notes.title", defaultValue: "Formatted notes"),
-             detail: String(localized: "whatsNew.1.2.notes.detail", defaultValue: "Notes show headings, lists, checklists and code. Turn off Show formatting to see the plain text.")),
-        Item(symbol: "wifi", title: String(localized: "whatsNew.1.2.wifi.title", defaultValue: "Wi-Fi QR code"),
-             detail: String(localized: "whatsNew.1.2.wifi.detail", defaultValue: "Show a Wi-Fi item as a QR code, and a guest's phone joins by scanning it.")),
-        Item(symbol: "questionmark.bubble", title: String(localized: "whatsNew.1.2.answers.title", defaultValue: "Security question answers"),
-             detail: String(localized: "whatsNew.1.2.answers.detail", defaultValue: "The generator's Answer mode makes up answers no one can guess from your life.")),
-        Item(symbol: "printer", title: String(localized: "whatsNew.1.2.kit.title", defaultValue: "Emergency kit"),
-             detail: String(localized: "whatsNew.1.2.kit.detail", defaultValue: "Print your recovery steps and backup details, and keep them somewhere safe.")),
-        Item(symbol: "iphone.slash", title: String(localized: "whatsNew.1.2.removal.title", defaultValue: "Remove a lost device"),
-             detail: String(localized: "whatsNew.1.2.removal.detail", defaultValue: "Take a device out of sync from the Sync tab. Its copy of the vault is erased the next time it opens.")),
+        Item(symbol: "lock.shield", title: String(localized: "whatsNew.1.4.masterPassword.title", defaultValue: "Master password"),
+             detail: String(localized: "whatsNew.1.4.masterPassword.detail", defaultValue: "LocalGateKeys now opens with a master password you choose, backed by a 24-word recovery phrase. Face ID or Touch ID stays as a shortcut.")),
+        Item(symbol: "checkmark.circle", title: String(localized: "whatsNew.1.4.select.title", defaultValue: "Select many items"),
+             detail: String(localized: "whatsNew.1.4.select.detail", defaultValue: "Delete, move to a collection, favourite or export many items at once: Select in the Vault.")),
+        Item(symbol: "clock.arrow.circlepath", title: String(localized: "whatsNew.1.4.history.title", defaultValue: "Item history"),
+             detail: String(localized: "whatsNew.1.4.history.detail", defaultValue: "See and restore earlier versions of an item.")),
+        Item(symbol: "hand.raised", title: String(localized: "whatsNew.1.4.rules.title", defaultValue: "Access rules"),
+             detail: String(localized: "whatsNew.1.4.rules.detail", defaultValue: "For each login: confirm it's you before revealing or copying, copy only once, or view only.")),
+        Item(symbol: "airplane", title: String(localized: "whatsNew.1.4.travel.title", defaultValue: "Travel mode"),
+             detail: String(localized: "whatsNew.1.4.travel.detail", defaultValue: "Hide the items you choose from this device until you turn it off.")),
+        Item(symbol: "sparkles", title: String(localized: "whatsNew.1.4.cleanup.title", defaultValue: "Clean-up"),
+             detail: String(localized: "whatsNew.1.4.cleanup.detail", defaultValue: "Find duplicate logins and merge them, or delete many at once.")),
+        Item(symbol: "number", title: String(localized: "whatsNew.1.4.autofill2fa.title", defaultValue: "2FA codes in AutoFill"),
+             detail: String(localized: "whatsNew.1.4.autofill2fa.detail", defaultValue: "AutoFill fills 2FA codes, and 2FA setup links open in LocalGateKeys.")),
+        Item(symbol: "square.and.arrow.down", title: String(localized: "whatsNew.1.4.import.title", defaultValue: "Better imports"),
+             detail: String(localized: "whatsNew.1.4.import.detail", defaultValue: "NordPass, Keeper, Enpass and RoboForm, a choice when one login has different passwords, and Undo this import. Up to 20,000 items, much faster.")),
+        Item(symbol: "arrow.triangle.2.circlepath", title: String(localized: "whatsNew.1.4.sync.title", defaultValue: "Sync by name"),
+             detail: String(localized: "whatsNew.1.4.sync.detail", defaultValue: "Devices show by name, a device keeps its place when it joins again, and Sync automatically can be turned off. Update LocalGateKeys on all your devices.")),
     ]
 
     /// Show the sheet now? Not twice for one version, not over the setup pages, not on a vault with no items.

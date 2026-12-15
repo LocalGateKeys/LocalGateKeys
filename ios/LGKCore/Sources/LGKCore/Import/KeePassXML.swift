@@ -59,7 +59,7 @@ enum KeePassTree {
                     }
                 } else {
                     entries += 1
-                    if entries > ImportSource.maxRecords { return stop(parser, "At most 5,000 records per import") }
+                    if entries > ImportSource.maxRecords { return stop(parser, ImportError.tooManyRecords) }
                 }
             }
             let node = XMLNode(tag: name, attributes: attributes)
@@ -320,7 +320,8 @@ enum KeePassTree {
         let recycled = all.count - live.count
         if recycled > 0 { diagnostics.append("\(recycled) entries in the KeePass Recycle Bin were not imported.") }
         if history > 0 { diagnostics.append("\(history) historical entry versions were not imported (only current values are kept).") }
-        if withFiles > 0 { diagnostics.append("\(withFiles) entries have attachments that were not imported.") }
+        if withFiles == 1 { diagnostics.append("1 entry has attachments that were not imported.") }
+        else if withFiles > 1 { diagnostics.append("\(withFiles) entries have attachments that were not imported.") }
         return try ImportRules.result(records, diagnostics)
     }
 }

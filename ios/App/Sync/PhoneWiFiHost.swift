@@ -30,21 +30,23 @@ final class PhoneWiFiHost {
         : String(localized: "Host Wi-Fi sync on this phone")
     static let offText = DeviceText.isPad ? String(localized: "ipad.sync.off", defaultValue: "Off. Other phones and computers on the same Wi-Fi can pair with this iPad and sync with it while LocalGateKeys is open and unlocked here.")
         : String(localized: "Off. Other phones and computers on the same Wi-Fi can pair with this phone and sync with it while LocalGateKeys is open and unlocked here.")
-    static let noWiFiText = String(localized: "Connect this phone to Wi-Fi to host sync.")
+    static let noWiFiText = DeviceText.isPad ? String(localized: "ipad.sync.noWiFi", defaultValue: "Connect this iPad to Wi-Fi to host sync.")
+        : String(localized: "Connect this phone to Wi-Fi to host sync.")
     static let pairHint = String(localized: "Both devices must be on the same Wi-Fi.")
-    static let licenceOnlyText = String(localized: "Free plan: paired devices can give this phone their Pro licence. Items sync with Pro.")
-    static let licenceOnlyIdleText = String(localized: "On. On the free plan this phone listens only while a pairing code is shown and for 2 minutes after Sync now.")
-    static let connectsHereText = String(localized: "Connects to this phone")
+    static let licenceOnlyText = DeviceText.isPad ? String(localized: "ipad.sync.licenceOnly", defaultValue: "Free plan: paired devices can give this iPad their Pro license. Items sync with Pro.")
+        : String(localized: "Free plan: paired devices can give this phone their Pro licence. Items sync with Pro.")
+    static let licenceOnlyIdleText = DeviceText.isPad ? String(localized: "ipad.sync.licenceOnlyIdle", defaultValue: "On. On the free plan this iPad listens only while a pairing code is shown and for 2 minutes after Sync now.")
+        : String(localized: "On. On the free plan this phone listens only while a pairing code is shown and for 2 minutes after Sync now.")
+    static let connectsHereText = DeviceText.isPad ? String(localized: "ipad.sync.connectsHere", defaultValue: "Connects to this iPad")
+        : String(localized: "Connects to this phone")
     // Mac strings, reused as they are.
     static let startingText = String(localized: "Turning on…")
     static let noPeersText = String(localized: "No devices paired yet.")
-    static func listensText(_ endpoint: String) -> String { String(localized: "This phone listens on \(endpoint).") }
-    static func followedText(_ endpoint: String) -> String { String(localized: "Now listening on \(endpoint) (address changed).") }
-    static func removedText(_ name: String) -> String { String(localized: "\(name) was removed.") }
-    /// The Remove confirmation for a device that connects to this phone (Android `sync_host_remove_confirm`).
-    static func removeDeviceText(_ name: String) -> String {
-        String(localized: "Remove \(name) from Wi-Fi sync? It stops syncing with this phone but keeps what it already has.")
+    static func listensText(_ endpoint: String) -> String {
+        DeviceText.isPad ? String(localized: "ipad.sync.listensOn", defaultValue: "This iPad listens on \(endpoint).")
+            : String(localized: "This phone listens on \(endpoint).")
     }
+    static func followedText(_ endpoint: String) -> String { String(localized: "Now listening on \(endpoint) (address changed).") }
 
     /// The Wi-Fi host; nil when this vault cannot sync (duress session, sync unavailable): no toggle is shown then.
     private(set) var host: LanHost? = nil
@@ -65,6 +67,10 @@ final class PhoneWiFiHost {
 
     /// Called on the main actor after the host committed (a served merge, a pairing, an Undo): the lists reload.
     @ObservationIgnored var onServedChange: @MainActor () -> Void = {}
+    /// Called with the conflict copies a served merge made (the Sync screen's "Review them").
+    @ObservationIgnored var onServedConflicts: @MainActor (Int) -> Void = { _ in }
+    /// Called with the items a served merge combined from two versions (the Sync screen's merged line).
+    @ObservationIgnored var onServedMerged: @MainActor (Int) -> Void = { _ in }
     /// The first port tried when nothing was listened on before (tests use 0: a free port).
     @ObservationIgnored var defaultPort = LanAddressPicker.defaultPort
 
@@ -122,6 +128,8 @@ final class PhoneWiFiHost {
             return host
         })
         controller.onServedChange = { [weak coordinator] in coordinator?.noteServedMerge() }
+        controller.onServedConflicts = { [weak coordinator] n in coordinator?.noteServedConflicts(n) }
+        controller.onServedMerged = { [weak coordinator] n in coordinator?.noteServedMerged(n) }
         return controller
     }
 
@@ -322,25 +330,30 @@ final class PhoneWiFiHost {
 
     // MARK: remove a paired device (the Mac's `SyncPageModel.removePeer`)
 
-    /// Remove (revoke) a device that pairs with this phone, after `removeDeviceText`. Committed through the host's
-    /// gated store, so it fails once the vault locked, and the device's next connection (or a request on one in
-    /// flight) is refused: the responder reads the peer list for every request. The entry stays listed (revoked)
-    /// so the same id cannot come back. Free too: no Pro check. The commit reloads the lists (`onServedChange`).
+    /// Remove a device that pairs with this phone, after the "Do you still have it?" step (spec 2026-11-26; no
+    /// password): a signed removal record that reaches the other devices, and the entry revoked (`LanHost.dropPeer`).
+    /// `lost` (Wi-Fi-only group; with a folder the screen rotates instead) marks the key as known, so a cloud folder
+    /// added later gets a fresh key (desktop `drop_job(key_known=True)`). Committed through the host's gated store, so it fails once the vault
+    /// locked, and the device's next connection (or a request on one in flight) is refused: the responder reads the
+    /// peer list for every request. The entry stays listed (revoked) so the same id cannot come back. Free too: no
+    /// Pro check. The commit reloads the lists (`onServedChange`).
     @discardableResult
-    func removePeer(_ deviceID: String, name: String) -> Bool {
+    func removePeer(_ deviceID: String, name: String, lost: Bool = false) -> Bool {
         error = nil; info = nil
         guard !closed, let host else { error = SyncWording.stepFailedCopy; return false }
         do {
-            let snap = try host.store.load()
-            guard let state = snap.sync else { return false }
-            let (revoked, found) = LanPeers.revoking(deviceID, in: state)
-            guard found else { return false }
-            try host.store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: revoked))
+            guard try host.dropPeer(deviceID, keyKnown: lost) else { return false }
+            AppSettings.shared.dropDeviceNicknames([deviceID])
+        } catch let e as LanSyncError where e.reason == "not-member" {
+            return false   // not paired here (any more): nothing to remove
+        } catch let e as LanSyncError where e.reason == "removal-records-full" {
+            self.error = SyncWording.errorText(reason: e.reason)   // review M1: as many removals as sync keeps
+            return false
         } catch {
             self.error = SyncWording.stepFailedCopy
             return false
         }
-        info = Self.removedText(name)
+        info = DeviceRemoval.removedEverywhere(name)
         return true
     }
 
@@ -427,6 +440,8 @@ final class PhoneWiFiHost {
 
     private func servedChanged() {
         guard !closed else { return }
+        if let n = host?.takeServedConflicts(), n > 0 { onServedConflicts(n) }
+        if let n = host?.takeServedMerged(), n > 0 { onServedMerged(n) }
         onServedChange()
     }
 }

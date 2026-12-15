@@ -2,21 +2,49 @@ import SwiftUI
 
 /// The Windows app's colour tokens (`webui/src/styles/tokens.css`), dark and light.
 struct MacTheme {
-    let text, textMuted, textFaint, accent, onAccent, danger, success, warning: Color
+    /// `textFaint` carries meaning (hints, counts, captions), so it is as readable as `textMuted` (about 4.5:1 on
+    /// the panels); it was 42–45 % and read at about 2.8:1.
+    let text, textMuted: Color
+    var textFaint: Color
+    let accent, onAccent, danger, success, warning: Color
     let wash1, wash2, wash3, washBase: Color
-    let glass, glassBorder, glassHighlight, group, separator: Color
+    var glass: Color
+    let glassBorder, glassHighlight: Color
+    var group: Color
+    let separator: Color
     /// The window shell (mockup): panel fill, inset cards, selected row, chips, row lines, status dot.
-    let panel, panelBorder, panelHighlight, card, selection, chip, line, live: Color
+    var panel: Color
+    let panelBorder, panelHighlight: Color
+    let card: Color
+    let selection, chip, line, live: Color
     /// Links and copy icons (mockup `--link`).
     let link: Color
     /// Behind the Weak / Reused / Breached row tags (mockup `--dangerbg`).
     let dangerBackground: Color
+    /// Reduce Transparency or Increase Contrast is on: glass and materials become solid `surface` fills
+    /// (`accessible(reduceTransparency:increaseContrast:)`).
+    var solid = false
+    var isDark = false
+
+    /// The opaque fill used for glass, panels and materials while `solid` is on.
+    var surface: Color { isDark ? .rgb(24, 33, 52) : .rgb(250, 251, 253) }
+
+    /// This theme with solid fills when the person turned on Reduce Transparency or Increase Contrast; otherwise
+    /// unchanged.
+    func accessible(reduceTransparency: Bool, increaseContrast: Bool) -> MacTheme {
+        guard reduceTransparency || increaseContrast else { return self }
+        var t = self
+        t.solid = true
+        t.glass = surface; t.panel = surface; t.group = surface
+        t.textFaint = textMuted
+        return t
+    }
 
     static let radiusGroup: CGFloat = 12, radiusCard: CGFloat = 18, radiusField: CGFloat = 10, gap: CGFloat = 12,
         radiusPanel: CGFloat = 14, shellGap: CGFloat = 10
 
     static let dark = MacTheme(
-        text: .rgb(244, 246, 251), textMuted: .rgb(244, 246, 251, 0.6), textFaint: .rgb(244, 246, 251, 0.42),
+        text: .rgb(244, 246, 251), textMuted: .rgb(244, 246, 251, 0.6), textFaint: .rgb(244, 246, 251, 0.6),
         accent: .rgb(43, 111, 224), onAccent: .white, danger: .rgb(255, 122, 112), success: .rgb(126, 224, 168),
         warning: .rgb(255, 207, 128),
         wash1: .rgb(52, 102, 180, 0.55), wash2: .rgb(138, 78, 42, 0.45), wash3: .rgb(31, 122, 108, 0.45),
@@ -26,10 +54,10 @@ struct MacTheme {
         panel: .rgb(10, 16, 30, 0.72), panelBorder: .rgb(255, 255, 255, 0.1), panelHighlight: .rgb(255, 255, 255, 0.08),
         card: .rgb(255, 255, 255, 0.035), selection: .rgb(255, 255, 255, 0.1),
         chip: .rgb(255, 255, 255, 0.08), line: .rgb(255, 255, 255, 0.07), live: .rgb(45, 189, 138),
-        link: .rgb(143, 186, 255), dangerBackground: .rgb(255, 122, 112, 0.15))
+        link: .rgb(143, 186, 255), dangerBackground: .rgb(255, 122, 112, 0.15), isDark: true)
 
     static let light = MacTheme(
-        text: .rgb(19, 32, 58), textMuted: .rgb(19, 32, 58, 0.62), textFaint: .rgb(19, 32, 58, 0.45),
+        text: .rgb(19, 32, 58), textMuted: .rgb(19, 32, 58, 0.62), textFaint: .rgb(19, 32, 58, 0.62),
         accent: .rgb(11, 91, 211), onAccent: .white, danger: .rgb(180, 35, 54), success: .rgb(23, 107, 69),
         warning: .rgb(128, 91, 0),
         wash1: .rgb(120, 165, 235, 0.45), wash2: .rgb(240, 190, 150, 0.4), wash3: .rgb(140, 215, 200, 0.4),
@@ -56,9 +84,41 @@ extension EnvironmentValues {
 }
 
 /// Puts the theme matching the current colour scheme into the environment.
+/// Reduce Transparency and Increase Contrast make the glass solid (`MacTheme.accessible`).
 struct ThemedByScheme: ViewModifier {
     @Environment(\.colorScheme) private var scheme
-    func body(content: Content) -> some View { content.environment(\.macTheme, MacTheme.for(scheme)) }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    func body(content: Content) -> some View {
+        content.environment(\.macTheme, MacTheme.for(scheme).accessible(reduceTransparency: reduceTransparency || Self.forced("reduceTransparency"),
+                                                                          increaseContrast: contrast == .increased || Self.forced("increaseContrast")))
+    }
+
+    /// Debug builds only (UI tests and screenshots): `LGK_MAC_ACCESSIBILITY=reduceTransparency,increaseContrast` acts
+    /// as if the system setting were on, without changing the Mac's own accessibility settings.
+    static func forced(_ name: String) -> Bool {
+        #if DEBUG
+        return (ProcessInfo.processInfo.environment["LGK_MAC_ACCESSIBILITY"] ?? "").split(separator: ",").contains { $0 == name }
+        #else
+        return false
+        #endif
+    }
+}
+
+/// A system material behind `content`, or the theme's solid surface while Reduce Transparency or Increase
+/// Contrast is on.
+struct MacMaterialBackground<S: Shape>: ViewModifier {
+    @Environment(\.macTheme) private var theme
+    let material: Material
+    let shape: S
+    func body(content: Content) -> some View {
+        content.background(theme.solid ? AnyShapeStyle(theme.surface) : AnyShapeStyle(material), in: shape)
+    }
+}
+extension View {
+    func macMaterial<S: Shape>(_ material: Material, in shape: S) -> some View {
+        modifier(MacMaterialBackground(material: material, shape: shape))
+    }
 }
 extension View { func macThemed() -> some View { modifier(ThemedByScheme()) } }
 
@@ -70,12 +130,18 @@ struct WashBackground: View {
             let s = max(geo.size.width, geo.size.height)
             ZStack {
                 theme.washBase
-                RadialGradient(colors: [theme.wash1, .clear], center: UnitPoint(x: 0.08, y: 0), startRadius: 0, endRadius: s * 0.6)
-                RadialGradient(colors: [theme.wash2, .clear], center: UnitPoint(x: 1, y: 0.45), startRadius: 0, endRadius: s * 0.5)
-                RadialGradient(colors: [theme.wash3, .clear], center: UnitPoint(x: 0.35, y: 1), startRadius: 0, endRadius: s * 0.55)
+                if !theme.solid { glows(s) }
             }
         }
         .ignoresSafeArea()
+    }
+
+    @ViewBuilder private func glows(_ s: CGFloat) -> some View {
+        ZStack {
+            RadialGradient(colors: [theme.wash1, .clear], center: UnitPoint(x: 0.08, y: 0), startRadius: 0, endRadius: s * 0.6)
+            RadialGradient(colors: [theme.wash2, .clear], center: UnitPoint(x: 1, y: 0.45), startRadius: 0, endRadius: s * 0.5)
+            RadialGradient(colors: [theme.wash3, .clear], center: UnitPoint(x: 0.35, y: 1), startRadius: 0, endRadius: s * 0.55)
+        }
     }
 }
 
@@ -87,7 +153,7 @@ struct GlassPanel<Content: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(.ultraThinMaterial, in: shape)
+            .macMaterial(.ultraThinMaterial, in: shape)
             .background(theme.glass, in: shape)
             .overlay(shape.strokeBorder(LinearGradient(colors: [theme.glassHighlight, theme.glassBorder],
                                                        startPoint: .top, endPoint: .bottom), lineWidth: 1))

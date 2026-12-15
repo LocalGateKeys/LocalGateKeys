@@ -1,7 +1,7 @@
 import SwiftUI
 import AppSharedMac
 
-/// "One-time codes" (Windows `CodesCard.svelte`, mockup `.codes`): a live code per login with a 2FA secret,
+/// "2FA codes" (Windows `CodesCard.svelte`, mockup `.codes`): a live code per login with a 2FA secret,
 /// two per row, four until "Show all N". Clicking a tile copies its code (concealed); a login that needs the
 /// master password shows "Hidden · click to copy" and asks for it first.
 struct CodesStrip: View {
@@ -19,7 +19,10 @@ struct CodesStrip: View {
     }
 
     var body: some View {
-        let all = model.codes
+        // Only the codes of `items` (the window passes the list without items waiting for Pro), so a waiting login's
+        // code never shows here even before the overview's own copy of the list catches up.
+        let listed = Set(items.map(\.id))
+        let all = model.codes.filter { listed.contains($0.id) }
         if !all.isEmpty {
             let visible = OverviewModel.visibleCodes(all, expanded: model.codesExpanded)
             VStack(alignment: .leading, spacing: 8) {
@@ -29,15 +32,15 @@ struct CodesStrip: View {
                             Image(systemName: folded ? "chevron.right" : "chevron.down")
                                 .font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.textMuted)
                                 .frame(width: 12)
-                            (folded ? Text("One-time codes · \(all.count)") : Text("One-time codes"))
+                            (folded ? Text("2FA codes · \(all.count)") : Text("2FA codes"))
                                 .font(.system(size: 14, weight: .semibold))
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(folded ? Text("Expand one-time codes") : Text("Collapse one-time codes"))
+                    .accessibilityLabel(folded ? Text("Expand 2FA codes") : Text("Collapse 2FA codes"))
                     .accessibilityAddTraits(.isHeader)
-                    .help(folded ? Text("Expand one-time codes") : Text("Collapse one-time codes"))
+                    .help(folded ? Text("Expand 2FA codes") : Text("Collapse 2FA codes"))
                     Spacer()
                     if !folded, let toggle = visible.toggle {
                         Button(toggle) { model.codesExpanded.toggle() }
@@ -77,6 +80,9 @@ private struct CodeTile: View {
                     Text(entry.title).font(.system(size: 13)).foregroundStyle(theme.textMuted).lineLimit(1)
                     if entry.setup == .hidden {
                         Text("Hidden · click to copy").font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
+                    } else if entry.setup == .locked {
+                        Label { Text(verbatim: TwoFactorLock.lockedLabel) } icon: { Image(systemName: "lock.fill") }
+                            .font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
                     } else if let live {
                         Text(DetailPanel.grouped(live.code))
                             .font(.system(size: 17, weight: .semibold, design: .monospaced)).tracking(1)
@@ -93,8 +99,8 @@ private struct CodeTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(entry.setup != .hidden && live == nil)
-        .help("Copy the one-time code")
+        .disabled(entry.setup != .hidden && entry.setup != .locked && live == nil)
+        .help("Copy the 2FA code")
         .accessibilityLabel("Copy 2FA code for \(entry.title)")
     }
 }

@@ -7,8 +7,10 @@ is accepted.
 """
 from __future__ import annotations
 
+import builtins
 import copy
 import datetime as _datetime
+import functools
 import json
 import re
 import time
@@ -358,7 +360,7 @@ class SmartViewService:
                 return row
         return None
 
-    def _stale_refs(self, predicate: Mapping[str, Any], collection_ids: set[str]) -> list[str]:
+    def _stale_refs(self, predicate: Mapping[str, Any], collection_ids: set[str]) -> builtins.list[str]:
         stale: list[str] = []
         def walk(node: Mapping[str, Any]) -> None:
             if "field" in node:
@@ -464,7 +466,7 @@ class SmartViewService:
         self.session.save()
         return True
 
-    def evaluate(self, view_id: str) -> list[dict[str, Any]]:
+    def evaluate(self, view_id: str) -> builtins.list[dict[str, Any]]:
         definition = self.get(view_id)
         if definition is None:
             raise SmartViewError("Smart view was not found")
@@ -479,8 +481,7 @@ class SmartViewService:
         rows.sort(key=lambda row: str(row.get("id", "")))
         for sort_key in reversed(definition["sort_keys"]):
             field, direction = sort_key["field"], sort_key["direction"]
-            rows.sort(key=lambda row, f=field: _sort_value(row, f),
-                      reverse=direction == "desc")
+            rows.sort(key=functools.partial(_sort_value, field=field), reverse=direction == "desc")
         return [copy.deepcopy(row) for row in rows]
 
     run = evaluate

@@ -10,19 +10,21 @@ from __future__ import annotations
 import secrets
 import threading
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote, urlencode
 
 from ..access_policy import enforced_policy, normalized_policy
 from ..agent_gate import agents_may_use
 from ..api.result import ApiError
+from ..i18n import t
 from ..totp import TotpError, match_migration_account, parse_migration_uri
 from ..vault import VaultError
-from ..i18n import t
 from .secrets import COPY_ONCE_SECONDS, _copy_once_used
 
 ENABLE_SIGN_IN_TEXT = ("loginExtras.localgatekeysMaySubmitASupported")
 USE_NEXT_TEXT = "loginExtras.copyAndRemoveTheFirst"
+#: Parsed Google Authenticator exports kept for "apply" (each holds 2FA secrets); the oldest is wiped first.
+GA_IMPORTS_KEPT = 4
 
 
 class LoginExtrasService:
@@ -37,7 +39,15 @@ class LoginExtrasService:
         # set_details rewrites every detail field: concurrent saves (pywebview
         # worker threads) must not interleave read-modify-write cycles.
         self._write_lock = threading.RLock()
-        controller.on_lock.append(self._imports.clear)
+        self._imports_lock = threading.Lock()
+        controller.on_lock.append(self._drop_imports)
+
+    def _drop_imports(self) -> None:
+        with self._imports_lock:
+            for accounts in self._imports.values():
+                for item in accounts:
+                    item.clear()
+            self._imports.clear()
 
     # -------------------------------------------------------------- helpers
     def _session_lease(self) -> tuple[Any, Any]:
@@ -51,9 +61,10 @@ class LoginExtrasService:
     def _detail(session: Any, ref: dict[str, Any]) -> dict[str, Any]:
         if ref.get("source") != "credential":
             raise ApiError("invalid", t("loginExtras.chooseALogin"))
-        from .secrets import refuse_travel_hidden
+        from .secrets import refuse_travel_hidden, refuse_waiting
 
         refuse_travel_hidden(session, ref["id"])
+        refuse_waiting(session, ref["id"])  # history, fields, recovery codes, rules, agents: refused (L4)
         detail = session.credential_detail(ref["id"])
         if detail is None:
             raise ApiError("not_found", t("loginExtras.credentialIsNoLongerAvailable"))
@@ -64,6 +75,9 @@ class LoginExtrasService:
             self._save_details_locked(session, lease, entry_id, **changes)
 
     def _save_details_locked(self, session: Any, lease: Any, entry_id: str, **changes: Any) -> None:
+        from .secrets import refuse_waiting
+
+        refuse_waiting(session, entry_id)
         detail = session.credential_detail(entry_id)
         if detail is None:
             raise ApiError("not_found", t("loginExtras.credentialIsNoLongerAvailable"))
@@ -173,7 +187,7 @@ class LoginExtrasService:
             detail = self._detail(session, ref)
         revision = detail.get("revision")
         detail.clear()
-        values = self._history(session, ref["id"], revision)
+        values = self._history(session, ref["id"], cast(int, revision))
         try:
             if not (0 <= index < len(values)) or int(values[index].get("changed_at") or 0) != int(changed_at):
                 raise ApiError("changed", t("loginExtras.passwordHistoryChangedCloseAnd"))
@@ -207,7 +221,11 @@ class LoginExtrasService:
     # -------------------------------------------------------- recovery codes
     def recovery_codes(self, ref: dict[str, Any]) -> dict[str, Any]:
         session, lease = self._session_lease()
-        detail, _strict = self._authorized_detail(session, ref, lease, t("loginExtras.confirmToRevealRecoveryCodes"))
+        if self._copy_once_auth(session, ref, lease) is None:
+            detail, _strict = self._authorized_detail(session, ref, lease,
+                                                      t("loginExtras.confirmToRevealRecoveryCodes"))
+        else:  # "copy once" after its one copy: the master password was just asked for
+            detail = self._detail(session, ref)
         try:
             return {"codes": list(detail.get("recovery_codes") or [])}
         finally:
@@ -423,7 +441,11 @@ class LoginExtrasService:
             raise ApiError("invalid", str(exc)) from None
         accounts = list(found.get("accounts") or [])
         token = secrets.token_urlsafe(12)
-        self._imports[token] = accounts
+        with self._imports_lock:
+            while len(self._imports) >= GA_IMPORTS_KEPT:
+                for item in self._imports.pop(next(iter(self._imports))):
+                    item.clear()
+            self._imports[token] = accounts
         best = match_migration_account(accounts, label, origin)
         best_index = next((i for i, a in enumerate(accounts) if a is best), None)
         return {
@@ -437,7 +459,8 @@ class LoginExtrasService:
         }
 
     def ga_apply(self, draft_id: str, token: str, index: int) -> dict[str, Any]:
-        accounts = self._imports.pop(token, None)
+        with self._imports_lock:
+            accounts = self._imports.pop(token, None)
         if accounts is None or not (0 <= index < len(accounts)):
             for item in accounts or []:
                 item.clear()

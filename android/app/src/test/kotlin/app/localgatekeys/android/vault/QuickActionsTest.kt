@@ -55,7 +55,7 @@ class QuickActionsTest {
         val labels = EditorKind.menuSections.map { s -> s.map { it.label(EnglishTxt()) } }
         assertEquals(
             listOf(
-                listOf("Website login", "Note", "Payment card", "Identity"),
+                listOf("Website login", "App login", "Note", "Payment card", "Identity"),
                 listOf("Bank account", "Purchase", "Subscription", "Warranty"),
                 listOf("Wi-Fi network", "License", "API key", "SSH key", "Bookmark"),
             ),

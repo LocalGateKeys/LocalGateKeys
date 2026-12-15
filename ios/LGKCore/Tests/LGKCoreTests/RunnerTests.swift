@@ -33,7 +33,7 @@ final class RunnerTests: XCTestCase {
         var states = b.states
         // A newer schema on one record and a malformed wrapper on another.
         let i = states.firstIndex { $0.itemID == EngineTests.NOTE_UNICODE }!
-        var w = MergeVectors.obj(states[i].item); w["schema"] = .int(2)
+        var w = MergeVectors.obj(states[i].item); w["schema"] = .int(Wrapper.itemSchemaMax + 1)
         states[i] = try ItemState(itemID: states[i].itemID, vv: states[i].vv, deleted: false, deletedAt: nil, item: .object(w))
         let j = states.firstIndex { $0.itemID == EngineTests.DESKTOP }!
         var w2 = MergeVectors.obj(states[j].item); w2["extra"] = .int(1)

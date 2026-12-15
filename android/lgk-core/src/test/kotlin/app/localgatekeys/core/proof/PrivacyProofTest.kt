@@ -63,7 +63,7 @@ class PrivacyProofTest {
 
     @Test
     fun signedVector() {
-        val c = obj(Vectors.json(Vectors.optional("privacy_proof/signed.json")))
+        val c = obj(Vectors.json(Vectors.file("privacy_proof/signed.json")))
         val unsigned = obj(c["unsigned_document"])
         val signed = PrivacyProof.sign(unsigned, deviceA())
         val body = LinkedHashMap(signed).also { it["signature"] = JsonValue.Obj(obj(signed["signature"]) - "value") }
@@ -80,7 +80,7 @@ class PrivacyProofTest {
 
     @Test
     fun unsignedAndRejectedVectors() {
-        val u = Vectors.optional("privacy_proof/unsigned.json")
+        val u = Vectors.file("privacy_proof/unsigned.json")
         val unsigned = obj(Vectors.json(u))
         assertEquals(PrivacyProof.Status.UNSIGNED, PrivacyProof.verify(PrivacyProof.encode(obj(unsigned["document"]))).status)
         val files = File(u.parentFile, "rejected").listFiles { f -> f.name.endsWith(".json") }!!.sortedBy { it.name }

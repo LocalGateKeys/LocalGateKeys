@@ -2,6 +2,7 @@ package app.localgatekeys.android.ui.detail
 
 import app.localgatekeys.android.i18n.appTxt
 import android.os.Build
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -113,6 +114,15 @@ class ItemDetailScreenTest {
         assertEquals(if (Build.VERSION.SDK_INT < 33) 1 else 0, toasts)
     }
 
+    /** TalkBack check: "Password copied" is a live region (the capsule below API 33, the footnote on every API). */
+    @Test fun password_copied_is_a_live_region() {
+        show()
+        rule.onNodeWithContentDescription("Copy Password").performClick()
+        val live = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.LiveRegion)
+        rule.onNodeWithTag("copy-footnote").assert(live)
+        if (Build.VERSION.SDK_INT < 33) rule.onNodeWithTag("copy-toast").assert(live)
+    }
+
     @Test fun the_one_time_code_shows_and_copies() {
         show()
         val code = Totp.code(secret, "SHA1", 6, 30, clock.now)
@@ -120,7 +130,7 @@ class ItemDetailScreenTest {
         rule.onNodeWithContentDescription("20 seconds left").assertIsDisplayed()
         rule.onNodeWithContentDescription("Copy code").performClick()
         assertEquals(code, sink.text)
-        rule.onNodeWithText("Code copied. It clears from the clipboard in 60 seconds.").assertIsDisplayed()
+        rule.onNodeWithText("2FA code copied. It clears from the clipboard in 60 seconds.").assertIsDisplayed()
     }
 
     private class FakeStore(val snapshot: StoreSnapshot) : ItemStore {

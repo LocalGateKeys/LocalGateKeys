@@ -22,14 +22,15 @@ import unicodedata
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .config import handle_has_owner_only_acl, owner_only_security_attributes
+from .i18n import t
 from .item_schema import MAX_ATTACHMENT_NAME, ItemSchemaError, new_item, validate_attachment_records
 from .vault import VaultError, VaultLockedError, _aesgcm_decrypt, require_pro_feature
-from .i18n import t
 
 MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024
 MAX_ATTACHMENT_QUOTA = 1024 * 1024 * 1024
@@ -162,17 +163,14 @@ OPEN_COPIES_DIR_NAME = "Opened documents"
 # rather than run. Anything else (programs, scripts, shortcuts, disk images,
 # remote-desktop files, macro-enabled Office files, archives, ...) goes through
 # "Save a copy…", a deliberate export the user opens themselves.
-# Legacy Office files (.doc/.xls/.ppt) can carry macros, but every opened copy
-# gets Mark-of-the-Web (ZoneId=3, below), so Office opens them in Protected View
-# and blocks Internet macros; where the mark cannot be written (FAT/exFAT, some
-# network shares) they are refused. HTML/SVG and other script-capable handlers,
-# .eml and archives stay excluded.
+# Legacy Office files (.doc/.xls/.ppt) can carry macros like .docm, so they are
+# "Save a copy…" only as well. HTML/SVG and other script-capable handlers, .eml
+# and archives stay excluded.
 OPENABLE_SUFFIXES = frozenset({
     ".pdf",
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif",
     ".txt", ".md", ".csv", ".json", ".xml", ".log",
     ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".rtf", ".epub",
-    ".doc", ".xls", ".ppt",
     ".mp3", ".m4a", ".wav", ".flac", ".ogg", ".aac",
     ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v",
 })
@@ -182,7 +180,8 @@ OPEN_NOT_ALLOWED_TEXT = (
 # Mark-of-the-Web: the opened copy counts as from the Internet zone, so Office
 # Protected View, SmartScreen and similar checks treat it as untrusted.
 _ZONE_IDENTIFIER = "[ZoneTransfer]\r\nZoneId=3\r\n"
-# Types that may carry macros: opened only when the copy carries the mark.
+# Types that may carry macros: opened only when the copy carries the mark. They are not in
+# OPENABLE_SUFFIXES today; this stays as a second check should one ever be allowed again.
 MOTW_REQUIRED_SUFFIXES = frozenset({".doc", ".xls", ".ppt"})
 MOTW_MISSING_TEXT = (
     "attachments.windowsCouldNotMarkThis"
@@ -214,6 +213,55 @@ def is_reserved_device_name(name: str) -> bool:
 def open_copies_dir(profile_dir: Path) -> Path:
     """Per-profile folder that holds decrypted copies opened in other apps."""
     return Path(profile_dir) / OPEN_COPIES_DIR_NAME
+
+
+def _create_open_copy_folder(folder: Path) -> None:
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        folder.mkdir(mode=0o700)
+        return
+    try:
+        import pywintypes
+        import win32file
+    except ImportError as exc:
+        raise OSError("Windows file security is unavailable") from exc
+    try:
+        win32file.CreateDirectory(str(folder), owner_only_security_attributes())
+    except (ImportError, pywintypes.error) as exc:
+        raise OSError("Could not create a private attachment folder") from exc
+
+
+def _write_open_copy_file(destination: Path, plaintext: bytearray) -> None:
+    if os.name != "nt":
+        with destination.open("xb") as handle:
+            handle.write(plaintext)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return
+
+    try:
+        import pywintypes
+        import win32con
+        import win32file
+    except ImportError as exc:
+        raise OSError("Windows file security is unavailable") from exc
+
+    try:
+        handle = win32file.CreateFile(
+            str(destination), win32con.GENERIC_WRITE | win32con.READ_CONTROL, 0, owner_only_security_attributes(),
+            win32con.CREATE_NEW, win32con.FILE_ATTRIBUTE_NORMAL, None,
+        )
+        try:
+            if not handle_has_owner_only_acl(handle):
+                raise OSError("Windows did not apply the private attachment ACL")
+            status, written = win32file.WriteFile(handle, plaintext)
+            if status or written != len(plaintext):
+                raise OSError("Could not write the complete attachment copy")
+            win32file.FlushFileBuffers(handle)
+        finally:
+            handle.Close()
+    except (ImportError, pywintypes.error) as exc:
+        raise OSError("Could not write a private attachment copy") from exc
 
 
 def can_open_externally(name: str) -> bool:
@@ -291,6 +339,30 @@ def cleanup_open_copies(profile_dir: Path) -> list[Path]:
     return remaining
 
 
+_SESSION_LOCK_GUARD = threading.Lock()
+
+
+def _session_attachment_lock(session: Any) -> Any:
+    """The one lock every attachment store of *session* shares.
+
+    It is the session's own re-entrant state lock (saves and transactions take it too), so garbage
+    collection can never run between a sidecar write and the save of the item that references it,
+    and no second lock order exists.  A session without one (a test double) gets one lock of its own.
+    """
+    lock = getattr(session, "_state_lock", None)
+    if lock is not None:
+        return lock
+    with _SESSION_LOCK_GUARD:
+        lock = getattr(session, "_attachment_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            try:
+                session._attachment_lock = lock
+            except AttributeError:
+                pass
+        return lock
+
+
 class AttachmentStore:
     """Attachment store bound to one unlocked vault session."""
 
@@ -299,7 +371,7 @@ class AttachmentStore:
         self.quota_bytes = max(1, min(int(quota_bytes), MAX_ATTACHMENT_QUOTA))
         self.root = Path(session.path).parent / "Attachments"
         self.root.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
+        self._lock = _session_attachment_lock(session)
         self.cleanup_temporary()
 
     def _payload(self) -> dict[str, Any]:
@@ -350,12 +422,13 @@ class AttachmentStore:
     def cleanup_temporary(self) -> None:
         if not self.root.exists():
             return
-        for path in self.root.glob(".lgk-attachment-*.tmp"):
-            try:
-                path.unlink()
-            except OSError:
-                # Best-effort file/OS step: failure is harmless here, so it is ignored.
-                pass
+        with self._lock:  # never a temp file another store of this session is writing
+            for path in self.root.glob(".lgk-attachment-*.tmp"):
+                try:
+                    path.unlink()
+                except OSError:
+                    # Best-effort file/OS step: failure is harmless here, so it is ignored.
+                    pass
 
     @staticmethod
     def cleanup_profile_temporary(profile_dir: Path) -> None:
@@ -552,7 +625,7 @@ class AttachmentStore:
         plaintext = bytearray()
         try:
             # The vault helper falls back when this cryptography build has no decrypt_into (R-7).
-            plaintext = _aesgcm_decrypt(key, nonce, ciphertext, header_bytes)
+            plaintext = _aesgcm_decrypt(key, nonce, cast(bytes, ciphertext), header_bytes)
             if hashlib.sha256(plaintext).hexdigest() != record["sha256"]:
                 raise AttachmentError("Attachment integrity check failed")
         except (InvalidTag, ValueError):
@@ -584,7 +657,8 @@ class AttachmentStore:
         plaintext = self._read_buffer(attachment_id, cancel=cancel)
         try:
             _check_cancel(cancel)
-            atomic_write(destination, plaintext, overwrite=overwrite, restrict=True, prepare=mark_of_the_web)
+            atomic_write(destination, cast(bytes, plaintext), overwrite=overwrite, restrict=True,
+                         prepare=mark_of_the_web)
         except ExportError as exc:
             message = t("attachments.destinationAlreadyExists") if "already exists" in str(exc) else t("attachments.couldNotExportAttachment")
             raise AttachmentError(message) from exc
@@ -607,23 +681,23 @@ class AttachmentStore:
         plaintext = self._read_buffer(record["id"], cancel=cancel)
         folder = open_copies_dir(self.root.parent) / secrets.token_hex(8)
         destination = folder / name
+        folder_created = False
         try:
             _check_cancel(cancel)
-            folder.mkdir(parents=True)
-            with destination.open("xb") as handle:
-                handle.write(plaintext)
-                handle.flush()
-                os.fsync(handle.fileno())
+            _create_open_copy_folder(folder)
+            folder_created = True
+            _write_open_copy_file(destination, plaintext)
             marked = mark_of_the_web(destination)
             if not marked and Path(name).suffix.lower() in MOTW_REQUIRED_SUFFIXES:
                 raise AttachmentError(t(MOTW_MISSING_TEXT))
         except (AttachmentError, OSError) as exc:
-            destination.unlink(missing_ok=True)
-            try:
-                folder.rmdir()
-            except OSError:
-                # Best-effort file/OS step: failure is harmless here, so it is ignored.
-                pass
+            if folder_created:
+                try:
+                    destination.unlink(missing_ok=True)
+                    folder.rmdir()
+                except OSError:
+                    # The normal open-copy sweep retries cleanup.
+                    pass
             if isinstance(exc, AttachmentError):
                 raise
             raise AttachmentError(t("attachments.couldNotPrepareTheDocument")) from exc
@@ -734,26 +808,29 @@ class AttachmentStore:
         return result
 
     def garbage_collect(self) -> list[str]:
-        payload = self._payload()
-        referenced = self.referenced_ids(payload)
-        removed: list[str] = []
-        for path in self.root.glob("*.blob"):
-            try:
-                attachment_id = _uuid(path.stem)
-            except AttachmentError:
-                continue
-            if attachment_id in referenced:
-                continue
-            try:
-                path.unlink()
-                removed.append(attachment_id)
-            except OSError:
-                continue
-        if removed:
-            payload["attachments"] = [row for row in self._records(payload) if row["id"] in referenced]
-            self.session.save()
-            self._record("attachment.gc", item_id=None, count=len(removed))
-        return removed
+        # Under the session's attachment lock: a document create or replace holds it from the sidecar
+        # write until its item is saved, so a new sidecar is never collected as unreferenced.
+        with self._lock:
+            payload = self._payload()
+            referenced = self.referenced_ids(payload)
+            removed: list[str] = []
+            for path in self.root.glob("*.blob"):
+                try:
+                    attachment_id = _uuid(path.stem)
+                except AttachmentError:
+                    continue
+                if attachment_id in referenced:
+                    continue
+                try:
+                    path.unlink()
+                    removed.append(attachment_id)
+                except OSError:
+                    continue
+            if removed:
+                payload["attachments"] = [row for row in self._records(payload) if row["id"] in referenced]
+                self.session.save()
+                self._record("attachment.gc", item_id=None, count=len(removed))
+            return removed
 
 
 class DocumentService:
@@ -772,15 +849,15 @@ class DocumentService:
         # blocked create leaves nothing behind; _append checks again at commit.
         require_pro_feature(self.session, "attachments")
         ItemService(self.session)._check_can_create()
-        attachment_id = self.store.add_file(source, name=name, mime_type=mime_type, cancel=cancel)
-        item = new_item("document", title or source.name,
-                        {"attachment_id": attachment_id, "description": description})
-        try:
-            item_id = ItemService(self.session)._append(item)
-        except BaseException:
-            # The orphan is intentionally recoverable and can be removed by GC;
+        data = self.store._read_source(source, cancel=cancel)  # outside the lock: a slow drive blocks nobody
+        # One lock from the sidecar write to the item save: garbage collection waits for both.
+        with self.store._lock:
+            attachment_id = self.store.add_bytes(name or source.name, data, mime_type=mime_type, cancel=cancel)
+            item = new_item("document", title or source.name,
+                            {"attachment_id": attachment_id, "description": description})
+            # On failure the orphan is intentionally recoverable and can be removed by GC;
             # no incomplete catalog reference is ever committed.
-            raise
+            item_id = ItemService(self.session)._append(item)
         try:
             self.session.activity.record("document.create", item_id=item_id)
         except (AttributeError, VaultError, ItemSchemaError):
@@ -807,30 +884,30 @@ class DocumentService:
         if not isinstance(payload, dict) or not isinstance(payload.get("attachment_id"), str):
             raise AttachmentError("Document attachment reference is malformed")
         old_record = self.store._record_for_id(payload["attachment_id"])
-        attachment_id = self.store.add_file(
-            Path(source),
-            name=name or old_record["name"],
-            mime_type=mime_type or old_record["mime_type"],
-            cancel=cancel,
-        )
-        changes: dict[str, Any] = {"attachment_id": attachment_id}
-        if description is not None:
-            changes["description"] = description
-        try:
-            updated = self.session.item_service.update_typed_item(
-                item_id,
-                payload=changes,
-                expected_revision=item.get("revision"),
-            )
-            if not updated:
-                raise AttachmentError("Document was not found")
-        except BaseException:
+        source = Path(source)
+        data = self.store._read_source(source, cancel=cancel)  # outside the lock: a slow drive blocks nobody
+        # One lock from the sidecar write to the item update: garbage collection waits for both.
+        with self.store._lock:
+            attachment_id = self.store.add_bytes(name or old_record["name"], data,
+                                                 mime_type=mime_type or old_record["mime_type"], cancel=cancel)
+            changes: dict[str, Any] = {"attachment_id": attachment_id}
+            if description is not None:
+                changes["description"] = description
             try:
-                self.store.garbage_collect()
-            except (AttachmentError, OSError, VaultError, ItemSchemaError):
-                # Expected failure for this optional step: fall back to the default behaviour.
-                pass
-            raise
+                updated = self.session.item_service.update_typed_item(
+                    item_id,
+                    payload=changes,
+                    expected_revision=item.get("revision"),
+                )
+                if not updated:
+                    raise AttachmentError("Document was not found")
+            except BaseException:
+                try:
+                    self.store.garbage_collect()
+                except (AttachmentError, OSError, VaultError, ItemSchemaError):
+                    # Expected failure for this optional step: fall back to the default behaviour.
+                    pass
+                raise
         try:
             self.store.garbage_collect()
         except (AttachmentError, OSError, VaultError, ItemSchemaError):
@@ -889,7 +966,7 @@ class DocumentService:
             from . import open_copy_watch
 
             # Opens the default app and deletes the copy as soon as that app is done with it.
-            launcher = open_copy_watch.open_and_watch
+            launcher = cast(Callable[[str], Any], open_copy_watch.open_and_watch)  # it is passed str(path)
         path = self.open_copy(item_id)
         try:
             launcher(str(path))

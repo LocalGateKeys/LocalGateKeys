@@ -65,9 +65,9 @@ object RestoreTestPrefs {
 }
 
 /**
- * Security > Backup checks (sub-plan 12): the last restore test row, "Test backup restore now" (pick a backup and type
- * its password; the password lives only in this dialog's state and is cleared after the run), the weekly setting with
- * its due hint, and "Print vault health report".
+ * Settings > Lock & security, the restore test block (sub-plan 12; the iPhone's place, no header since 2026-12-02): the
+ * last restore test row with its due hint, "Test backup restore now" (pick a backup and type its password; the password
+ * lives only in this dialog's state and is cleared after the run), the weekly setting, and "Print vault health report".
  */
 @Composable
 fun BackupChecksSection(
@@ -76,6 +76,8 @@ fun BackupChecksSection(
     factors: FactorSeams? = null,
     onPickerOpen: () -> Unit = {},
     onPickerClose: () -> Boolean = { true },
+    /** The old "Backup checks" header and top gap; Settings leaves both out (its list spaces the sections). */
+    header: Boolean = false,
 ) {
     val c = LgkTheme.colors
     val txt = rememberTxt()
@@ -110,28 +112,32 @@ fun BackupChecksSection(
         }
     }
 
-    Column(modifier.padding(top = 16.dp)) {
-        Text(
-            stringResource(R.string.restore_test_header), color = c.secondaryText, style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
-        )
-        Column(Modifier.fillMaxWidth().lgkGroupSurface().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(if (header) modifier.padding(top = 16.dp) else modifier) {
+        if (header) {
+            Text(
+                stringResource(R.string.restore_test_header), color = c.secondaryText, style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+            )
+        }
+        Column(Modifier.fillMaxWidth().lgkGroupSurface().padding(16.dp).testTag("settings-restore-test"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(RestoreTest.rowText(last, now, txt), color = c.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("restore-test-row"))
             if (RestoreTest.due(last, now, weekly)) {
                 Text(stringResource(R.string.restore_test_due), color = c.secondaryText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("restore-test-due"))
             }
             message?.let { Text(it, color = c.secondaryText, style = MaterialTheme.typography.bodyMedium) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.restore_test_weekly), color = c.text, modifier = Modifier.weight(1f))
-                Switch(weekly, { on -> weekly = on; RestoreTestPrefs.setWeekly(context, on) }, colors = lgkSwitchColors(), modifier = Modifier.testTag("restore-test-weekly"))
-            }
+            // The iPhone's order: the action, then the weekly setting, then Print.
             TextButton(onClick = {
                 if (!busy) {
                     onPickerOpen()
-                    picker.launch(arrayOf("*/*"))
+                    // No picker came up: the lock's allowance for it closes again.
+                    try { picker.launch(arrayOf("*/*")) } catch (e: Exception) { onPickerClose() }
                 }
             }, modifier = Modifier.testTag("restore-test-run")) {
                 Text(stringResource(R.string.restore_test_run), color = c.accentText)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.restore_test_weekly), color = c.text, modifier = Modifier.weight(1f))
+                Switch(weekly, { on -> weekly = on; RestoreTestPrefs.setWeekly(context, on) }, colors = lgkSwitchColors(), modifier = Modifier.testTag("restore-test-weekly"))
             }
             TextButton(
                 onClick = {

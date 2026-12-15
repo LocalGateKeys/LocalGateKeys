@@ -44,7 +44,7 @@ class RunnerTest {
         val states = b.states.toMutableList()
         // A newer schema on one record and a malformed wrapper on another.
         val i = states.indexOfFirst { it.itemId == NOTE_UNICODE }
-        val w = obj(states[i].item) + ("schema" to JsonValue.Int(2))
+        val w = obj(states[i].item) + ("schema" to JsonValue.Int(3))
         states[i] = ItemState(states[i].itemId, states[i].vv, false, null, JsonValue.Obj(w))
         val j = states.indexOfFirst { it.itemId == MergeVectors.DESKTOP }
         var w2 = obj(states[j].item) + ("extra" to JsonValue.Int(1))

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App password key file and YubiKey (KeePass unlocking Task 9). -->
+<resources>
+    <string name="factors_required_keyfile">Dette hvelvet krever også nøkkelfilen sin.</string>
+    <string name="factors_required_yubikey">Dette hvelvet krever også YubiKey-en sin.</string>
+    <string name="factors_required_both">Dette hvelvet krever også nøkkelfilen og YubiKey-en sin.</string>
+    <string name="factors_keyfile_mismatch">Dette er ikke nøkkelfilen som brukes for dette hvelvet.</string>
+    <string name="factors_yubikey_mismatch">Dette er ikke YubiKey-en som brukes for dette hvelvet.</string>
+    <string name="factors_keyfile_invalid">Denne filen kan ikke brukes som nøkkelfil.</string>
+    <string name="factors_yubikey_bad_answer">YubiKey svarte ikke riktig. Sjekk at plass %1$d er satt til HMAC-SHA1 challenge-response.</string>
+    <string name="factors_yubikey_removed">Berør YubiKey-en din igjen.</string>
+    <string name="factors_yubikey_timeout">Ingen berøring registrert. Berør YubiKey-en din når den blinker.</string>
+    <string name="factors_yubikey_slot_not_configured">Plass %1$d på denne YubiKey-en er ikke satt opp for challenge-response. I Yubico Authenticator velger du Slots og setter deretter plass %1$d til Challenge-response (HMAC-SHA1).</string>
+    <string name="factors_keyfile_unreadable">Kunne ikke lese nøkkelfilen %1$s. Velg den på nytt.</string>
+    <string name="factors_keyfile_too_large">Den filen er for stor til å være en nøkkelfil.</string>
+    <string name="factors_removed_by_phrase">Nøkkelfil / YubiKey fjernet; legg dem til igjen.</string>
+    <string name="factors_prompt_no_keyfile">Ingen nøkkelfil valgt</string>
+    <string name="factors_prompt_keyfile">Nøkkelfil: %1$s</string>
+    <string name="factors_prompt_choose">Velg nøkkelfil…</string>
+    <string name="factors_touch_title">Berør YubiKey-en din</string>
+    <string name="factors_section">Nøkkelfil og YubiKey</string>
+    <string name="factors_keyfile">Nøkkelfil</string>
+    <string name="factors_yubikey">YubiKey</string>
+    <string name="factors_keyfile_set">Nøkkelfil satt</string>
+    <string name="factors_keyfile_none">Ingen nøkkelfil</string>
+    <string name="factors_yubikey_set">YubiKey satt (plass %1$d)</string>
+    <string name="factors_yubikey_none">Ingen YubiKey</string>
+    <string name="factors_add_keyfile">Legg til nøkkelfil…</string>
+    <string name="factors_create_keyfile">Opprett nøkkelfil…</string>
+    <string name="factors_add_yubikey">Legg til YubiKey</string>
+    <string name="factors_slot">Plass</string>
+    <string name="factors_remove_keyfile">Fjern nøkkelfilen</string>
+    <string name="factors_remove_yubikey">Fjern YubiKey-en</string>
+    <string name="factors_remove_confirm">Etter dette trenger ikke hvelvet denne faktoren for å låses opp.</string>
+    <string name="factors_keyfile_added">Nøkkelfilen %1$s ble lagt til.</string>
+    <string name="factors_keyfile_created">Nøkkelfilen %1$s ble opprettet og lagt til. Ta vare på en kopi på et trygt sted.</string>
+    <string name="factors_yubikey_added">YubiKey ble lagt til (plass %1$d).</string>
+    <string name="factors_keyfile_removed">Nøkkelfilen ble fjernet.</string>
+    <string name="factors_yubikey_removed_done">YubiKey ble fjernet.</string>
+    <string name="factors_yubikey_setup">LocalGateKeys programmerer aldri YubiKey-en din. Sett den opp i Yubico Authenticator: Slots, Challenge-response, HMAC-SHA1, plass 2 (eller plass 1). En reserve-YubiKey trenger samme hemmelighet.</string>
+    <string name="factors_always_ask">Spør alltid etter nøkkelfil / YubiKey</string>
+    <string name="factors_always_ask_needs_factor">Legg først til en nøkkelfil eller YubiKey.</string>
+    <string name="factors_shortcuts_off">Slå først av «Spør alltid etter nøkkelfil / YubiKey».</string>
+    <string name="factors_failed">Nøkkelfilen eller YubiKey kunne ikke endres.</string>
+    <string name="factors_yubikey_no_transport">Slå på NFC for å holde YubiKey-en mot telefonen, eller koble den til.</string>
+    <string name="factors_prompt_remember">Husk denne nøkkelfilen på denne telefonen</string>
+    <string name="factors_prompt_yubikey">Hold YubiKey-en mot baksiden av telefonen, eller koble den til og berør den (plass %1$d).</string>
+    <string name="factors_sheet_title">Åpne LocalGateKeys for å låse opp</string>
+    <string name="factors_sheet_text">Hovedpassordet krever nøkkelfilen eller YubiKey-en sin, som bare appen kan be om.</string>
+    <string name="factors_sheet_open">Åpne LocalGateKeys</string>
+    <string name="factors_needs_app_password">Slå på hovedpassordet for å legge til en nøkkelfil eller YubiKey</string>
+    <string name="factors_footer">En nøkkelfil eller YubiKey trengs da sammen med hovedpassordet. Gjenopprettingsfrasen låser fortsatt opp uten dem.</string>
+    <string name="factors_always_ask_note">Slår av opplåsing med fingeravtrykk eller ansikt mens en nøkkelfil eller YubiKey er satt.</string>
+    <string name="factors_remember">Husk plasseringen til nøkkelfilen på denne telefonen</string>
+    <string name="factors_password_text">Skriv inn hovedpassordet. En nøkkelfil eller YubiKey som allerede er satt blir også etterspurt.</string>
+    <string name="factors_add_confirm">Fra nå av trengs hovedpassordet og denne faktoren for å låse opp. Gjenopprettingsfrasen låser fortsatt opp uten den.</string>
+</resources>

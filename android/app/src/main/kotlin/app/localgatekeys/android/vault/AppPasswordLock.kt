@@ -18,9 +18,15 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import javax.crypto.Cipher
+import app.localgatekeys.core.crypto.RecoveryWords
 
 /** Where the app password lives: `filesDir/app-password.bin` and the biometric wrap `filesDir/vault-key-bio.bin`. */
-data class AppPasswordFiles(val record: File, val bioWrapped: File) {
+data class AppPasswordFiles(
+    val record: File,
+    val bioWrapped: File,
+    /** This device's recovery words, sealed with the local key ([RecoveryWords]); never synced or backed up. */
+    val words: File = File(record.absoluteFile.parentFile, "recovery-words.bin"),
+) {
     companion object {
         fun under(filesDir: File) = AppPasswordFiles(File(filesDir, "app-password.bin"), File(filesDir, "vault-key-bio.bin"))
     }
@@ -199,6 +205,48 @@ class AppPasswordLock(
         factorCache = null
     }
 
+    /**
+     * Master password setup: true only when [encoded] decodes and really opens to [localKey] with [password] (Argon2id,
+     * the same work as an unlock) and with [phrase]. Not counted as a try; nothing is written. Every copy is zeroed.
+     */
+    fun opensTo(encoded: ByteArray, password: ByteArray, phrase: String, localKey: ByteArray): Boolean {
+        val record = try { AppPasswordRecord.decode(encoded) } catch (e: Exception) { return false }
+        if (record.factors.isNotEmpty()) return false
+        val byPassword = try { record.unwrapWithPassword(password, argon()) } catch (e: Exception) { return false }
+        try {
+            if (!java.security.MessageDigest.isEqual(byPassword, localKey)) return false
+        } finally {
+            byPassword.fill(0)
+        }
+        val byPhrase = try { record.unwrapWithPhrase(phrase) } catch (e: Exception) { return false }
+        try {
+            return java.security.MessageDigest.isEqual(byPhrase, localKey)
+        } finally {
+            byPhrase.fill(0)
+        }
+    }
+
+    /**
+     * Master password setup, after [write]: the file on disk holds exactly [expected] (the bytes [opensTo] checked) and
+     * its phrase wrapper opens to [localKey]. False on any difference or read error.
+     */
+    fun onDiskMatches(expected: ByteArray, phrase: String, localKey: ByteArray): Boolean {
+        val bytes = try { files.record.readBytes() } catch (e: IOException) { return false }
+        if (!bytes.contentEquals(expected)) return false
+        val k = try { AppPasswordRecord.decode(bytes).unwrapWithPhrase(phrase) } catch (e: Exception) { return false }
+        try {
+            return java.security.MessageDigest.isEqual(k, localKey)
+        } finally {
+            k.fill(0)
+        }
+    }
+
+    /** Master password setup failed after [write]: the file goes, so the old unlock stays the mode. True when gone. */
+    fun removeRecord(): Boolean {
+        factorCache = null
+        return !files.record.exists() || files.record.delete()
+    }
+
     /** Biometric shortcut, step 1: a fresh biometric-only key and the cipher the prompt must authorise. */
     fun prepareBiometric(): Cipher {
         removeBiometric()
@@ -224,10 +272,31 @@ class AppPasswordLock(
         bioKey.delete()
     }
 
-    /** Erase and turn-off: the shortcut, then the record. True when everything is gone. */
+    /** Keeps [phrase] (sealed with [localKey]) so Settings can show it again. */
+    fun writeWords(localKey: ByteArray, phrase: String) {
+        writeFileAtomically(files.words, RecoveryWords.seal(localKey, phrase, random), random)
+    }
+
+    /**
+     * The kept words, or null when none are kept (a setup from before 2026-11-27), the file is damaged, or they no
+     * longer open this record (an interrupted change): then Settings offers new words instead.
+     */
+    fun readWords(localKey: ByteArray): String? {
+        val bytes = try { files.words.readBytes() } catch (e: IOException) { return null }
+        val phrase = RecoveryWords.open(localKey, bytes) ?: return null
+        val k = try { record().unwrapWithPhrase(phrase) } catch (e: Exception) { return null }
+        try {
+            return if (java.security.MessageDigest.isEqual(k, localKey)) phrase else null
+        } finally {
+            k.fill(0)
+        }
+    }
+
+    /** Erase and turn-off: the shortcut, then the words and the record. True when everything is gone. */
     fun deleteAll(): Boolean {
         factorCache = null
         var ok = true
+        if (files.words.exists() && !files.words.delete()) ok = false
         try { removeBiometric() } catch (e: Exception) { ok = false }
         if (files.bioWrapped.exists()) ok = false
         if (files.record.exists() && !files.record.delete()) ok = false

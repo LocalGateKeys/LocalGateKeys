@@ -44,6 +44,8 @@ struct ItemRow: View {
                 }
             }
         }
+        // Waiting for Pro (contract 2026-12-01 L8): blurred with "Pro required"; the selection background stays sharp.
+        .waitingForProRow(LockedItemsBox.shared.isWaiting(item.id), title: item.title.isEmpty ? item.kindLabel : item.title)
         .font(.system(size: 14))
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background(selected ? theme.selection : .clear)
@@ -79,7 +81,26 @@ struct ItemLogo: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
         Group {
-            if let host = item.iconHost, let image = store.image(for: host) {
+            // A custom icon first (contract 2026-11-30 I6): picture, chosen logo, chosen symbol in the kind's tint.
+            if let custom = item.customIcon {
+                switch custom {
+                case .picture(let image):
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                        .frame(width: size, height: size)
+                case .logo(let logo):
+                    Image(logo.imageName).renderingMode(.template).resizable().scaledToFit()
+                        .foregroundStyle(logo.isLight ? Color.black : Color.white)
+                        .padding(size * 0.22)
+                        .frame(width: size, height: size)
+                        .background(logo.color, in: shape)
+                case .symbol(let symbol):
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.45, weight: .medium))
+                        .foregroundStyle(Self.kindTint(item.kind))
+                        .frame(width: size, height: size)
+                        .background(Self.kindTint(item.kind).opacity(0.16), in: shape)
+                }
+            } else if let host = item.iconHost, let image = store.image(for: host) {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
                     .padding(size * 0.12)
                     .background(Color.white, in: shape)
@@ -100,6 +121,17 @@ struct ItemLogo: View {
         .clipShape(shape)
         .accessibilityHidden(true)
         .task(id: item.iconHost) { if let host = item.iconHost { store.request(host) } }
+    }
+
+    /// The item kind's tint for a chosen symbol (the iPhone's `VaultRow.tint` families).
+    static func kindTint(_ kind: String) -> Color {
+        switch kind {
+        case "card", "bank_account", "purchase", "subscription", "warranty": return .green
+        case "note", "license": return .orange
+        case "identity": return .purple
+        case "passkey": return .accentColor
+        default: return .blue
+        }
     }
 
     static func initials(_ title: String) -> String {

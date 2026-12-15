@@ -3,7 +3,7 @@
 <resources>
     <string name="collections_title">Collections</string>
     <string name="collections_none">Aucune collection pour le moment.</string>
-    <string name="collections_footer">Les notes, cartes et autres éléments typés peuvent être ajoutés aux collections. Les identifiants non.</string>
+    <string name="collections_footer">Tout élément peut être ajouté à une collection. Dans une collection partagée, les identifiants et les documents restent sur vos appareils et ne sont pas partagés.</string>
     <string name="collections_add_starters">Ajouter les collections de départ</string>
     <string name="collections_new">Nouvelle collection</string>
     <string name="collections_name">Nom</string>
@@ -22,7 +22,6 @@
     <string name="collections_read_only">Cette collection est partagée avec vous en consultation seule ; elle ne peut pas être modifiée sur cet appareil.</string>
     <string name="collections_shared_delete">Une collection partagée ne peut pas être supprimée. Arrêtez d\'abord de la partager ou quittez-la.</string>
     <string name="collections_limit">Vous pouvez avoir au maximum 500 collections.</string>
-    <string name="collections_not_member">Les identifiants et les documents ne peuvent pas être ajoutés à une collection.</string>
     <string name="collections_bad_name">Ce nom ne peut pas être utilisé.</string>
     <string name="collections_gone">Cette collection n’existe plus.</string>
     <string name="collections_failed">Impossible de modifier la collection.</string>

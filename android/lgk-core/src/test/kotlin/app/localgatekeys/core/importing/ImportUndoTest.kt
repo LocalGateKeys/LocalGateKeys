@@ -36,14 +36,14 @@ class ImportUndoTest {
 
     @Test
     fun undoVectors() {
-        val root = Vectors.json(Vectors.optional("import/report/undo.json"))
+        val root = Vectors.json(Vectors.file("import/report/undo.json"))
         val list = (root as? JsonValue.Arr)?.items ?: ((root as JsonValue.Obj).fields["cases"] as JsonValue.Arr).items
         fun recs(v: JsonValue?): Map<String, Map<String, JsonValue>> = when (v) {
             is JsonValue.Obj -> v.fields.mapValues { (it.value as JsonValue.Obj).fields }
             is JsonValue.Arr -> v.items.associate { val f = (it as JsonValue.Obj).fields; (f.getValue("id") as JsonValue.Str).v to f }
             else -> emptyMap()
         }
-        for (c in list.map { (it as JsonValue.Obj).fields }) {
+        for (c in Vectors.nonEmpty("undo.json", list).map { (it as JsonValue.Obj).fields }) {
             val journal = ImportUndo.Journal.of(c["journal"]) ?: error("journal")
             val now = (c["now"] as? JsonValue.Int)?.v ?: 0L
             val plan = ImportUndo.plan(journal, recs(c["current_records"]), now)

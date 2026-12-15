@@ -2,9 +2,9 @@ import SwiftUI
 import AppSharedMac
 
 /// The menu bar icon's panel (Windows' tray menu and quick access): search the vault and copy a username,
-/// password or one-time code without opening the window. Copies go through the main window (QuickAccessBridge).
+/// password or 2FA code without opening the window. Copies go through the main window (QuickAccessBridge).
 /// Keyboard (UX refresh 2026-11-12): ↑/↓ move the selection, Return copies the password, ⌘U the username,
-/// ⌘T the one-time code. Rows with a 2FA key show the live code inline (hidden for logins that need the master
+/// ⌘T the 2FA code. Rows with a 2FA key show the live code inline (hidden for logins that need the master
 /// password).
 struct MenuBarPanel: View {
     let lock: MacLockModel
@@ -127,13 +127,17 @@ struct MenuBarPanel: View {
         } else if let code = Self.code(of: item, now: now) {
             Text(DetailPanel.grouped(code)).font(.system(size: 13, weight: .semibold, design: .monospaced))
                 .foregroundStyle(theme.text).fixedSize()
-                .accessibilityLabel(String(localized: "menubar.code", defaultValue: "One-time code \(code)"))
+                .accessibilityLabel(String(localized: "menubar.code", defaultValue: "2FA code \(code)"))
+        } else if TwoFactorLock.shared.isLocked(item.totp) {
+            Label { Text(verbatim: TwoFactorLock.lockedLabel) } icon: { Image(systemName: "lock.fill") }
+                .font(.system(size: 11)).foregroundStyle(theme.textMuted)
         }
     }
 
     /// The item's current code, as the main window computes it for copying.
-    static func code(of item: VaultItem, now: Int64) -> String? {
-        guard case .object(let t)? = item.record["totp"], let secret = t["secret"]?.stringValue else { return nil }
+    /// 2FA lock: nil for a sealed secret while the codes are locked (the row shows "2FA locked").
+    @MainActor static func code(of item: VaultItem, now: Int64) -> String? {
+        guard let t = item.totp, let secret = try? TwoFactorLock.shared.secret(of: t) else { return nil }
         func int(_ k: String, _ d: Int) -> Int { if case .int(let n)? = t[k] { return Int(n) }; return d }
         return try? TOTP.code(secret: secret, algorithm: t["algorithm"]?.stringValue ?? "SHA1", digits: int("digits", 6),
                               period: int("period", 30), at: now)
@@ -168,7 +172,7 @@ struct MenuBarPanel: View {
         // duress unlock it would still read the real vault's store.
         if listGeneration != lock.sessionGeneration { list = nil; listGeneration = lock.sessionGeneration }
         let model = list ?? VaultListModel(store: store)
-        model.hidden = MacAccess.travelHidden   // travel mode (feature pack §2)
+        model.hidden = MacAccess.leftOutOfUse   // travel mode (feature pack §2) and items waiting for Pro
         model.reload(); list = model
     }
 }

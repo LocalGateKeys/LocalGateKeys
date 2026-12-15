@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">de back-up kon niet worden gelezen</string>
     <string name="restore_test_reason_old_password">het wachtwoord opende hem niet</string>
     <string name="restore_test_reason_no_backup">geen back-up gevonden</string>
-    <string name="restore_test_weekly">Herstel van mijn back-up wekelijks testen</string>
+    <string name="restore_test_weekly">Elke week het herstellen van een back-up testen</string>
     <string name="restore_test_due">De wekelijkse hersteltest staat open. Kies je nieuwste back-up om die te testen.</string>
     <string name="restore_test_password">Back-upwachtwoord</string>
     <string name="restore_test_start">Testen</string>
@@ -33,7 +33,7 @@
     <string name="health_report_licence">Licentie</string>
     <string name="health_report_unknown">niet vastgelegd</string>
     <string name="health_report_no_secrets">Dit rapport bevat geen wachtwoorden, itemnamen of andere geheimen.</string>
-    <string name="health_report_factor_password">wachtwoord</string>
+    <string name="health_report_factor_password">hoofdwachtwoord</string>
     <string name="estate_pack">Nalatenschapspakket</string>
     <string name="estate_pack_hint">Maakt een notitie met kopjes voor je testament, executeur, af te sluiten accounts, apparaten en deelhouders.</string>
     <string name="estate_pack_created">Notitie voor nalatenschapspakket gemaakt.</string>

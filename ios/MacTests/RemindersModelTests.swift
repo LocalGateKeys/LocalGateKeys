@@ -138,6 +138,33 @@ final class RemindersModelTests: XCTestCase {
         XCTAssertTrue(centre.pending.isEmpty)
     }
 
+    func testTravelHiddenItemKeepsItsReminder() async throws {
+        let m = model()
+        let all = items
+        m.allItems = { all }
+        try m.add(itemID: noteID, dueDate: "2026-11-01", leadDays: 0)
+        // Travel mode hides the note: the window's list (and `items`) leave it out, the store still holds it.
+        m.items = all.filter { $0.id != noteID }
+        m.prune()
+        XCTAssertEqual(local.localData?.reminders.map(\.itemID), [noteID], "hidden, not deleted")
+        XCTAssertTrue(m.rows.isEmpty, "a hidden item's reminder is not shown")
+        // Travel mode off again: the reminder is back.
+        m.items = all
+        XCTAssertEqual(m.rows.map(\.itemID), [noteID])
+        // Gone from the store: pruned.
+        let note = noteID
+        m.allItems = { all.filter { $0.id != note } }
+        m.prune()
+        await m.settle()
+        XCTAssertEqual(local.localData?.reminders, [])
+        // The store can't be read: nothing is pruned.
+        try m.add(itemID: noteID, dueDate: "2026-11-02", leadDays: 0)
+        m.allItems = { nil }
+        m.items = []
+        m.prune()
+        XCTAssertEqual(local.localData?.reminders.count, 1)
+    }
+
     func testNotificationBodyHasNoSecrets() async throws {
         let m = model()
         try m.add(itemID: noteID, dueDate: "2026-11-05", leadDays: 2)

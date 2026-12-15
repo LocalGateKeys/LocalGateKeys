@@ -6,7 +6,9 @@ Publisher. Microsoft Store packages are signed by Microsoft after
 certification; this certificate is never used for a Store submission and must
 never be trusted on anyone else's machine.
 
-Usage: python scripts/msix_test_certificate.py <out dir> --subject "CN=..." --password <pfx password>
+Usage: python scripts/msix_test_certificate.py <out dir> --subject "CN=..."
+The PFX password is read from LGK_MSIX_TEST_PFX_PASSWORD (or the variable named by
+--password-env), and asked for when that is not set.
 
 Writes <out dir>/LocalGateKeys-TestSigning.pfx (private key, for signtool) and
 <out dir>/LocalGateKeys-TestSigning.cer (public certificate, to trust on the
@@ -17,6 +19,8 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -28,6 +32,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 BASENAME = "LocalGateKeys-TestSigning"
 VALID_DAYS = 365
+# The password comes from the environment (or a prompt), never the command line, where the
+# process list and shell history would show it.
+PASSWORD_ENV = "LGK_MSIX_TEST_PFX_PASSWORD"  # noqa: S105 (the variable's name, not a password)
 
 
 def _subject_name(subject: str) -> x509.Name:
@@ -73,12 +80,18 @@ def create(out_dir: Path, subject: str, password: str) -> tuple[Path, Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    # No abbreviations: the old "--password <value>" must fail, not be read as --password-env.
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--subject", required=True)
-    parser.add_argument("--password", required=True)
+    parser.add_argument("--password-env", default=PASSWORD_ENV,
+                        help=f"environment variable holding the PFX password (default {PASSWORD_ENV}); "
+                             "asked for when it is not set")
     args = parser.parse_args(argv)
-    pfx_path, cer_path = create(args.out_dir, args.subject, args.password)
+    password = os.environ.get(args.password_env) or getpass.getpass("PFX password: ")
+    if not password:
+        parser.error("the PFX password must not be empty")
+    pfx_path, cer_path = create(args.out_dir, args.subject, password)
     print(f"Test signing certificate: {cer_path}")
     print(f"Test signing key (PFX):   {pfx_path}")
     return 0

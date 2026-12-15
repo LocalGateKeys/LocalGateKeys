@@ -98,11 +98,17 @@ struct IdentityStoreSync: Sendable {
     /// every `starts_with` row, none: those logins fill only through the list path, where the extension
     /// checks the page URL.
     func domains(_ row: URLRow) -> [String] {
+        Self.quickTypeDomains(row, matcher: matcher, exactSites: settings.quickTypeExactSites)
+    }
+
+    /// `domains` with "Include exact-site logins" given as `exactSites`. A record request is filled only for one of
+    /// these domains (`AutoFillMatcher.recordRequestAllows`).
+    static func quickTypeDomains(_ row: URLRow, matcher: URLMatcher, exactSites: Bool) -> [String] {
         guard let host = try? URLMatcher.hostOf(row.url) else { return [] }
         switch row.mode {
         case .baseDomain: return [host] + ((try? matcher.baseDomain(host)).map { [$0] } ?? [])
         case .host, .exactOrigin:
-            guard settings.quickTypeExactSites, let origin = try? Origin.originOf(row.url),
+            guard exactSites, let origin = try? Origin.originOf(row.url),
                   Scalars.equal(origin, "https://" + host) else { return [] }
             return [host]
         case .startsWith: return []

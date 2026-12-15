@@ -88,7 +88,7 @@ struct LocalGateKeysApp: App {
                             // Back from Safari while still unlocked (not locked by the delay just checked):
                             // ask about what it saved. An unlock asks on its own (UnlockedRoot), and until that
                             // first review has finished (Pro re-read) this call is ignored.
-                            if wasUnlocked, lock.state == .unlocked { safariImport.foregrounded() }
+                            if wasUnlocked, lock.state == .unlocked, !lock.needsMasterPassword { safariImport.foregrounded() }
                             if lock.state == .unlocked { WatchCodes.shared.foregroundedUnlocked() }
                             if lock.settledUnlocked { TwoFactorLinkRoute.shared.release() }
                         }
@@ -107,8 +107,17 @@ struct RootView: View {
 
     var body: some View {
         if lock.state == .unlocked, let store = lock.store, let keychain = lock.keychain {
-            UnlockedRoot(store: store, keychain: keychain, pro: pro, lock: lock, safariImport: safariImport,
-                         credentialExchange: credentialExchange)
+            // UX 2026-11: opened the old way with no master password yet: the one-time screen first (it cannot be
+            // skipped; the old unlock stays until the password is set and checked). Without the app-group store
+            // (unsigned builds) there is nowhere to keep one, so the vault opens as before.
+            if lock.needsMasterPassword, let passwords = AppPasswordStore.shared() {
+                AppPasswordSetupView(controller: AppPasswordController(store: passwords, keychain: keychain),
+                                     required: true, onActivity: { lock.noteActivity() },
+                                     onTurnedOn: { lock.masterPasswordCreated() })
+            } else {
+                UnlockedRoot(store: store, keychain: keychain, pro: pro, lock: lock, safariImport: safariImport,
+                             credentialExchange: credentialExchange)
+            }
         } else {
             UnlockView(model: lock)
         }
@@ -145,6 +154,12 @@ struct UnlockedRoot: View {
     /// active, the vault unlocked and the setting on; shut down with the coordinator.
     @State private var wifiHost: PhoneWiFiHost?
     @State private var wasInBackground = false
+    /// The "Save from Safari?" question at unlock: false until the inbox was listed, and true while its sheet is on
+    /// screen (until it is fully gone). The Credential Exchange alerts wait for both: an alert presented while that
+    /// sheet came up or went away was refused by the system and never shown again.
+    @State private var safariListed = false
+    @State private var safariSheetUp = false
+    private var safariQuestionDone: Bool { safariListed && !safariSheetUp && safariImport.pending.isEmpty }
     @Environment(\.shareInbox) private var shareInbox
     @Environment(\.scenePhase) private var scenePhase
 
@@ -158,21 +173,26 @@ struct UnlockedRoot: View {
     var body: some View {
         Group {
             if let sync {
-                RootTabs(model: VaultListModel(store: store), store: store, pro: pro, sync: sync, lock: lock, wifiHost: wifiHost)
+                // The App Store rating prompt (in RootTabs), when a success made it due: never over the app's own
+                // questions.
+                RootTabs(model: VaultListModel(store: store), store: store, pro: pro, sync: sync, lock: lock, wifiHost: wifiHost,
+                         reviewReady: safariQuestionDone && !EditorPresence.shared.isOpen
+                             && credentialExchange.review == nil && !lock.secondSession)
                     .modifier(ForcedCompactWidth())
                     .environment(\.editorDrafts, drafts)
-                    // Once after a recovery-phrase reset dropped the key file / YubiKey.
-                    .alert(lock.unlockNotice ?? "", isPresented: Binding(get: { lock.unlockNotice != nil },
-                                                                       set: { if !$0 { lock.dismissUnlockNotice() } })) {
-                        Button("OK") { lock.dismissUnlockNotice() }
-                    }
+                    // Once after a recovery-phrase reset dropped the key file / YubiKey, and once after the master
+                    // password is set (`UnlockNoticeAlert`).
+                    .modifier(UnlockNoticeAlert(lock: lock, ready: safariQuestionDone))
                     .task {
+                        safariListed = false
                         offerDraft()
                         // Sub-plan 08: a duress session never reads what Safari saved (that is the real vault's).
-                        guard !lock.secondSession else { return }
+                        guard !lock.secondSession else { safariListed = true; return }
+                        ReviewPrompt.shared.unlocked()
                         // Lists the logins saved from Safari; the sheet below asks before any is imported.
                         await safariImport.afterUnlock(store: store, keychain: keychain, pro: pro,
                                                        isUnlocked: { lock.state == .unlocked })
+                        safariListed = true
                         // Republish the AutoFill suggestions on each unlock too, so a changed default (or a
                         // vault that never syncs) still reaches Safari's QuickType bar.
                         sync.refreshIdentities()
@@ -181,12 +201,19 @@ struct UnlockedRoot: View {
                         heirNotice = await Task.detached(priority: .utility) { HeirNotices.shared.check(access) }.value
                     }
                     .onChange(of: safariImport.foregroundRuns) {
-                        guard lock.state == .unlocked, !lock.secondSession else { return }
+                        // Not over an open editor: asked when it closes (below).
+                        guard lock.state == .unlocked, !lock.secondSession, !EditorPresence.shared.isOpen else { return }
+                        safariImport.review(store: store, keychain: keychain)
+                    }
+                    .onChange(of: EditorPresence.shared.isOpen) { _, open in
+                        guard !open, lock.state == .unlocked, !lock.secondSession, safariImport.pending.isEmpty else { return }
                         safariImport.review(store: store, keychain: keychain)
                     }
                     // Audit 2026-10-24 L-18: nothing saved in Safari reaches the vault without a yes here.
-                    .sheet(isPresented: Binding(get: { !safariImport.pending.isEmpty && lock.state == .unlocked && !lock.secondSession },
-                                                set: { if !$0 { safariImport.later() } })) {
+                    .sheet(isPresented: Binding(get: { !safariImport.pending.isEmpty && lock.state == .unlocked && !lock.secondSession
+                                                         && !EditorPresence.shared.isOpen },
+                                                set: { if !$0 { safariImport.later() } }),
+                           onDismiss: { safariSheetUp = false }) {
                         SafariReviewSheet(pending: safariImport.pending, onSave: { approved in
                             guard lock.state == .unlocked else { return safariImport.later() }
                             if let result = safariImport.confirm(approved, store: store, keychain: keychain, isPro: pro.isPro),
@@ -194,6 +221,7 @@ struct UnlockedRoot: View {
                                 sync.noteLocalEdit()   // the list reloads when that sync completes
                             }
                         }, onLater: { safariImport.later() })
+                        .onAppear { safariSheetUp = true }
                     }
                     // Credential Exchange: runs on unlock, or at once when the token arrives while unlocked.
                     // The data is read into a review; nothing is written before Import there (scan A10-L1).
@@ -208,7 +236,9 @@ struct UnlockedRoot: View {
                         startCredentialExchange()
                     }
                     .alert(CredentialExchangeText.reviewTitle,
-                           isPresented: Binding(get: { credentialExchange.review != nil && lock.state == .unlocked && !lock.secondSession },
+                           // After the "Save from Safari?" sheet: an alert cannot show while that sheet is up, and was lost.
+                           isPresented: Binding(get: { credentialExchange.review != nil && lock.state == .unlocked && !lock.secondSession
+                                                       && safariQuestionDone },
                                                 set: { if !$0 { credentialExchange.discard(); startCredentialExchange() } }),
                            presenting: credentialExchange.review) { _ in
                         Button(CredentialExchangeText.importLabel) {
@@ -222,7 +252,17 @@ struct UnlockedRoot: View {
                     .alert(EditorDraftText.title, isPresented: Binding(get: { draftOffer != nil && lock.state == .unlocked },
                                                                         set: { if !$0 { draftOffer = nil } }),
                            presenting: draftOffer) { offer in
-                        Button(EditorDraftText.continueLabel) { draftOffer = nil; continuing = offer }
+                        Button(EditorDraftText.continueLabel) {
+                            draftOffer = nil
+                            // The draft holds the form's secrets: the same access-rule check as opening the editor.
+                            Task {
+                                if let item = offer.item {
+                                    let allowed = await AccessGate.shared.mayEdit(item)
+                                    guard allowed else { return }
+                                }
+                                continuing = offer
+                            }
+                        }
                         Button(EditorDraftText.discardLabel, role: .destructive) { draftOffer = nil; drafts?.delete() }
                     } message: { offer in
                         Text(EditorDraftText.message(offer.status, kind: offer.draft.kind))
@@ -232,7 +272,7 @@ struct UnlockedRoot: View {
                         let model = EditorModel(store: store, pro: pro, editing: offer.status == .sameItem ? offer.item : nil,
                                                 kind: offer.draft.kind, clock: SystemClock(), random: SystemRandomSource(),
                                                 keepsPasswordHistory: true)
-                        let _ = model.restore(offer.draft.values)
+                        let _ = model.restore(offer.draft.values, customFields: offer.draft.customFields)
                         EditorView(model: model, pro: pro) { result in
                             if result == .saved { sync.noteLocalEdit() }
                         }
@@ -262,7 +302,7 @@ struct UnlockedRoot: View {
                         Text(heirNotice.joined(separator: "\n\n"))
                     }
                     .alert("Import from Apple Passwords",
-                           isPresented: Binding(get: { credentialExchange.message != nil && lock.state == .unlocked },
+                           isPresented: Binding(get: { credentialExchange.message != nil && lock.state == .unlocked && safariQuestionDone },
                                                 set: { if !$0 { credentialExchange.message = nil } })) {
                         Button("OK") { credentialExchange.message = nil }
                     } message: {
@@ -274,7 +314,8 @@ struct UnlockedRoot: View {
         }
         .onAppear {
             #if DEBUG
-            if sync == nil, DemoData.requestedAtLaunch { try? DemoData.seed(into: store, now: SystemClock().now) }
+            // Never into the duress password's vault (it has no sync either): UI tests tell the two vaults apart.
+            if sync == nil, !lock.secondSession, DemoData.requestedAtLaunch { try? DemoData.seed(into: store, now: SystemClock().now) }
             #endif
             // Received shared items: verified revoke notices in the sync folder (best effort; never in the duress
             // password's vault, which does not sync).
@@ -289,7 +330,8 @@ struct UnlockedRoot: View {
                 var deps = SyncDependencies.live(keychain: keychain)
                 deps.inert = lock.secondSession   // sub-plan 08: the duress password's vault never syncs
                 deps.autoSync = { AppSettings.shared.autoSync }
-                if lock.secondSession { deps.attachmentBlobs = nil; deps.watchFile = nil }
+                deps.deviceNameSource = { SyncWording.deviceName(custom: AppSettings.shared.deviceName) }
+                if lock.secondSession { deps.attachmentBlobs = nil; deps.watchFile = nil; deps.capabilityPins = nil }
                 // Feature pack §2 and §4: travel-hidden items and logins whose rules refuse autofill are not published.
                 var identities = IdentityStoreSync(oneTimeCodes: IdentityStoreSync.platformOneTimeCodes)
                 // Travel mode is read from this vault's local data file each time, so no unlock order can publish
@@ -299,7 +341,12 @@ struct UnlockedRoot: View {
                     let travel = (store as? LocalStore).map {
                         PhoneLocalDataFile.travel(for: $0, missing: TravelModeBox.shared.current)
                     } ?? TravelModeBox.shared.current
-                    return AutoFillGate.omitted(snap, travel: travel, today: RecordDigest.today())
+                    // Items waiting for Pro (contract 2026-12-01): the file's list, plus the box when the file can't
+                    // be read; none once the app knows Pro (L3).
+                    let locked: Set<String> = LockedItemsBox.shared.isPro ? [] : ((store as? LocalStore).map {
+                        PhoneLocalDataFile.lockedIDs(for: $0)
+                    } ?? []).union(LockedItemsBox.shared.current)
+                    return AutoFillGate.omitted(snap, travel: travel, today: RecordDigest.today(), locked: locked)
                 }
                 deps.autoFill = identities
                 let coordinator = SyncCoordinator(store: store, deps: deps)
@@ -326,7 +373,10 @@ struct UnlockedRoot: View {
             // written, so a hidden code never shows between the unlock and the vault screen opening its local data.
             if let local = store as? LocalStore {
                 TravelModeBox.shared.current = PhoneLocalDataFile.travel(for: local, missing: TravelModeBox.shared.current)
+                // Items waiting for Pro (contract 2026-12-01), read the same way before any code is written.
+                LockedItemsBox.shared.ids = PhoneLocalDataFile.lockedIDs(for: local)
             }
+            LockedItemsBox.shared.isPro = pro.isPro
             WatchCodes.shared.vaultUnlocked(store: store, isPro: pro.isPro)   // the widgets' pinned codes are written again
             if drafts == nil, let file = EditorDraftStore.location() {
                 drafts = EditorDraftStore(file: file, keychain: { lock.state == .unlocked ? lock.keychain : nil })
@@ -348,7 +398,11 @@ struct UnlockedRoot: View {
             default: break
             }
         }
-        .onChange(of: pro.isPro) { wifiHost?.proChanged() }
+        .onChange(of: pro.isPro) {
+            // Every gate unlocks at once when Pro arrives (contract 2026-12-01 L3); the vault screen clears the list.
+            LockedItemsBox.shared.isPro = pro.isPro
+            wifiHost?.proChanged()
+        }
         .onChange(of: lock.state) { _, state in if state != .unlocked { wifiHost?.shutdown() } }
         .onDisappear {
             pro.vaultLocked()
@@ -372,6 +426,8 @@ struct UnlockedRoot: View {
                                      afterCommit: { sync?.noteLocalEdit() })
         // Kept for "Undo this import" in Settings › Import & Export (feature pack §6.1).
         importer.onJournal = { ImportExportModel.saveJournal($0, local: HistoryRecorder.shared.host) }
+        // New items past the free places arrive waiting for Pro (contract 2026-12-01).
+        importer.writeWaiting = ImportExportModel.waitingWriter(HistoryRecorder.shared.host)
         return importer
     }
 
@@ -390,5 +446,32 @@ enum CredentialExchangeText {
     static let importLabel = String(localized: "Import")
     static func reviewMessage(added: Int, changed: Int) -> String {
         String(localized: "\(added) logins will be added and \(changed) existing logins will be changed (a changed password keeps the old one in its history).")
+    }
+}
+
+/// `AppLockModel.unlockNotice` as an alert, shown from local state a moment after the unlocked screen is up and once
+/// `ready` (the "Save from Safari?" question is done): an alert already "presented" while the unlock cover went away
+/// was refused by the system and never shown (pending check 2026-11-20: the "master password is set" notice).
+private struct UnlockNoticeAlert: ViewModifier {
+    let lock: AppLockModel
+    let ready: Bool
+    @State private var shown: String?
+
+    func body(content: Content) -> some View {
+        content
+            .alert(shown ?? "", isPresented: Binding(get: { shown != nil },
+                                                     set: { if !$0 { shown = nil; lock.dismissUnlockNotice() } })) {
+                Button("OK") { shown = nil; lock.dismissUnlockNotice() }
+            }
+            .task(id: lock.unlockNotice) { await present() }
+            .onChange(of: ready) { if ready, shown == nil, lock.unlockNotice != nil { Task { await present() } } }
+    }
+
+    private func present() async {
+        guard let notice = lock.unlockNotice, shown == nil else { return }
+        try? await Task.sleep(for: .milliseconds(800))
+        for _ in 0..<40 where !ready { try? await Task.sleep(for: .milliseconds(250)) }
+        guard !Task.isCancelled, lock.unlockNotice == notice, shown == nil else { return }
+        shown = notice
     }
 }

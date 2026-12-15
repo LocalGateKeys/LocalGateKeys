@@ -67,7 +67,10 @@ class PrivacyProofService:
 
         ids: list[str] = []
         try:
-            ids += [str(entry.get("id")) for entry in session.all_entries()]
+            from .. import waiting_items
+
+            # Items waiting for Pro are listed in the vault, so they are counted like typed items are.
+            ids += [str(entry.get("id")) for entry in session.all_entries(**waiting_items.opt_in(session))]
         except Exception:  # noqa: BLE001, S110 - a count that cannot be read is left out
             pass
         try:
@@ -112,7 +115,9 @@ class PrivacyProofService:
         from .. import net_ledger
 
         view = net_ledger.view()
-        entries, counts, oldest = [], {}, None
+        entries: list[dict[str, Any]] = []
+        counts: dict[str, int] = {}
+        oldest = None
         for row in view.get("entries") or []:
             at = _iso(row.get("at"))
             purpose = str(row.get("purpose", ""))[:300]
@@ -142,11 +147,14 @@ class PrivacyProofService:
         }
         identity = getattr(state, "device_identity", None) if state is not None else None
         if identity:
+            raw = bytearray()
             try:
-                raw = base64.b64decode(str(identity["signing_private"]), validate=True)
+                raw = bytearray(base64.b64decode(str(identity["signing_private"]), validate=True))
                 document = privacy_proof.sign(document, raw, str(identity["device_id"]))
             except Exception:  # noqa: BLE001 - never invent a key: leave it unsigned
                 document["signature"] = None
+            finally:
+                raw[:] = bytes(len(raw))  # the decoded signing key is not left in memory
         fingerprint = None
         if document["signature"] is not None:
             fingerprint = privacy_proof.fingerprint(base64.b64decode(document["signature"]["public_key"]))

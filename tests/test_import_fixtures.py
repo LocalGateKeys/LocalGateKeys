@@ -8,8 +8,6 @@ fallbacks are exercised end to end.
 from __future__ import annotations
 
 import io
-import shutil
-import uuid
 import zipfile
 from pathlib import Path
 
@@ -22,6 +20,7 @@ from localvault.import_workflow import (
     plan_records,
 )
 from localvault.importers import (
+    MAX_RECORDS,
     ImportedRecord,
     ImporterError,
     ImportFormatError,
@@ -38,11 +37,8 @@ BITWARDEN_PASSWORD = "fixture export password"
 
 
 @pytest.fixture
-def workdir() -> Path:
-    directory = Path(".n08-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
-    yield directory
-    shutil.rmtree(directory, ignore_errors=True)
+def workdir(tmp_path: Path) -> Path:
+    return tmp_path
 
 
 @pytest.fixture
@@ -249,7 +245,10 @@ def test_chrome_csv_fixture_keeps_app_logins_and_differing_duplicates(session):
     plan = build_import_plan(session, path)
     rows = {row.row: row for row in plan.rows}
     assert rows[2].kind == "login" and rows[2].record.notes == "Main account"
-    assert rows[4].status == "duplicate" and rows[4].decision == "keep_both"
+    # Same site and username, different password: a conflict group (default pick); "Keep both" keeps today's copy.
+    assert rows[4].status == "duplicate" and rows[4].decision == "pick" and rows[4].group
+    plan.set_group_decision(rows[4].group, "keep_both")
+    assert rows[4].decision == "keep_both"
     assert rows[5].kind == "note"  # android:// app login kept as a secure note
     assert rows[6].kind == "login" and rows[6].origin == "https://192.168.1.1"  # http:// upgraded, reported
     plan.review()
@@ -516,6 +515,21 @@ def test_size_bounds_are_enforced(workdir: Path):
         load_records(big, source_format="chrome-csv")
     many = workdir / "many.csv"
     many.write_text("name,url,username,password\n" + "".join(
-        f"n{i},https://s{i}.example.com,u,p\n" for i in range(5_001)), encoding="utf-8")
-    with pytest.raises(ImporterError, match="5,000"):
+        f"n{i},https://s{i}.example.com,u,p\n" for i in range(MAX_RECORDS + 1)), encoding="utf-8")
+    with pytest.raises(ImporterError, match=f"At most {MAX_RECORDS:,} records per import"):
         load_records(many)
+
+
+def test_csv_row_cap_is_the_record_cap(workdir: Path):
+    """The CSV reader stops after MAX_RECORDS (20,000, the vault limit) rows with the record-cap error, not a
+    separate "rows per CSV import" message; exactly MAX_RECORDS rows import."""
+    assert MAX_RECORDS == 20_000
+    body = "".join(f"n{i},https://s{i}.example.com,u,p\n" for i in range(MAX_RECORDS))
+    at_cap = workdir / "at_cap.csv"
+    at_cap.write_text("name,url,username,password\n" + body, encoding="utf-8")
+    assert len(load_records(at_cap, source_format="chrome-csv").records) == MAX_RECORDS
+    over = workdir / "over.csv"
+    over.write_text("name,url,username,password\n" + body + "last,https://last.example.com,u,p\n", encoding="utf-8")
+    with pytest.raises(ImportFormatError) as caught:
+        load_records(over, source_format="chrome-csv")
+    assert str(caught.value) == "At most 20,000 records per import"

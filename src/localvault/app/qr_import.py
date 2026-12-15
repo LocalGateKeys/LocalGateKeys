@@ -21,10 +21,10 @@ from collections.abc import Callable
 from typing import Any
 
 from ..api.result import ApiError
-from ..totp import TotpError, parse_otpauth_uri
 from ..face_unlock import FaceCancelled
-from .face_capture import _open_camera
 from ..i18n import t
+from ..totp import TotpError, parse_otpauth_uri
+from .face_capture import _open_camera
 
 PREFIXES = ("otpauth://", "otpauth-migration://")
 CAMERA_TIMEOUT_SECONDS = 90

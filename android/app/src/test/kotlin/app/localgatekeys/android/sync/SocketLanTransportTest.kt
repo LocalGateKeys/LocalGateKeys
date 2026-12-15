@@ -488,8 +488,8 @@ class SocketLanTransportTest {
             val store = LockedStore()
             val c = coordinator(store, slots, lan)
             assertTrue(c.actionError.value ?: "", c.joinByQr(SyncVectors.qrText()))
-            assertEquals("This phone joined the sync group. The first sync is running.", c.actionInfo.value)
             while (c.completedRuns.value == 0) delay(5)
+            assertNull(c.actionInfo.value) // the first sync went through: "The first sync is running" is gone
             assertNotNull(slots.pairedPeer())
             assertEquals(a.deviceId, store.snapshot.sync?.let { slots.pairedPeer()?.deviceId })
             assertTrue(store.snapshot.records.containsKey(noteRecord(1).first))
@@ -769,7 +769,7 @@ class SocketLanTransportTest {
         // The Sync screen explains it with the iPhone's wording.
         val text = SyncWording(EnglishTxt()).enrollFailureText(EnrollConnectException(e.kind, LanEndpoint("192.168.1.20", 47821)))
         assertEquals(
-            "192.168.1.20:47821 cannot be reached from this phone. Check that the PC is on this Wi-Fi and that the code shows the PC's Wi-Fi address.",
+            "This phone cannot reach your PC. Connect both to the same Wi-Fi (not a guest Wi-Fi), then show a new code on the PC and scan it.",
             text,
         )
     }
@@ -858,9 +858,9 @@ class SocketLanTransportTest {
         assertEquals(1, d.browses.get())
         // The view exchange at the found host, then the `features` message (a peer not yet known to read collections,
         // sub-plan 07), (format 1) the one witness message and the one `heir-hello` probe (sub-plan 08), all to the
-        // same host.
+        // same host, and the `name` message (device names, LAN_SYNC_V3.md section 5).
         val found = LanEndpoint("192.168.50.2", 47821)
-        assertEquals(listOf(oldAddress, found, found, found, found), d.dialled.toList())
+        assertEquals(listOf(oldAddress, found, found, found, found, found), d.dialled.toList())
         assertEquals(found, slots.pairedPeer()?.endpoint)
         // This test host does not know `heir-hello` (like an older desktop): its one refusal of it is the only error.
         assertEquals(host.errors.toString(), listOf("bad-message"), host.errors.map { (it as? app.localgatekeys.core.lan.LanSyncException)?.reason })

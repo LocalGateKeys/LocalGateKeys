@@ -162,7 +162,7 @@ internal class ShareProjection(val main: StoreSnapshot, val groupId: String, val
             val restorable = stored[id]?.let { !it.deleted } ?: false
             if (!inCollection && !restorable) personal.add(id)
         }
-        this.snapshot = StoreSnapshot(records, meta, record.state, main.revision)
+        this.snapshot = StoreSnapshot(records, meta, record.state, main.revision, siblings = main.shareSiblings[groupId])
         this.hidden = hidden
         this.tagged = tagged
         this.skipped = skipped
@@ -230,13 +230,14 @@ internal class ShareProjection(val main: StoreSnapshot, val groupId: String, val
             if (shared && change.meta[id]?.deleted == true) {
                 records.remove(id)
                 records.remove(CollectionStates.MEMBERSHIP_PREFIX + id)
+                records.remove(IconStates.PREFIX + id)
             }
         }
         // Incoming items, changed or new (conflict copies included).
         for ((id, w) in change.records) {
             val before = snapshot.records[id]
             if (before != null && sameJson(before, w)) continue
-            if (CollectionStates.isStateId(id) || id in personal || id in quiet || skipped.containsKey(id)) throw badRemote(id)
+            if (CollectionStates.isStateId(id) || IconStates.isStateId(id) || id in personal || id in quiet || skipped.containsKey(id)) throw badRemote(id)
             val wo = (w as? JsonValue.Obj)?.fields ?: throw badRemote(id)
             if (wo["ns"] != JsonValue.Str(Namespace.ITEM.wire)) throw badRemote(id)
             val r = LinkedHashMap((wo["record"] as? JsonValue.Obj)?.fields ?: throw badRemote(id))
@@ -298,7 +299,16 @@ internal class ShareProjection(val main: StoreSnapshot, val groupId: String, val
         if (meta.size > SyncMeta.MAX_RECORDS) throw ShareGroupException("bad-state", "share meta exceeds its bound")
         val all = LinkedHashMap(ShareGroups.records(main))
         all[groupId] = record.copy(state = state, meta = meta)
-        return StoreChange(main.revision, records, main.meta, main.sync, StoreChange.Shares.Replace(ShareRecord.encode(all)))
+        val siblings = when (val s = change.siblings) {
+            StoreChange.Siblings.Keep -> null
+            is StoreChange.Siblings.Replace -> {
+                val stores = SyncSiblings.unchangedShares(main.shareSiblings, main.records, records,
+                    System.currentTimeMillis() / 1000).toMutableMap()
+                if (s.value == null) stores.remove(groupId) else stores[groupId] = s.value
+                stores
+            }
+        }
+        return StoreChange(main.revision, records, main.meta, main.sync, StoreChange.Shares.Replace(ShareRecord.encode(all)), shareSiblings = siblings)
     }
 
     companion object {

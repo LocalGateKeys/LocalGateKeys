@@ -636,7 +636,7 @@ export const settingsPage = {
       "rows": [
         {
           "type": "button",
-          "title": "Licence",
+          "title": "License",
           "description": "LocalGateKeys Pro",
           "label": "Open",
           "route": "licence",
@@ -963,7 +963,7 @@ export const securityCenter = {
       ]
     }
   ],
-  "footnote": "Breach checks send only the first 5 characters of a password hash, and only when you start one. Strict offline mode blocks them."
+  "footnote": "Your passwords never leave this PC. A breach check sends only the first 5 characters of a scrambled code made from a password, and only when you start one. Strict offline mode blocks breach checks."
 };
 
 export const healthReport = {
@@ -1135,8 +1135,10 @@ export const healthReport = {
 };
 
 export const syncView = {
+  "device_name": { "value": "", "default": "ALEX-DESKTOP" },
   "intro": "Keep this vault in step on your phone and other PCs. Everything is encrypted before it leaves this PC.",
   "status_line": "",
+  "merged_text": "",
   "banner": null,
   "cards": [
     {
@@ -1154,7 +1156,8 @@ export const syncView = {
           "name": "Alex's iPhone",
           "detail": "Connects to this PC",
           "is_self": false,
-          "removable": true
+          "removable": true,
+          "renamable": true
         }
       ],
       "issues": [],
@@ -1203,14 +1206,24 @@ export const syncView = {
           "name": "Alex's iPhone",
           "detail": "",
           "is_self": false,
-          "removable": true
+          "removable": true,
+          "renamable": true
         },
         {
           "id": "dev-laptop",
-          "name": "Travel laptop",
+          "name": "Windows PC",
           "detail": "",
           "is_self": false,
-          "removable": true
+          "removable": true,
+          "renamable": true
+        },
+        {
+          "id": "dev-office",
+          "name": "Windows PC",
+          "detail": "",
+          "is_self": false,
+          "removable": true,
+          "renamable": true
         }
       ],
       "issues": [],
@@ -1232,7 +1245,7 @@ export const syncView = {
         },
         {
           "id": "leave",
-          "label": "Leave sync…",
+          "label": "Stop syncing this PC…",
           "primary": false
         }
       ]

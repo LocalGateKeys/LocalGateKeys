@@ -3,6 +3,13 @@ import AppKit
 import LGKCore
 @testable import AppSharedMac
 
+/// A vector (or fixture) that is missing or has another shape: the test fails, never skips, so a renamed field or a
+/// parser regression cannot leave the check silently green (as `BackupKeyTests.VectorShapeError`).
+private struct VectorShapeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 // Plan 2026-10-29-appstore-licence Task 8: a free Mac host runs licence-only sync (desktop rule of Task 6), and the
 // Mac takes no licence key or link. Uses the TEST-ONLY licence vector (never valid with production keys).
 // When a free Mac listens at all (pairing, 120 s after it or after Sync now) is the scheduler's rule:
@@ -16,7 +23,7 @@ private enum OnlyVector {
         guard case .object(let o) = try CanonicalJSON.parse(Array(try Data(contentsOf: url))),
               case .string(let keyID)? = o["key_id"], case .string(let pub)? = o["public_key_b64"],
               case .string(let stateID)? = o["state_id"], let wrapper = o["wrapper"] else {
-            throw XCTSkip("licence vector shape")
+            throw VectorShapeError("licence vector shape")
         }
         return ([keyID: try Base64.decodeStrict(pub)], stateID, wrapper)
     }

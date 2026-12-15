@@ -2,9 +2,10 @@ import SwiftUI
 
 #if DEBUG
 /// DEBUG builds only: the screen to open after unlock, for App Store screenshots taken without taps.
-/// Launch with `-LGKScreen item` (or `edit`: the item in its editor, `new`, `settings`, `upgrade`, `search`, `sync`, `security`, and on iPad `codes`), usually with `-LGKDemoData YES`.
+/// Launch with `-LGKScreen item` (or `edit`: the item in its editor, `new`, `settings`, `upgrade`, `search`, `sync`, `security`, `generator`, `unlock` (the lock screen, no Face ID prompt), `import` (Settings › Import & export; with
+/// `-LGKImportFile <path>` that file is imported through the normal flow), and on iPad `codes`), usually with `-LGKDemoData YES`.
 enum ScreenshotScreen: String {
-    case vault, item, edit, new, settings, upgrade, search, sync, security, codes
+    case vault, item, edit, new, settings, upgrade, search, sync, security, codes, generator, unlock, `import`
 
     static let launchArgument = "LGKScreen"
     static var requested: ScreenshotScreen? {

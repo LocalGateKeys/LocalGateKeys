@@ -177,10 +177,26 @@ final class ImportExportModelTests: XCTestCase {
         let backup = try PhoneBackup.open(Data(contentsOf: out), password: "a long backup password")
         XCTAssertEqual(Set(backup.states.map(\.id)), Set(store.snapshot.records.keys))
         XCTAssertEqual(backup.platform, "ios")
-        // A backup made on this Mac restores nothing here (it is this Mac's own data).
-        _ = await m2.restorePhoneBackup(url: out, password: "a long backup password")
-        XCTAssertNil(m.restore)
-        XCTAssertEqual(m2.message, ImportExportModel.sameDeviceMessage)
+        // A backup made on this Mac (open point 2, like the iPhone): add-only. With everything still here, nothing
+        // is added and nothing changes.
+        let before = store.snapshot.records
+        let planned = await m2.restorePhoneBackup(url: out, password: "a long backup password")
+        XCTAssertEqual(planned?.created, 0)
+        XCTAssertEqual(planned?.updated, 0)
+        XCTAssertEqual(m2.restore?.lines.first, ImportExportModel.ownBackupNote)
+        XCTAssertTrue(m2.restore?.lines.contains { $0.contains("already here") } ?? false, "\(m2.restore?.lines ?? [])")
+        _ = await m2.commitRestore()
+        XCTAssertEqual(store.snapshot.records, before, "this Mac's items are never changed by its own backup")
+        // An item deleted here after the backup comes back; the others stay as they are.
+        let itemsBefore = store.snapshot.itemRecords.count
+        let gone = try XCTUnwrap(store.snapshot.itemRecords.keys.sorted().first)
+        store.snapshot.records[gone] = nil
+        let (m3, _) = model(store)
+        let again = await m3.restorePhoneBackup(url: out, password: "a long backup password")
+        XCTAssertEqual(again?.created, 1)
+        _ = await m3.commitRestore()
+        XCTAssertNotNil(store.snapshot.records[gone])
+        XCTAssertEqual(store.snapshot.itemRecords.count, itemsBefore, "no conflict copy and nothing deleted")
     }
 
     func testCSVExportNeedsConfirmation() async throws {
@@ -272,6 +288,37 @@ final class ImportExportModelTests: XCTestCase {
             XCTAssertTrue(before.isSubset(of: Set(store.snapshot.records.keys)), "a restore never wipes")
         }
         XCTAssertTrue(store.snapshot.meta.values.contains(where: \.deleted), "tombstones are kept")
+    }
+
+    /// Free plan, Ruling B (owner decision 2026-11-19, C): a login whose new 2FA key cannot be kept as a hidden field
+    /// (50 custom fields already) is restored with its key as it is; the summary has no held-back line and does not
+    /// count it as unreadable.
+    func testFreePlanRestoresALoginWhoseTwoFactorKeyHasNoRoomAsItIs() throws {
+        var backup = try PhoneBackup.open(Data(contentsOf: Self.repo.appendingPathComponent("tests/vectors/backup/from_android/backup.lgkm")), password: "correct horse battery staple 42")
+        let id = "11111111-aaaa-4000-8000-000000000001"
+        let index = try XCTUnwrap(backup.states.firstIndex { $0.id == id })
+        guard case .object(var w)? = backup.states[index].item, case .object(var r)? = w["record"] else {
+            return XCTFail("backup vector shape")
+        }
+        r["custom_fields"] = .array((0..<50).map { i -> JSONValue in
+            .object(["name": .string("Field \(i)"), "value": .string("v"), "hidden": .bool(false)])
+        })
+        w["record"] = .object(r)
+        backup.states[index].item = .object(w)
+        let plan = try PhoneBackup.restoreStates(backup, into: StoreSnapshot(), device: "d4444444-0000-4000-8000-00000000000d",
+                                                 now: 1_790_100_000, freeSlots: 20, totpAllowed: false)
+        guard case .object(let pw)? = plan.records[id], case .object(let pr)? = pw["record"] else {
+            return XCTFail("the login is restored")
+        }
+        guard case .object(let key)? = pr["totp"], case .object(let sent)? = r["totp"] else {
+            return XCTFail("the login keeps its 2FA key")
+        }
+        XCTAssertEqual(key["secret"], sent["secret"])
+        XCTAssertEqual(plan.totpAsField, 0)
+        let lines = ImportExportModel.previewLines(plan)
+        XCTAssertFalse(lines.contains { $0.contains("Pro") }, "\(lines)")
+        XCTAssertEqual(lines.contains("\(plan.skipped) items this version cannot read will be skipped"), plan.skipped > 0, "\(lines)")
+        XCTAssertFalse(ImportExportModel.previewLines(plan, done: true).contains { $0.contains("Pro") })
     }
 
     func testRestoreMovesPhoneDeletionsToRecentlyDeleted() async throws {

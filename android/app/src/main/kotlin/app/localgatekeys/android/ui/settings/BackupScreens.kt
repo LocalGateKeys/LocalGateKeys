@@ -105,6 +105,15 @@ interface BackupDocuments {
 
     /** Asks for a backup file; [done] gets its bytes (read up to the format's limit + 1), null when it could not be read. */
     fun open(done: (ByteArray?) -> Unit)
+
+    /** [save] of a file on disk, streamed (a backup with documents is too large for memory); the file is deleted after. */
+    fun saveFile(name: String, file: java.io.File, done: (Boolean?) -> Unit) =
+        save(name, file.readBytes().also { file.delete() }, done)
+
+    /** [open], copied to a new file in [dir] instead of memory (deleted by the caller); null when it could not be read. */
+    fun openFile(dir: java.io.File, done: (java.io.File?) -> Unit) = open { bytes ->
+        done(bytes?.let { b -> java.io.File.createTempFile("restore", ".lgkm", dir.also { it.mkdirs() }).also { it.writeBytes(b) } })
+    }
 }
 
 /** Reads at most [limit] bytes of [input] (a larger file reads as [limit] bytes, which the format refuses as too large). */
@@ -138,7 +147,7 @@ fun rememberBackupDocuments(onOpen: () -> Unit, onClose: () -> Boolean): BackupD
     val pending = remember { arrayOfNulls<Any>(3) } // [0]: save (bytes, done); [1]: open done; [2]: save cancelled
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(MIME)) { uri ->
         @Suppress("UNCHECKED_CAST")
-        val job = pending[0] as? Pair<ByteArray, (Boolean?) -> Unit>
+        val job = pending[0] as? Pair<Any, (Boolean?) -> Unit> // ByteArray, or a File to stream and delete
         @Suppress("UNCHECKED_CAST")
         val onCancel = pending[2] as? () -> Unit
         pending[0] = null
@@ -150,26 +159,52 @@ fun rememberBackupDocuments(onOpen: () -> Unit, onClose: () -> Boolean): BackupD
             if (uri != null) scope.launch(Dispatchers.IO) { deleteQuietly(context, uri) }
             return@rememberLauncherForActivityResult
         }
-        val (bytes, done) = job
+        val (body, done) = job
+        val dropBody = { (body as? java.io.File)?.delete() }
         when {
             !stillUnlocked -> {
                 if (uri != null) scope.launch(Dispatchers.IO) { deleteQuietly(context, uri) }
+                dropBody()
                 done(null)
             }
-            uri == null -> if (onCancel != null) onCancel() else done(false)
+            uri == null -> {
+                dropBody()
+                if (onCancel != null) onCancel() else done(false)
+            }
             else -> scope.launch {
-                val ok = withContext(Dispatchers.IO) { write(context, uri, bytes).also { if (!it) deleteQuietly(context, uri) } }
+                val ok = withContext(Dispatchers.IO) {
+                    write(context, uri, body).also { if (!it) deleteQuietly(context, uri); dropBody() }
+                }
                 done(ok)
             }
         }
     }
     val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        @Suppress("UNCHECKED_CAST")
-        val done = pending[1] as? (ByteArray?) -> Unit
+        val request = pending[1]
         pending[1] = null
         val stillUnlocked = close()
-        if (done == null || !stillUnlocked || uri == null) return@rememberLauncherForActivityResult
+        if (request == null || !stillUnlocked || uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            if (request is OpenToFile) {
+                // Copied to the cache with the size limit (+1 to tell a larger file), never into memory.
+                val copy = withContext(Dispatchers.IO) {
+                    val f = java.io.File.createTempFile("restore", ".lgkm", request.dir.also { it.mkdirs() })
+                    try {
+                        val ok = context.contentResolver.openInputStream(uri)?.use { input ->
+                            f.outputStream().use { out -> copyLimited(input, out, PhoneBackupFormat.MAX_FILE_BYTES + 1L) }
+                            true
+                        } ?: false
+                        if (ok) f else null.also { f.delete() }
+                    } catch (e: Exception) {
+                        f.delete()
+                        null
+                    }
+                }
+                request.done(copy)
+                return@launch
+            }
+            @Suppress("UNCHECKED_CAST")
+            val done = request as (ByteArray?) -> Unit
             val bytes = withContext(Dispatchers.IO) {
                 try {
                     context.contentResolver.openInputStream(uri)?.use { readLimited(it, PhoneBackupFormat.MAX_FILE_BYTES + 1) }
@@ -210,6 +245,37 @@ fun rememberBackupDocuments(onOpen: () -> Unit, onClose: () -> Boolean): BackupD
                 }
             }
 
+            override fun saveFile(name: String, file: java.io.File, done: (Boolean?) -> Unit) {
+                if (pending[0] != null) {
+                    file.delete()
+                    return done(null)
+                }
+                pending[0] = file to done
+                pending[2] = null
+                open()
+                try {
+                    saver.launch(name)
+                } catch (e: Exception) {
+                    pending[0] = null
+                    file.delete()
+                    close()
+                    done(false)
+                }
+            }
+
+            override fun openFile(dir: java.io.File, done: (java.io.File?) -> Unit) {
+                if (pending[1] != null) return
+                pending[1] = OpenToFile(dir, done)
+                open()
+                try {
+                    opener.launch(arrayOf("*/*"))
+                } catch (e: Exception) {
+                    pending[1] = null
+                    close()
+                    done(null)
+                }
+            }
+
             override fun toString(): String = "BackupDocuments"
         }
     }
@@ -217,13 +283,36 @@ fun rememberBackupDocuments(onOpen: () -> Unit, onClose: () -> Boolean): BackupD
 
 private const val MIME = "application/octet-stream"
 
-private fun write(context: Context, uri: Uri, bytes: ByteArray): Boolean = try {
+/** An open request whose file is copied to [dir] (a backup can be larger than memory). */
+private class OpenToFile(val dir: java.io.File, val done: (java.io.File?) -> Unit)
+
+/** Copies at most [limit] bytes of [input] to [out]. */
+private fun copyLimited(input: InputStream, out: java.io.OutputStream, limit: Long) {
+    val buf = ByteArray(64 * 1024)
+    var total = 0L
+    while (total < limit) {
+        val n = input.read(buf, 0, minOf(buf.size.toLong(), limit - total).toInt())
+        if (n < 0) break
+        out.write(buf, 0, n)
+        total += n
+    }
+}
+
+/** [body] is the file's bytes or a [java.io.File] streamed to the document. */
+private fun write(context: Context, uri: Uri, body: Any): Boolean = try {
     val out = try {
         context.contentResolver.openOutputStream(uri, "wt")
     } catch (e: IllegalArgumentException) {
         context.contentResolver.openOutputStream(uri, "w") // a provider without "wt": the document is new and empty
     }
-    out?.use { it.write(bytes); it.flush() } != null
+    out?.use { o ->
+        when (body) {
+            is ByteArray -> o.write(body)
+            is java.io.File -> body.inputStream().use { it.copyTo(o, 64 * 1024) }
+            else -> throw IllegalArgumentException("body")
+        }
+        o.flush()
+    } != null
 } catch (e: Exception) {
     false
 }
@@ -254,8 +343,13 @@ fun ExportBackupScreen(flow: ExportFlow, documents: BackupDocuments, fileName: (
     val scope = rememberCoroutineScope()
     val export: () -> Unit = {
         scope.launch {
-            val bytes = flow.make() ?: return@launch
-            documents.save(fileName(), bytes, done = { ok -> if (ok != null) flow.written(ok) })
+            val made = flow.makeExport() ?: return@launch
+            val file = made.file
+            if (file != null) {
+                documents.saveFile(fileName(), file, done = { ok -> if (ok != null) flow.written(ok) })
+            } else {
+                documents.save(fileName(), made.bytes!!, done = { ok -> if (ok != null) flow.written(ok) })
+            }
         }
     }
     BackupPage(text.exportTitle, "export-backup", onClose, action = if (saved) null else text.exportButton to export, actionEnabled = !working) {
@@ -365,7 +459,9 @@ fun RestoreBackupScreen(flow: RestoreFlow, documents: BackupDocuments, onRestore
     val status by flow.status.collectAsStateWithLifecycle()
     val from by flow.from.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val choose: () -> Unit = { documents.open { flow.chose(it) } }
+    val cacheDir = LocalContext.current.cacheDir
+    val choose: () -> Unit = { documents.openFile(java.io.File(cacheDir, "restore-files")) { flow.choseFile(it) } }
+    DisposableEffect(flow) { onDispose { flow.close() } }
     val openIt: () -> Unit = { scope.launch { flow.open() } }
     val action: Pair<String, () -> Unit>? = when (step) {
         RestoreFlow.Step.PASSWORD -> text.openButton to openIt

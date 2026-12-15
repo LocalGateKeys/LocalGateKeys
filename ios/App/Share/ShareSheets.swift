@@ -109,6 +109,9 @@ struct ShareItemSheet: View {
         guard share == nil, !making else { return }
         making = true
         defer { making = false }
+        // Feature pack §4: the package carries the password and 2FA key, so making it is a copy of the secrets: the
+        // same check as copying (re-authenticate and an expired rule ask the owner, copy once asks after the first).
+        guard await AccessGate.shared.mayCopy(self.item) else { return }
         let item = item, options = options
         // Argon2id takes a moment: off the main thread.
         let made = await Task.detached(priority: .userInitiated) { () -> Result<OutgoingShare, ShareError> in
@@ -223,10 +226,9 @@ struct ReceiveShareSheet: View {
     private func openNow() {
         let text = code
         opening = true
-        // The Argon2id key takes a moment; the UI stays responsive.
+        // The Argon2id key takes a moment: it is derived off the main thread, so the UI stays responsive.
         Task { @MainActor in
-            await Task.yield()
-            inbox.open(code: text)
+            await inbox.openOffMain(code: text)
             opening = false
             if inbox.preview != nil { code = "" }
         }

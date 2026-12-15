@@ -29,9 +29,10 @@ import subprocess  # noqa: S404 - fixed System32 route.exe, constant arguments
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any, cast
 
-from .lan_address import is_lan_address
 from ..i18n import t
+from .lan_address import is_lan_address
 
 #: Adapter names that are virtual, VPN or otherwise never the home network.
 _VIRTUAL = re.compile(
@@ -102,7 +103,7 @@ def _private_ipv4(text: str) -> ipaddress.IPv4Address | None:
         return None
     if address.is_multicast or not is_lan_address(address):
         return None
-    return address  # type: ignore[return-value]
+    return address
 
 
 def lan_candidates(snapshot: NetworkSnapshot) -> list[Candidate]:
@@ -242,9 +243,9 @@ def primary_address(*, socket_factory: Callable[..., socket.socket] = socket.soc
 
 def _psutil_interfaces() -> tuple[Interface, ...] | None:
     try:
-        import psutil  # type: ignore[import-not-found]
+        import psutil
 
-        addrs: Mapping[str, list] = psutil.net_if_addrs()
+        addrs: Mapping[str, list[Any]] = psutil.net_if_addrs()
         stats: Mapping[str, object] = psutil.net_if_stats()
     except Exception:  # noqa: BLE001 - psutil missing or refused: fall back to the UDP trick
         return None
@@ -263,8 +264,9 @@ def _resolved_addresses() -> tuple[str, ...]:
     found: list[str] = []
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            if info[4][0] not in found:
-                found.append(info[4][0])
+            host = cast(str, info[4][0])  # AF_INET sockaddr is (str, int)
+            if host not in found:
+                found.append(host)
     except OSError:
         # Best-effort file/OS step: failure is harmless here, so it is ignored.
         pass

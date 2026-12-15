@@ -6,33 +6,74 @@ import AppShared
 #endif
 
 /// Removing devices from the cloud-folder group, shared by the iPhone Sync tab and the Mac Sync page (Windows
-/// `app/sync.py` `remove_device`, `lost_device`, `remove_orphans`; `sync_view.py` `rotation_plan` and
-/// `lost_device_checklist`). One rotation removes every chosen device: a new sync key and password for the confirmed
-/// members that stay, and a signed removal notice for each removed one (`FolderSync.rotate`), which makes that device
-/// erase itself if it comes back online with "Erase this device if it is removed from sync" on. Pro only.
+/// `app/sync.py` `remove_device`, `remove_orphans`; `sync_view.py` `rotation_plan` and `lost_device_checklist`;
+/// spec 2026-11-26-remove-device-without-password). The page first asks "Do you still have it?":
+/// - Yes (plain): no password, no key change. A signed removal record per device reaches every device
+///   (`FolderSync.dropMembers`); the removed device stops syncing and keeps its vault.
+/// - No, it's lost or stolen: one rotation with a NEW sync password for the confirmed members that stay, and a signed
+///   removal notice for each removed one (`FolderSync.rotate`), which makes that device erase itself if it comes back
+///   online with "Erase this device if it is removed from sync" on; then the checklist. Pro only.
 enum DeviceRemoval {
-    /// The removal waiting for its new sync password (entered twice).
+    /// The removal waiting for its confirmation: a plain one (no password) or a lost one (a new sync password, entered
+    /// twice, then the checklist).
     struct Plan: Equatable, Identifiable {
-        /// The devices to remove (keyring members other than this device), in list order.
+        /// The devices to remove (keyring members other than this device; for a lost removal with a folder also
+        /// unrevoked Wi-Fi peers), in list order.
         let ids: [String]
         let names: [String]
-        /// The rotation intro, the QR-pairing warning and who keeps the key (Windows `rotation_plan`).
+        /// Plain: what happens and the one-line hint toward the lost choice. Lost: the rotation intro, how QR-paired
+        /// devices get the new key and who keeps it (Windows `rotation_plan`).
         let intro: String
         /// Confirmed members other than this device: the only ones the new key is wrapped to (audit M10).
         let keep: [String]
-        /// "I lost a device": the checklist follows the removal.
+        /// "No, it's lost or stolen": a new sync password, and the checklist follows the removal.
         let lost: Bool
         var id: String { ids.joined(separator: ",") + (lost ? "|lost" : "") }
+        /// Only a lost removal changes the key, so only it asks for a password.
+        var needsPassword: Bool { lost }
+        /// "Remove <name> from sync?" (one device) or "Remove devices".
+        var title: String { names.count == 1 ? DeviceRemoval.removeKeepPasswordTitle(names[0]) : DeviceRemoval.removeTitle }
+        /// The confirming button: "Remove" (plain) or "Remove and change password" (lost).
+        var confirmLabel: String { lost ? DeviceRemoval.removeAndChangePassword : DeviceRemoval.removeAction }
+        /// The names in one string ("A, B").
+        var shownNames: String { names.joined(separator: ", ") }
     }
+
+    // The "Do you still have it?" step (desktop `RemoveDeviceDialog`, spec 2026-11-26).
+    static func stillHaveQuestion(_ name: String) -> String { String(localized: "sync.stillHaveQuestion", defaultValue: "Do you still have \(name)?") }
+    static var stillHaveYes: String { String(localized: "sync.stillHaveYes", defaultValue: "Yes, I still have it") }
+    static var stillHaveNoLost: String { String(localized: "sync.stillHaveNoLost", defaultValue: "No, it's lost or stolen") }
+    static func removeKeepPasswordTitle(_ name: String) -> String { String(localized: "sync.removeKeepPasswordTitle", defaultValue: "Remove \(name) from sync?") }
+    static func removeKeepPasswordText(_ name: String) -> String {
+        String(localized: "sync.removeKeepPasswordText", defaultValue: "\(name) stops syncing with your devices. It keeps what it already has. Your sync password stays the same.")
+    }
+    static func removeKeepPasswordHint(_ name: String) -> String {
+        String(localized: "sync.removeKeepPasswordHint", defaultValue: "If \(name) can still open your cloud folder, it could read new changes there. Lost or stolen? Choose that instead.")
+    }
+    static func removeListKeepPassword(_ names: String) -> String {
+        String(localized: "sync.removeListKeepPassword", defaultValue: "\(names) stop syncing with your devices. They keep what they already have. Your sync password stays the same.")
+    }
+    static func removedEverywhere(_ name: String) -> String {
+        String(localized: "sync.removedEverywhere", defaultValue: "\(name) was removed. Your other devices update on their own.")
+    }
+    /// A device paired over Wi-Fi only (no cloud folder involved): no password whatever the answer.
+    static func removeWifiOnlyText(_ name: String) -> String {
+        String(localized: "sync.removeWifiOnlyText", defaultValue: "\(name) stops syncing with your devices. It keeps what it already has.")
+    }
+    static var qrPeersGetNewKey: String {
+        String(localized: "sync.qrPeersGetNewKey", defaultValue: "Devices paired by QR code get the new key over Wi-Fi the next time they sync with one of your devices.")
+    }
+    static var removeAndChangePassword: String { String(localized: "sync.removeAndChangePassword", defaultValue: "Remove and change password") }
+    static var removeAction: String { String(localized: "Remove") }
+    /// "Remove…" on a device row.
+    static var removeButton: String { String(localized: "syncPage.removeButton", defaultValue: "Remove…") }
 
     // Windows copy ("this iPhone" / "this Mac" for "this PC").
     static var rotationIntro: String { String(localized: "Enter a NEW sync password. Your other cloud-folder devices pick up the change on their next sync; a device set up later joins with the new password.") }
     static var passwordAdvice: String { String(localized: "Write this password down. Never reuse an earlier sync password.") }
     static var mismatchText: String { String(localized: "The two passwords don't match.") }
     static var removeLabel: String { String(localized: "sync.removeADevice", defaultValue: "Remove a device…") }
-    static var lostLabel: String { String(localized: "sync.iLostADevice", defaultValue: "I lost a device…") }
     static var lostTitle: String { String(localized: "syncPage.lostTitle", defaultValue: "I lost a device") }
-    static var lostIntro: String { String(localized: "syncPage.lostIntroFolder", defaultValue: "Pick the lost device. It is removed from sync, your other devices move to a NEW sync password, and the lost device erases its vault if it ever goes online again with LocalGateKeys running.") }
     static var removeTitle: String { String(localized: "Remove devices") }
     static var chooseText: String { String(localized: "Choose the devices to remove.") }
     static func removedText(_ names: [String]) -> String {
@@ -40,22 +81,33 @@ enum DeviceRemoval {
         return String(localized: "sync.removedList", defaultValue: "Removed: \(list).")
     }
 
-    /// What to do after "I lost a device" removed it from the cloud-folder group (Windows `lost_device_checklist(folder=True)`).
-    static var lostChecklist: [String] {
-        [String(localized: "sync.lostChecklistPasswords", defaultValue: "Change the passwords of your important accounts first: email, banking, shopping, and any password you use in more than one place."),
-         String(localized: "sync.lostChecklistEncrypted", defaultValue: "The copy on the lost device stays encrypted, but it is only as safe as your master password. If your master password is short or used anywhere else, change the passwords in this vault."),
-         String(localized: "sync.lostChecklistEraseFolder", defaultValue: "The lost device erases its copy only if it goes online with LocalGateKeys running, its erase setting on, and the sync folder in reach. Someone who keeps it offline or copies the vault file first is not stopped."),
-         String(localized: "sync.lostChecklistCloudSignOut", defaultValue: "Sign the lost device out of the cloud account that holds the sync folder, so it can no longer read the folder."),
-         String(localized: "sync.lostChecklistFindDevice", defaultValue: "If you can, lock or erase the device remotely through the account it is signed in to (for an Apple device, Find My).")]
+    /// What to do after a lost device was removed from the cloud-folder group (Windows `lost_device_checklist(folder=True)`).
+    static var lostChecklist: [String] { lostChecklist(folder: true) }
+
+    /// Windows `lost_device_checklist(folder:)`: `folder` false for a device paired over Wi-Fi only (never erased).
+    static func lostChecklist(folder: Bool) -> [String] {
+        var lines = [String(localized: "sync.lostChecklistPasswords", defaultValue: "Change the passwords of your important accounts first: email, banking, shopping, and any password you use in more than one place."),
+         String(localized: "sync.lostChecklistEncrypted", defaultValue: "The copy on the lost device stays encrypted, but it is only as safe as your master password. If your master password is short or used anywhere else, change the passwords in this vault.")]
+        if folder {
+            lines += [String(localized: "sync.lostChecklistEraseFolder", defaultValue: "The lost device erases its copy only if it goes online with LocalGateKeys running, its erase setting on, and the sync folder in reach. Someone who keeps it offline or copies the vault file first is not stopped."),
+         String(localized: "sync.lostChecklistCloudSignOut", defaultValue: "Sign the lost device out of the cloud account that holds the sync folder, so it can no longer read the folder.")]
+        } else {
+            lines.append(String(localized: "sync.lostChecklistEraseWifi", defaultValue: "A device synced only over Wi-Fi is not erased: it never gets a removal notice. Treat its copy as lost."))
+        }
+        lines.append(String(localized: "sync.lostChecklistFindDevice", defaultValue: "If you can, lock or erase the device remotely through the account it is signed in to (for an Apple device, Find My)."))
+        return lines
     }
 
     /// Keyring member names (`[device id: name]`) of the stored group, sanitised; unreadable ones "Unnamed device".
-    static func memberNames(_ state: SyncGroupState?) -> [String: String] {
+    /// A local nickname (`AppSettings.deviceNicknames`) wins over the name in the keyring, except for this device.
+    static func memberNames(_ state: SyncGroupState?,
+                            nicknames: [String: String] = AppSettings.shared.deviceNicknames) -> [String: String] {
         guard let state, let bytes = state.keyring, let ring = try? CanonicalJSON.parse(bytes),
               let gk = try? GroupKey(groupID: state.groupID, epoch: state.epoch, key: state.key) else { return [:] }
         var out: [String: String] = [:]
         for (id, name) in Keyring.memberNames(ring, key: gk) {
-            out[id] = SyncWording.labeled(name ?? SyncWording.unnamedDevice, id)
+            let shown = id == state.deviceID ? name : DeviceNicknames.displayName(id: id, sent: name, nicknames: nicknames)
+            out[id] = SyncWording.labeled(shown ?? SyncWording.unnamedDevice, id)
         }
         return out
     }
@@ -85,22 +137,32 @@ enum DeviceRemoval {
         return text
     }
 
-    /// The removal of `ids` (members other than this device; others are ignored), or nil when none is left.
-    /// `qrPeers`: names of the devices paired by QR code that are not being removed (they must pair again).
+    /// The removal of `ids` (members other than this device, and unrevoked Wi-Fi peers when `lost` in a group with a
+    /// folder; others are ignored), or nil when none is left.
+    /// `qrPeers`: names of the devices paired by QR code that are not being removed; a lost removal says they get the
+    /// new key over Wi-Fi (`sync.qrPeersGetNewKey`, removal v2), never that they must pair again.
     static func plan(_ state: SyncGroupState, removing ids: [String], names: [String: String], qrPeers: [String],
                      lost: Bool) -> Plan? {
-        let members = Set(state.members)
+        // A lost Wi-Fi peer of a group with a folder is removed by the same rotation (desktop `remove_device`:
+        // `lost and folder`); a plain Wi-Fi removal goes through `LanHost.dropPeer` instead.
+        let wifi: Set<String> = lost && state.hasFolder ? Set(state.lanPeers.filter { !$0.revoked }.map(\.deviceID)) : []
+        let members = Set(state.members).union(wifi)
         var chosen: [String] = []
         for id in ids where id != state.deviceID && members.contains(id) && !chosen.contains(id) { chosen.append(id) }
         guard !chosen.isEmpty else { return nil }
         let gone = Set(chosen)
-        var intro = lost ? lostIntro + "\n\n" + rotationIntro : rotationIntro
-        if !qrPeers.isEmpty {
-            intro += String(localized: "\n\nDevices paired by QR code can't follow a password change and must be paired again afterwards: \(qrPeers.joined(separator: ", ")).")
+        let shown = chosen.map { names[$0] ?? SyncWording.shortID($0) }
+        guard lost else {
+            // "Yes, I still have it": no key change, so no other device's key or QR pairing is affected.
+            let list = shown.joined(separator: ", ")
+            let intro = shown.count == 1 ? removeKeepPasswordText(list) : removeListKeepPassword(list)
+            return Plan(ids: chosen, names: shown, intro: intro + "\n\n" + removeKeepPasswordHint(list),
+                        keep: keepList(state, removing: gone), lost: false)
         }
+        var intro = rotationIntro
+        if !qrPeers.isEmpty { intro += "\n\n" + qrPeersGetNewKey }
         intro += "\n\n" + keepText(state, removing: gone, names: names)
-        return Plan(ids: chosen, names: chosen.map { names[$0] ?? SyncWording.shortID($0) }, intro: intro,
-                    keep: keepList(state, removing: gone), lost: lost)
+        return Plan(ids: chosen, names: shown, intro: intro, keep: keepList(state, removing: gone), lost: true)
     }
 
     // MARK: the removed device

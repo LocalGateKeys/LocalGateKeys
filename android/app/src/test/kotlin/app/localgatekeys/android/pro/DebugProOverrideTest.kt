@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.file.Files
+import app.localgatekeys.android.unlock.tempDir
 
 class DebugProOverrideTest {
     private object FreeStore : ProPurchasing {
@@ -21,13 +21,13 @@ class DebugProOverrideTest {
 
     @Test
     fun releaseNeverWraps() {
-        val dir = Files.createTempDirectory("lgk").toFile()
+        val dir = tempDir("lgk")
         assertSame(FreeStore, DebugProOverride.wrapIfDebug(false, FreeStore, dir))
     }
 
     @Test
     fun debugFollowsMarkerFile() = runBlocking {
-        val dir = Files.createTempDirectory("lgk").toFile()
+        val dir = tempDir("lgk")
         val p = DebugProOverride.wrapIfDebug(true, FreeStore, dir)
         assertFalse(p.isEntitled())
         java.io.File(dir, DebugProOverride.MARKER).writeText("")

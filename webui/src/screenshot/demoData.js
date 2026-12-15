@@ -181,3 +181,21 @@ export const WORDS = ['amber', 'bridge', 'cactus', 'delta', 'ember', 'falcon', '
   'willow', 'yonder', 'zephyr', 'copper', 'marble', 'thistle', 'canyon', 'mosaic'];
 
 export const ageSeconds = (days) => days * DAY;
+
+// "Recently generated" under the generator (contract 2026-12-01): ages in seconds before now; values are samples.
+export const GENERATED_HISTORY = [
+  { id: 'a1b2c3d4e5f60718', age: 7 * 60, origin: 'https://shop.example', value: 'qT7#vLm2!pZx9Rw4kB' },
+  { id: 'b2c3d4e5f6071829', age: 3 * 3600, label: 'Router admin', value: 'harbor-falcon-ember-juniper-delta-amber' },
+  { id: 'c3d4e5f60718293a', age: 2 * DAY, value: 'Nc8$wQ3r^Ye6tUo1' },
+];
+
+// Items waiting for Pro (&waiting=on): imported on the free plan beyond its free places. Listed with
+// metadata only; the mock never reveals their passwords.
+export const WAITING = [
+  { id: 'login-waiting-1', title: 'Etsy', username: 'alex.morgan@example.com', origin: 'https://www.etsy.com',
+    password: 'demo-waiting-one', age: 1, tags: ['shopping'], notes: '' },
+  { id: 'login-waiting-2', title: 'Kayak', username: 'alex.morgan@example.com', origin: 'https://www.kayak.com',
+    password: 'demo-waiting-two', age: 1, tags: ['travel'], notes: '' },
+  { id: 'login-waiting-3', title: 'Zillow', username: 'quiet_otter_42', origin: 'https://www.zillow.com',
+    password: 'demo-waiting-three', age: 1, notes: '' },
+];

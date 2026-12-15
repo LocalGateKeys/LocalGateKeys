@@ -12,7 +12,7 @@ Forward = Callable[[dict[str, Any]], dict[str, Any]]
 
 # Server error codes (cli_service, lgk_refs) and bridge failure codes to exit codes.
 _EXIT_FOR_ERROR = {
-    "locked": EXIT_LOCKED,
+    "locked": EXIT_LOCKED, "totp_locked": EXIT_LOCKED,
     "denied": EXIT_DENIED, "not_allowed": EXIT_DENIED, "cli_disabled": EXIT_DENIED,
     "client_not_allowed": EXIT_DENIED, "client_pin_unregistered": EXIT_DENIED,
     "client_pin_mismatch": EXIT_DENIED, "client_signer_mismatch": EXIT_DENIED,

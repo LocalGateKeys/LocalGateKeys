@@ -1,8 +1,34 @@
 <script>
-  /** Overview boxes above the list: password health, coming up (opens Reminders), backup & recovery. */
+  /** Overview boxes above the list: password health, coming up (opens Reminders), backup & recovery.
+   *  The chevron folds them (and the 2FA codes grid Home shows below) to one summary line; Home keeps the
+   *  choice through the overview_collapsed_set bridge call. */
+  import { call } from '../lib/api.js';
   import { formatNumber, t } from '../lib/i18n.svelte.js';
 
-  let { overview = null, onreminders = undefined } = $props();
+  let { overview = null, onreminders = undefined, collapsed = false, ontoggle = undefined } = $props();
+  const cardsId = `ov-${Math.random().toString(36).slice(2, 9)}`;
+
+  // The codes count for the summary line (the codes grid is not shown while folded).
+  let codesCount = $state(0);
+  $effect(() => {
+    if (!collapsed || !overview) return;
+    let live = true;
+    call('codes_list').then((result) => { if (live && result?.ok) codesCount = result.codes.length; });
+    return () => { live = false; };
+  });
+
+  const summary = $derived.by(() => {
+    if (!overview) return [];
+    const parts = [];
+    const health = overview.health;
+    parts.push(health && health.score !== null && health.score !== undefined
+      ? `${t('overview.health')} ${formatNumber(health.score)}` : (health?.label ?? t('overview.noLogins')));
+    if (overview.reminders?.length) parts.push(`${t('overview.comingUp')} ${formatNumber(overview.reminders.length)}`);
+    parts.push(overview.backup?.last_at ? t('overview.lastBackup', { when: ago(Date.now() / 1000 - overview.backup.last_at) })
+      : t('overview.noBackup'));
+    if (codesCount) parts.push(`${t('codesCard.title')} ${formatNumber(codesCount)}`);
+    return parts;
+  });
 
   function ago(seconds) {
     if (seconds < 3600) return t('overview.withinHour');
@@ -15,8 +41,22 @@
   }
 </script>
 
-{#if overview}
-  <div class="cards">
+{#snippet chevron()}
+  <button type="button" class="chevron" class:closed={collapsed} aria-expanded={!collapsed} aria-controls={collapsed ? undefined : cardsId}
+    aria-label={collapsed ? t('overview.expand') : t('overview.collapse')} title={collapsed ? t('overview.expand') : t('overview.collapse')}
+    onclick={() => ontoggle?.(!collapsed)}>
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+  </button>
+{/snippet}
+
+{#if overview && collapsed}
+  <div class="summary">
+    <span class="summary-text">{summary.join(' · ')}</span>
+    {@render chevron()}
+  </div>
+{:else if overview}
+  <div class="wrap">
+  <div class="cards" id={cardsId}>
     <div class="card group">
       <div class="title">{t('overview.health')}</div>
       {#if overview.health?.score !== null && overview.health}
@@ -45,11 +85,26 @@
       {#if overview.backup?.warning}<div class="warn">{overview.backup.warning}</div>{/if}
     </div>
   </div>
+  {@render chevron()}
+  </div>
 {/if}
 
 <style>
   /* Three small boxes in one row; text wraps inside them, nothing is clipped at the narrowest window. */
-  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 4px 14px 8px; }
+  .wrap { display: flex; align-items: flex-start; gap: 4px; padding: 4px 10px 8px 14px; }
+  .cards { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  /* Folded: one slim line in place of the boxes and the codes grid. */
+  .summary { display: flex; align-items: center; gap: 4px; padding: 2px 10px 6px 16px; font-size: 12px; color: var(--text-muted); }
+  .summary-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chevron {
+    flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 6px;
+    background: none; border: none; color: var(--text-muted); cursor: pointer;
+  }
+  .chevron:hover { color: var(--text); background: var(--glass); }
+  .chevron:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+  .chevron svg { transition: transform 0.15s; }
+  .chevron.closed svg { transform: rotate(-90deg); }
+  @media (prefers-reduced-motion: reduce) { .chevron svg { transition: none; } }
   .card { padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; min-width: 0; font-size: 12px;
     overflow-wrap: anywhere; }
   button.card { border: none; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }

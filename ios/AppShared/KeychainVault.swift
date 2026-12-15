@@ -54,7 +54,7 @@ public enum VaultSlot: String, CaseIterable, Sendable {
         #else
         // Task 7: with the app password on, the local key is not in the Keychain at all and the other slots
         // (sync state, no vault secrets) are readable while the iPhone is unlocked, so no passcode prompt appears.
-        if self != .localKey && AppPasswordMode.isOn { return [] }
+        if self != .localKey && (AppPasswordMode.isOn || AppPasswordMode.newInstallSetup) { return [] }
         #endif
         return .userPresence
     }
@@ -146,6 +146,28 @@ extension SyncKeychain {
             "exchange_public": .string(Base64.encode(peer.exchangePublic)), "endpoint": .null,
         ]
         if let ep = peer.endpoint { o["endpoint"] = .object(["host": .string(ep.host), "port": .int(Int64(ep.port))]) }
+        // The same peer keeps its learnt name (a new address only); another peer starts without one.
+        if let b = try? readSlot(.pairedPeer), case .object(let old)? = try? CanonicalJSON.parse(b),
+           old["device_id"] == .string(peer.deviceID), case .string(let name)? = old["name"] {
+            o["name"] = .string(name)
+        }
+        try writeSlot(.pairedPeer, try CanonicalJSON.encode(.object(o), dialect: .utf8))
+    }
+
+    /// The paired peer's own name, learnt over Wi-Fi sync (`LanMessage.name`); nil when none is known (older
+    /// builds never stored one and ignore the field).
+    public func pairedPeerName() throws -> String? {
+        guard let b = try readSlot(.pairedPeer), case .object(let o) = try CanonicalJSON.parse(b),
+              case .string(let name)? = o["name"] else { return nil }
+        return try? Enrollment.checkName(name)
+    }
+
+    /// Stores the paired peer's name (`Enrollment.checkName` rules); nothing when no peer is paired or the name is
+    /// malformed or unchanged.
+    public func setPairedPeerName(_ name: String) throws {
+        guard let name = try? Enrollment.checkName(name), let b = try readSlot(.pairedPeer),
+              case .object(var o) = try CanonicalJSON.parse(b), o["name"] != .string(name) else { return }
+        o["name"] = .string(name)
         try writeSlot(.pairedPeer, try CanonicalJSON.encode(.object(o), dialect: .utf8))
     }
 

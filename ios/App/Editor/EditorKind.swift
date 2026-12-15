@@ -9,7 +9,7 @@ import AppShared
 /// `phoneItemKinds`) that have a case here. `passkey` is a phone kind (AutoFill creates it) but has no case:
 /// it is only renamed or deleted (`PasskeyRenameModel`). Desktop logins and documents stay desktop-only.
 enum EditorKind: String, CaseIterable, Identifiable, Sendable {
-    case web, note, card, identity
+    case web, appLogin = "app_login", note, card, identity
     case bankAccount = "bank_account", purchase, subscription, warranty
     case wifi, license, apiKey = "api_key", sshKey = "ssh_key", bookmark
     var id: String { rawValue }
@@ -25,6 +25,7 @@ enum EditorKind: String, CaseIterable, Identifiable, Sendable {
     var newTitle: String {
         switch self {
         case .web: String(localized: "New website login")
+        case .appLogin: String(localized: "New app login")
         case .note: String(localized: "New note")
         case .card: String(localized: "New payment card")
         case .identity: String(localized: "New identity")
@@ -32,10 +33,10 @@ enum EditorKind: String, CaseIterable, Identifiable, Sendable {
         case .purchase: String(localized: "New purchase")
         case .subscription: String(localized: "New subscription")
         case .warranty: String(localized: "New warranty")
-        case .wifi: String(localized: "New wi-fi network")
-        case .license: String(localized: "New license")
-        case .apiKey: String(localized: "New api key")
-        case .sshKey: String(localized: "New ssh key")
+        case .wifi: String(localized: "New Wi-Fi network")
+        case .license: String(localized: "New licence")
+        case .apiKey: String(localized: "New API key")
+        case .sshKey: String(localized: "New SSH key")
         case .bookmark: String(localized: "New bookmark")
         }
     }
@@ -43,6 +44,7 @@ enum EditorKind: String, CaseIterable, Identifiable, Sendable {
     var editTitle: String {
         switch self {
         case .web: String(localized: "Edit website login")
+        case .appLogin: String(localized: "Edit app login")
         case .note: String(localized: "Edit note")
         case .card: String(localized: "Edit payment card")
         case .identity: String(localized: "Edit identity")
@@ -61,6 +63,7 @@ enum EditorKind: String, CaseIterable, Identifiable, Sendable {
     var leftWhileEditingText: String {
         switch self {
         case .web: DeviceText.isPad ? String(localized: "ipad.editor.leftWhileEditing.web", defaultValue: "You left the app while editing a website login. Your changes were kept on this iPad.") : String(localized: "You left the app while editing a website login. Your changes were kept on this iPhone.")
+        case .appLogin: DeviceText.isPad ? String(localized: "ipad.editor.leftWhileEditing.appLogin", defaultValue: "You left the app while editing an app login. Your changes were kept on this iPad.") : String(localized: "You left the app while editing an app login. Your changes were kept on this iPhone.")
         case .note: DeviceText.isPad ? String(localized: "ipad.editor.leftWhileEditing.note", defaultValue: "You left the app while editing a note. Your changes were kept on this iPad.") : String(localized: "You left the app while editing a note. Your changes were kept on this iPhone.")
         case .card: DeviceText.isPad ? String(localized: "ipad.editor.leftWhileEditing.card", defaultValue: "You left the app while editing a payment card. Your changes were kept on this iPad.") : String(localized: "You left the app while editing a payment card. Your changes were kept on this iPhone.")
         case .identity: DeviceText.isPad ? String(localized: "ipad.editor.leftWhileEditing.identity", defaultValue: "You left the app while editing a identity. Your changes were kept on this iPad.") : String(localized: "You left the app while editing a identity. Your changes were kept on this iPhone.")
@@ -78,14 +81,22 @@ enum EditorKind: String, CaseIterable, Identifiable, Sendable {
     /// A field label inside a sentence ("Clear expiration date", "Copy password"): lower-cased as English writes it,
     /// kept as is in German, where nouns keep their capital.
     static func midSentence(_ label: String) -> String {
-        Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? label : label.lowercased()
+        Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? label : lowercasedKeepingAcronyms(label)
+    }
+
+    /// Lower-cases each word except acronyms (two or more capitals: "2FA", "PIN", "CVV", "SSID", "IBAN"), so
+    /// "2FA code" reads "Copy 2FA code", not "Copy 2fa code".
+    static func lowercasedKeepingAcronyms(_ label: String) -> String {
+        label.split(separator: " ", omittingEmptySubsequences: false).map { word in
+            word.filter(\.isUppercase).count >= 2 ? String(word) : word.lowercased()
+        }.joined(separator: " ")
     }
 
     var isPurchaseLike: Bool { self == .purchase || self == .warranty || self == .subscription }
 
     /// The New item menu, in sections.
     static let menuSections: [[EditorKind]] = [
-        [.web, .note, .card, .identity],
+        [.web, .appLogin, .note, .card, .identity],
         [.bankAccount, .purchase, .subscription, .warranty],
         [.wifi, .license, .apiKey, .sshKey, .bookmark],
     ]
@@ -137,6 +148,12 @@ enum EditorKind: String, CaseIterable, Identifiable, Sendable {
                     Field(key: "username", label: String(localized: "Username"), keyboard: .email), Field(key: "password", label: String(localized: "Password"), secret: true),
                     Field(key: "totp", label: String(localized: "2FA secret (TOTP)"), secret: true),
                     Self.notes]
+        case .appLogin: [Self.title(), Self.words("app", String(localized: "App")),
+                         Field(key: "username", label: String(localized: "Username"), keyboard: .email),
+                         Field(key: "password", label: String(localized: "Password"), secret: true),
+                         Field(key: "totp", label: String(localized: "2FA secret (TOTP)"), secret: true),
+                         Field(key: "android_package", label: String(localized: "App package name"), keyboard: .url,
+                               hint: String(localized: "Lets your phone fill this login in that app.")), Self.notes]
         case .note: [Self.title(), Field(key: "body", label: String(localized: "Note"), multiline: true, caps: .sentences)]
         case .card: [Self.title(), Self.words("cardholder", String(localized: "Cardholder")),
                      Field(key: "number", label: String(localized: "Card number"), secret: true, keyboard: .number),
@@ -166,7 +183,8 @@ enum EditorKind: String, CaseIterable, Identifiable, Sendable {
         case .license: [Self.title(), Self.words("product", String(localized: "Product")), Self.words("vendor", String(localized: "Vendor")),
                         Field(key: "license_value", label: String(localized: "License key / serial"), secret: true),
                         Self.date("purchase_date", String(localized: "Purchase date")), Self.date("expiration_date", String(localized: "Expiration date")), Self.notes]
-        case .apiKey: [Self.title(), Self.words("service", String(localized: "Service")), Field(key: "key", label: String(localized: "Key"), secret: true),
+        case .apiKey: [Self.title(), Self.words("service", String(localized: "Service")),
+                       Field(key: "website", label: String(localized: "Website"), keyboard: .url, hint: String(localized: "http:// or https://")), Field(key: "key", label: String(localized: "Key"), secret: true),
                        Field(key: "secret", label: String(localized: "Secret"), secret: true), Self.date("expires", String(localized: "Expires")), Self.notes]
         case .sshKey: [Self.title(), Field(key: "private_key", label: String(localized: "Private key"), secret: true, multiline: true),
                        Field(key: "public_key", label: String(localized: "Public key"), multiline: true,

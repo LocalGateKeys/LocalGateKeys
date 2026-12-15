@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">das Backup konnte nicht gelesen werden</string>
     <string name="restore_test_reason_old_password">das Passwort hat es nicht geöffnet</string>
     <string name="restore_test_reason_no_backup">kein Backup gefunden</string>
-    <string name="restore_test_weekly">Wiederherstellung meines Backups wöchentlich testen</string>
+    <string name="restore_test_weekly">Jede Woche die Wiederherstellung eines Backups testen</string>
     <string name="restore_test_due">Der wöchentliche Wiederherstellungstest ist fällig. Wähle dein neuestes Backup aus, um es zu testen.</string>
     <string name="restore_test_password">Backup-Passwort</string>
     <string name="restore_test_start">Testen</string>
@@ -33,7 +33,7 @@
     <string name="health_report_licence">Lizenz</string>
     <string name="health_report_unknown">nicht erfasst</string>
     <string name="health_report_no_secrets">Dieser Bericht enthält keine Passwörter, Eintragsnamen oder andere Geheimnisse.</string>
-    <string name="health_report_factor_password">Passwort</string>
+    <string name="health_report_factor_password">Master-Passwort</string>
     <string name="estate_pack">Nachlasspaket</string>
     <string name="estate_pack_hint">Erstellt eine Notiz mit Überschriften für Testament, Testamentsvollstrecker, zu schließende Konten, Geräte und Anteilsinhaber.</string>
     <string name="estate_pack_created">Notiz für das Nachlasspaket erstellt.</string>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LocalGateKeys</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --workspace: #F5F7FB;
+        --surface: #FFFFFF;
+        --ink: #13203A;
+        --muted: #4D5F7C;
+        --border: #D7E1EE;
+        --accent: #1F5BE8;
+        --accent-hover: #1749C4;
+        --accent-soft: #EAF1FF;
+        --green: #176B45;
+        --green-soft: #E5F4EC;
+        --amber: #805B00;
+        --amber-soft: #FFF4D6;
+        --red: #B42336;
+        --red-soft: #FDECEE;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--ink);
+        background: var(--workspace);
+        font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main { max-width: 520px; margin: 48px auto; padding: 28px 28px 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+      header { display: flex; align-items: center; gap: 12px; }
+      header img { width: 40px; height: 40px; }
+      h1 { margin: 0; font-size: 22px; }
+      .intro { color: var(--muted); margin: 12px 0 20px; }
+      ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+      li { counter-increment: step; display: flex; gap: 12px; align-items: baseline; margin: 0 0 14px; }
+      li::before { content: counter(step); flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; color: var(--accent); background: var(--accent-soft); font-weight: 600; font-size: 13px; }
+      .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+      .button { appearance: none; border: 0; border-radius: 10px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+      .primary { color: #FFFFFF; background: var(--accent); }
+      .primary:hover { background: var(--accent-hover); }
+      .secondary { color: var(--accent-hover); background: var(--accent-soft); }
+      .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .button:disabled { opacity: .6; cursor: default; }
+      .result { margin: 16px 0 0; padding: 10px 12px; border-radius: 10px; }
+      .result[hidden] { display: none; }
+      .result[data-kind="success"] { color: var(--green); background: var(--green-soft); }
+      .result[data-kind="warning"] { color: var(--amber); background: var(--amber-soft); }
+      .result[data-kind="error"] { color: var(--red); background: var(--red-soft); }
+      .result[data-kind="info"] { color: var(--accent-hover); background: var(--accent-soft); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="icons/icon48.png" alt="" />
+        <h1 data-i18n="welcome_title">Welcome to LocalGateKeys</h1>
+      </header>
+      <p class="intro" data-i18n="welcome_intro" data-i18n-mac="welcome_intro_mac">The extension works with the LocalGateKeys app on your Windows PC. Your passwords stay on your computer.</p>
+      <ol>
+        <li data-i18n="welcome_step_get" data-i18n-mac="welcome_step_get_mac">Get the LocalGateKeys app for Windows.</li>
+        <li data-i18n="welcome_step_open">Open the app and unlock it.</li>
+        <li data-i18n="welcome_step_connect">The extension connects by itself. There is nothing else to set up.</li>
+      </ol>
+      <div class="buttons">
+        <a id="get-app" class="button primary" target="_blank" rel="noopener noreferrer" data-i18n="get_app_button" data-i18n-mac="get_mac_app_button">Get the Windows app</a>
+        <button id="check" class="button secondary" type="button" data-i18n="popup_check_again">Check again</button>
+      </div>
+      <p id="result" class="result" role="status" aria-live="polite" hidden></p>
+    </main>
+    <script src="api.js"></script>
+    <script src="welcome.js"></script>
+  </body>
+</html>

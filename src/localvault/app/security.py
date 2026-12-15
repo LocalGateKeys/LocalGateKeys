@@ -141,8 +141,9 @@ class SecurityService:
             backup = backup_status(directory, warning)
         except Exception:  # noqa: BLE001
             backup = BackupStatus(None, 0, warning)
-        from .health import plain_secrets_count
+        from .health import plain_secrets_count, waiting_not_checked
 
+        waiting = waiting_not_checked(session)
         model = security_center(health, set(self._home.breached_ids), self.unlock_methods(), backup,
                                 self._controller.settings,
                                 plain_secrets=plain_secrets_count(self._controller.settings),
@@ -156,6 +157,8 @@ class SecurityService:
                         "rows": [{"label": r.label, "meta": r.meta, "meta_tone": r.meta_tone,
                                   "action": route_for(r.action)} for r in p.rows]} for p in model.panels],
             "footnote": model.footnote,
+            # Items waiting for Pro are not checked (L4): the page shows this one line.
+            "waiting": waiting, "waiting_line": t("locked.notChecked", count=waiting) if waiting else "",
         }
 
     def network_activity(self) -> dict[str, Any]:
@@ -175,6 +178,9 @@ class SecurityService:
             candidate = settings_candidate(self._controller.settings, {key: value})
         except ValueError as exc:
             raise ApiError("invalid", str(exc)) from None
-        candidate.save()
+        try:
+            candidate.save()
+        except OSError:
+            raise ApiError("invalid", t("settings.error.notSaved")) from None
         self._controller.settings = candidate
         return {"message": t("settings.saved")}

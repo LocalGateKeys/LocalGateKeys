@@ -21,6 +21,7 @@ the docstrings of `src/localvault/sync/{group,keyring,engine,pairing}.py`. The p
 | `expected.json` | Group id, both passwords, group keys, record/file keys, keyring MAC keys, member-name keys, the decrypted member names and the raw Argon2id outputs (hex). | Compare every derived key. The Argon2id outputs let a failing KDF be told from a failing unwrap. |
 | `devices/A.lgksync`, `B`, `C` | Sealed device views at epoch 1 (`LGKSYNC1` format), headers: A counter 7, B counter 4, C counter 3. | Decode with the epoch-1 group key and `expected_device_id` = the device id. |
 | `expected_merge.json` | Final item set after merging A+B+C in ANY order. | Merge the decoded states in all 6 orders (first = local, then merge each other file into it and apply upserts, deletes and copies) and compare `engine_states`. Then check the stored form (below). |
+| `field_merge.json` | Field merge of concurrent edits of one item: 29 cases with local, remote, the bases and the expected states and counts. | Run `merge` with the bases and the device id; see Field merge (2026-12-01) below. |
 | `lan/qr_payload.txt` | The QR text (`lgk-pair:` + unpadded base64url of the canonical offer bundle), no trailing newline. | `parse_qr_payload` equivalent must give `lan/expected_lan.json` `offer_bundle`. |
 | `lan/enroll_request.bin` | B's enrollment request to A, exact wire bytes (`LGKENROLL1\n` + canonical JSON). Body version 2: it carries B's `name`, which is also `invitee_name` in the transcript. | Verify as A (inviter) at `now` from `expected_lan.json`; the decrypted transcript must equal `request.transcript`, and both devices must compute `request.verification_code` from it (first 4 bytes of SHA-256(`localgatekeys|sync|enroll-verify|v2|` + transcript), big-endian, mod 10^6, 6 digits). |
 | `lan/enroll_reply.bin` | A's reply (`LGKENROLLOK1\n` + canonical JSON), the epoch-1 group key sealed to B and signed by A. | `open_enrollment_reply` as B must return group id, epoch 1 and the epoch-1 key. |
@@ -29,20 +30,22 @@ the docstrings of `src/localvault/sync/{group,keyring,engine,pairing}.py`. The p
 | `lan/session.json` | Three LAN connections of A and B (A initiates; B initiates; hello counters 9 and 10), each with both signed hello texts, their signing inputs (hex), the X25519 shared secret, the sorted transcript (hex) and which hello sorts first, `salt`, HKDF `info`, the session `key`, `prefix_initiator`, `prefix_responder`, and the one sealed request and one sealed response (`counter` 1, `nonce`, `aad`, `plaintext`, `frame_hex`). | Verify both hellos against the pinned identities of `identities.json`, re-derive `key` independently (the transcript order is by bytes), then decrypt the frames. |
 | `lan/hello_initiator.bin`, `lan/hello_responder.bin` | The two hello frames of the first connection as they go on the wire: the 4-byte length prefix plus the canonical hello JSON. | Strip the prefix, parse strictly, check the signature and that `exchange_public` is the pinned one. |
 | `lan/frame_initiator.bin`, `lan/frame_responder.bin` | The sealed request and response of the first connection, WITH the 4-byte length prefix. | Decrypt with that session's `key`; the result is the `plaintext` of the frame entry. |
-| `lan/messages.json` | Metadata of the 2-chunk view exchange: three connections (own hellos, session id and key each), the sealed frames as files, sizes and hashes, both views, and the plaintext of one error message per reason. | Seal the plaintexts yourself and compare with the `.bin` files; open the frames; reassemble both views from the chunks and decode them with the epoch-1 group key. |
-| `lan/messages/*.bin` | The six sealed frames of that exchange, WITH the 4-byte length prefix. | As above. |
+| `lan/messages.json` | Metadata of the 2-chunk view exchange: three connections (own hellos, session id and key each), the sealed frames as files, sizes and hashes, both views, and the plaintext of one error message per reason; `removal_v2`: the `removals`, `key-update` and `key-ok` messages (two more sealed connections, valid and invalid plaintexts; see "Removal v2"). | Seal the plaintexts yourself and compare with the `.bin` files; open the frames; reassemble both views from the chunks and decode them with the epoch-1 group key. |
+| `lan/messages/*.bin` | The six sealed frames of that exchange (`01`..`03`) and the four of the removal v2 messages (`04`, `05`), WITH the 4-byte length prefix. | As above. |
 | `lan/lan_ranges.json` | The LAN address ranges and the `test_lan_address_table` cases with the expected result. | Apply the same rule to every case. |
 | `lan/v3/session.json` | Two protocol-version-3 connections of A and B (A initiates; B initiates): the inner version-3 hellos and session key as in `lan/session.json` (with the `v3` labels), plus `sealed_hello`: the sealing ephemeral key pair, the responder's static exchange key, `es`, HKDF salt, both `info` strings, both keys, nonce, AAD, inner lengths, padded-plaintext hashes and both first frames as text. | Seal both hellos yourself and compare the frames byte for byte; open them as the responder and as the initiator; check that A's and C's keys cannot open the initiator frame; re-derive the session key and decrypt the request and response. |
 | `lan/v3/sealed_hello_initiator.bin`, `lan/v3/sealed_hello_responder.bin` | The two sealed first frames of the first version-3 connection, WITH the 4-byte length prefix. | Open with the matching role; the inner hello is the one in `session.json`. |
 | `lan/v3/frame_initiator.bin`, `lan/v3/frame_responder.bin` | The sealed request and response of the first version-3 connection, WITH the 4-byte length prefix. | Decrypt with that session's `key`. |
 | `lan/v3/qr_payload.txt` | The QR text of a version-2 offer (with `commit`), no trailing newline. | Parse it; the bundle is `lan/v3/enroll.json` `offer_bundle`. |
 | `lan/v3/enroll_request.bin`, `lan/v3/enroll_reveal.bin`, `lan/v3/enroll_reply.bin` | The commit-then-reveal enrollment of B by A: the request (body and transcript version 3), the inviter's reveal frame and the reply, no length prefix. | Check the reveal against the commitment, compute the code from transcript and reveal, open the reply with the reveal (and refuse it without). |
+| `lan/v3/names.json` | Device names over Wi-Fi sync (`name` message, docs/formats/LAN_SYNC_V3.md section 5): message texts with `ok` or `bad-message`, and the stored-name scenarios (an old pairing without a name, a rename, a name for another device id, an older peer). | Parse each text as the verdict says; replay each scenario on a responder and compare the stored name and the reply. |
 | `lan/v3/enroll.json` | The values of that enrollment: reveal, commitment, transcript, request plaintext, reveal frame text, the code recipe and result, and the `update-needed` refusal sent for a version-2 body. | Compare each value. |
 | `canonical_json.json` | Known answers for canonical JSON in both dialects (`utf8`, `ascii`) plus `rejected` inputs, each naming the decoder that refuses it (see "Canonical JSON known answers"). | Parse each `value_json`, canonicalise, compare the hex; expect a rejection from the named decoder for every `rejected` text. |
 | `keyring_existing_epoch1.json`, `keyring_existing_epoch3.json` | First keyring of a group the creating device (A) already held a key for, at epoch 1 and at epoch 3 (group `e6a1c2d4-7b30-4c58-9f12-0a8d5b3c6e71`, two fixed group keys in `expected.json` `existing_group`). `prev_mac` is null at both epochs. | Verify structure and `mac`; open the password wrap with the password in `existing_group`; `accept_keyring` with the matching trusted key and A's identity returns that key. |
 | `keyring_attach.json` | `keyring_existing_epoch1.json` after B attached with the same password (two members, trusted key = the epoch-1 key). | Same checks as above for both A and B; the password wrap, salt and A's entry are unchanged. |
 | `license_state.json` | A licence signed with a TEST licence key (key id and public key included), its sync state id and its wrapper, plus `cases`: remote licence states (bad signature, id mismatch, unknown and malformed key id, unknown alg, format 2, `updated_at` 1, a conflict copy and more) with the expected outcome. | Verify the bundle with `keys = {key_id: public_key_b64}`, recompute `state_id`, compare the wrapper and its canonical bytes, then run your licence reader on every case with only that key known. |
-| `schema_cases.json` | Wrappers at `schema` 1, 2, 99, missing, 0, negative, "1", 1.0, true and null, and with an extra wrapper field at schema 1, 2 and true, each with the expected outcome. | Run your wrapper reader on every `wrapper`: `accepted`, `update-needed` or `bad-remote`. |
+| `schema_cases.json` | Wrappers at `schema` 1, 2, 99, missing, 0, negative, "1", 1.0, true and null, and with an extra wrapper field at schema 1, 2 and true, each with the expected outcome; item states at schema 1, 2 and 3 (a note and a card with custom fields) and a collection state at schema 2. | Run your wrapper reader on every `wrapper`: `accepted`, `update-needed` or `bad-remote`. |
+| `wrapper_schema.json` | Records and the wrapper (and its digest) every device writes for each: schema 2 for a typed item of every kind but `note` with custom fields, schema 1 for the same item with none, a note and a login (see "Item wrapper"). | Build your wrapper from every `record` and compare its canonical JSON and digest. |
 | `normalise/entries.json`, `normalise/items.json` | Input/output tables of the desktop's record normaliser, one per namespace (see "Normalisation tables"). | Run your normaliser on each `input` and compare with `output`, or expect a rejection. |
 | `signatures/A.lgksig` | A's signature file for `devices/A.lgksync` (format: "View signature" block of `group.py`), signed with A's identity. | `verify_view_signature` with the decoded header of `devices/A.lgksync` returns A's `signing_public_b64`; re-signing gives the same bytes (Ed25519 is deterministic). |
 | `hardening_cases.json` | Audit 2026-10-24 bounds: `constants`; `vv` cases (`remote`, `local`, `known` -> `implausible_vv` result or null); `counters` cases (`counter`, `last` or null -> `counter_verdict` result or null); `signatures` cases (signature file text for `devices/A.lgksync` -> `valid`, `sig-malformed`, `sig-stale` or `sig-mismatch`). | Run your own rule on every case and compare. |
@@ -51,6 +54,9 @@ the docstrings of `src/localvault/sync/{group,keyring,engine,pairing}.py`. The p
 | `witness/lan_witness_A.bin` | A's LAN `witness` message (ASCII canonical JSON, no newline): `{"type":"witness","group_id","epoch","view"}`, `view` = base64 of a witness file with counter 0, generation 40 and witness B: 12. | `parse_message` equivalent accepts it; decode `view` with `expected_device_id` = A and at most 0 records. |
 | `witness/cases.json` | `headers`: format-2 header files (valid and every rejection) with the expected decode result; `witness_file_matches`: witness files that do or do not belong to `devices/A.lgksync`; `checks`: inputs and outputs of the witness rule; `constants`. | Run your decoder, your match rule and your check on every case and compare. |
 | `removal/notices.json`, `removal/writer.json`, `removal/watch.json` | Signed removal notices (`src/localvault/sync/removal.py`): `verify_notice` cases (valid and every rejection), the exact writer output for fixed removals, and the watch file (parse, derive, pin). See "Removal notices". | Run your notice verifier, writer and watch reader on every case and compare. |
+| `removal/records.json` | Removal records v2 (`src/localvault/sync/removal_records.py`): writer output, `verify` cases (valid and one per code) `merge` and `note` cases. See "Removal v2". | Run your record writer, verifier and merge on every case and compare. |
+| `removal/rotation_notes.json` | Rotation notes (`src/localvault/sync/rotation_note.py`): `make` output, `verify` cases (valid and every code), `signed_by` and `make_refusals`. See "Removal v2". | Run your note writer and verifier on every case and compare. |
+| `keyring_drop.json` | Plain removal: `keyring_epoch1.json` with C dropped at the same epoch (`keyring.drop_members`), exact output bytes, and the refusals. See "Removal v2". | Drop C as A and compare the bytes; accept the output as B at trusted epoch 1. |
 
 ## Rollback witnesses (view format 2, 2026-10-29)
 
@@ -171,9 +177,9 @@ answered with `view` seq 1 of B. Each sealed frame is a file under `lan/messages
 nonce, AAD, plaintext and frame sizes and SHA-256 values, and the plaintext itself only when it is under
 4096 bytes (the view chunks are not; decrypt the `.bin` and compare the hash). The `errors` list has the
 plaintext of one `error` message per reason a responder can send: `bad-chunk`, `bad-message`, `bad-view`,
-`device-mismatch`, `epoch-behind`, `group-mismatch`, `local-data`, `not-joined`, `peer-epoch-behind`,
-`rejoin-required`, `revoked`, `too-large`, `unknown-peer` (`lan_sync.ERROR_REASONS`). A sealed error
-frame is in `lan/session.json` (`bad-chunk`, the answer to a `next` for an unknown transfer).
+`device-mismatch`, `epoch-behind`, `group-mismatch`, `key-mismatch`, `local-data`, `not-joined`,
+`peer-epoch-behind`, `rejoin-required`, `revoked`, `too-large`, `unknown-peer` (`lan_sync.ERROR_REASONS`). A
+sealed error frame is in `lan/session.json` (`bad-chunk`, the answer to a `next` for an unknown transfer).
 
 **The filler views.** Each view in `lan/messages.json` is a real `encode_view` output (epoch-1 group
 key, the device's header from the table above, its own filler states). The states are 20 web
@@ -225,6 +231,15 @@ The check order is fixed: first the schema (a JSON integer above 1 is `update-ne
 fields the wrapper holds, because a newer schema may add wrapper fields), then the exact key set, then
 everything else. `schema_cases.json` `entry_schema_2_extra_wrapper_key` is `update-needed`, while the
 same extra field at schema 1 or with `schema` `true` is `bad-remote`.
+
+Custom fields on every kind (2026-11-18): an `item` state whose record is a typed item of a kind other
+than `note` and whose normal-form `payload.fields` is a non-empty list is written with `schema` `2`;
+every other state keeps `1`, byte for byte (an empty `fields` list is left out of a non-note normal
+form, so removing the last custom field gives back the schema-1 wrapper). A reader takes an `item`
+state at schema 1 or 2 whatever its record holds, and 3 or more is `update-needed`; `entry`,
+`collection`, licence and emergency plan states take 1 only (2 is `update-needed`). Builds from
+before this change answer `update-needed` for such an item alone. `wrapper_schema.json` lists records
+and their wrappers; `schema_cases.json` has the reader side.
 
 ## Canonical JSON known answers
 
@@ -318,6 +333,11 @@ so `int` and `float` differ (`100.0` stays a float, `true` is not `1`).
   `exe_sha256` is upper-cased; origins are lower-cased, lose a default port and a trailing dot, and
   non-ASCII hosts become IDNA (UTS 46, non-transitional: `faß.de` keeps its sharp s as `xn--fa-hia.de`).
   A `scope.urls` bare string becomes `{"url", "match": "exact_origin"}`, and duplicate rows are dropped.
+* Custom fields (`payload.fields`, 2026-11-18): rows `{"name", "value", "hidden"}` on every typed kind
+  but `document` and `passkey`; at most 50 rows, a name of 1-100 characters, a value of at most 4096
+  characters, `hidden` a boolean (anything but `true` becomes `false`), any other row key rejected. A
+  note keeps `"fields": []`; on every other kind an empty or null list is left out of the output. The
+  cases are named `<kind>_custom_fields*` and `passkey_custom_fields_rejected`.
 
 ## Passkey vectors
 
@@ -367,6 +387,63 @@ same bytes as text, for reading only (null when not UTF-8).
   keyring's members with a signing key, minus this device and the unconfirmed members) and
   `pinned` (`removal.pinned(fresh, old)`).
 
+## Removal v2 (2026-11-26)
+
+Remove a device without a new sync password: `docs/formats/REMOVAL_RECORDS_V2.md` and section 7 of
+`docs/formats/LAN_SYNC_V3.md`. Made by this script (unlike the rest of `removal/`), no Argon2id.
+
+* `removal/records.json`: `constants`; `writer` (A's `drop` of C at epoch 1 and `lost` of C at epoch 2,
+  `issued_at` = T0 + 600: the body, the signed message as hex and the exact record text); `verify`
+  (`record_b64`, `signers` = device id -> base64 of the raw 32-byte Ed25519 key, `expected` =
+  `{accept, code, record}`, `code` one of `malformed`, `wrong-group`, `self-signed`, `unknown-signer`,
+  `bad-signature`, checked in that order); `merge` (`known_b64`, `incoming_b64`, `signers` ->
+  `kept_b64`, `new_b64`, `refused_b64`, `full_b64`, `conflicts`; `removed-signer`, mutual removal and the
+  quotas show here); `note` (the same fields plus `note_removed` and `members` -> `voided_b64`: run
+  `void_by_note` on the known records, then the merge with `note_removed`; the rotation note overrides a
+  lost device's records; only a note bound to its epoch and signed by a trusted signer that no record
+  removes counts, and voiding runs only when the key and note are taken, on the records known then). Known records were accepted earlier: they are only parsed and group-checked, never
+  refused later (only a rotation note voids one). A record must be canonical JSON byte for byte.
+* `removal/rotation_notes.json` (format 2, signed): `constants`; `make` (the epoch-2 group key,
+  `removed_input`, `signer` -> `mac_key_hex`, `body_text`, `note_text`; `sig` is Ed25519 over `sign_label`
+  + `body_text`, deterministic); `verify` (`note_b64` -> `{accept, code, removed, signer}`, `code` one of
+  `malformed`, `wrong-group`, `wrong-epoch`, `bad-mac`, checked in that order; the signature is not checked
+  there); `signed_by` (`note_case`, `key_of` -> `expected`); `make_refusals`.
+* `keyring_drop.json`: input `keyring_epoch1.json`, the epoch-1 group key, identity A, remove C ->
+  `output_text` (exact bytes, `prev_mac` unchanged, `mac` recomputed); `refusals` with their reasons.
+* `lan/messages.json` `removal_v2`: `connections` 4 (`removals` answered by `removals`) and 5
+  (`key-update` answered by `key-ok`; it carries the rotation note `valid` of `rotation_notes.json`) with
+  frames `lan/messages/04_*.bin` and `05_*.bin`; `valid` and `invalid` plaintexts (`bad-message`).
+
+## Field merge (2026-12-01)
+
+`field_merge.json` checks the field-level merge of two concurrent edits (contract
+`docs/superpowers/specs/2026-12-01-field-merge.md`, F4 and F5). Top level: `description`,
+`device_id` (the merging device, A) and `cases`. Each case has:
+
+- `name`, `note`: what it shows.
+- `local`, `remote`: one engine state each (`id`, `vv`, `deleted`, `deleted_at`, `item` = the wrapper
+  `{ns, schema, updated_at, record}`, plus `attachment` for a document). Same id on both sides.
+- `base`: the merging device's bases for that id, a list of `{vv, item}` (`[]` = field merge on but no
+  base stored); `null` only in `bases-none`, which means no base store at all (bases switched off:
+  today's rule must come out).
+- `accept` (optional, default `true`): what the "would this merged record be accepted" check answers;
+  `false` must fall back to a conflict copy (F4 fallback 5).
+- `expected`: `upserts`, `deletes` and `copies` (full engine states; a copy id is
+  `conflict_copy_id(id, vv)`), `conflicts` (copies made) and `merged` (pairs combined without a copy).
+
+How to run one: `merge({local.id: local}, [remote], bases={id: [(b.vv, b.item) ...]} or none,
+device_id=device_id, accept=...)`, then compare every state by id, `vv`, `deleted`, `deleted_at` and
+the canonical JSON of `item`, then the two counts. A merged upsert takes the join of both vectors when
+its item is byte-equal to the rank winner, else the join bumped once for `device_id` (F5). Because the
+result must not depend on the side that merges, also run each case with `local` and `remote` swapped
+and check the merged record (when there is no copy and no bump) is the same.
+
+The first 18 cases are the worked cases of the contract (F8), copied verbatim; the other 11 add a
+document (title vs file), a passkey, a shared Wi-Fi item, a desktop binding, membership rows, two bases
+at the meet, a history overflow with no clash, identical sides, equal vectors and duplicate custom
+field names. A port that disagrees with any case has a bug in the port or in this file: report it,
+do not change the contract.
+
 ## Regenerating
 
 `python scripts/make_sync_vectors.py` (10 Argon2id evaluations at production cost). Randomness
@@ -391,3 +468,6 @@ and install links) from `scripts/gen_licence_text_vectors.py` (checked by
 `tests/test_sync_from_mac.py`.
 
 `removal/` comes from `python scripts/gen_removal_vectors.py` (no Argon2id, no randomness).
+
+`field_merge.json` comes from `python scripts/make_field_merge_vectors.py` (no randomness; checked
+byte for byte by `tests/test_field_merge_vectors.py`).

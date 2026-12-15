@@ -4,10 +4,10 @@ from __future__ import annotations
 import json
 
 import pytest
+from test_app_import_export import _chrome_csv, env  # noqa: F401 - the fixture
 
 from localvault.api.result import ApiError
 from localvault.import_report import RowFacts, build_report, landed
-from test_app_import_export import _chrome_csv, env  # noqa: F401 - the fixture
 
 
 def _run(env, path):
@@ -54,10 +54,13 @@ def test_undo_trashes_added_items_and_restores_replaced_ones(env):
     session.upsert_web(origin="https://site0.test", username="user0", password="old-password-0")
     before = set(_logins(env).values())
     handle = _run(env, _chrome_csv(env.tmp, rows=2))
-    env.imports.decide_all(handle, "replace-conflicts")
+    # A vault login with a different password is a conflict group: keep the imported password.
+    group = env.imports.review(handle)["conflicts"][0]
+    picked = next(option["index"] for option in group["options"] if not option["vault"])
+    env.imports.decide_group(handle, group["id"], "pick", picked)
     env.imports.decide_all(handle, "add-new")
     report = env.imports.apply(handle)["report"]
-    assert report["added"] == 1 and report["updated"] == 1
+    assert report["added"] == 1 and report["updated"] == 1 and report["conflicts"]
     replaced = next(e for e in session.find_web("https://site0.test"))
     assert replaced["password"] == "pw-secret-0-12345"
     undone = env.imports.undo(report["undo"])
@@ -65,6 +68,7 @@ def test_undo_trashes_added_items_and_restores_replaced_ones(env):
     assert set(_logins(env).values()) == before
     restored = next(e for e in session.find_web("https://site0.test"))
     assert restored["password"] == "old-password-0"
+    assert not restored.get("password_history")  # the import's history push is taken back too
     with pytest.raises(ApiError) as again:
         env.imports.undo(report["undo"])
     assert again.value.code == "expired"

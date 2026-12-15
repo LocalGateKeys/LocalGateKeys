@@ -83,6 +83,50 @@ object CodesTileLayout {
         }
     }
 
+    /** One timeline entry: [model] from [startMillis] until [endMillis] (null: no bound). */
+    data class Span(val model: TileModel, val startMillis: Long?, val endMillis: Long?)
+
+    /**
+     * The tile's timeline for [input] read at [nowMillis], when the watch's lock state ([watchLocked]) was read too.
+     * Each code's digits show until that code's own validity ends, never later; and no digits show past
+     * [nowMillis] + [visibleMillis], because a watch that locks after this read must not keep them. The last entry
+     * hides every code's digits (titles and dashes stay) until the next tile request.
+     */
+    fun timeline(input: TileInput, watchLocked: Boolean, nowMillis: Long, visibleMillis: Long): List<Span> {
+        val first = model(input, watchLocked)
+        val known = input as? TileInput.Known
+        if (known == null || first.rows.none { it.shown }) return listOf(Span(first, null, null))
+        val windowEnd = nowMillis + visibleMillis
+        val drawn = known.codes.take(first.rows.size)
+        val expiries = drawn.filter { !it.code.isNullOrEmpty() && it.validForMillis > 0 }.map { nowMillis + it.validForMillis }
+        val cuts = (expiries.filter { it < windowEnd } + windowEnd).distinct().sorted()
+        val spans = ArrayList<Span>()
+        var start = nowMillis
+        for (cut in cuts) {
+            // From [start], a code whose validity has ended shows hidden digits.
+            val codes = known.codes.map { c ->
+                if (!c.code.isNullOrEmpty() && nowMillis + c.validForMillis <= start) PinnedCode(c.title, null) else c
+            }
+            val m = model(TileInput.Known(codes, known.ageSeconds), watchLocked)
+            if (m.rows.none { it.shown }) break
+            spans.add(Span(m, start, cut))
+            start = cut
+        }
+        val hidden = known.codes.map { PinnedCode(it.title, it.code?.takeIf(String::isEmpty)) }
+        spans.add(Span(model(TileInput.Known(hidden, known.ageSeconds), watchLocked), start, null))
+        return spans
+    }
+
+    /**
+     * How soon the system should ask for the tile again: when digits are on screen, at the moment the timeline hides
+     * them (the lock is then read again, and codes still valid show again); otherwise [defaultMillis].
+     */
+    fun freshnessMillis(spans: List<Span>, nowMillis: Long, defaultMillis: Long): Long {
+        val hiddenFrom = spans.lastOrNull()?.startMillis ?: return defaultMillis
+        if (spans.size < 2) return defaultMillis
+        return (hiddenFrom - nowMillis).coerceIn(1_000L, defaultMillis)
+    }
+
     /** The model from pinned codes and their age (null codes: no data yet). */
     fun model(codes: List<PinnedCode>?, ageSeconds: Long, watchLocked: Boolean = false): TileModel =
         model(if (codes == null) TileInput.NoData else TileInput.Known(codes, ageSeconds), watchLocked)

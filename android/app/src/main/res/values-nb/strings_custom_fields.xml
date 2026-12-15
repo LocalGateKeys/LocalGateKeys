@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">Egendefinerte felt</string>
+    <string name="custom_fields_add">Legg til felt</string>
+    <string name="custom_fields_name">Feltnavn</string>
+    <string name="custom_fields_value">Verdi</string>
+    <string name="custom_fields_value_of">Verdi for %1$s</string>
+    <string name="custom_fields_hidden">Skjult</string>
+    <string name="custom_fields_remove">Fjern felt</string>
+    <string name="custom_fields_name_required">Gi dette feltet et navn.</string>
+    <string name="custom_fields_name_too_long">Navnet er lengre enn %1$d tegn.</string>
+    <string name="custom_fields_value_too_long">Verdien er lengre enn %1$d tegn.</string>
+    <string name="custom_fields_limit">Høyst %1$d egendefinerte felt.</string>
+    <string name="editor_check_fields">Sjekk de egendefinerte feltene.</string>
+</resources>

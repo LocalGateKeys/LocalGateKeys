@@ -15,6 +15,10 @@ struct ImportResult: Equatable, Sendable {
     var needsPro: Int
     /// Items the source had that this app cannot store (including 2FA codes that could not be read).
     var unsupported: Int
+    /// Logins that would change but sit in a collection shared with this vault as view only: left as they are.
+    var readOnly = 0
+    /// New items past the free places that arrived waiting for Pro (contract 2026-12-01); counted in `added` too.
+    var waiting = 0
 
     /// "12 added · 3 updated · 2 already saved · 5 waiting: upgrade to Pro, then import again · 1 not supported";
     /// zero parts are left out.
@@ -23,7 +27,9 @@ struct ImportResult: Equatable, Sendable {
         if added > 0 { parts.append(String(localized: "\(added) added")) }
         if updated > 0 { parts.append(String(localized: "\(updated) updated")) }
         if unchanged > 0 { parts.append(String(localized: "\(unchanged) already saved")) }
+        if readOnly > 0 { parts.append(String(localized: "\(readOnly) left unchanged: view only in a shared collection")) }
         if needsPro > 0 { parts.append(String(localized: "\(needsPro) waiting: upgrade to Pro, then import again")) }
+        if let line = ImportReport.waitingLine(waiting) { parts.append(line.hasSuffix(".") ? String(line.dropLast()) : line) }
         if unsupported > 0 { parts.append(String(localized: "\(unsupported) not supported")) }
         return parts.joined(separator: " · ")
     }
@@ -50,6 +56,11 @@ final class VaultImporter {
     private(set) var journal: ImportJournal?
     var source = "cxf"
     var onJournal: (ImportJournal) -> Void = { _ in }
+    /// Where the ids of new items past the free places are written, before the records (contract 2026-12-01 L2
+    /// write order). Set: those items arrive waiting for Pro. Nil: they are left out (`needsPro`), as before.
+    var writeWaiting: (@MainActor ([String]) throws -> Void)?
+    /// The ids the last plan creates waiting for Pro.
+    private var plannedWaiting: [String] = []
 
     init(store: any ItemStore, isPro: @escaping () -> Bool, now: @escaping () -> Date, random: any RandomSource,
          afterCommit: @escaping () -> Void = {}) {
@@ -74,10 +85,15 @@ final class VaultImporter {
         try plan(candidates, unsupported: unsupported).1
     }
 
-    private func commit(_ s: StoreSnapshot) throws {
+    private func commit(_ planned: StoreSnapshot) throws {
         // The vault the plan started from (a changed one makes the commit stale anyway).
         let base = try store.load()
-        let ids = ImportUndo.changedIDs(before: base, planned: s)
+        let ids = ImportUndo.changedIDs(before: base, planned: planned)
+        // 2FA lock (spec 2026-12-02 §2): imported 2FA secrets are sealed while the lock is on (locked: nothing is written).
+        var s = planned
+        try ImportReviewModel.sealImportedTOTP(in: &s, ids: ids, random: random)
+        // The waiting list first: a failed commit leaves ids of items never written, pruned later.
+        if !plannedWaiting.isEmpty, let write = writeWaiting { try write(plannedWaiting) }
         // Versions an import replaces are kept as `import` history (feature pack §1.3).
         try HistoryContext.$changeType.withValue(.`import`) {
             try store.commit(StoreChange(baseRevision: s.revision, records: s.records, meta: s.meta, sync: s.sync))
@@ -96,6 +112,9 @@ final class VaultImporter {
         var snap = try store.load()
         var r = ImportResult(added: 0, updated: 0, unchanged: 0, needsPro: 0, unsupported: unsupported)
         let pro = isPro()
+        let waits = writeWaiting != nil
+        var waiting: [String] = []
+        defer { plannedWaiting = waiting }
         let date = now()
         let stamp = Int64(date.timeIntervalSince1970)
         var changed = false
@@ -120,12 +139,17 @@ final class VaultImporter {
                     let samePassword = old.utf8.elementsEqual(f.password.utf8)
                     let addTOTP = (stored["totp"] == nil || stored["totp"] == .null) && totp != nil
                     if samePassword && !addTOTP { r.unchanged += 1; continue }
+                    // A login in a collection shared with this vault as view only never changes here, as the review
+                    // and the editor refuse it too: skipped and counted for the notice.
+                    if ImportReviewModel.isReadOnly(id, in: snap) { r.readOnly += 1; continue }
                     var record = samePassword ? stored : Self.withNewPassword(stored, f.password, at: stamp)
                     if addTOTP { record["totp"] = totp; record["updated_at"] = .int(stamp) }
                     guard Self.put(record, ns: .entry, into: &snap) != nil else { r.unsupported += 1; continue }
                     r.updated += 1; changed = true
                 } else {
-                    guard ItemLimit.allows(.create, snapshot: snap, isPro: pro) else { r.needsPro += 1; continue }
+                    // Past the free places: waiting for Pro when a list is wired, else left out.
+                    let past = !ItemLimit.allows(.create, snapshot: snap, isPro: pro)
+                    if past && !waits { r.needsPro += 1; continue }
                     var record = EditorModel.newRecord(kind: .web, now: stamp, random: random)
                     let title = c.title   // label: the source's title, else the site
                     record["label"] = .string(title.isEmpty ? OriginLabel.friendly(origin) : title)
@@ -134,7 +158,8 @@ final class VaultImporter {
                     record["scope"] = .object(["origin": .string(origin)])
                     if !f.notes.isEmpty { record["notes"] = .string(f.notes) }
                     if let totp { record["totp"] = totp }
-                    guard Self.put(record, ns: .entry, into: &snap, isNew: true) != nil else { r.unsupported += 1; continue }
+                    guard let id = Self.put(record, ns: .entry, into: &snap, isNew: true) else { r.unsupported += 1; continue }
+                    if past { waiting.append(id); r.waiting += 1 }
                     r.added += 1; changed = true
                 }
             case .passkey(let p):
@@ -142,7 +167,8 @@ final class VaultImporter {
                 let cred = base64URLNoPad(Array(p.credentialID))
                 if Self.hasPasskey(rp: rp, credentialID: cred, in: snap) { r.unchanged += 1; continue }
                 guard let key = PasskeyKey(pkcs8B64URL: base64URLNoPad(Array(p.pkcs8))) else { r.unsupported += 1; continue }
-                guard ItemLimit.allows(.create, snapshot: snap, isPro: pro) else { r.needsPro += 1; continue }
+                let past = !ItemLimit.allows(.create, snapshot: snap, isPro: pro)
+                if past && !waits { r.needsPro += 1; continue }
                 let made = PasskeyRecord.newPayload(rpID: p.rpID, rpName: "", userName: p.userName,
                                                     userDisplayName: p.userDisplayName, userHandle: Array(p.userHandle),
                                                     credentialID: Array(p.credentialID), key: key, today: Self.day(date))
@@ -151,7 +177,8 @@ final class VaultImporter {
                     "title": .string(c.title.isEmpty ? made.title : c.title), "payload": made.fields,
                     "created_at": .int(stamp), "updated_at": .int(stamp), "favorite": .bool(false), "tags": .array([]),
                 ]
-                guard Self.put(record, ns: .item, into: &snap, isNew: true) != nil else { r.unsupported += 1; continue }
+                guard let id = Self.put(record, ns: .item, into: &snap, isNew: true) else { r.unsupported += 1; continue }
+                if past { waiting.append(id); r.waiting += 1 }
                 r.added += 1; changed = true
             case .note, .card, .identity:
                 r.unsupported += 1   // the iPhone importers produce logins and passkeys only

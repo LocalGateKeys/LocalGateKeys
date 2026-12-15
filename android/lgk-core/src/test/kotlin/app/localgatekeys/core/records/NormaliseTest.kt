@@ -38,7 +38,10 @@ class NormaliseTest {
             if (kind !in phoneKinds && kind !in unknownKinds) {
                 // Never normalised on the phone: refused so the caller passes the record through.
                 val e = result.exceptionOrNull() as? NormaliseException ?: fail("$name: $result")
-                assertEquals(NormaliseException.Kind.NOT_PHONE_KIND, e.kind, name)
+                // A passkey is normalised on the phone (its own path), so a row the desktop rejects is rejected here
+                // too (passkey_custom_fields_rejected, contract 2026-11-18 F1).
+                val want = if (kind == "passkey" && c["error"] == JsonValue.Str("rejected")) NormaliseException.Kind.REJECTED else NormaliseException.Kind.NOT_PHONE_KIND
+                assertEquals(want, e.kind, name)
                 continue
             }
             checked += 1
@@ -69,7 +72,7 @@ class NormaliseTest {
 
     @Test
     fun items_vectors() {
-        assertEquals(62, run("normalise/items.json")) // all 62 rows
+        assertEquals(99, run("normalise/items.json")) // 99 of 100 rows; passkey_custom_fields_rejected is checked above
     }
 
     @Test

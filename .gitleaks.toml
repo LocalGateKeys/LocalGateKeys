@@ -1,5 +1,7 @@
 # Gitleaks config for CI (.github/workflows/security.yml). Default rules plus an
 # allowlist for test vectors, fixtures, demo data and parser code that names key formats.
+# Test folders are listed by their place in the repository (not "any tests folder at any depth"),
+# and the public-by-design values are allowed only as the exact lines that hold them.
 title = "LocalGateKeys"
 
 [extend]
@@ -8,14 +10,17 @@ useDefault = true
 [[allowlists]]
 description = "Test vectors, fixtures, demo/screenshot data and translations"
 paths = [
-  '''(^|/)tests?/''',
-  '''(^|/)src/test/''',
-  '''(^|/)[A-Za-z]*Tests/''',
-  '''Tests?\.(swift|kt|py|mjs|cjs|js)$''',
+  '''^tests/''',
+  '''^windows-passkey-provider/tests/''',
+  '''^cloudflare/[a-z-]+/test/''',
+  '''^webui/src/test/''',
+  '''^android/[a-z-]+/src/test/''',
+  '''^android/[a-z-]+/src/androidTest/''',
+  '''^ios/(.+/)?[A-Za-z]*Tests/''',
+  '''^(ios|android)/.+Tests?\.(swift|kt)$''',
   '''(^|/)i18n/[^/]+\.json$''',
   '''^webui/src/screenshot/''',
   '''^ios/Watch/WatchDemoStore\.swift$''',
-  '''^docs/store/''',
   '''^scripts/make_[a-z_]*vectors\.py$''',
   '''^docs/(archive/handoffs/)?LUNA_DIGITAL_SAFE_IMPLEMENTATION_PROMPT\.md$''',
 ]
@@ -35,8 +40,38 @@ regexes = ['''\b[a-z_.]*key\s*:\s*[A-Za-z0-9_.| ]*(PrivateKey|PublicKey|AESGCM|C
 
 [[allowlists]]
 description = "Values that are public by design: Paddle client-side token, extension manifest public key, Store package identity"
+targetRules = ["generic-api-key"]
+condition = "AND"
 paths = [
   '''^website/(site\.config\.json|public/buy\.html)$''',
   '''^browser-extension/manifest\.json$''',
   '''^src/localvault/windows_passkey_provider\.py$''',
+]
+regexTarget = "line"
+regexes = [
+  '''data-paddle-token="live_[0-9a-f]+"''',
+  '''"PADDLE_CLIENT_TOKEN":\s*"live_[0-9a-f]+"''',
+  '''^\s*"key":\s*"[A-Za-z0-9+/=]+",?\s*$''',
+  '''^\s*\("IliasPel\.LocalGateKeys",\s*"CN=[0-9A-F-]+"\),\s*$''',
+]
+
+[[allowlists]]
+description = "Web UI unit-test fixtures (*.test.js): fake passwords such as the import-conflict fixture, generic-api-key only"
+targetRules = ["generic-api-key"]
+paths = ['''^webui/src/.+\.test\.(js|ts)$''']
+
+[[allowlists]]
+description = "Example values in earlier commits of three files: a merge example in a spec, a test-suite name in a report, a fuzz-target password"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^docs/superpowers/specs/2026-12-01-field-merge\.md$''',
+  '''^docs/reports/2026-12-01-pending-cleanup\.md$''',
+  '''^security-tests/fuzz/targets/t_store\.py$''',
+]
+regexTarget = "line"
+regexes = [
+  '''"password":\s*"River-Stone-4410"''',
+  '''forged-key test: `LanRemovalV2Tests`''',
+  '''password="pw-1234567890"''',
 ]

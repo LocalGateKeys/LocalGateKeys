@@ -1,5 +1,6 @@
 import Foundation
 import StoreKit
+import CryptoKit
 #if os(macOS)
 import AppSharedMac
 #else
@@ -129,6 +130,14 @@ enum PasskeyVault {
         }
     }
 
+    /// Whether signing in with passkey `recordID` must ask for the master password (`PasskeyStrict.isStrict`): its own
+    /// policy, or a strict website login of `s` for the same site. Every live web login counts, also one travel mode
+    /// hides or one waiting for Pro. An item that is not a readable record is strict.
+    static func isStrict(_ s: StoreSnapshot, recordID: String, matcher: URLMatcher) -> Bool {
+        guard case .object(let w)? = s.records[recordID], case .object(let r)? = w["record"] else { return true }
+        return PasskeyStrict.isStrict(passkey: r, logins: { AutoFillMatcher.logins(s).map(\.record) }, matcher: matcher)
+    }
+
     /// Signs `authenticatorData ‖ clientDataHash` with the item's key. The key lives only in this call.
     static func assert(_ s: StoreSnapshot, recordID: String, rpID: String, clientDataHash: Data,
                        userVerified: Bool) throws -> PasskeyAssertion {
@@ -150,17 +159,9 @@ enum PasskeyVault {
                          isPro: (StoreSnapshot) async -> Bool, beforeWrite: () throws -> Void) async throws
         -> (committed: StoreSnapshot, credentialID: Data, attestationObject: Data) {
         if !ItemLimit.allows(.create, snapshot: first, isPro: false), !(await isPro(first)) { throw PasskeyFailure.needsPro }
-        let key = PasskeyKey.generate()
-        let credentialID = random.bytes(count: Passkey.credentialIDLength)
-        let made = PasskeyRecord.newPayload(rpID: rpID, rpName: rpName, userName: userName, userDisplayName: userDisplayName,
-                                            userHandle: Array(userHandle), credentialID: credentialID, key: key, today: today)
-        let stamp = JSONValue.int(now)
-        let id = uuid4(random)
-        let record = try Normalise.normalForm(ns: .item, record: .object([
-            "id": .string(id), "kind": .string("passkey"), "title": .string(made.title), "payload": made.fields,
-            "created_at": stamp, "updated_at": stamp, "favorite": .bool(false), "tags": .array([]),
-        ]))
-        let wrapper = Wrapper.make(ns: .item, record: record)
+        let made = try newItem(rpID: rpID, rpName: rpName, userName: userName, userDisplayName: userDisplayName,
+                               userHandle: userHandle, now: now, random: random, today: today, userVerified: true)
+        let id = made.id, wrapper = made.wrapper
         var committed: StoreSnapshot?
         var base: StoreSnapshot? = first
         // One retry when the app committed between our load and commit (`LocalStoreError.stale`).
@@ -179,9 +180,29 @@ enum PasskeyVault {
             } catch LocalStoreError.stale { continue }
         }
         guard let committed else { throw PasskeyFailure.storeBusy }
-        let authData = authenticatorData(rpID: PasskeyRecord.normaliseRPID(rpID), userVerified: true,
+        return (committed, made.credentialID, made.attestationObject)
+    }
+
+    /// A new ES256 `passkey` item (wrapper in normal form, no sync meta) and what the site receives, shaped as
+    /// desktop `create_credential` writes it. Shared by `register` and the Chrome/Edge/Firefox broker.
+    static func newItem(rpID: String, rpName: String, userName: String, userDisplayName: String, userHandle: Data,
+                        now: Int64, random: any RandomSource, today: String, userVerified: Bool) throws
+        -> (id: String, wrapper: JSONValue, credentialID: Data, authenticatorData: Data, attestationObject: Data,
+            publicKey: P256.Signing.PublicKey) {
+        let key = PasskeyKey.generate()
+        let credentialID = random.bytes(count: Passkey.credentialIDLength)
+        let made = PasskeyRecord.newPayload(rpID: rpID, rpName: rpName, userName: userName, userDisplayName: userDisplayName,
+                                            userHandle: Array(userHandle), credentialID: credentialID, key: key, today: today)
+        let stamp = JSONValue.int(now)
+        let id = uuid4(random)
+        let record = try Normalise.normalForm(ns: .item, record: .object([
+            "id": .string(id), "kind": .string("passkey"), "title": .string(made.title), "payload": made.fields,
+            "created_at": stamp, "updated_at": stamp, "favorite": .bool(false), "tags": .array([]),
+        ]))
+        let authData = authenticatorData(rpID: PasskeyRecord.normaliseRPID(rpID), userVerified: userVerified,
                                          attested: (credentialID, coseES256Key(key.publicKey)))
-        return (committed, Data(credentialID), Data(noneAttestationObject(authData: authData)))
+        return (id, Wrapper.make(ns: .item, record: record), Data(credentialID), Data(authData),
+                Data(noneAttestationObject(authData: authData)), key.publicKey)
     }
 
     nonisolated static func localToday() -> String {
@@ -252,6 +273,9 @@ final class PasskeyFlow {
     func assert(recordID: String, rpID: String, clientDataHash: Data, userVerified: Bool) async throws -> PasskeyAssertion {
         let s = try await unlock(reason: Self.signInReason)
         guard !credentials.omitted.contains(recordID) else { throw PasskeyFailure.notFound }
+        // A strict passkey is signed here like any other: on the iPhone the strict rule is a fresh system check, and
+        // `unlock` above asked Face ID or the passcode for this request. The Mac asks for the master password
+        // (`PasskeyVault.isStrict`).
         return try PasskeyVault.assert(s, recordID: recordID, rpID: rpID, clientDataHash: clientDataHash, userVerified: userVerified)
     }
 
@@ -285,7 +309,8 @@ final class PasskeyFlow {
                 if credentials.settings.erasePending { credentials.reset(); throw CredentialFlow.Failure.erasePending }
             })
         // Travel mode and access rules (feature pack §2 and §4) for the republished identities, read before the reset.
-        let hidden = AutoFillGate.omitted(out.committed, travel: credentials.travel(store), today: RecordDigest.today())
+        let hidden = AutoFillGate.omitted(out.committed, travel: credentials.travel(store), today: RecordDigest.today(),
+                                          locked: credentials.lockedIDs(store))
         credentials.reset()   // the pre-commit snapshot is out of date
         if let identities { await identities.refresh(out.committed, alsoOmitting: hidden) }
         return (out.credentialID, out.attestationObject)

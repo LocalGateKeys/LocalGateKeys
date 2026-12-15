@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">the backup could not be read</string>
     <string name="restore_test_reason_old_password">the password did not open it</string>
     <string name="restore_test_reason_no_backup">no backup was found</string>
-    <string name="restore_test_weekly">Test my backup restore weekly</string>
+    <string name="restore_test_weekly">Test a backup restore every week</string>
     <string name="restore_test_due">A weekly backup restore test is due. Choose your newest backup to test it.</string>
     <string name="restore_test_password">Backup password</string>
     <string name="restore_test_start">Test</string>
@@ -30,10 +30,10 @@
     <string name="health_report_access_log">Access log verification</string>
     <string name="health_report_breach_filter">Breach filter age</string>
     <string name="health_report_build">Build</string>
-    <string name="health_report_licence">Licence</string>
+    <string name="health_report_licence">License</string>
     <string name="health_report_unknown">not recorded</string>
     <string name="health_report_no_secrets">This report holds no passwords, item names or other secrets.</string>
-    <string name="health_report_factor_password">app password</string>
+    <string name="health_report_factor_password">master password</string>
     <string name="estate_pack">Estate pack</string>
     <string name="estate_pack_hint">Creates a note with headings for your will, executor, accounts to close, devices and shard holders.</string>
     <string name="estate_pack_created">Estate pack note created.</string>

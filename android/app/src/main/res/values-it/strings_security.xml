@@ -10,7 +10,7 @@
     <string name="security_expl_reused">Queste password sono usate per più di un accesso. Se un sito subisce una fuga di dati, gli altri sono esposti.</string>
     <string name="security_expl_weak">Queste password sono corte o facili da indovinare.</string>
     <string name="security_expl_old">Queste password non cambiano da oltre un anno. L\'età da sola non è un motivo per cambiarle.</string>
-    <string name="security_expl_no_2fa">Questo sito offre codici a due fattori, ma questo accesso non ne ha.</string>
+    <string name="security_expl_no_2fa">Questo sito offre codici 2FA, ma questo accesso non ne ha.</string>
     <string name="security_blocked_offline">La modalità offline rigorosa è attiva, quindi i controlli delle violazioni sono bloccati. Disattivala in Impostazioni › Controlli delle violazioni.</string>
     <string name="security_blocked_disabled">I controlli delle violazioni sono disattivati. Attivali in Impostazioni › Controlli delle violazioni.</string>
     <string name="security_status_cancelled">Controllo delle violazioni annullato.</string>

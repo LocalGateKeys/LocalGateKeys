@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..i18n import t
+from ..secret_text import SecretText, secrets_match
 from ..session_guard import StaleSession
 from ..transfer import (
     MAX_TRANSFER_BYTES,
@@ -23,7 +25,6 @@ from ..transfer import (
     preview_transfer,
 )
 from ..vault import ItemLimitReached
-from ..i18n import t
 
 ConflictPolicy = str
 
@@ -35,11 +36,22 @@ _log = logging.getLogger(__name__)
 
 
 def import_limit_lines(summary: Mapping[str, Any]) -> list[str]:
-    """Free plan lines for an import preview or result; empty when unlimited."""
-    if summary.get("item_limit") is None:
-        return []
-    skipped = len(summary.get("limit_skipped_ids") or [])
+    """Free plan lines for an import preview or result; empty when unlimited.
+
+    Every "limit" id is an item the free plan's item limit left out, counted once.
+    """
     lines: list[str] = []
+    if summary.get("item_limit") is None:
+        return lines
+    waiting = len(summary.get("waiting_ids") or [])
+    if waiting:
+        # New records beyond the free slots are written and wait for Pro (spec L4, transfer).
+        if summary.get("committed"):
+            lines.append(t("switchReport.waiting", count=waiting))
+        else:
+            ready = len(summary.get("imported_ids") or []) + len(summary.get("copied_ids") or [])
+            lines.append(t("importWorkflow.willBeImportedWaiting", imported=ready, waiting=waiting) + ".")
+    skipped = len(summary.get("limit_skipped_ids") or [])
     if skipped:
         lines.append(t("transfer.limitSkippedDone" if summary.get("committed") else "transfer.limitSkippedPlan",
                        count=skipped, limit=summary["item_limit"]))
@@ -52,7 +64,7 @@ def import_limit_lines(summary: Mapping[str, Any]) -> list[str]:
 def notify_item_limit(callback: Callable[[ItemLimitReached], Any] | None, summary: Mapping[str, Any]) -> bool:
     """Offer Pro through ``callback`` when an import left records out; never raises."""
     limit = summary.get("item_limit")
-    if callback is None or limit is None or not summary.get("limit_skipped_ids"):
+    if callback is None or limit is None or not (summary.get("limit_skipped_ids") or summary.get("waiting_ids")):
         return False
     try:
         callback(ItemLimitReached(limit, limit))
@@ -140,16 +152,16 @@ class TransferSelection:
 def _safe_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     """Copy only the documented, non-payload manifest fields."""
     if not isinstance(manifest, Mapping):
-        raise TransferError("Transfer manifest is malformed")
+        raise TransferError(t("transfer.packageDamaged"))
 
     def rows(name: str, fields: tuple[str, ...]) -> list[dict[str, Any]]:
         raw = manifest.get(name, [])
         if not isinstance(raw, list):
-            raise TransferError("Transfer manifest is malformed")
+            raise TransferError(t("transfer.packageDamaged"))
         result: list[dict[str, Any]] = []
         for row in raw:
             if not isinstance(row, Mapping):
-                raise TransferError("Transfer manifest is malformed")
+                raise TransferError(t("transfer.packageDamaged"))
             result.append({key: copy.deepcopy(row[key]) for key in fields if key in row})
         return result
 
@@ -167,16 +179,16 @@ def _safe_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     }
     for key in ("item_count", "credential_count", "attachment_count", "attachment_bytes"):
         if type(safe[key]) is not int or safe[key] < 0:
-            raise TransferError("Transfer manifest counts are malformed")
+            raise TransferError(t("transfer.packageDamaged"))
     if safe["item_count"] != len(safe["items"]) or safe["credential_count"] != len(safe["credentials"]):
-        raise TransferError("Transfer manifest counts are inconsistent")
+        raise TransferError(t("transfer.packageDamaged"))
     if safe["attachment_count"] != len(safe["attachments"]):
-        raise TransferError("Transfer manifest attachment count is inconsistent")
+        raise TransferError(t("transfer.packageDamaged"))
     attachment_sizes = [row.get("size") for row in safe["attachments"]]
     if any(type(size) is not int or size < 0 for size in attachment_sizes):
-        raise TransferError("Transfer manifest attachment sizes are malformed")
+        raise TransferError(t("transfer.packageDamaged"))
     if sum(attachment_sizes) != safe["attachment_bytes"]:
-        raise TransferError("Transfer manifest attachment bytes are inconsistent")
+        raise TransferError(t("transfer.packageDamaged"))
     return safe
 
 
@@ -273,7 +285,7 @@ class TransferController:
         max_bytes: int = MAX_TRANSFER_BYTES,
     ) -> None:
         if session is None:
-            raise TransferError("An unlocked vault session is required")
+            raise TransferError(t("transfer.vaultIsLockedUnlockAnd"))
         self.binding = TransferSessionBinding(
             session, lease=lease, guard=guard, require_lease=require_lease,
             session_provider=session_provider,
@@ -302,20 +314,20 @@ class TransferController:
     def _local_path(value: Path | str, *, label: str) -> Path:
         raw = os.fspath(value)
         if not isinstance(raw, str) or not raw.strip():
-            raise TransferError(f"{label} must be a local path")
+            raise TransferError(t("transfer.pathNotLocal", label=label))
         if raw.startswith(("\\\\", "//")) or "://" in raw:
-            raise TransferError(f"{label} must be a local, non-network path")
+            raise TransferError(t("transfer.pathOnNetwork", label=label))
         path = Path(raw)
         if path.name in {"", ".", ".."}:
-            raise TransferError(f"{label} must name a file")
+            raise TransferError(t("transfer.pathNoFile", label=label))
         return path
 
     def _check_manifest_bounds(self, manifest: Mapping[str, Any]) -> None:
         safe = _safe_manifest(manifest)
         if safe["item_count"] + safe["credential_count"] > self.max_items:
-            raise TransferError("Transfer record count exceeds the UI bound")
+            raise TransferError(t("transfer.packageTooLarge"))
         if safe["attachment_count"] > self.max_files or safe["attachment_bytes"] > self.max_bytes:
-            raise TransferError("Transfer attachment bounds exceed the UI limit")
+            raise TransferError(t("transfer.packageTooLarge"))
 
     @staticmethod
     def _check_cancel(cancel: Any) -> None:
@@ -344,6 +356,7 @@ class TransferController:
             "copied_ids": list(result.get("copied_ids", [])),
             "replaced_ids": list(result.get("replaced_ids", [])),
             "limit_skipped_ids": list(result.get("limit_skipped_ids", [])),
+            "waiting_ids": list(result.get("waiting_ids", [])),
             "item_limit": result.get("item_limit"),
             "free_slots": result.get("free_slots"),
             "id_map": copy.deepcopy(result.get("id_map", {})),
@@ -377,11 +390,11 @@ class TransferController:
         *,
         cancel: Any = None,
         overwrite: bool = False,
-        master_password: str | None = None,
+        master_password: str | SecretText | None = None,
         **selection_fields: Any,
     ) -> dict[str, Any]:
         destination_path = self._local_path(destination, label=t("transfer.transferDestination"))
-        if master_password is not None and transfer_password == master_password:
+        if master_password is not None and secrets_match(transfer_password, master_password):
             raise TransferError(t("transfer.transferPasswordMustBeDistinct"))
         # This is intentionally a fresh preview immediately before export.
         preview = self.preview_export(selection, cancel=cancel, **selection_fields)
@@ -391,10 +404,16 @@ class TransferController:
             **self._selection(selection, selection_fields).as_kwargs(),
         )
         self.binding.current()
-        return summarize_manifest(
+        result = summarize_manifest(
             manifest, operation="export", dry_run=False, committed=True,
             destination=str(destination_path), preview=preview,
         )
+        left_out = int(manifest.get("totp_left_out") or 0)
+        if left_out:
+            # 2FA lock: sealed keys could not be opened while 2FA was locked (spec section 4).
+            result["totp_left_out"] = left_out
+            result["warning"] = t("totpLock.leftOut", count=left_out)
+        return result
 
     export_transfer = export
 

@@ -89,6 +89,10 @@ int argon2_ctx(argon2_context *context, argon2_type type) {
     result = fill_memory_blocks(&instance);
 
     if (ARGON2_OK != result) {
+        /* Wipe and release the password-derived work area: every worker thread
+         * has been joined (or never started) when fill_memory_blocks fails. */
+        free_memory(context, (uint8_t *)instance.memory, instance.memory_blocks,
+                    sizeof(block));
         return result;
     }
     /* 5. Finalization */

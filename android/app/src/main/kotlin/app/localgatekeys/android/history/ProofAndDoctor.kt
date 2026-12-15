@@ -87,6 +87,9 @@ object PasskeyDoctor {
         Status.UNKNOWN
     }
 
+    /** Setup's passkey offer (audit M4): Android 14+ (its own passkey provider setting) and not already on. */
+    fun offersPasskeySetup(context: Context): Boolean = Build.VERSION.SDK_INT >= 34 && status(context) == Status.OFF
+
     /** The system screen to choose the provider. */
     fun settingsIntent(context: Context): Intent {
         val data = Uri.parse("package:" + context.packageName)

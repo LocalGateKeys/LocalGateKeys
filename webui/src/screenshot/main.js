@@ -23,6 +23,9 @@
 //     ?screen=unlock&factors=on&touch=on     ... with "Touch your YubiKey" and Cancel
 //     ?screen=security                       Security check with the Not HTTPS, Passkey available and Plain secrets rows
 //     ?screen=health&filter=http|passkey     health list on the new Not HTTPS / Passkey available filters
+//   Items waiting for Pro (&waiting=on adds three waiting logins and leaves one free place):
+//     ?screen=home&waiting=on                list with the lock badges and the "items are waiting" line on top
+//     ?screen=item&id=login-waiting-1&waiting=on   a waiting item's detail: banner, Use this item, Get Pro, Export, Delete
 //   &rate=on   a Store build: the Settings "Rate" row, and the one-time rating prompt on home
 //   &theme=dark|light|system (default dark)   &glass=on keeps the page transparent like the real window
 import { mount } from 'svelte';
@@ -30,8 +33,8 @@ import '../styles/tokens.css';
 import '../styles/glass.css';
 import App from '../App.svelte';
 import PopupApp from '../PopupApp.svelte';
-import { LOGINS, TYPED } from './demoData.js';
-import { createMockApi, emit } from './mockApi.js';
+import { LOGINS, TYPED, WAITING } from './demoData.js';
+import { MOCK_RECOVERY_CODE, createMockApi, emit, mockShareLock, mockTotpLock } from './mockApi.js';
 import { loadLocale } from '../lib/i18n.svelte.js';
 
 const params = new URLSearchParams(window.location.search);
@@ -44,7 +47,9 @@ if (params.get('glass') !== 'on') document.documentElement.dataset.glass = 'off'
 
 const unlocked = popup ? popup !== 'unlock' : screen !== 'unlock';
 const factors = params.get('factors') === 'on' || screen === 'unlocking';
-window.pywebview = { api: createMockApi({ unlocked, appearance: theme, factors }) };
+window.pywebview = { api: createMockApi({ unlocked, appearance: theme, factors, waiting: params.get('waiting') === 'on' }) };
+mockTotpLock(params.get('totplock'));
+mockShareLock(params.get('totpshare'));
 if (params.get('formatting') === 'off') window.pywebview.api.notes_formatting_set(false);
 // The generator remembers its tab in the mock; the URL picks it.
 if (screen === 'generator' && params.get('mode')) window.pywebview.api.generator_generate({ mode: params.get('mode') });
@@ -95,10 +100,16 @@ function waitFor(test, timeout = 5000) {
   });
 }
 
+// The 2FA lock sheet's opening step for the preview (&totpstep=recovery|recover).
+function totpStep() {
+  const step = params.get('totpstep');
+  return step ? { mode: step, code: step === 'recovery' ? MOCK_RECOVERY_CODE : '' } : null;
+}
+
 const byText = (selector, text) => () => [...document.querySelectorAll(selector)].find((el) => el.textContent.trim() === text);
 
 function itemRow(id) {
-  const item = [...LOGINS, ...TYPED].find((i) => i.id === id) ?? LOGINS[0];
+  const item = [...LOGINS, ...TYPED, ...WAITING].find((i) => i.id === id) ?? LOGINS[0];
   return () => [...document.querySelectorAll('[role="option"]')]
     .find((row) => row.querySelector('.title')?.textContent.replace(/^★ /, '') === item.title);
 }
@@ -107,6 +118,10 @@ function itemRow(id) {
 // (Home reads lgk.afterUnlock when it mounts).
 const ROUTES = {
   security: { route: 'security' },
+  // &totpstep=recovery (the code shown once) | recover (Forgot: use the recovery code)
+  totplock: { route: 'totp_lock', params: { initial: totpStep() } },
+  // &totpshare=owner (default) | owner-off | member
+  totpshare: { route: 'totp_share_lock', params: { collection_id: 'col-family', name: 'Family', initial: totpStep() } },
   health: { route: 'health', params: { filter: params.get('filter') } },
   settings: { route: 'settings', params: { section: params.get('section') } },
   sync: { route: 'sync' },
@@ -196,7 +211,7 @@ if (popup) {
     (async () => {
       await window.pywebview.api.item_trash({ source: 'credential', id: 'figma', kind: 'web' });
       await window.pywebview.api.item_trash({ source: 'typed', id: 'wifi-home', kind: 'wifi' });
-      (await waitFor(byText('.sidebar button', 'Trash')))?.click();
+      (await waitFor(byText('.sidebar button', 'Recently deleted')))?.click();
     })();
   } else if (screen === 'palette') {
     waitFor(() => document.querySelector('[role="option"]')).then(() => {

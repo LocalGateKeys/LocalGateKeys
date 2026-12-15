@@ -28,6 +28,16 @@ class ComputerBackupTest {
         assertTrue(mac.items >= 0)
     }
 
+    /** A key-file/YubiKey vault (format 4) needs its factors, never "wrong master password", even with none typed. */
+    @Test
+    fun aKeyFileVaultIsNeverAWrongMasterPassword() {
+        val v4 = """{"version":4}""".toByteArray()
+        assertFailsWith<ComputerBackup.NeedsFactors> { ComputerBackup.vaultItems(v4, "") }
+        assertFailsWith<ComputerBackup.NeedsFactors> { ComputerBackup.vaultItems(v4, "any master password") }
+        assertFailsWith<ComputerBackup.Unreadable> { ComputerBackup.vaultItems("""{"version":9}""".toByteArray(), "") }
+        assertFailsWith<ComputerBackup.WrongMasterPassword> { ComputerBackup.vaultItems("""{"version":3}""".toByteArray(), "") }
+    }
+
     @Test
     fun wrongPasswordsAreReportedApart() {
         for (name in listOf("v2/full.lgkfull", "v3/full.lgkfull")) {

@@ -37,14 +37,17 @@ struct AutofillRulesSection: View {
             }
             row(String(localized: "Always ask for the master password")) {
                 Toggle("", isOn: boolBinding("require_master_password", default: false)).toggleStyle(.switch).labelsHidden()
+                    .accessibilityLabel(String(localized: "Always ask for the master password"))
             }
             row(String(localized: "Offer to save changes from the browser")) {
                 Toggle("", isOn: boolBinding("save_prompts", default: true)).toggleStyle(.switch).labelsHidden()
+                    .accessibilityLabel(String(localized: "Offer to save changes from the browser"))
             }
             hint(String(localized: "Filling and sign-in only ever happen after your click, never when a page loads."))
             if item.kind == "web" {
                 row(String(localized: "AI agents may use this login")) {
                     Toggle("", isOn: Binding(get: { aiAgents }, set: { saveAgents($0) })).toggleStyle(.switch).labelsHidden()
+                        .accessibilityLabel(String(localized: "AI agents may use this login"))
                 }
                 hint(String(localized: "An agent that controls your browser can read a password filled into the page. If a passkey is saved for the site, agents sign in with the passkey instead."))
             }

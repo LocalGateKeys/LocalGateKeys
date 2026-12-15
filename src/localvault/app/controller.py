@@ -16,22 +16,13 @@ from typing import Any
 from .. import duress, licensing
 from ..api.result import ApiError
 from ..clipboard_guard import ClipboardGuard
+from ..i18n import t
 from ..profiles import ProfileManager, ProfileRecord
 from ..secret_text import SecretText, secrets_match
 from ..session_guard import SessionGuard, StaleSession
 from ..session_monitor import windows_idle_seconds
 from ..settings import AppSettings
 from ..unlock_policy import clear_master_unlock_requirement, master_unlock_required
-from .factors import (
-    YubiKeyFailure,
-    make_responder,
-    remember_keyfile,
-    safe_specs,
-    safe_vault_id,
-    unlock_factors,
-)
-from .unlock_backoff import UnlockBackoff, backoff_seconds_from_error, locked_subtitle, profile_chips
-from ..i18n import t
 from ..vault import (
     FactorMismatch,
     FactorRequired,
@@ -42,6 +33,20 @@ from ..vault import (
     VaultSession,
     create_vault,
     recovery_phrase_enrolled,
+)
+from .factors import (
+    YubiKeyFailure,
+    make_responder,
+    remember_keyfile,
+    safe_specs,
+    safe_vault_id,
+    unlock_factors,
+)
+from .unlock_backoff import (
+    UnlockBackoff,
+    backoff_seconds_from_error,
+    locked_subtitle,
+    profile_chips,
 )
 
 LOCKED_STATUS = "palette.vaultLocked"
@@ -182,6 +187,8 @@ class WebController:
         self.locked_at: float | None = None
         self.backoff = UnlockBackoff(clock)
         self.on_unlock: list[Callable[[], None]] = []
+        # Called after a login's password is released to a web page for filling.
+        self.on_login_fill: list[Callable[[], None]] = []
         self._extras_cache: tuple[Any, dict[str, Any]] | None = None
         # Alternative unlock methods register here ("hello", "camera", "security_key" -> offered()).
         self.offers: dict[str, Callable[[], bool]] = {}
@@ -217,11 +224,15 @@ class WebController:
         if startup is not None and startup.pending:
             return {"state": "legacy", "profile": None, "vault_exists": False, "legacy": startup.legacy_state(),
                     "autolock_seconds": int(self.settings.auto_lock_seconds or 0)}
+        profile = self._active()
+        if profile is not None:
+            from ..vault_restore import recover_vault_restore
+
+            recover_vault_restore(self.profiles.vault_path(profile.id))
         from ..device_erase import erased_notice
 
         # A vault erased after a sync removal (app.device_removal): said on the next screen until dismissed.
         erased = erased_notice()
-        profile = self._active()
         if profile is None:
             return {"state": "no_profile", "profile": None, "vault_exists": False,
                     "autolock_seconds": int(self.settings.auto_lock_seconds or 0), "erased": erased}
@@ -325,6 +336,10 @@ class WebController:
         self._bus.emit("vault.state", state)
         return state
 
+    def publish(self) -> dict[str, Any]:
+        """Send the page the current vault state (after a change made outside the unlock and lock paths)."""
+        return self._publish()
+
     def list_profiles(self) -> list[dict[str, Any]]:
         active = self._active()
         return [{"id": p.id, "name": p.name, "color": p.color, "active": bool(active and p.id == active.id)}
@@ -335,6 +350,9 @@ class WebController:
         with self._lock:
             if not any(p.id == profile_id for p in self.profiles.list_profiles()):
                 raise ApiError("not_found", t("controller.thatProfileNoLongerExists"))
+            from ..vault_restore import recover_vault_restore
+
+            recover_vault_restore(self.profiles.vault_path(profile_id))
             hooks = self._lock_session() if self.is_unlocked() else []
             self.profiles.set_active(profile_id)
             self.guard.invalidate(profile_id)
@@ -377,6 +395,9 @@ class WebController:
                 raise ApiError("session_changed", t("controller.theProfileChangedWhileUnlocking"))
             candidate.trash_retention_days = self.settings.trash_retention_days
             candidate.trash_auto_purge = self.settings.trash_auto_purge
+            totp_timer = getattr(candidate, "totp_set_unlock_seconds", None)
+            if callable(totp_timer):
+                totp_timer(getattr(self.settings, "totp_unlock_seconds", 300))
             # The free plan's item limit is in place before the session is published;
             # licensing.item_limit fails closed, and the unlock hooks only refine it.
             candidate.item_limit = licensing.item_limit()
@@ -442,7 +463,9 @@ class WebController:
                 raise ApiError("vault_error", str(exc)) from None
             except OSError as exc:
                 raise ApiError("vault_error", _os_error_message(exc)) from None
-            if chosen:
+            # A duress unlock never records or remembers the key file: it belongs to the real vault, and a
+            # remembered or "used" key file would link the two vaults.
+            if chosen and not duress.is_decoy(candidate):
                 vault_id = safe_vault_id(path)
                 self.keyfile_used = (vault_id, str(chosen))
                 if keyfile_path:
@@ -648,7 +671,8 @@ class WebController:
         with self._lock:
             was_unlocked = self.is_unlocked()
             hooks = self._lock_session()
-            self.status = "" if reason == LOCKED_STATUS else t(str(reason))
+            # Callers pass the reason already translated; it is shown as given.
+            self.status = "" if reason == LOCKED_STATUS else str(reason)
             if was_unlocked:
                 self.locked_at = time.time()
         self._run_hooks(hooks)

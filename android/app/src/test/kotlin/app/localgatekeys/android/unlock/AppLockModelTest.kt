@@ -617,9 +617,9 @@ class AppLockModelTest {
         )
     }
 
-    @Test fun other_authentication_errors_include_the_code() {
+    @Test fun other_authentication_errors_show_no_raw_number() {
         assertEquals(
-            "Could not unlock (authentication error 1). Try again.",
+            "Could not unlock. Try again.",
             messageAfter(AuthenticationException(BiometricPrompt.ERROR_HW_UNAVAILABLE)),
         )
     }

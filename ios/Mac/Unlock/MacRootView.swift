@@ -39,6 +39,10 @@ enum MacAppEnvironment {
         vault.duressMirror = SafariSaveFiles.duressMirror()
         vault.makeDuress().syncMirror()
         let model = MacLockModel(vault: vault, settings: .shared, events: MacSystemEvents(), yubiKeyPrompt: .shared)
+        // Locking closes an open Chrome, Edge or Firefox prompt.
+        model.onLock.append { browserPicker?.lockReset() }
+        // A lock revokes Safari agent approvals and any one-use picker offers immediately.
+        model.onLock.append { MacAgentGate.shared.lockReset() }
         // A duress unlock opened the second vault: nothing of the real vault may show or wait for the window. Its
         // reminder notifications go (the next real unlock schedules them again), opened document copies are deleted,
         // and menu bar and Settings requests made before the unlock are dropped.
@@ -52,8 +56,26 @@ enum MacAppEnvironment {
         // Locking clears a copied secret, if the pasteboard still holds it; a pending strict-login release is
         // dropped by the window's gate (MainWindow) and verifyPassword refuses across a lock.
         model.onLock.append { MacClipboard.shared.clearIfOurs() }
+        // Recently generated passwords (contract 2026-12-01): read from the open vault's Mac-local data (the second
+        // vault's own while a duress session is open), dropped from memory on lock.
+        GeneratedHistoryBox.shared.attach(GeneratedHistoryBox.Host(
+            load: { [weak model] in
+                guard let model, model.state == .unlocked else { return nil }
+                return model.localData
+            },
+            commit: { [weak model] data in
+                guard let model else { throw LocalDataError.invalid("locked") }
+                try model.commitLocalData(data)
+            },
+            savedPasswords: { [weak model] in
+                guard let model, model.state == .unlocked, let store = model.store, let snapshot = try? store.load() else { return [] }
+                return GeneratedHistory.savedPasswords(in: snapshot)
+            }))
+        model.onLock.append { GeneratedHistoryBox.shared.reload() }
         // Documents opened in other apps (MacDocumentOpen) are deleted at the latest when the vault locks.
         model.onLock.append { MacDocumentOpen.sweep() }
+        // So are Quick Look's clear copies of attached files: the lock swaps the window out without closing the preview.
+        model.onLock.append { AttachmentFiles.purgeOpenCopies() }
         // Settings › Backups › Automatic backups to keep: a copy after each save (MacAutomaticBackups).
         MacAutomaticBackups.wire(lock: model)
         // Breach results are memory-only and dropped on lock; a running check is cancelled.
@@ -123,6 +145,9 @@ enum MacAppEnvironment {
     static var removalGuard: MacRemovalGuard?
     /// The lock model the Security centre checks before any request.
     nonisolated(unsafe) static weak var lockState: MacLockModel?
+    /// Chrome, Edge and Firefox requests (`browser.sock`) and their picker.
+    static var browserBroker: MacBrowserBroker?
+    static var browserPicker: BrowserPickerPanel?
 
     /// The Safari save keys: their own Keychain group when it is usable (signed builds), else the default one.
     static let safariKeychain: any KeychainVault = SafariKeys.appVault(base: SystemKeychainVault())
@@ -147,6 +172,7 @@ struct MacRootView: View {
     @Bindable var model: MacLockModel
     @Bindable var session: MacProfileSession
     @State private var monitor: Any?
+    @State private var browserExtensionsApplied = BrowserManifestRegistrar.isEnabled
 
     var body: some View {
         Group {
@@ -175,10 +201,42 @@ struct MacRootView: View {
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .task {
             ShareOutbox.purge()   // shared-item files left by a crash while a Share sheet was open
+            // Chrome, Edge and Firefox find the native host through its manifests: write or repair them (or remove them when the setting is off).
+            if BrowserManifestRegistrar.isEnabled { BrowserManifestRegistrar.forRunningApp().install() } else { BrowserManifestRegistrar.forRunningApp().remove() }
+            // The native host forwards to browser.sock whatever the setting; the broker answers for it. Started once.
+            if MacAppEnvironment.browserBroker == nil {
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+                let picker = BrowserPickerPanel()
+                var vault: any BrowserVault = MacLockBrowserVault(lock: { MacAppEnvironment.lockState },
+                                                                  profile: { [session] in session.active })
+                #if DEBUG
+                // The shell preview's throwaway demo vault answers the browsers too (manual browser tests).
+                if let preview = MacShellPreview.store { vault = PreviewBrowserVault(store: preview) }
+                #endif
+                let broker = MacBrowserBroker(vault: vault,
+                                              ui: picker, settings: { BrowserManifestRegistrar.isEnabled }, version: version)
+                broker.agentOffer = MacBrowserBroker.macAgentOffer
+                MacAppEnvironment.browserPicker = picker
+                MacAppEnvironment.browserBroker = broker
+                MacBrowserSocket.start(handler: MacBrowserBroker.socketHandler { MacAppEnvironment.browserBroker })
+            }
             MacAppEnvironment.pro.startObserving(); await MacAppEnvironment.pro.refresh()
+            LockedItemsBox.shared.isPro = MacAppEnvironment.pro.isPro
         }
-        // A purchase, or a desktop licence received through sync: Wi-Fi hosting may start (or stop).
-        .onChange(of: MacAppEnvironment.pro.isPro) { _, _ in MacAppEnvironment.syncScheduler?.proChanged() }
+        // A purchase, or a desktop licence received through sync: Wi-Fi hosting may start (or stop); items waiting
+        // for Pro become usable everywhere (contract 2026-12-01 L3; the window empties the list).
+        .onChange(of: MacAppEnvironment.pro.isPro) { _, _ in
+            LockedItemsBox.shared.isPro = MacAppEnvironment.pro.isPro
+            MacAppEnvironment.syncScheduler?.proChanged()
+        }
+        // The setting turned on or off (Devices & connections): write or remove the manifests.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)) { _ in
+            let enabled = BrowserManifestRegistrar.isEnabled
+            guard enabled != browserExtensionsApplied else { return }
+            browserExtensionsApplied = enabled
+            let registrar = BrowserManifestRegistrar.forRunningApp()
+            if enabled { registrar.install() } else { registrar.remove() }
+        }
         // Once, after this Mac erased itself because another device removed it from sync.
         .alert(DeviceRemoval.erasedTitle, isPresented: Binding(get: { model.state == .noVault && AppSettings.shared.syncRemovalErasedAt != nil },
                                                                set: { if !$0 { MacAppEnvironment.dismissRemovalNotice() } })) {
@@ -228,7 +286,7 @@ struct MacRootView: View {
                                     Button("OK") { model.localDataNotice = nil }
                                 }
                                 .padding(.horizontal, 14).padding(.vertical, 8)
-                                .background(.regularMaterial, in: Capsule())
+                                .macMaterial(.regularMaterial, in: Capsule())
                             }
                             if let notice = model.recoveryNotice {
                                 HStack(spacing: 10) {
@@ -238,7 +296,7 @@ struct MacRootView: View {
                                 }
                                 .padding(.horizontal, 14).padding(.vertical, 8)
                                 .frame(maxWidth: 640)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                .macMaterial(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                             }
                             if let notice = model.factorNotice {
                                 HStack(spacing: 10) {
@@ -248,7 +306,7 @@ struct MacRootView: View {
                                 }
                                 .padding(.horizontal, 14).padding(.vertical, 8)
                                 .frame(maxWidth: 640)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                .macMaterial(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                             }
                         }
                         .padding(.top, 44)
@@ -264,6 +322,29 @@ struct MacRootView: View {
 }
 
 #if DEBUG
+/// Debug builds only: the browser broker's vault in the shell preview. Always unlocked, no sync, no Safari index.
+@MainActor
+final class PreviewBrowserVault: BrowserVault {
+    private let store: any ItemStore
+    init(store: any ItemStore) { self.store = store }
+    var generation: Int { 1 }
+    var isUnlocked: Bool { true }
+    func snapshot() -> (items: [VaultItem], hidden: Set<String>)? {
+        guard let snapshot = try? store.load() else { return nil }
+        return (VaultItem.items(from: snapshot), MacAccess.leftOutOfUse(snapshot))
+    }
+    var profile: (name: String, color: String) { ("Demo", ProfileRegistry.colors[0]) }
+    func storeSnapshot() -> StoreSnapshot? { try? store.load() }
+    func commit(_ snapshot: StoreSnapshot, changed: String, created: Bool) throws {
+        try store.commit(StoreChange(baseRevision: snapshot.revision, records: snapshot.records, meta: snapshot.meta, sync: snapshot.sync))
+    }
+    func commitDiscard(_ snapshot: StoreSnapshot, removed: String) throws {
+        try commit(snapshot, changed: removed, created: false)
+    }
+    var isPro: Bool { true }
+    func pairID(origin: String, saved: String) -> String? { nil }
+}
+
 /// Debug builds only: `LGK_MAC_SHELL_PREVIEW=1` opens the window shell on a throwaway in-memory-keyed vault
 /// seeded with the demo items, without touching the real vault (screenshots).
 @MainActor

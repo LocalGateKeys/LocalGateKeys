@@ -207,6 +207,36 @@ final class FeaturePackPhoneTests: XCTestCase {
         XCTAssertEqual(masked, ["s", "v", "u", "e"])
     }
 
+    func testTheEditorIsGatedLikeARevealAndRefusedForViewOnlyLogins() async {
+        // Scan 2026-11-19 ios-app-1: the editor reveals and selects secrets, so it is not a way around the rules.
+        let gate = AccessGate()
+        gate.today = { "2026-11-15" }
+        var asked = 0
+        gate.confirmOwner = { _ in asked += 1; return false }
+        let items = VaultItem.items(from: snapshot([
+            login("s", policy: ["require_master_password": .bool(true)]),
+            login("v", access: .object(["phones": .string("view")])),
+            login("u", access: .object(["future_rule": .bool(true)])),
+            login("o", access: .object(["copy": .string("once")])), login("ok")]))
+        func item(_ id: String) -> VaultItem { items.first { $0.id == id }! }
+        XCTAssertFalse(gate.offersEdit(item("v")))
+        XCTAssertFalse(gate.offersEdit(item("u")), "a rule from a newer version holds every rule, view only included")
+        XCTAssertTrue(gate.offersEdit(item("s")))
+        let viewOnly = await gate.mayEdit(item("v"))
+        XCTAssertFalse(viewOnly)
+        XCTAssertEqual(asked, 0, "a view-only login is refused without asking")
+        let strict = await gate.mayEdit(item("s"))
+        XCTAssertFalse(strict, "the owner declined")
+        XCTAssertEqual(asked, 1)
+        gate.confirmOwner = { _ in asked += 1; return true }
+        let strictConfirmed = await gate.mayEdit(item("s"))
+        XCTAssertTrue(strictConfirmed)
+        XCTAssertEqual(asked, 2)
+        let once = await gate.mayEdit(item("o")), open = await gate.mayEdit(item("ok"))
+        XCTAssertTrue(once); XCTAssertTrue(open)
+        XCTAssertEqual(asked, 2, "no rule that masks secrets, no prompt")
+    }
+
     // MARK: Access rules editor
 
     func testSettingARuleNeedsProAndLooseningDoesNot() throws {
@@ -318,6 +348,15 @@ final class FeaturePackPhoneTests: XCTestCase {
         XCTAssertEqual(PasskeyDoctor.failing(providerEnabled: false, offerPasskeys: false, passkeyCount: 0),
                        [.provider, .offerPasskeys, .saved])
         XCTAssertEqual(PasskeyDoctor.failing(providerEnabled: nil, offerPasskeys: true, passkeyCount: 1), [])
+    }
+
+    func testPasskeyDoctorLeavesOutTravelHiddenPasskeys() {
+        // Scan 2026-11-19 ios-app-8: with every passkey hidden, the check says none are saved.
+        let passkey: JSONValue = .object(["id": .string("p"), "kind": .string("passkey"), "title": .string("Key"),
+                                          "payload": rec(["relying_party_id": .string("example.com")])])
+        let snap = snapshot([passkey, webLogin])
+        XCTAssertEqual(PasskeyDoctor.passkeyCount(in: snap, hidden: []), 1)
+        XCTAssertEqual(PasskeyDoctor.passkeyCount(in: snap, hidden: ["p"]), 0)
     }
 
     func testPrivacyProofIsUnsignedWithoutSyncAndClaimsOnlyThePrefix() throws {

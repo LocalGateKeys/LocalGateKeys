@@ -43,6 +43,28 @@ enum class IdleLock(val seconds: Long, @StringRes private val labelRes: Int) {
     }
 }
 
+/**
+ * How long 2FA codes stay unlocked after the 2FA password (spec 2026-12-02 section 3): this phone only, never synced.
+ * Stored as seconds; 0 is "until the app locks". Anything else reads as [FIVE_MINUTES].
+ */
+enum class TotpUnlockTime(val seconds: Long, @StringRes private val labelRes: Int) {
+    THIRTY_SECONDS(30, R.string.totp_lock_time_30s),
+    ONE_MINUTE(60, R.string.totp_lock_time_1m),
+    FIVE_MINUTES(300, R.string.totp_lock_time_5m),
+    ONE_HOUR(3600, R.string.totp_lock_time_1h),
+    UNTIL_APP_LOCKS(0, R.string.totp_lock_time_app),
+    ;
+
+    fun label(t: Txt): String = t.s(labelRes)
+
+    /** Codes lock again when the app goes to the background (every choice under one hour). */
+    val locksOnBackground: Boolean get() = this != ONE_HOUR && this != UNTIL_APP_LOCKS
+
+    companion object {
+        fun of(seconds: Long?): TotpUnlockTime = entries.firstOrNull { it.seconds == seconds } ?: FIVE_MINUTES
+    }
+}
+
 /** When a copied secret leaves the clipboard. There is no "never": copies always expire. */
 enum class ClipboardExpiry(val seconds: Long, @StringRes private val labelRes: Int) {
     THIRTY_SECONDS(30, R.string.clipboard_thirty_seconds),
@@ -146,7 +168,7 @@ class SharedPrefsStore(private val prefs: SharedPreferences) : KeyValueStore {
 
 /**
  * Every user preference. Nothing secret is ever stored here: only choices, flags and the generator options.
- * Each read goes to the store. The iPhone-only keys (QuickType, AutoFill identities, website icons) are omitted.
+ * Each read goes to the store. The iPhone-only keys (QuickType, AutoFill identities) are omitted.
  */
 class AppSettings(private val store: KeyValueStore) {
     object Key {
@@ -155,6 +177,7 @@ class AppSettings(private val store: KeyValueStore) {
         const val CLIPBOARD_EXPIRY = "settings.clipboardExpirySeconds"
         const val CONCEAL_SECRETS_IN_DETAIL = "settings.concealFieldsInDetail"
         const val SHOW_CODES_ROW = "settings.showCodesRow"
+        const val SHOW_WEBSITE_ICONS = "settings.showWebsiteIcons"
         const val PINNED_CODE_IDS = "settings.pinnedCodeIds"
         const val COPY_CODE_ON_FILL = "settings.copyCodeOnFill"
         const val APPEARANCE = "settings.appearance"
@@ -177,6 +200,7 @@ class AppSettings(private val store: KeyValueStore) {
         const val PASSKEY_PROVIDER = "settings.passkeyProvider"
         const val ERASE_ON_SYNC_REMOVAL = "settings.eraseOnSyncRemoval"
         const val AUTO_SYNC = "settings.autoSync"
+        const val DEVICE_NAME = "settings.deviceName"
         const val DEVICE_ERASED_NOTICE = "settings.deviceErasedNotice"
         const val NOTES_SHOW_FORMATTING = "settings.notesShowFormatting"
         const val UNLOCK_KEY_FILE_URI = "settings.unlockKeyFileUri"
@@ -187,14 +211,22 @@ class AppSettings(private val store: KeyValueStore) {
         const val WIFI_HOST_PORT = "settings.wifiHostPort"
         const val AUTOFILL_INLINE = "settings.autofillInline"
         const val AUTOFILL_BANNER_DISMISSED = "settings.autofillBannerDismissed"
+        const val SETUP_PHRASE_SHOWN = "settings.setupPhraseShown"
+        const val TOTP_UNLOCK_SECONDS = "settings.totpUnlockSeconds"
+        const val WHATS_NEW_SEEN = "settings.whatsNewSeenVersion"
         val all = listOf(
-            AUTO_LOCK_DELAY, IDLE_LOCK, CLIPBOARD_EXPIRY, CONCEAL_SECRETS_IN_DETAIL, SHOW_CODES_ROW, PINNED_CODE_IDS, COPY_CODE_ON_FILL,
+            AUTO_LOCK_DELAY, IDLE_LOCK, CLIPBOARD_EXPIRY, CONCEAL_SECRETS_IN_DETAIL, SHOW_CODES_ROW, SHOW_WEBSITE_ICONS,
+            PINNED_CODE_IDS, COPY_CODE_ON_FILL,
             APPEARANCE, GENERATOR_OPTIONS, ERASE_PENDING, INITIALS, PLAN_FULL_REVISION, VAULT_SORT, FAVORITES_FIRST,
             IMPORT_CARD_DISMISSED, APP_PASSWORD_FAILURES, APP_PASSWORD_LAST_FAILURE,
             APP_PASSWORD_LAST_FAILURE_ELAPSED, APP_PASSWORD_LAST_FAILURE_BOOT, SETUP_DONE, SETUP_SEEN, SETUP_CARD_HIDDEN,
             AUTOFILL_SUGGESTIONS, PASSKEY_PROVIDER, ERASE_ON_SYNC_REMOVAL, DEVICE_ERASED_NOTICE,
             NOTES_SHOW_FORMATTING, UNLOCK_KEY_FILE_URI, UNLOCK_KEY_FILE_NAME, FACTORS_ALWAYS_ASK, VAULT_COLLECTION,
-            WIFI_HOST_ON, WIFI_HOST_PORT, AUTOFILL_INLINE, AUTOFILL_BANNER_DISMISSED,
+            WIFI_HOST_ON, WIFI_HOST_PORT, AUTOFILL_INLINE, AUTOFILL_BANNER_DISMISSED, SETUP_PHRASE_SHOWN,
+            TOTP_UNLOCK_SECONDS, WHATS_NEW_SEEN,
+            // The emergency access folders (their persisted grants are released after the erase, since none is kept
+            // any more), this phone's name and the automatic sync choice: none outlives the vault they belonged to.
+            HEIR_FOLDERS, DEVICE_NAME, AUTO_SYNC,
         )
 
         /** Kept by [eraseAllExceptPending]: the erase flag and the one-time notice that an erase on removal happened. */
@@ -208,6 +240,11 @@ class AppSettings(private val store: KeyValueStore) {
     var idleLock: IdleLock
         get() = IdleLock.of(store.getLong(Key.IDLE_LOCK)) ?: IdleLock.FIVE_MINUTES
         set(v) = store.putLong(Key.IDLE_LOCK, v.seconds)
+
+    /** "Keep 2FA codes unlocked for" (the desktop's `totp_unlock_seconds`); 5 minutes by default. */
+    var totpUnlockTime: TotpUnlockTime
+        get() = TotpUnlockTime.of(store.getLong(Key.TOTP_UNLOCK_SECONDS))
+        set(v) = store.putLong(Key.TOTP_UNLOCK_SECONDS, v.seconds)
 
     var clipboardExpiry: ClipboardExpiry
         get() = ClipboardExpiry.of(store.getLong(Key.CLIPBOARD_EXPIRY)) ?: ClipboardExpiry.SIXTY_SECONDS
@@ -223,10 +260,23 @@ class AppSettings(private val store: KeyValueStore) {
         get() = store.getString(Key.SETUP_DONE)?.split(',')?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
         set(v) = store.putString(Key.SETUP_DONE, v.sorted().joinToString(","))
 
+    /** The "What's new" version last shown (or skipped on an empty vault) on this phone; "" when none. See [WhatsNew]. */
+    var whatsNewSeen: String
+        get() = store.getString(Key.WHATS_NEW_SEEN) ?: ""
+        set(v) = store.putString(Key.WHATS_NEW_SEEN, v)
+
     /** The onboarding pages were shown (finished or skipped) on this phone. */
     var setupSeen: Boolean
         get() = store.getBoolean(Key.SETUP_SEEN) ?: false
         set(v) = store.putBoolean(Key.SETUP_SEEN, v)
+
+    /**
+     * The one-time master password setup showed a recovery phrase that is not in use yet (set when the phrase page
+     * shows, cleared once the password is set). Still set when setup starts again: the earlier phrase is void.
+     */
+    var setupPhraseShown: Boolean
+        get() = store.getBoolean(Key.SETUP_PHRASE_SHOWN) ?: false
+        set(v) = store.putBoolean(Key.SETUP_PHRASE_SHOWN, v)
 
     /** Notes show Markdown formatting (the desktop's `notes_show_formatting`); this phone only. */
     var notesShowFormatting: Boolean
@@ -247,6 +297,11 @@ class AppSettings(private val store: KeyValueStore) {
     var showCodesRow: Boolean
         get() = store.getBoolean(Key.SHOW_CODES_ROW) ?: true
         set(v) = store.putBoolean(Key.SHOW_CODES_ROW, v)
+
+    /** "Show website icons" (Privacy), off by default: download each saved site's own icon (`vault.SiteIconStore`). */
+    var showWebsiteIcons: Boolean
+        get() = store.getBoolean(Key.SHOW_WEBSITE_ICONS) ?: false
+        set(v) = store.putBoolean(Key.SHOW_WEBSITE_ICONS, v)
 
     /**
      * The item ids pinned for the home-screen codes widget, in pin order (ids only, never a secret or a title; the
@@ -309,6 +364,14 @@ class AppSettings(private val store: KeyValueStore) {
     var autoSync: Boolean
         get() = store.getBoolean(Key.AUTO_SYNC) ?: true
         set(v) = store.putBoolean(Key.AUTO_SYNC, v)
+
+    /**
+     * "Device name" (design 2026-11-27 A): the name this phone gives for new sync setups and over Wi-Fi. null or blank:
+     * unset (the model name is used, and the cloud-folder keyring is not rewritten).
+     */
+    var deviceName: String?
+        get() = store.getString(Key.DEVICE_NAME)?.takeIf { it.isNotBlank() }
+        set(v) = if (v.isNullOrBlank()) store.remove(Key.DEVICE_NAME) else store.putString(Key.DEVICE_NAME, v.trim())
 
     /** Set before an erase on removal, shown once after it ("A vault was erased from this phone") until dismissed. */
     var deviceErasedNotice: Boolean

@@ -19,8 +19,18 @@ struct AgentPeer: Equatable, Sendable {
     let path: String?
     /// The peer's parent (`lgk` is started by the agent: the parent is the agent's program).
     let parentPath: String?
+    /// The peer's parent process id, when it is not launchd.
+    let parentPid: Int32?
     /// The peer's audit token (code-signature checks), when the kernel gave one.
     let auditToken: Data?
+
+    init(pid: Int32?, path: String?, parentPath: String?, parentPid: Int32? = nil, auditToken: Data?) {
+        self.pid = pid
+        self.path = path
+        self.parentPath = parentPath
+        self.parentPid = parentPid
+        self.auditToken = auditToken
+    }
 
     static let unknown = AgentPeer(pid: nil, path: nil, parentPath: nil, auditToken: nil)
 
@@ -45,7 +55,7 @@ struct AgentPeer: Equatable, Sendable {
         let infoSize = Int32(MemoryLayout<proc_bsdinfo>.size)
         let parent = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, infoSize) == infoSize ? Int32(info.pbi_ppid) : 0
         return AgentPeer(pid: pid, path: Self.path(of: pid), parentPath: parent > 1 ? Self.path(of: parent) : nil,
-                         auditToken: audit)
+                         parentPid: parent > 1 ? parent : nil, auditToken: audit)
     }
 
     /// `proc_pidpath`, when the sandbox allows it.

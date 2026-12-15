@@ -469,6 +469,26 @@ def test_install_id_read_error_propagates_and_keeps_the_identity(tmp_path: Path,
 # --- one lock ----------------------------------------------------------------------------------------
 
 
+class _Checked(threading.Thread):
+    """A worker thread whose exception (a failed assert too) is re-raised by finish() in the test thread."""
+
+    def __init__(self, target) -> None:
+        super().__init__(target=self._run_checked, daemon=True)
+        self._checked_target, self.error = target, None
+
+    def _run_checked(self) -> None:
+        try:
+            self._checked_target()
+        except BaseException as exc:  # noqa: BLE001 - handed to the test thread
+            self.error = exc
+
+    def finish(self, timeout: float = 5) -> None:
+        self.join(timeout)
+        assert not self.is_alive(), "worker thread hung"
+        if self.error is not None:
+            raise self.error
+
+
 def test_one_lock_serialises_state_writers_without_lost_counters(session) -> None:
     _joined(session)
     gate = svc.SyncGate()
@@ -490,16 +510,16 @@ def test_one_lock_serialises_state_writers_without_lost_counters(session) -> Non
         hello()
         hello_done.set()
 
-    a = threading.Thread(target=stale_writer)
+    a = _Checked(stale_writer)
     a.start()
     assert holding.wait(5)
-    b = threading.Thread(target=hello_writer)
+    b = _Checked(hello_writer)
     b.start()
     assert hello_started.wait(5)
     assert not hello_done.wait(0.2)  # blocked behind the writer
     release.set()
-    a.join(5)
-    b.join(5)
+    a.finish()
+    b.finish()
     final = load_sync_state(session)
     assert final.own_counter == 1 and final.hello_counter > 0
 
@@ -1063,12 +1083,12 @@ def test_hello_counters_from_memory_do_not_wait_for_the_gate(session) -> None:
             holding.set()
             assert release.wait(5)
 
-    th = threading.Thread(target=holder)
+    th = _Checked(holder)
     th.start()
     assert holding.wait(5)
     got.append(tstate.counter_source())  # from the in-memory block while another thread holds the gate
     release.set()
-    th.join(5)
+    th.finish()
     assert got == [first + 1]
 
 
@@ -1584,7 +1604,12 @@ def test_a_failed_bind_is_reported_with_a_readable_reason(session) -> None:
 
 def test_a_real_bind_on_an_address_this_pc_does_not_have_fails_visibly(session) -> None:
     _lan_group(session)
-    foreign = lan.LANEndpoint("10.254.254.254", 45873)  # not an address of this machine
+    import psutil
+
+    # A private address that is not one of this machine's (checked, not assumed).
+    mine = {a.address for addrs in psutil.net_if_addrs().values() for a in addrs}
+    host = next(f"10.254.254.{n}" for n in range(254, 1, -1) if f"10.254.254.{n}" not in mine)
+    foreign = lan.LANEndpoint(host, 45873)
     adapter = svc.LanAdapter(install_id=INSTALL, endpoint=lambda: foreign, clock=FakeClock())
     service, _sched, worker = _service(session, [adapter])
     service.on_unlock()

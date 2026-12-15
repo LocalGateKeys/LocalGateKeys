@@ -209,6 +209,9 @@ class AutoTypeService:
 
         if item_id in travel.hidden_id_set(session):
             raise _refuse("not_allowed")
+        from .secrets import refuse_waiting
+
+        refuse_waiting(session, item_id)  # never typed while it waits for Pro (L4)
         detail = session.credential_detail(item_id)
         if detail is None:
             raise ApiError("not_found", t("share.thisItemNoLongerExists"))

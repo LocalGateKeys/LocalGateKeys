@@ -17,8 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from localvault import vault as vault_module
 from localvault import fido_unlock, security_key
+from localvault import vault as vault_module
 from localvault.api.result import ApiError
 from localvault.app.controller import WebController
 from localvault.app.unlock_methods import SecurityKeyService

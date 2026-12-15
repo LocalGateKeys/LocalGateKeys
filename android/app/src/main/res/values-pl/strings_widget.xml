@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">Przypięte kody</string>
-    <string name="widget_codes_description">Twoje przypięte kody dwuskładnikowe.</string>
+    <string name="widget_codes_description">Twoje przypięte kody 2FA.</string>
     <string name="widget_codes_locked">Odblokuj, aby zobaczyć kody</string>
     <string name="widget_codes_empty">Przypnij kod w LocalGateKeys</string>
     <string name="detail_pin_code">Pokaż w widżecie</string>

@@ -22,9 +22,12 @@ extension DeveloperSettings {
 enum AgentSocketNames {
     static let mcp = "mcp.sock"
     static let fill = "fill.sock"
+    static let browser = "browser.sock"
 
     /// `<app-group container>/mcp.sock`: the group `lgk` holds too.
     static func mcpURL() -> URL? { AppGroup.containerURL?.appendingPathComponent(mcp, isDirectory: false) }
+    /// `<app-group container>/browser.sock`: the Chrome, Edge and Firefox native host (`lgk-native-host`).
+    static func browserURL() -> URL? { AppGroup.containerURL?.appendingPathComponent(browser, isDirectory: false) }
     /// `<Safari app-group container>/fill.sock`: the only group the Safari extension holds.
     static func fillURL() -> URL? { AppGroup.safariContainerURL?.appendingPathComponent(fill, isDirectory: false) }
 
@@ -43,13 +46,21 @@ struct MacAgentVault: AgentVault {
     /// The record keys the gate and the fill offer read; the password and everything else stay out.
     static let keptKeys: Set<String> = ["kind", "scope", "policy", "username", "favorite"]
 
-    init(items: [VaultItem]) {
+    /// `hidden`: what Mac AutoFill leaves out (`hidden(in:)`: travel-hidden items and fill-refused logins); those do
+    /// not exist for agents (feature pack §2.3).
+    init(items: [VaultItem], hidden: Set<String> = []) {
+        let shown = items.filter { !hidden.contains($0.id) }
         // Feature pack §4.3: a login with any access rule on is never offered to agents.
-        loginRows = items.filter { $0.kind == "web" && !MacAccess.rules($0.record).anyRule }.map { item in
+        loginRows = shown.filter { $0.kind == "web" && !MacAccess.rules($0.record).anyRule }.map { item in
             AgentLoginRecord(id: item.id, title: item.title, kind: item.kind,
                              record: item.record.filter { Self.keptKeys.contains($0.key) })
         }
-        passkeyRows = items.compactMap { AgentPasskey(record: $0.record) }
+        passkeyRows = shown.compactMap { AgentPasskey(record: $0.record) }
+    }
+
+    /// The ids the Mac's AutoFill omits right now (travel mode, `policy.fill`, expired or unknown rules).
+    static func hidden(in snapshot: StoreSnapshot) -> Set<String> {
+        AutoFillGate.omitted(snapshot, travel: TravelModeBox.shared.current, today: RecordDigest.today(), device: .computer)
     }
 
     func logins() -> [AgentLoginRecord] { loginRows }
@@ -120,6 +131,8 @@ final class MacAgentGate {
     /// Starts or stops both sockets to match the setting (at launch and when it changes).
     func applySetting() {
         guard enabled else {
+            core.invalidateAll()
+            releases.invalidateAll()
             mcpServer?.stop(); mcpServer = nil
             fillServer?.stop(); fillServer = nil
             status = .stopped; fillStatus = .stopped
@@ -169,14 +182,16 @@ final class MacAgentGate {
     func vault() -> MacAgentVault? {
         guard let lock = MacAppEnvironment.lockState, lock.state == .unlocked, !lock.isSecondSession, let store = lock.store,
               let snapshot = try? store.load() else { return nil }
-        return MacAgentVault(items: VaultItem.items(from: snapshot))
+        return MacAgentVault(items: VaultItem.items(from: snapshot), hidden: MacAgentVault.hidden(in: snapshot))
     }
 
-    /// The login's user name and password for a pick on the page, re-checked now: unlocked, still a web login the
-    /// owner allows for AI agents, not strict and not fill-never. Nil otherwise.
-    func credential(_ entryID: String) -> (username: String, password: String)? {
-        guard let lock = MacAppEnvironment.lockState, lock.state == .unlocked, !lock.isSecondSession, let store = lock.store,
-              let snapshot = try? store.load(),
+    /// The login's user name and password for a pick on the page, re-checked now: agent access is enabled, Pro is
+    /// active, this is still the same unlocked session, and the login remains eligible. Nil otherwise.
+    func credential(_ entryID: String, sessionGeneration: Int) -> (username: String, password: String)? {
+        guard enabled, MacAppEnvironment.pro.isPro,
+              let lock = MacAppEnvironment.lockState, lock.state == .unlocked, !lock.isSecondSession,
+              lock.sessionGeneration == sessionGeneration, let store = lock.store,
+              let snapshot = try? store.load(), !MacAgentVault.hidden(in: snapshot).contains(entryID),
               let item = VaultItem.items(from: snapshot).first(where: { $0.id == entryID && $0.kind == "web" }),
               AgentText.agentsMayUse(item.record), AgentPolicy.usable(item.record), !MacAccess.rules(item.record).anyRule,
               let password = item.record["password"]?.stringValue else { return nil }
@@ -262,8 +277,12 @@ final class MacAgentGate {
         waiting?.resume(returning: approved)
     }
 
-    /// Locking drops the approval on screen (a no).
-    func lockReset() { if pending != nil { finish(false) } }
+    /// Locking drops approvals and every prepared browser offer; disabling agent access has the same revocation.
+    func lockReset() {
+        core.invalidateAll()
+        releases.invalidateAll()
+        if pending != nil { finish(false) }
+    }
 }
 
 /// The Safari extension's side (`fill.sock`, Windows `browser_broker._fill_grant_browser` and the picker's release).
@@ -276,7 +295,9 @@ enum MacAgentFill {
         guard case .string(let action)? = request["action"] else { return notFound() }
         var url = ""
         if case .string(let given)? = request["url"] { url = given }
-        let origin = (try? Origin.originOf(url)) ?? ""
+        // The page's origin under the Safari extension's own rule (`SafariOrigin`), so a page the extension does
+        // not save for, or one a browser names differently, never matches an approved sign-in.
+        let origin = SafariFillMarker.pageOrigin(url) ?? ""
         switch action {
         case "agent_status":
             // Whether the icon should offer an agent's sign-in at all (Safari fills nothing else).
@@ -286,12 +307,17 @@ enum MacAgentFill {
         case "agent_offer":
             return offer(gate, url: url, origin: origin)
         case "agent_release":
-            var token: String?, entryID: String?
-            if case .string(let value)? = request["grant"] { token = value }
-            if case .string(let value)? = request["entry_id"] { entryID = value }
-            guard !origin.isEmpty, let entry = gate.releases.take(token: token, entryID: entryID, origin: origin),
+            guard case .string(let token)? = request["grant"],
+                  case .string(let entryID)? = request["entry_id"] else { return notFound() }
+            guard !origin.isEmpty,
                   let credential = MainActorBridge.run(timeout: 5, { () -> AgentCredential? in
-                      gate.credential(entry).map { AgentCredential(username: $0.username, password: $0.password) }
+                      guard gate.enabled, MacAppEnvironment.pro.isPro,
+                            let lock = MacAppEnvironment.lockState, lock.state == .unlocked, !lock.isSecondSession else { return nil }
+                      let generation = lock.sessionGeneration
+                      guard let entry = gate.releases.take(token: token, entryID: entryID, origin: origin,
+                                                           sessionGeneration: generation),
+                            let credential = gate.credential(entry, sessionGeneration: generation) else { return nil }
+                      return AgentCredential(username: credential.username, password: credential.password)
                   }) else { return notFound() }
             return ["ok": .bool(true), "username": .string(credential.username), "password": .string(credential.password)]
         default:
@@ -302,6 +328,11 @@ enum MacAgentFill {
     /// Only an armed, unexpired, unused grant whose approved hosts include this page's exact host takes effect; it is
     /// used up here. The page gets the approved logins as picker choices and a one-use offer token.
     static func offer(_ gate: MacAgentGate, url: String, origin: String) -> [String: JSONValue] {
+        guard let sessionGeneration = MainActorBridge.run(timeout: 5, { () -> Int? in
+            guard let lock = MacAppEnvironment.lockState, lock.state == .unlocked, !lock.isSecondSession else { return nil }
+            return lock.sessionGeneration
+        }) else { return notFound() }
+        let expectedRevision = gate.releases.currentRevision
         guard !origin.isEmpty else { return notFound() }
         guard let grant = gate.core.takeForOrigin(origin) else {
             if gate.core.passkeyPending(origin) {
@@ -311,12 +342,19 @@ enum MacAgentFill {
             }
             return notFound()
         }
-        guard let vault = MainActorBridge.run(timeout: 5, { gate.vault() }) else {
+        let prepared: (vault: MacAgentVault, generation: Int)? = MainActorBridge.run(timeout: 5, {
+            guard let lock = MacAppEnvironment.lockState, lock.state == .unlocked, !lock.isSecondSession,
+                  let vault = gate.vault() else { return nil }
+            return (vault, lock.sessionGeneration)
+        })
+        guard let prepared, prepared.generation == sessionGeneration else {
             gate.core.finish(grant, outcome: "none")
             return notFound()
         }
-        let choices = AgentFillOffer.choices(grant: grant, pageURL: url, vault: vault, matcher: gate.matcher)
-        guard !choices.isEmpty, let token = gate.releases.issue(origin: origin, entryIDs: choices.map(\.entryID)) else {
+        let choices = AgentFillOffer.choices(grant: grant, pageURL: url, vault: prepared.vault, matcher: gate.matcher)
+        guard !choices.isEmpty,
+              let token = gate.releases.issue(origin: origin, entryIDs: choices.map(\.entryID),
+                                              sessionGeneration: sessionGeneration, expectedRevision: expectedRevision) else {
             gate.core.finish(grant, outcome: "none")
             return notFound()
         }

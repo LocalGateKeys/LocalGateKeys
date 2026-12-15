@@ -9,6 +9,8 @@ licence and turns a refusal into the upgrade dialog.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
+from typing import Any
 
 from . import licensing
 from .app.ui_port import UiPortHost, ui_port_of
@@ -18,6 +20,7 @@ _log = logging.getLogger(__name__)
 
 
 class ProGateMixin(UiPortHost):
+    licence_clicked: Callable[[], Any]  # supplied by the host app class (opens the Licence page)
     # --- licence <-> vault ----------------------------------------------------------------
 
     def _apply_item_limit(self) -> None:

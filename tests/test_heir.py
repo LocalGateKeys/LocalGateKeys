@@ -10,8 +10,8 @@ import pytest
 import segno
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from localvault import vault as vault_module
 from localvault import envelope, heir, sss
+from localvault import vault as vault_module
 from localvault.vault import (
     DEFAULT_KDF,
     RecoveryPhraseError,
@@ -166,7 +166,8 @@ def test_plan_is_stored_in_the_vault_without_secrets(owner, tmp_path):
     assert heir.load_plan(reopened) == plan
     record = json.dumps(reopened._read_prefs()[heir.PREF_KEY])
     entropy = entropy_from_phrase(phrase)
-    for secret in (entropy.hex(), base64.b64encode(entropy).decode(), phrase.split()[3]):
+    # Three words in a row: one random word alone can match field names such as "holder_keys".
+    for secret in (entropy.hex(), base64.b64encode(entropy).decode(), " ".join(phrase.split()[3:6])):
         assert secret not in record
     for data in packages:  # no shard is kept by the owner
         assert base64.b64encode(heir.read_package(data).share).decode() not in record

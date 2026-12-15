@@ -15,6 +15,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -71,7 +72,7 @@ class SocketLanTransportDeviceTest {
         val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         val requested = info.requestedPermissions.orEmpty().toSet()
         for (p in listOf(Manifest.permission.INTERNET, Manifest.permission.ACCESS_NETWORK_STATE, Manifest.permission.CAMERA)) {
-            assert(p in requested) { "$p missing" }
+            assertTrue("$p missing", p in requested)
         }
         // No location, no Wi-Fi state, no nearby-devices permission: the LAN address comes from the QR code.
         for (p in listOf(

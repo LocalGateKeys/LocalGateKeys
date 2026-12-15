@@ -17,10 +17,6 @@ import java.util.concurrent.TimeUnit
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceInfo
 
-/** Announces `_lgksync._tcp` [name] at [port] with the TXT record [txt]; returns what withdraws it (null: none). */
-internal fun interface ServiceAnnouncer {
-    fun announce(name: String, port: Int, txt: Map<String, String>): AutoCloseable?
-}
 
 /** Which announcer a phone at [sdk] uses: NsdManager can be bound to the Wi-Fi network from API 33 only. */
 internal enum class AnnouncerKind {

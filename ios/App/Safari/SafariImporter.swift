@@ -211,8 +211,12 @@ struct SafariImporter: Sendable {
     }
 
     /// The live web login with this canonical origin and exactly this username (`VaultImporter.match`).
+    /// A login waiting for Pro is never a match (contract 2026-12-01 L4): its password is never overwritten, and the
+    /// save becomes a new login under the free plan's rule.
     static func match(origin: String, username: String, in snapshot: StoreSnapshot) -> String? {
-        VaultImporter.match(origin: origin, username: username, in: snapshot)
+        guard let id = VaultImporter.match(origin: origin, username: username, in: snapshot),
+              !LockedItemsBox.shared.isWaiting(id) else { return nil }
+        return id
     }
 
     /// Normalises and wraps the record as the editor does. false when `Normalise` refuses it (nothing is
@@ -251,19 +255,26 @@ final class SafariImportModel {
     /// `<app group>/SafariSave`: the index file and the `inbox` folder.
     @ObservationIgnored private let directory: @Sendable () throws -> URL
     @ObservationIgnored private let show: @MainActor (String) -> Void
+    /// Puts this app's travel filter around the index publisher (scan 2026-11-19 H1): the iPhone reads its own
+    /// `local-data.bin` (`TravelSafariIndex.phone`), the Mac its in-memory setting (`MacTravelSafariIndex`). The
+    /// iPhone reader can't open the Mac's file of the same name and would hide every item from Safari.
+    @ObservationIgnored private let travelIndex: @MainActor (any SafariIndexPublishing, any ItemStore) -> any SafariIndexPublishing
 
     static let noticeDuration: Duration = .seconds(4)
 
     init(clock: any UnixClock = SystemClock(), background: (any BackgroundTasking)? = nil,
          directory: @escaping @Sendable () throws -> URL = { try SafariSaveFiles.directory() },
-         show: (@MainActor (String) -> Void)? = nil) {
+         show: (@MainActor (String) -> Void)? = nil,
+         travelIndex: (@MainActor (any SafariIndexPublishing, any ItemStore) -> any SafariIndexPublishing)? = nil) {
         self.clock = clock
         self.background = background ?? PlatformBackgroundTasks.make()
         self.directory = directory
         #if os(macOS)
         self.show = show ?? { _ in }   // the Mac window shows the notice itself (MacSafariImport)
+        self.travelIndex = travelIndex ?? { base, _ in MacTravelSafariIndex(base: base) }
         #else
         self.show = show ?? { CopyToast.shared.show($0, for: SafariImportModel.noticeDuration) }
+        self.travelIndex = travelIndex ?? { base, store in TravelSafariIndex.phone(base: base, store: store) }
         #endif
     }
 
@@ -297,7 +308,8 @@ final class SafariImportModel {
         AutoFillTrace.log("safari afterUnlock: keys ensured")
         if let snapshot = try? store.load() {
             pro.update(from: snapshot)
-            SafariIndexPublisher(keychain: keychain, directory: directory).publish(snapshot)
+            // Without the items travel mode hides (scan 2026-11-19), through this app's own filter.
+            travelIndex(SafariIndexPublisher(keychain: keychain, directory: directory), store).publish(snapshot)
         }
         review(store: store, keychain: keychain)
     }

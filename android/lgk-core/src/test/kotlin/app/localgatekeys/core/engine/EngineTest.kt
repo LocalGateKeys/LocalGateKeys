@@ -15,6 +15,7 @@ import app.localgatekeys.core.support.MergeVectors.obj
 import app.localgatekeys.core.support.MergeVectors.sha
 import app.localgatekeys.core.support.MergeVectors.state
 import app.localgatekeys.core.support.MergeVectors.str
+import app.localgatekeys.core.support.Vectors
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -73,6 +74,25 @@ class EngineTest {
             }
         }
         assertEquals(listOf("ABC", "CBA"), steps.keys.sorted())
+    }
+
+    @Test
+    fun three_device_live_clash_matches_shared_legacy_observations() {
+        val vector = Vectors.json(Vectors.fixture("sync/siblings/live_clash_delete.json")).obj().fields
+        val snapshots = obj(vector["snapshots"])
+        val observed = obj(vector["observed_legacy_by_order"])
+        for (order in listOf("abc", "acb", "bac", "bca", "cab", "cba")) {
+            val views = order.map { device -> arr(snapshots[device.toString()]).map(::state) }
+            var local = localOf(views.first())
+            for (remote in views.drop(1)) {
+                local = apply(local, Engine.merge(local, remote)).mapValues { (_, s) ->
+                    // Legacy wire/storage round trips do not carry process-local clash evidence.
+                    ItemState(s.itemId, s.vv, s.deleted, s.deletedAt, s.item)
+                }
+            }
+            val expected = arr(observed[order]).map(::state).sortedBy { it.itemId }
+            assertEquals(expected, sorted(local), "legacy observation for order $order")
+        }
     }
 
     @Test

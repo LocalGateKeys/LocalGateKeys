@@ -166,6 +166,21 @@ public enum FullBackupV2 {
     /// A wrong password and any tampering give the same message.
     public static func open(_ data: Data, password: String, progress: (String, Int, Int) -> Void = { _, _, _ in },
                             cancel: () -> Bool = { false }) throws -> FullBackupContents {
+        try openContents(data, password: password, keepAttachments: true, progress: progress, cancel: cancel)
+    }
+
+    /// `open` without keeping the attachment sidecars: every member is authenticated and checked as by `open` (the
+    /// same refusals, in the same order), but a sidecar's bytes are dropped once checked, so besides the input only
+    /// the vault, settings and generation and one member at a time are held. For restore tests and checks.
+    public static func verify(_ data: Data, password: String, progress: (String, Int, Int) -> Void = { _, _, _ in },
+                              cancel: () -> Bool = { false }) throws -> FullBackupSummary {
+        FullBackupSummary(try openContents(data, password: password, keepAttachments: false, progress: progress, cancel: cancel))
+    }
+
+    /// `retainLimit` is for tests (`FullBackupMembers.maxRetainedBytes` otherwise).
+    static func openContents(_ data: Data, password: String, keepAttachments: Bool,
+                             retainLimit: Int = FullBackupMembers.maxRetainedBytes,
+                             progress: (String, Int, Int) -> Void, cancel: () -> Bool) throws -> FullBackupContents {
         func check() throws { if cancel() { throw FullBackupError.cancelled } }
         try check()
         let (reader, zipEntries) = try container(data)
@@ -183,51 +198,11 @@ public enum FullBackupV2 {
             throw FullBackupError.membersMismatch
         }
         let manifestDigest = Array(SHA256.hash(data: manifestData))
-        // Authenticate everything first; nothing is parsed until every member has passed.
-        var plain: [Data] = []
-        for (index, entry) in entries.enumerated() {
-            try check()
-            let z = zipEntries[entry.member]!
-            guard z.uncompressedSize == entry.size + 12 + 16 else {
-                throw FullBackupError.invalid("Full backup member size does not match its manifest")
-            }
-            let blob = try read(reader, z, limit: maxMemberBytes + 64 * 1024)
-            let body = try openBlob(blob, key: key, aad: aad + headerData + manifestDigest + Array(entry.member.utf8))
-            guard body.count == entry.size, lowerHex(SHA256.hash(data: body)) == entry.sha256 else {
-                throw FullBackupError.memberAuthentication
-            }
-            plain.append(Data(body))
-            progress("import", index + 1, entries.count)
-        }
-        var vault: Data?, settings: Data?, generation: Data?
-        var attachments: [FullBackupAttachment] = []
-        for (entry, body) in zip(entries, plain) {
-            switch entry.kind {
-            case .vault:
-                do { _ = try FullBackupManifest.object(Array(body), label: "Vault") } catch {
-                    throw FullBackupError.invalid("Full backup contains an invalid encrypted vault")
-                }
-                vault = body
-            case .settings:
-                guard body.count <= maxSettingsBytes else { throw FullBackupError.invalid("Restored settings are too large") }
-                _ = try FullBackupManifest.object(Array(body), label: "Restored settings")
-                settings = body
-            case .generation:
-                try FullBackupManifest.validateGeneration(Array(body))
-                generation = body
-            case .attachment:
-                let id = entry.attachmentID!
-                guard try FullBackupManifest.sidecarSize(body, expectedID: id) == entry.sidecarSize else {
-                    throw FullBackupError.invalid("Attachment sidecar metadata does not match its manifest")
-                }
-                attachments.append(FullBackupAttachment(id: id, data: body, sidecarSize: entry.sidecarSize!))
-            }
-        }
-        guard let vault, let settings else { throw FullBackupError.invalid("Full backup is missing required profile data") }
-        try check()
-        return FullBackupContents(profileName: FullBackupManifest.string(manifest["profile_name"])!,
-                                  createdAt: FullBackupManifest.int(manifest["created_at"]), vault: vault,
-                                  settings: settings, generation: generation, attachments: attachments, entries: entries)
+        // Authenticate everything first, one member at a time; nothing is parsed until every member has passed.
+        return try FullBackupMembers.open(reader, zipEntries, entries: entries, manifest: manifest,
+                                          aadPrefix: aad + headerData + manifestDigest, key: key,
+                                          keepAttachments: keepAttachments, retainLimit: retainLimit,
+                                          progress: progress, cancel: cancel)
     }
 
     // MARK: - helpers

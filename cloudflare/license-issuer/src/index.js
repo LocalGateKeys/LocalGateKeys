@@ -155,11 +155,14 @@ function nowMs(deps) {
 // KV keys (namespace LICENSES):
 //   order:<provider>:<order id>          -> the token the buyer is shown (claim or own token)
 //   order-license:<provider>:<order id>  -> license_id of that order
+//   order-own-token:<provider>:<order id> -> the order's own token as issued (read by retention)
 //   claim:<token>                        -> (old deploys only) the order key a claim was bound to
 //   license:<token>                      -> signed licence bundle (JSON), under the order's
 //                                           own token and, if it won it, the claim
 //   adjustment:<provider>:<id>           -> refund / chargeback record (JSON, also as metadata)
 //   revoke:<license_id>:<adjustment id>  -> the same record, listed by the operator to revoke
+//   licence-expiry:<license_id>          -> fixed deletion deadline (no personal data or TTL)
+//   licence-expiry-done:<license_id>     -> retention reconciliation completed
 //   recover-throttle:<HMAC(email)>       -> /recover attempts for that email this hour (JSON)
 //
 // D1 (binding CLAIMS, migrations/0001_claims.sql) decides which order owns a
@@ -209,8 +212,12 @@ async function bindClaim(env, deps, orderKey, licenseId, claim) {
 }
 
 const orderLicenseKey = (orderKey) => `order-license:${orderKey.slice("order:".length)}`;
+// The order's own token as issued. Retention reads it instead of recomputing
+// it, so a later licence-key rotation (which changes the computed token) still
+// finds the stored licence. A token only, no personal data.
+const orderOwnTokenKey = (orderKey) => `order-own-token:${orderKey.slice("order:".length)}`;
 
-async function storeLicense(env, deps, orderKey, claim, buyer) {
+async function storeLicense(env, deps, orderKey, claim, buyer, licenseOptions) {
   // Sign first: a bad key throws before anything is written. The licence id
   // comes from the order, so a duplicate delivery signs the same licence.
   const licenseId = await licenseIdForOrder(orderKey);
@@ -221,14 +228,21 @@ async function storeLicense(env, deps, orderKey, claim, buyer) {
   // this Worker can compute; recovery (POST /recover) leads there, so an order
   // that loses its claim never loses the licence. A claim this order won is an alias.
   const own = await fallbackTokenForOrder(orderKey, env.LICENSE_PRIVATE_KEY);
-  await env.LICENSES.put(`license:${own}`, bundle);
+  const licenseTokens = [];
+  if (licenseOptions !== null) {
+    await env.LICENSES.put(`license:${own}`, bundle, licenseOptions);
+    licenseTokens.push(own);
+  }
   let token = own;
   let duplicate = false;
   if (claim !== null) {
     const bound = await bindClaim(env, deps, orderKey, licenseId, claim);
     duplicate = bound === "own";
     if (bound) {
-      await env.LICENSES.put(`license:${claim}`, bundle);
+      if (licenseOptions !== null) {
+        await env.LICENSES.put(`license:${claim}`, bundle, licenseOptions);
+        if (!duplicate) licenseTokens.push(claim);
+      }
       token = claim;
     } else {
       // Flag it: the buyer's checkout page will not show this licence; /recover will.
@@ -236,9 +250,10 @@ async function storeLicense(env, deps, orderKey, claim, buyer) {
     }
   }
   await env.LICENSES.put(orderLicenseKey(orderKey), licenseId);
+  await env.LICENSES.put(orderOwnTokenKey(orderKey), own);
   // Written last: its presence means "issued", so a retry after a partial write finishes the job.
   await env.LICENSES.put(orderKey, token);
-  return { duplicate };
+  return { duplicate, licenseTokens };
 }
 
 // The licence id of an issued order: from the index, else (orders issued
@@ -289,7 +304,8 @@ async function recordAdjustment(provider, adjustment, env, deps) {
     return plain(200, "Recorded");
   }
   await writeRevocation(env, provider, adjustment.adjustmentId, record);
-  await noteRefundState(env, record);
+  const event = await noteRefundState(env, record);
+  if (issued) await applyRetention(env, deps, orderKey, licenseId, [event]);
   if (adjustment.revoke) console.warn(`license-issuer: licence ${licenseId} needs revoking (${adjustment.action})`);
   // One push per refund of a licence this Worker issued: not for other products'
   // orders, and not again when the same approved adjustment is redelivered.
@@ -299,11 +315,46 @@ async function recordAdjustment(provider, adjustment, env, deps) {
   return plain(200, "Recorded");
 }
 
-// refund-state:<license_id> -> {<adjustment id>: {revoke, at}} for the decisive
-// refund / chargeback events of a web order (Paddle, Lemon Squeezy). The licence
-// page reads it so a refunded order's key is no longer handed out (scan F4).
-// The newest decisive event wins, as in scripts/revocation-list.mjs.
+// Refund state of a web order (Paddle, Lemon Squeezy). The licence page reads it
+// so a refunded order's key is no longer handed out (scan F4).
+//
+// Each refund / chargeback event is one immutable KV key, written once and never
+// read back to be changed, so concurrent events cannot overwrite each other:
+//   refund-event:<license_id>:<adjustment id>:<event digest> -> {a, at, d}
+// `a` is the adjustment id, `at` the event time, `d` "revoke", "reinstate" or
+// "none" (an event that leaves the adjustment undecided, such as pending,
+// partial or rejected). The digest covers
+// (adjustment, at, d), so a redelivered event writes the same key with the same
+// value. The record is also the key's metadata, so list() returns it.
+// After each event key, the constant marker refund-marker:<license_id> -> "1"
+// is written (same value every time, so writers never conflict). Readers list
+// the events only when the marker exists, so a licence without any refund
+// event costs one get, not a list().
+//
+// State: per adjustment its newest event counts (decidesOver, then revoke over
+// reinstate over none on equal times); of the adjustments left decided, the
+// newest wins, as in scripts/revocation-list.mjs.
+//
+// Older deployments kept one record per licence,
+//   refund-state:<license_id> -> {<adjustment id>: {revoke, at}},
+// changed by read-modify-write. It is no longer written. Reads still merge it,
+// and the next event for that licence copies its entries into refund-event keys
+// (deterministic keys, so the copy can run any number of times, concurrently).
+// The record itself is kept: deleting it could hide a refund from a reader
+// whose list() has not caught up with the copies yet.
+//
+// Consistency: KV list() and get() are eventually consistent, so a reader in
+// another location can miss an event for up to KV's propagation delay (about
+// 60 seconds); no event is ever lost, and every reader converges on the same
+// state. The webhook that wrote an event passes it in directly, so its own
+// retention decision always includes it.
 const refundStateKey = (licenseId) => `refund-state:${licenseId}`;
+const refundEventPrefix = (licenseId) => `refund-event:${licenseId}:`;
+const refundMarkerKey = (licenseId) => `refund-marker:${licenseId}`;
+const REFUND_DECISIONS = new Set(["revoke", "reinstate", "none"]);
+// list() returns at most 1000 keys a page. A licence has a handful of events;
+// past this many pages the state is not trusted and the licence counts as refunded.
+const REFUND_LIST_MAX_PAGES = 20;
 
 function parseRefundState(text) {
   try {
@@ -315,27 +366,254 @@ function parseRefundState(text) {
   return new Map();
 }
 
-async function noteRefundState(env, record) {
-  const key = refundStateKey(record.license_id);
-  const state = parseRefundState(await env.LICENSES.get(key));
-  if (record.revoke || record.reinstate) {
-    state.set(record.adjustment_id, { revoke: record.revoke === true, at: String(record.occurred_at ?? record.recorded_at ?? "") });
-  } else if (state.has(record.adjustment_id)) {
-    state.delete(record.adjustment_id); // a newer event left this adjustment undecided
-  } else {
-    return;
+// Legacy refund-state entries as refund events.
+function legacyRefundEvents(text) {
+  const events = [];
+  for (const [adjustmentId, entry] of parseRefundState(text)) {
+    if (entry === null || typeof entry !== "object") continue;
+    events.push({ a: adjustmentId, at: String(entry.at ?? ""), d: entry.revoke === true ? "revoke" : "reinstate" });
   }
-  await env.LICENSES.put(key, JSON.stringify(Object.fromEntries(state)));
+  return events;
 }
 
-async function isRefunded(env, licenseId) {
-  if (typeof licenseId !== "string" || licenseId === "") return false;
-  let last = null;
-  for (const entry of parseRefundState(await env.LICENSES.get(refundStateKey(licenseId))).values()) {
-    if (entry === null || typeof entry !== "object") continue;
-    if (last === null || String(entry.at) >= String(last.at)) last = entry;
+function validRefundEvent(event) {
+  return (
+    event !== null &&
+    typeof event === "object" &&
+    typeof event.a === "string" &&
+    event.a !== "" &&
+    typeof event.at === "string" &&
+    REFUND_DECISIONS.has(event.d)
+  );
+}
+
+async function refundEventKey(licenseId, event) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(["lgk-refund-event:v1", event.a, event.at, event.d])),
+  );
+  const hex = [...new Uint8Array(digest).slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${refundEventPrefix(licenseId)}${event.a}:${hex}`;
+}
+
+async function putRefundEvent(env, licenseId, event) {
+  const record = { a: event.a, at: event.at, d: event.d };
+  await env.LICENSES.put(await refundEventKey(licenseId, record), JSON.stringify(record), { metadata: record });
+  await env.LICENSES.put(refundMarkerKey(licenseId), "1");
+}
+
+// Copies a legacy refund-state record into refund-event keys. Safe to run lazily,
+// repeatedly and concurrently: every copy writes the same keys with the same values.
+export async function migrateRefundState(env, licenseId) {
+  const events = legacyRefundEvents(await env.LICENSES.get(refundStateKey(licenseId)));
+  for (const event of events) await putRefundEvent(env, licenseId, event);
+  return events.length;
+}
+
+async function noteRefundState(env, record) {
+  const event = {
+    a: String(record.adjustment_id),
+    at: String(record.occurred_at ?? record.recorded_at ?? ""),
+    d: record.revoke ? "revoke" : record.reinstate ? "reinstate" : "none",
+  };
+  await migrateRefundState(env, record.license_id);
+  await putRefundEvent(env, record.license_id, event);
+  return event;
+}
+
+// Every refund event of a licence: legacy record, listed keys (all pages) and
+// `extra` (events this request just wrote). null when the listing is too long to trust.
+async function refundEventsOf(env, licenseId, extra) {
+  const events = [...legacyRefundEvents(await env.LICENSES.get(refundStateKey(licenseId))), ...extra];
+  if ((await env.LICENSES.get(refundMarkerKey(licenseId))) === null) return events.filter(validRefundEvent);
+  let cursor;
+  for (let page = 0; ; page++) {
+    if (page === REFUND_LIST_MAX_PAGES) {
+      console.error(`license-issuer: refund events of ${licenseId} exceed ${REFUND_LIST_MAX_PAGES} list pages; treated as refunded`);
+      return null;
+    }
+    const listed = await env.LICENSES.list({ prefix: refundEventPrefix(licenseId), cursor });
+    for (const key of listed.keys ?? []) {
+      let event = key.metadata;
+      if (!validRefundEvent(event)) {
+        try {
+          event = JSON.parse((await env.LICENSES.get(key.name)) ?? "null");
+        } catch {
+          event = null;
+        }
+      }
+      if (validRefundEvent(event)) events.push(event);
+    }
+    if (listed.list_complete !== false || !listed.cursor) break;
+    cursor = listed.cursor;
   }
-  return last !== null && last.revoke === true;
+  return events.filter(validRefundEvent);
+}
+
+const DECISION_RANK = { none: 0, reinstate: 1, revoke: 2 };
+
+// True when event `a` replaces event `b` of the same adjustment.
+function eventNewer(a, b) {
+  const ta = Date.parse(a.at);
+  const tb = Date.parse(b.at);
+  const okA = Number.isFinite(ta);
+  const okB = Number.isFinite(tb);
+  if (okA && okB && ta !== tb) return ta > tb;
+  if (okA !== okB) return okA;
+  if (!okA && a.at !== b.at) return a.at > b.at;
+  return DECISION_RANK[a.d] > DECISION_RANK[b.d];
+}
+
+export function refundedFromEvents(events) {
+  return refundDecisionFromEvents(events)?.revoke === true;
+}
+
+async function isRefunded(env, licenseId, extra = []) {
+  if (typeof licenseId !== "string" || licenseId === "") return false;
+  const events = await refundEventsOf(env, licenseId, extra);
+  if (events === null) return true;
+  return refundedFromEvents(events);
+}
+
+// True when decided refund entry `a` is newer than `b` (pentest L-01): times are
+// compared parsed, in ms, never as strings ("...30Z" sorted after "...30.900000Z").
+// An unparsable time counts as older than any parsable one; two unparsable ones
+// fall back to the string. On equal times a revocation wins over a reinstate.
+export function decidesOver(a, b) {
+  const ta = Date.parse(String(a.at ?? ""));
+  const tb = Date.parse(String(b.at ?? ""));
+  const okA = Number.isFinite(ta);
+  const okB = Number.isFinite(tb);
+  if (okA && okB && ta !== tb) return ta > tb;
+  if (okA !== okB) return okA;
+  if (!okA && String(a.at ?? "") !== String(b.at ?? "")) return String(a.at ?? "") > String(b.at ?? "");
+  return a.revoke === true && b.revoke !== true;
+}
+
+// Retention (privacy policy sections 5.4 and 5.5): a licence's `license:<token>`
+// entries hold the buyer's name and email, so they are kept while the licence is
+// valid and expire 30 days after it is revoked (refund or chargeback). A reinstate
+// before then rewrites them without an expiry. The marker
+// `licence-expiry:<license_id>` (no personal data) records that the expiry is set,
+// so a redelivered refund does not push the deletion date back. Order indexes,
+// adjustment / refund-event / refund-state records and D1 rows hold no name or email and are kept.
+export const REVOKED_LICENCE_TTL_SECONDS = 30 * 24 * 3600;
+const licenceExpiryKey = (licenseId) => `licence-expiry:${licenseId}`;
+const licenceExpiryDoneKey = (licenseId) => `licence-expiry-done:${licenseId}`;
+
+function expiryMarker(value) {
+  if (value === null) return null;
+  try {
+    const marker = JSON.parse(value);
+    if (Number.isSafeInteger(marker?.expiresAt)) {
+      return { expiresAt: marker.expiresAt, ...(typeof marker.complete === "boolean" ? { legacy: true } : {}) };
+    }
+  } catch {
+    const createdAt = Date.parse(value);
+    // The original marker stored its creation time, not its deletion deadline.
+    if (Number.isSafeInteger(createdAt)) return { expiresAt: createdAt + REVOKED_LICENCE_TTL_SECONDS * 1000, legacy: true };
+  }
+  // An older marker did not retain its deadline. Its event timestamp remains a
+  // deterministic fallback, so late deliveries still cannot start a new 30 days.
+  return { legacy: true };
+}
+
+function expiryOptions(expiresAt, now) {
+  const seconds = Math.ceil((expiresAt - now) / 1000);
+  return seconds >= 60 ? { expirationTtl: seconds } : null;
+}
+
+// Every `license:<token>` key of an order: its own token (as recorded at issue,
+// and as computed with the current key) and the claim it won, if any.
+async function licenceTokensOf(env, orderKey) {
+  const recorded = await env.LICENSES.get(orderOwnTokenKey(orderKey));
+  const own = await fallbackTokenForOrder(orderKey, env.LICENSE_PRIVATE_KEY);
+  const shown = await env.LICENSES.get(orderKey);
+  return [...new Set([recorded, own, shown].filter((t) => typeof t === "string" && t !== ""))];
+}
+
+function refundDecisionFromEvents(events) {
+  if (events === null) return { revoke: true, at: "" };
+  const newest = new Map();
+  for (const event of events) {
+    const held = newest.get(event.a);
+    if (held === undefined || eventNewer(event, held)) newest.set(event.a, event);
+  }
+  let last = null;
+  for (const event of newest.values()) {
+    if (event.d === "none") continue;
+    const entry = { revoke: event.d === "revoke", at: event.at };
+    if (last === null || decidesOver(entry, last)) last = entry;
+  }
+  return last;
+}
+
+async function refundDecisionOf(env, licenseId, extra = []) {
+  if (typeof licenseId !== "string" || licenseId === "") return null;
+  return refundDecisionFromEvents(await refundEventsOf(env, licenseId, extra));
+}
+
+async function retentionPlan(env, deps, licenseId, decision = undefined) {
+  if (decision === undefined) decision = await refundDecisionOf(env, licenseId);
+  if (decision?.revoke !== true) return { revoked: false, expiresAt: null, options: undefined };
+  const markerKey = licenceExpiryKey(licenseId);
+  let marker = expiryMarker(await env.LICENSES.get(markerKey));
+  if (!Number.isSafeInteger(marker?.expiresAt)) {
+    const decidedAt = Date.parse(String(decision.at ?? ""));
+    // Refund events use provider occurred_at, then the persisted recorded_at,
+    // so this stays fixed across retries even if the deadline key is stale.
+    const expiresAt = Math.min(Number.isFinite(decidedAt) ? decidedAt : nowMs(deps), nowMs(deps)) + REVOKED_LICENCE_TTL_SECONDS * 1000;
+    marker = { expiresAt };
+    // Keep the deadline beyond the data's TTL. A pending reconciliation must
+    // remain recoverable after a deployment pause or a late provider retry.
+    await env.LICENSES.put(markerKey, JSON.stringify(marker));
+  } else if (marker.legacy) {
+    // Migrate old expiring or ISO markers to the durable deadline format.
+    marker = { expiresAt: marker.expiresAt };
+    await env.LICENSES.put(markerKey, JSON.stringify(marker));
+  }
+  return { revoked: true, expiresAt: marker.expiresAt, options: expiryOptions(marker.expiresAt, nowMs(deps)) };
+}
+
+async function applyRetention(env, deps, orderKey, licenseId, eventExtras = [], justWritten = null) {
+  if (typeof licenseId !== "string" || licenseId === "") return;
+  const decision = await refundDecisionOf(env, licenseId, eventExtras);
+  const revoked = decision?.revoke === true;
+  const markerKey = licenceExpiryKey(licenseId);
+  const doneKey = licenceExpiryDoneKey(licenseId);
+  const marker = revoked ? await retentionPlan(env, deps, licenseId, decision) : expiryMarker(await env.LICENSES.get(markerKey));
+  if (revoked && (await env.LICENSES.get(doneKey)) !== null && justWritten === null) return;
+  if (!revoked && marker === null) {
+    return;
+  }
+
+  const now = nowMs(deps);
+  const options = revoked ? expiryOptions(marker.expiresAt, now) : undefined;
+  let found = 0;
+  for (const token of await licenceTokensOf(env, orderKey)) {
+    const key = `license:${token}`;
+    const bundle = await env.LICENSES.get(key);
+    if (bundle === null) continue;
+    found++;
+    if (revoked && justWritten?.expiresAt === marker.expiresAt && justWritten.tokens.has(token)) continue;
+    if (revoked && options === null) await env.LICENSES.delete(key);
+    else await env.LICENSES.put(key, bundle, options);
+  }
+  if (revoked) {
+    if (options === null) {
+      await env.LICENSES.put(doneKey, "1");
+      return;
+    }
+    if ((await env.LICENSES.get(doneKey)) === null) await env.LICENSES.put(doneKey, "1");
+  } else {
+    if (found === 0) {
+      // Reinstated after the 30 days: the stored licence is gone. The revocation list's
+      // reinstate record still applies; the buyer needs a reissue from support.
+      console.warn(`license-issuer: licence ${licenseId} reinstated after its stored copy expired; reissue it by hand`);
+    }
+    await env.LICENSES.delete(doneKey);
+    await env.LICENSES.delete(markerKey);
+  }
 }
 
 function alreadyRevoking(storedText) {
@@ -401,9 +679,21 @@ async function webhook(provider, request, env, deps) {
   const order = provider === "lemonsqueezy" ? parseLemonSqueezy(event, env) : parsePaddle(event, env);
   if (order === null) return plain(200, "Ignored");
   const orderKey = `order:${provider}:${order.orderId}`;
-  if (await env.LICENSES.get(orderKey)) return plain(200, "OK"); // retried webhook: already issued
+  if (await env.LICENSES.get(orderKey)) {
+    // Issuance may have succeeded before retention failed. Reconcile from the
+    // persisted refund decision before acknowledging the provider's retry.
+    await applyRetention(env, deps, orderKey, await licenseIdForOrder(orderKey));
+    return plain(200, "OK");
+  }
   const buyer = provider === "lemonsqueezy" ? order : await fetchPaddleCustomer(order.customerId, env, deps.fetch ?? fetch);
-  await storeLicense(env, deps, orderKey, order.claim, buyer);
+  const licenseId = await licenseIdForOrder(orderKey);
+  const plan = await retentionPlan(env, deps, licenseId);
+  const stored = await storeLicense(env, deps, orderKey, order.claim, buyer, plan.revoked ? plan.options : undefined);
+  // A refund recorded before issue: the new entries get the same 30-day expiry.
+  const issuedWithExpiry = plan.revoked && plan.options !== null
+    ? { expiresAt: plan.expiresAt, tokens: new Set(stored.licenseTokens) }
+    : null;
+  await applyRetention(env, deps, orderKey, licenseId, [], issuedWithExpiry);
   // Every delivery that finishes issuing asks; alertOnce sends one per order (W5). A retry after a
   // delivery that bound the claim and then failed reads the claim back as its own, and still alerts
   // (final review L5), which skipping "duplicate" deliveries lost.
@@ -791,8 +1081,20 @@ async function playClaim(request, env, deps) {
 // Anything unconfirmed is acknowledged and left to the daily Voided Purchases
 // cron; anything else is acknowledged (200) so Pub/Sub does not redeliver it;
 // a Google failure is 503 so it does.
+// Logged once per isolate: a push refused because the service account is not
+// configured, so a live subscription that is never accepted shows in the logs.
+let playPushUnconfiguredLogged = false;
 async function playWebhook(request, env, deps) {
   const fetchImpl = deps.fetch ?? fetch;
+  // Fail closed: without a configured push account no push is accepted, and
+  // nothing is fetched or read for it.
+  if (typeof env.PLAY_PUSH_SERVICE_ACCOUNT !== "string" || env.PLAY_PUSH_SERVICE_ACCOUNT.trim() === "") {
+    if (!playPushUnconfiguredLogged) {
+      playPushUnconfiguredLogged = true;
+      console.warn("license-issuer: Play push refused: PLAY_PUSH_SERVICE_ACCOUNT is not set (refunds wait for the daily voided-purchases sync)");
+    }
+    return plain(401, "Unauthorized");
+  }
   try {
     await verifyGoogleOidc(
       request.headers.get("Authorization"),

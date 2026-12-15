@@ -4,6 +4,16 @@ package app.localgatekeys.core.importing
 internal object BrowserCsv {
     enum class Layout { CHROME, FIREFOX, SAFARI }
 
+    /** The cells this app's CSV export guards against formulas (Android `CsvExport.inert`, the iPhone's alike). */
+    private const val FORMULA_STARTS = "=+-@\t\r"
+
+    /**
+     * Undoes exactly the formula guard of this app's CSV export (Apple Passwords layout, Title, URL and Notes cells):
+     * one leading `'` comes off only when the next character is one the export guards. Any other value, a lone `'`
+     * included, is kept as it is.
+     */
+    fun uninert(s: String): String = if (s.length >= 2 && s[0] == '\'' && s[1] in FORMULA_STARTS) s.substring(1) else s
+
     fun classify(header: List<String>): Layout? {
         val keys = header.map(CsvTable::normalizeHeader).toSet()
         if (keys.containsAll(setOf("url", "username", "password", "httprealm", "formactionorigin"))) return Layout.FIREFOX
@@ -19,8 +29,10 @@ internal object BrowserCsv {
         val layout = classify(header) ?: Layout.CHROME
         val records = ArrayList<ImportRecord>()
         val diagnostics = ArrayList<String>()
+        // Safari layout: the layout this app's own CSV export writes, whose free-text cells may carry the formula guard.
+        val guarded: (String) -> String = if (layout == Layout.SAFARI) ::uninert else { v -> v }
         for (row in rows) {
-            var url = Py.strip(row.pick("url"))
+            var url = Py.strip(guarded(row.pick("url")))
             if (url.isEmpty() && layout == Layout.FIREFOX) url = Py.strip(row.pick("formActionOrigin"))
             val username = row.pick("username")
             val password = row.pick("password")
@@ -28,9 +40,9 @@ internal object BrowserCsv {
                 diagnostics.add("Row ${row.number}: empty row; skipped.")
                 continue
             }
-            val name = row.pick("name", "title")
+            val name = guarded(row.pick("name", "title"))
             val title = name.ifEmpty { ImportRules.hostTitle(url) }
-            val r = ImportRecord(kind = "login", title = title, notes = row.pick("note", "notes"), row = row.number)
+            val r = ImportRecord(kind = "login", title = title, notes = guarded(row.pick("note", "notes")), row = row.number)
             r.username = username
             r.password = password
             if (url.isNotEmpty()) r.urls.add(url)

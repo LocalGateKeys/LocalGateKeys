@@ -53,7 +53,7 @@ function safariManifest(source, platform = "ios") {
   const m = JSON.parse(JSON.stringify(source));
   // Chromium/Firefox-only keys, and the desktop popup (replaced below by the
   // Safari one). The icons point at the flat copies.
-  for (const key of ["key", "minimum_chrome_version", "web_accessible_resources", "browser_specific_settings", "action", "icons", "commands"]) delete m[key];
+  for (const key of ["key", "minimum_chrome_version", "cross_origin_embedder_policy", "web_accessible_resources", "browser_specific_settings", "action", "icons", "commands"]) delete m[key];
   // The save panel is drawn in panel.html, framed into the page by content.js
   // (its frameCapable() looks for this entry), as on Chrome, Edge and Firefox.
   // Safari has no use_dynamic_url (its extension host is a random id Safari
@@ -107,6 +107,8 @@ function build(outDir = DEFAULT_OUT_DIR, platform = "ios") {
   }
   // Locale catalogs for the __MSG_*__ name in the manifest and tr() in the scripts.
   fs.cpSync(path.join(SOURCE_DIR, "_locales"), path.join(outDir, "_locales"), { recursive: true });
+  // Safari names Norwegian Bokmål "nb" where Chromium uses "no": ship both.
+  fs.cpSync(path.join(SOURCE_DIR, "_locales", "no"), path.join(outDir, "_locales", "nb"), { recursive: true });
   for (const name of Object.values(SAFARI_ICONS)) {
     fs.copyFileSync(path.join(SOURCE_DIR, "icons", name), path.join(outDir, name));
   }

@@ -152,9 +152,13 @@ def test_nav_groups_and_counts(env):
 def test_overview_health_label(env):
     home, _controller, _alpha = env
     overview = home.overview()
-    assert overview["health"]["label"] in {"Good", "Fair", "Poor"}
+    # strong unique passwords, only two logins without 2FA: still "Good"
+    assert overview["health"]["label"] == "Good"
+    assert overview["health"]["weak"] == 0 and overview["health"]["reused"] == 0
     assert overview["health"]["no_2fa"] == 2
-    assert overview["backup"]["count"] >= 0
+    # one rolling backup per save of the four items the fixture adds
+    assert overview["backup"]["count"] == 4
+    assert overview["backup"]["warning"] == "" and overview["backup"]["stale"] is False
     assert overview["reminders"] == []
 
 

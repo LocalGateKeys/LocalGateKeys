@@ -25,6 +25,21 @@ have reviewed every row.
    anything fails, nothing is written. Replaced and merged passwords are kept
    in the login's password history.
 
+### Same login, different passwords
+
+When an export (or an export plus your vault) has the same website and username with
+different passwords, the review shows a card: "*N* logins have different passwords".
+Open it and, for each login, pick the password that is current. Each choice shows where
+it came from and when it was last changed, if the export says so; the newest is
+pre-selected, and **Use newest for all** accepts every suggestion. The other passwords
+are kept in the login's password history. **Keep both** keeps the old behaviour (an
+"imported copy" note), and **Skip** leaves your vault login as it is.
+
+Imported items get a tag naming their source, such as `from-bitwarden`. Most exports
+only record when an *item* was last edited, not the password, so "newest" is a
+suggestion: check it for important accounts. LastPass, Dashlane, Keeper, NordPass and
+RoboForm exports have no dates.
+
 **Afterwards, delete the export file** and empty the Recycle Bin. Most
 exports hold your passwords in plain text.
 
@@ -49,6 +64,13 @@ step does not match, look for *Export* in the app's settings or main menu.
   (KeePass XML or CSV also work).
 - **Proton Pass**: *Settings > Export*, turn **off** "Encrypt with PGP",
   format JSON (zip) or CSV.
+- **NordPass**: *Settings > Export items*, confirm with your master password.
+  You get a CSV.
+- **Keeper**: Web Vault or desktop app, *Settings > Export*, choose **JSON**
+  (recommended) or **CSV**.
+- **Enpass**: *File > Export*, format **.json**, unprotected.
+- **RoboForm**: *Options > Data & Sync > Export* (or *RoboForm > Export* on the
+  desktop app), format **CSV**.
 - **Chrome / Edge / Brave**: *Settings > Passwords (Password Manager) > Export
   passwords*. You get a CSV.
 - **Firefox**: *Passwords* (`about:logins`) *> ⋯ > Export passwords*. You get
@@ -68,8 +90,10 @@ step does not match, look for *Export* in the app's settings or main menu.
 - **Mac**: the **Import & export** page in the sidebar (see
   [On the Mac](#on-the-mac)).
 - **Android**: Settings > **Import from another app** > Import from a file (the card opens it): Chrome,
-  Edge, Brave, Apple Passwords, Firefox, Bitwarden (also password-protected), 1Password (.1pux) or any
-  CSV. LastPass, KeePass, Proton Pass, Dashlane and 1Password CSV files are imported on the PC or Mac.
+  Edge, Brave, Apple Passwords, Firefox, Bitwarden (also password-protected), 1Password (.1pux or CSV),
+  LastPass, KeePass (.kdbx 3.1 or 4 with a password and/or a key file, XML or CSV), KeePassXC, Proton
+  Pass (.zip, .json or CSV), Dashlane (.zip), NordPass, Keeper (JSON or CSV), Enpass, RoboForm
+  or any CSV.
 
 If you use LocalGateKeys on more than one device, import on one of them and
 let sync bring the items to the others, so nothing is imported twice.
@@ -90,6 +114,10 @@ let sync bring the items to the others, so nothing is imported twice.
 | **KeePassXC** | Open the `.kdbx` directly (password and/or key file), or *Database > Export > CSV* | `.kdbx` / `.csv` |
 | **Proton Pass** | *Settings > Export*, turn **off** "Encrypt with PGP", format **JSON** (zip) or **CSV** | `.zip` / `.csv` |
 | **Dashlane** | *Settings > Export data > Export to CSV* | `.zip` (or a single `.csv` from inside it) |
+| **NordPass** | *Settings > Export items*, confirm with the master password. Folder rows are skipped; cards come across as cards, identities as notes. | `.csv` |
+| **Keeper** | *Settings > Export*, format **JSON** (keeps folders, shared folders and custom fields best) or **CSV**. The 2FA code (`TFC:Keeper` / one-time code field) becomes the item's one-time code. | `.json` / `.csv` |
+| **Enpass** | *File > Export*, format **.json** without a password. Trashed items are left out; cards and other non-login items become notes with their fields. | `.json` |
+| **RoboForm** | *Options > Data & Sync > Export* (desktop: *RoboForm > Export*), format **CSV**. Safenotes become notes; RoboForm's extra form fields are kept in a hidden field. | `.csv` |
 | **Apple Passwords and other Credential Exchange (CXF) apps** | Export the account as a Credential Exchange (CXF) file | `.json` / `.cxf` |
 
 Any other CSV file also works: LocalGateKeys asks you which column holds the
@@ -237,7 +265,7 @@ Open Settings, then Import & Export.
   keys only). On older iOS the app says "Needs iOS 26. Use a CSV file instead."
 - **From a file.** Choose "Import from a file" and pick the export in Files: Apple Passwords, Chrome,
   Edge, Firefox, Bitwarden (also password-protected), 1Password (.1pux or CSV), LastPass, Dashlane,
-  KeePass (.kdbx, XML or CSV), Proton Pass or any CSV. KeePass and protected Bitwarden files ask for
+  KeePass (.kdbx, XML or CSV), Proton Pass, NordPass, Keeper, Enpass, RoboForm or any CSV. KeePass and protected Bitwarden files ask for
   their password. You review every row before anything is saved.
 - Importing the same file again adds nothing; the result says how many were already saved.
 - The free plan holds 7 items. Extra items are not stored, and the result says how many are waiting:
@@ -330,7 +358,10 @@ password and review the preview. Nothing changes until you press restore.
   when the same item changed on both sides take slots too.
 - **Two-factor keys on the free plan:** two-factor codes need Pro, so the key
   is kept as a hidden field named "Two-factor key (needs Pro)" on the item,
-  so it is not lost.
+  so it is not lost. A login that already has 50 custom fields (or whose key
+  link is longer than a field holds) keeps the key as its two-factor key
+  instead: it is never left out. Its codes work, and changing that key still
+  needs Pro. Imports from other apps and transfer packages follow the same rule.
 - **Wrong password:** after 5 wrong passwords you must wait 30 seconds. A file
   that is damaged, edited or not a LocalGateKeys backup is refused before
   anything changes.
@@ -355,8 +386,9 @@ password and review the preview. Nothing changes until you press restore.
 - A text export (CSV, JSON, XML) can be up to 8 MiB. A zip export (1PUX,
   Proton Pass, Dashlane) can be up to 64 MiB. A CXF file can be up to 16 MiB
   on Windows, 8 MiB on Android.
-- Up to 5,000 items per import. Split bigger vaults by folder, or import in
-  several passes. Rows that are already in the vault are recognised as
-  duplicates.
+- Up to 20,000 items per import (the most a vault holds). Very large CXF,
+  JSON or XML exports can still pass the file size limits above first (8 MiB
+  for text); export as CSV instead, or split the export. Rows that are already in the vault are
+  recognised as duplicates.
 - Damaged, truncated or edited files are rejected with a message that says so.
   A partial import never happens.

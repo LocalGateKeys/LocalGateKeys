@@ -1,0 +1,545 @@
+{
+  "version": 1,
+  "spec": "docs/superpowers/specs/2026-12-01-generated-password-history.md (G1, G2, G11)",
+  "cases": [
+    {
+      "name": "add_to_empty_with_origin_label_left_out",
+      "now": 1800000000,
+      "entries": [],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "Gen-1",
+        "origin_input": "https://Example.COM/login?x=1",
+        "label_input": "My Site"
+      },
+      "expected": [
+        {
+          "id": "1111111111111111",
+          "value": "Gen-1",
+          "created_at": 1800000000,
+          "origin": "https://example.com"
+        }
+      ]
+    },
+    {
+      "name": "add_same_value_moves_to_top",
+      "now": 1800000000,
+      "entries": [
+        {
+          "id": "aaaaaaaaaaaaaaaa",
+          "value": "same",
+          "created_at": 1799999900,
+          "origin": "https://a.example"
+        },
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ],
+      "saved_passwords": [],
+      "add": {
+        "id": "cccccccccccccccc",
+        "value": "same",
+        "origin_input": null,
+        "label_input": null
+      },
+      "expected": [
+        {
+          "id": "cccccccccccccccc",
+          "value": "same",
+          "created_at": 1800000000
+        },
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ]
+    },
+    {
+      "name": "add_to_full_list_drops_oldest",
+      "now": 1800000000,
+      "entries": [
+        {
+          "id": "e000000000000001",
+          "value": "v1",
+          "created_at": 1799999999
+        },
+        {
+          "id": "e000000000000002",
+          "value": "v2",
+          "created_at": 1799999998
+        },
+        {
+          "id": "e000000000000003",
+          "value": "v3",
+          "created_at": 1799999997
+        },
+        {
+          "id": "e000000000000004",
+          "value": "v4",
+          "created_at": 1799999996
+        },
+        {
+          "id": "e000000000000005",
+          "value": "v5",
+          "created_at": 1799999995
+        },
+        {
+          "id": "e000000000000006",
+          "value": "v6",
+          "created_at": 1799999994
+        },
+        {
+          "id": "e000000000000007",
+          "value": "v7",
+          "created_at": 1799999993
+        },
+        {
+          "id": "e000000000000008",
+          "value": "v8",
+          "created_at": 1799999992
+        },
+        {
+          "id": "e000000000000009",
+          "value": "v9",
+          "created_at": 1799999991
+        },
+        {
+          "id": "e00000000000000a",
+          "value": "v10",
+          "created_at": 1799999990
+        },
+        {
+          "id": "e00000000000000b",
+          "value": "v11",
+          "created_at": 1799999989
+        },
+        {
+          "id": "e00000000000000c",
+          "value": "v12",
+          "created_at": 1799999988
+        },
+        {
+          "id": "e00000000000000d",
+          "value": "v13",
+          "created_at": 1799999987
+        },
+        {
+          "id": "e00000000000000e",
+          "value": "v14",
+          "created_at": 1799999986
+        },
+        {
+          "id": "e00000000000000f",
+          "value": "v15",
+          "created_at": 1799999985
+        },
+        {
+          "id": "e000000000000010",
+          "value": "v16",
+          "created_at": 1799999984
+        },
+        {
+          "id": "e000000000000011",
+          "value": "v17",
+          "created_at": 1799999983
+        },
+        {
+          "id": "e000000000000012",
+          "value": "v18",
+          "created_at": 1799999982
+        },
+        {
+          "id": "e000000000000013",
+          "value": "v19",
+          "created_at": 1799999981
+        },
+        {
+          "id": "e000000000000014",
+          "value": "v20",
+          "created_at": 1799999980
+        }
+      ],
+      "saved_passwords": [],
+      "add": {
+        "id": "f000000000000000",
+        "value": "new",
+        "origin_input": null,
+        "label_input": null
+      },
+      "expected": [
+        {
+          "id": "f000000000000000",
+          "value": "new",
+          "created_at": 1800000000
+        },
+        {
+          "id": "e000000000000001",
+          "value": "v1",
+          "created_at": 1799999999
+        },
+        {
+          "id": "e000000000000002",
+          "value": "v2",
+          "created_at": 1799999998
+        },
+        {
+          "id": "e000000000000003",
+          "value": "v3",
+          "created_at": 1799999997
+        },
+        {
+          "id": "e000000000000004",
+          "value": "v4",
+          "created_at": 1799999996
+        },
+        {
+          "id": "e000000000000005",
+          "value": "v5",
+          "created_at": 1799999995
+        },
+        {
+          "id": "e000000000000006",
+          "value": "v6",
+          "created_at": 1799999994
+        },
+        {
+          "id": "e000000000000007",
+          "value": "v7",
+          "created_at": 1799999993
+        },
+        {
+          "id": "e000000000000008",
+          "value": "v8",
+          "created_at": 1799999992
+        },
+        {
+          "id": "e000000000000009",
+          "value": "v9",
+          "created_at": 1799999991
+        },
+        {
+          "id": "e00000000000000a",
+          "value": "v10",
+          "created_at": 1799999990
+        },
+        {
+          "id": "e00000000000000b",
+          "value": "v11",
+          "created_at": 1799999989
+        },
+        {
+          "id": "e00000000000000c",
+          "value": "v12",
+          "created_at": 1799999988
+        },
+        {
+          "id": "e00000000000000d",
+          "value": "v13",
+          "created_at": 1799999987
+        },
+        {
+          "id": "e00000000000000e",
+          "value": "v14",
+          "created_at": 1799999986
+        },
+        {
+          "id": "e00000000000000f",
+          "value": "v15",
+          "created_at": 1799999985
+        },
+        {
+          "id": "e000000000000010",
+          "value": "v16",
+          "created_at": 1799999984
+        },
+        {
+          "id": "e000000000000011",
+          "value": "v17",
+          "created_at": 1799999983
+        },
+        {
+          "id": "e000000000000012",
+          "value": "v18",
+          "created_at": 1799999982
+        },
+        {
+          "id": "e000000000000013",
+          "value": "v19",
+          "created_at": 1799999981
+        }
+      ]
+    },
+    {
+      "name": "add_saved_value_not_kept",
+      "now": 1800000000,
+      "entries": [
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ],
+      "saved_passwords": [
+        "taken"
+      ],
+      "add": {
+        "id": "1111111111111111",
+        "value": "taken",
+        "origin_input": null,
+        "label_input": null
+      },
+      "expected": [
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ]
+    },
+    {
+      "name": "add_label_when_origin_not_http",
+      "now": 1800000000,
+      "entries": [],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "Gen-2",
+        "origin_input": "about:blank",
+        "label_input": "  Bank app  "
+      },
+      "expected": [
+        {
+          "id": "1111111111111111",
+          "value": "Gen-2",
+          "created_at": 1800000000,
+          "label": "Bank app"
+        }
+      ],
+      "note": "label is trimmed"
+    },
+    {
+      "name": "add_plain_http_site_has_no_origin",
+      "now": 1800000000,
+      "entries": [],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "Gen-3",
+        "origin_input": "http://example.com/login",
+        "label_input": "Example"
+      },
+      "expected": [
+        {
+          "id": "1111111111111111",
+          "value": "Gen-3",
+          "created_at": 1800000000,
+          "label": "Example"
+        }
+      ]
+    },
+    {
+      "name": "add_localhost_origin_kept",
+      "now": 1800000000,
+      "entries": [],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "Gen-4",
+        "origin_input": "http://localhost:8080/x",
+        "label_input": "dev"
+      },
+      "expected": [
+        {
+          "id": "1111111111111111",
+          "value": "Gen-4",
+          "created_at": 1800000000,
+          "origin": "http://localhost:8080"
+        }
+      ]
+    },
+    {
+      "name": "add_blank_label_absent",
+      "now": 1800000000,
+      "entries": [],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "Gen-5",
+        "origin_input": null,
+        "label_input": "   "
+      },
+      "expected": [
+        {
+          "id": "1111111111111111",
+          "value": "Gen-5",
+          "created_at": 1800000000
+        }
+      ]
+    },
+    {
+      "name": "add_label_cut_to_200",
+      "now": 1800000000,
+      "entries": [],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "Gen-6",
+        "origin_input": null,
+        "label_input": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+      },
+      "expected": [
+        {
+          "id": "1111111111111111",
+          "value": "Gen-6",
+          "created_at": 1800000000,
+          "label": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+        }
+      ]
+    },
+    {
+      "name": "add_empty_value_ignored",
+      "now": 1800000000,
+      "entries": [
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "",
+        "origin_input": null,
+        "label_input": null
+      },
+      "expected": [
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ]
+    },
+    {
+      "name": "add_value_with_nul_ignored",
+      "now": 1800000000,
+      "entries": [
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "a\u0000b",
+        "origin_input": null,
+        "label_input": null
+      },
+      "expected": [
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "other",
+          "created_at": 1799999950
+        }
+      ]
+    },
+    {
+      "name": "add_prunes_expired",
+      "now": 1800000000,
+      "entries": [
+        {
+          "id": "bbbbbbbbbbbbbbbb",
+          "value": "old",
+          "created_at": 1797407999
+        }
+      ],
+      "saved_passwords": [],
+      "add": {
+        "id": "1111111111111111",
+        "value": "Gen-7",
+        "origin_input": null,
+        "label_input": null
+      },
+      "expected": [
+        {
+          "id": "1111111111111111",
+          "value": "Gen-7",
+          "created_at": 1800000000
+        }
+      ]
+    }
+  ],
+  "origins": [
+    {
+      "input": "https://Example.COM.:443/a?b=1#f",
+      "expected": "https://example.com"
+    },
+    {
+      "input": "https://example.com:443/",
+      "expected": "https://example.com"
+    },
+    {
+      "input": "https://example.com:8443/app?x=1#frag",
+      "expected": "https://example.com:8443"
+    },
+    {
+      "input": "HTTPS://WWW.Example.org/path",
+      "expected": "https://www.example.org"
+    },
+    {
+      "input": "https://accounts.example.co.uk/signin?next=/",
+      "expected": "https://accounts.example.co.uk"
+    },
+    {
+      "input": "https://[2001:DB8::1]:8443/x",
+      "expected": "https://[2001:db8::1]:8443"
+    },
+    {
+      "input": "http://localhost:8080/x",
+      "expected": "http://localhost:8080"
+    },
+    {
+      "input": "http://127.0.0.1:3000/",
+      "expected": "http://127.0.0.1:3000"
+    },
+    {
+      "input": "http://example.com/login",
+      "expected": null
+    },
+    {
+      "input": "ftp://example.com",
+      "expected": null
+    },
+    {
+      "input": "https://user@example.com/",
+      "expected": null
+    },
+    {
+      "input": "about:blank",
+      "expected": null
+    },
+    {
+      "input": "chrome://settings",
+      "expected": null
+    },
+    {
+      "input": "file:///C:/x.html",
+      "expected": null
+    },
+    {
+      "input": "not a url",
+      "expected": null
+    },
+    {
+      "input": "",
+      "expected": null
+    }
+  ]
+}

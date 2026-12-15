@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .. import backup_key_state as device
 from ..api.result import ApiError
@@ -38,7 +38,7 @@ MAX_PASSWORD_CHARS = 4096
 RUN_WAIT_SECONDS = 300.0
 
 
-def _thread(fn: Callable[[], None]) -> None:
+def _thread(fn: Callable[[], object]) -> None:
     threading.Thread(target=fn, daemon=True, name="lgk-backup-key-migration").start()
 
 
@@ -90,7 +90,7 @@ class KeyView:
 
 class BackupKeyService:
     def __init__(self, controller: Any, *, clock: Callable[[], float] = time.time,
-                 spawn: Callable[[Callable[[], None]], None] = _thread) -> None:
+                 spawn: Callable[[Callable[[], object]], None] = _thread) -> None:
         self._controller = controller
         self._clock = clock
         self._spawn = spawn
@@ -197,13 +197,15 @@ class BackupKeyService:
         except OSError as exc:
             _log("backup-key-seen", exc)
 
-    def _store(self, lease: Any, record: Any, *, predecessor: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    def _store(self, lease: Any, record: Any, *, predecessor: dict[str, Any] | None = None) -> dict[str, Any]:
         """Save ``record`` (or a builder that gets the phrase snapshot under the session lock); returns it."""
         from ..vault import VaultError
 
         self._controller.require_lease(lease)
         try:
-            return self._controller.session.set_scheduled_backup_key(record, predecessor=predecessor)
+            stored: dict[str, Any] = self._controller.session.set_scheduled_backup_key(  # never None for a record
+                record, predecessor=predecessor)
+            return stored
         except VaultError as exc:
             raise ApiError("invalid", str(exc) or t("settings.error.notSaved")) from None
 
@@ -391,7 +393,7 @@ class BackupKeyService:
         out["has_key"] = view.damaged or view.record is not None
         out["seen_set_at"] = view.state.seen_set_at
         if view.seen_paused:
-            base = view.base
+            base = cast(dict[str, Any], view.base)  # a paused view always has its base record
             out.update(paused=True, paused_reason=view.reason,
                        set_at=None if view.record is None else view.record["set_at"],
                        has_authority=base["reset_authority"] is not None,

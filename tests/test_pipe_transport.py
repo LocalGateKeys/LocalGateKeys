@@ -3,8 +3,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from localvault import pipe_transport as pipe
 from localvault import browser_ancestry as ancestry
+from localvault import pipe_transport as pipe
 from localvault.pipe_transport import _decode, _encode
 from localvault.protocol import ProtocolError
 

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="other">로그인 %1$d개의 비밀번호가 서로 다릅니다</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">유지할 비밀번호를 선택하세요</string>
+    <string name="import_conflicts_list_title">선택 필요</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="other">비밀번호 %1$d개</item>
+    </plurals>
+    <string name="import_conflict_heading">어느 비밀번호가 현재 비밀번호인가요?</string>
+    <string name="import_conflict_changed">%1$s · %2$s 변경</string>
+    <string name="import_conflict_no_date">%1$s · 내보내기에 날짜 없음</string>
+    <string name="import_conflict_and">%1$s 및 %2$s</string>
+    <string name="import_conflict_your_vault">내 보관함</string>
+    <string name="import_conflict_note">나머지는 비밀번호 기록에 보관됩니다. \'둘 다 유지\'를 선택하면 가져온 비밀번호를 보안 메모로 저장합니다.</string>
+    <string name="import_conflict_keep_this">이것 유지</string>
+    <string name="import_conflict_use_newest">모두 최신 비밀번호 사용</string>
+    <string name="import_conflict_position">%1$d/%2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="other">로그인 %1$d개: 선택한 비밀번호 유지</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="other">다른 비밀번호 %1$d개를 기록에 저장</item>
+    </plurals>
+</resources>

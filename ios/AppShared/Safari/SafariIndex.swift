@@ -273,6 +273,13 @@ public enum SafariSaveFiles {
 public protocol SafariIndexPublishing: AnyObject, Sendable {
     /// Best effort: never throws, and a failure never fails the commit.
     func publish(_ snapshot: StoreSnapshot)
+    /// `visible` without what travel mode hides; `whole` is the committed snapshot it came from, so the free-plan
+    /// marker counts every item, hidden ones too (scan 2026-11-19 L1). The default publishes `visible` only.
+    func publish(_ visible: StoreSnapshot, whole: StoreSnapshot)
+}
+
+public extension SafariIndexPublishing {
+    func publish(_ visible: StoreSnapshot, whole: StoreSnapshot) { publish(visible) }
 }
 
 /// Writes `index.json` (and the sealed site list `sites.bin`, `SafariSites`) from a committed snapshot when the
@@ -293,6 +300,10 @@ public final class SafariIndexPublisher: SafariIndexPublishing {
     }
 
     public func publish(_ snapshot: StoreSnapshot) {
+        publish(snapshot, whole: snapshot)
+    }
+
+    public func publish(_ snapshot: StoreSnapshot, whole: StoreSnapshot) {
         do {
             guard let key = try keychain.read(.safariIndexKey), key.count == 32 else {
                 AutoFillTrace.log("safari publish: no index key"); return
@@ -300,8 +311,8 @@ public final class SafariIndexPublisher: SafariIndexPublishing {
             let bytes = try SafariIndex.fingerprints(records: snapshot.itemRecords, key: key).encoded()
             let dir = try directory()
             // The plan check the Safari extension makes before a new login (it cannot read the vault): the same rule
-            // as `AppSettings.planFullRevision`, from this commit's snapshot.
-            SafariSaveFiles.setMarker(SafariSaveFiles.planFullURL(in: dir), LocalStore.isPlanFull(snapshot))
+            // as `AppSettings.planFullRevision`, from this commit's whole snapshot (travel-hidden items count too).
+            SafariSaveFiles.setMarker(SafariSaveFiles.planFullURL(in: dir), LocalStore.isPlanFull(whole))
             try SafariSaveFiles.writeAtomically(bytes, to: SafariSaveFiles.indexURL(in: dir))
             AutoFillTrace.log("safari publish: wrote \(bytes.count) bytes, \(snapshot.itemRecords.count) records")
             // The phishing shield's saved domains (sub-plan 09, Ruling T5b), sealed under a subkey of the same key.
@@ -311,5 +322,65 @@ public final class SafariIndexPublisher: SafariIndexPublishing {
             AutoFillTrace.log("safari publish: \(error: error)")
             // Best effort: the next commit or unlock publishes again.
         }
+    }
+}
+
+/// The Safari index without the items travel mode hides (feature pack §2.3, scan 2026-11-19): the records `travel()`
+/// hides are left out before `base` writes `index.json`, the plan marker and the site list, so the Safari extension
+/// (which answers while the vault is locked) never learns of them. The same filter as the Mac's `MacTravelSafariIndex`;
+/// the iPhone uses `phone(base:store:)`, and the app republishes when travel mode changes.
+public final class TravelSafariIndex: SafariIndexPublishing, @unchecked Sendable {
+    public let base: any SafariIndexPublishing
+    public let travel: @Sendable () -> TravelMode
+    /// Items waiting for Pro (contract 2026-12-01 L4): left out too, so Safari never offers to update them.
+    public let locked: @Sendable () -> Set<String>
+
+    public init(base: any SafariIndexPublishing, travel: @escaping @Sendable () -> TravelMode,
+                locked: @escaping @Sendable () -> Set<String> = { LockedItemsBox.shared.current }) {
+        self.base = base
+        self.travel = travel
+        self.locked = locked
+    }
+
+    public func publish(_ snapshot: StoreSnapshot) {
+        publish(snapshot, whole: snapshot)
+    }
+
+    public func publish(_ visible: StoreSnapshot, whole: StoreSnapshot) {
+        base.publish(Self.withoutWaiting(Self.filtered(visible, travel: travel()), locked: locked()), whole: whole)
+    }
+
+    /// `snapshot` without the items waiting for Pro (`locked`).
+    public static func withoutWaiting(_ snapshot: StoreSnapshot, locked: Set<String>) -> StoreSnapshot {
+        guard !locked.isEmpty else { return snapshot }
+        var out = snapshot
+        for id in locked { out.records[id] = nil }
+        return out
+    }
+
+    /// `snapshot` without the live records `travel` hides (unchanged when travel mode is off).
+    public static func filtered(_ snapshot: StoreSnapshot, travel: TravelMode) -> StoreSnapshot {
+        let hidden = travel.hiddenIDs(in: snapshot)
+        guard !hidden.isEmpty else { return snapshot }
+        var out = snapshot
+        for id in hidden { out.records[id] = nil }
+        return out
+    }
+
+    /// The iPhone's filter: travel mode read at each publish from the iPhone's `local-data.bin` next to `store`
+    /// (`PhoneLocalDataFile.travel(for:)`, as the AutoFill extension reads it: every item hidden when the file exists but
+    /// can't be read), so a commit that finishes after the vault locked is filtered too. With no local data file (or no
+    /// `LocalStore` behind `store`) the app's in-memory `TravelModeBox` decides, as for the AutoFill identities. The
+    /// store is held weakly (`LocalStore.safariIndex` holds this publisher).
+    public static func phone(base: any SafariIndexPublishing, store: any ItemStore) -> TravelSafariIndex {
+        let local = LocalStore.underlying(store)
+        return TravelSafariIndex(base: base, travel: { [weak local] in
+            local.map { PhoneLocalDataFile.travel(for: $0, missing: TravelModeBox.shared.current) } ?? TravelModeBox.shared.current
+        }, locked: { [weak local] in
+            // The file's list (written before the records) together with the app's, so a commit after the lock is
+            // filtered too.
+            let fromFile = local.map { PhoneLocalDataFile.lockedIDs(for: $0) } ?? []
+            return fromFile.union(LockedItemsBox.shared.current)
+        })
     }
 }

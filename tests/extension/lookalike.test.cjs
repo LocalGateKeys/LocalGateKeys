@@ -33,7 +33,7 @@ for (const c of VECTORS.cases) {
   });
 }
 
-test("cross-check corpus: every pair and list agrees with Python", () => {
+test("cross-check corpus: every pair and list agrees with Python", (t) => {
   const X = JSON.parse(fs.readFileSync(path.join(__dirname, "../vectors/lookalike/crosscheck.json"), "utf8"));
   assert.ok(X.pairs.length >= 5000);
   // Known differences from Python (scripts/build_lookalike_crosscheck.py JS_DIFFERS): they must still differ.
@@ -58,8 +58,10 @@ test("cross-check corpus: every pair and list agrees with Python", () => {
   }
   assert.deepEqual(failures, []);
   // Node's URL/IDNA parsing changes between versions (Node 26 agrees with Python on the Hebrew mixed-script hosts,
-  // Node 22 does not), so a listed origin may differ or agree; it only must not be a difference nobody listed.
-  assert.ok([...differed].every((o) => differs.has(o)));
+  // Node 22 does not), so a listed origin may differ or agree: an unlisted difference fails above, and a listed
+  // one that now agrees is reported here so the list can be pruned once no supported Node needs it.
+  const agreeing = [...differs].filter((o) => !differed.has(o));
+  if (agreeing.length) t.diagnostic(`js_differs entries that agree with Python on this Node: ${agreeing.join(", ")}`);
 });
 
 test("verdict is frozen and has exactly kind, matched, reason", () => {
@@ -101,4 +103,13 @@ test("psl-min.json stays small enough for the extension", () => {
 test("module has no network or extension API access", () => {
   const src = fs.readFileSync(path.join(EXT, "lookalike.js"), "utf8");
   assert.doesNotMatch(src, /\bfetch\s*\(|XMLHttpRequest|WebSocket|chrome\.|browser\./);
+});
+
+test("registrable: the eTLD+1 of an https origin, and null where there is none", () => {
+  assert.equal(L.registrable("https://www.example.com"), "example.com");
+  assert.equal(L.registrable("https://a.b.example.co.uk:8443"), "example.co.uk");
+  assert.equal(L.registrable("https://alice.github.io"), "alice.github.io", "a public suffix splits its users");
+  for (const none of ["https://github.io", "https://co.uk", "http://www.example.com", "https://127.0.0.1", "https://[::1]", "https://localhost", "not a url", ""]) {
+    assert.equal(L.registrable(none), null, none);
+  }
 });

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recently deleted and Undo (UX workstream 3, Android parity Task 3). -->
+<resources>
+    <string name="trash_title">Nyligen borttagna</string>
+    <string name="trash_empty">Nyligen borttagna är tomt.</string>
+    <string name="trash_save_failed">Nyligen borttagna kunde inte sparas på den här telefonen.</string>
+    <string name="trash_reset">Nyligen borttagna på den här telefonen kunde inte läsas och nollställdes.</string>
+    <string name="trash_moved">Flyttad till Nyligen borttagna</string>
+    <string name="trash_item_restored">Objektet återställdes</string>
+    <string name="trash_restore_needs_pro">Skaffa Pro för att återställa fler objekt</string>
+    <string name="trash_gone">Den finns inte längre i Nyligen borttagna.</string>
+    <string name="trash_cannot_restore">Den här posten kan inte återställas.</string>
+    <string name="trash_vault_unreadable">Valvet kunde inte läsas.</string>
+    <string name="trash_same_id">Ett objekt med samma ID finns redan.</string>
+    <string name="trash_restore_save_failed">Objektet kunde inte sparas på den här enheten.</string>
+    <string name="trash_delete_forever">Ta bort permanent</string>
+    <string name="trash_keep_for">Behåll borttagna objekt i</string>
+    <string name="trash_empty_all">Töm Nyligen borttagna</string>
+    <string name="trash_footer">Borttagna objekt förblir krypterade på den här telefonen och tas bort för gott efter den här tiden. De räknas inte mot gratisplanens objekt. Äldre säkerhetskopior kan fortfarande innehålla dem.</string>
+    <string name="trash_empty_all_title">Tömma Nyligen borttagna?</string>
+    <string name="trash_empty_all_message">Alla objekt här tas bort för gott. Det går inte att ångra.</string>
+    <string name="trash_delete_forever_title">Ta bort permanent?</string>
+    <string name="trash_delete_forever_message">”%1$s” tas bort för gott. Det går inte att ångra.</string>
+    <string name="trash_removed_soon">tas snart bort</string>
+    <string name="trash_undo">Ångra</string>
+    <string name="trash_undo_hint">Återställer det borttagna objektet</string>
+    <string name="trash_undo_announcement">%1$s. Ångra är tillgängligt.</string>
+    <plurals name="trash_days_left">
+        <item quantity="one">%1$d dag kvar</item>
+        <item quantity="other">%1$d dagar kvar</item>
+    </plurals>
+    <plurals name="trash_days">
+        <item quantity="one">%1$d dag</item>
+        <item quantity="other">%1$d dagar</item>
+    </plurals>
+</resources>

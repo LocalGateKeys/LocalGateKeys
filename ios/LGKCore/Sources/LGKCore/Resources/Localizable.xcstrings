@@ -118,6 +118,24 @@
             }
           }
         },
+        "nb" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld element av en type som ikke støttes, ble ikke importert."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld elementer av en type som ikke støttes, ble ikke importert."
+                }
+              }
+            }
+          }
+        },
         "nl" : {
           "variations" : {
             "plural" : {
@@ -179,6 +197,24 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld itens de um tipo não compatível não foram importados."
+                }
+              }
+            }
+          }
+        },
+        "sv" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld objekt av en typ som inte stöds importerades inte."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld objekt av en typ som inte stöds importerades inte."
                 }
               }
             }
@@ -315,6 +351,24 @@
             }
           }
         },
+        "nb" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "...og %lld melding til."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "...og %lld meldinger til."
+                }
+              }
+            }
+          }
+        },
         "nl" : {
           "variations" : {
             "plural" : {
@@ -381,6 +435,24 @@
             }
           }
         },
+        "sv" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "...och %lld meddelande till."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "...och %lld meddelanden till."
+                }
+              }
+            }
+          }
+        },
         "zh-Hans" : {
           "variations" : {
             "plural" : {
@@ -434,6 +506,12 @@
             "value" : "ZIP 압축 파일 안의 한 파일이 의심스러울 만큼 압축률이 높아 거부되었습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet er komprimert mistenkelig godt og ble avvist"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -450,6 +528,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Um arquivo dentro do arquivo zip está compactado de forma suspeita e foi recusado"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet är misstänkt väl komprimerad och avvisades"
           }
         },
         "zh-Hans" : {
@@ -499,6 +583,12 @@
             "value" : "ZIP 압축 파일 안의 한 파일이 암호화되어 있습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet er kryptert"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -515,6 +605,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Um arquivo dentro do arquivo zip está criptografado"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet är krypterad"
           }
         },
         "zh-Hans" : {
@@ -564,6 +660,12 @@
             "value" : "ZIP 압축 파일 안의 한 파일이 너무 큽니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet er for stor"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -580,6 +682,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Um arquivo dentro do arquivo zip é grande demais"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet är för stor"
           }
         },
         "zh-Hans" : {
@@ -629,6 +737,12 @@
             "value" : "ZIP 압축 파일 안의 한 파일이 지원되지 않는 압축 방식을 사용합니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet bruker en komprimeringsmetode som ikke støttes"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -647,6 +761,12 @@
             "value" : "Um arquivo dentro do arquivo zip usa um método de compactação não compatível"
           }
         },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i zip-arkivet använder en komprimeringsmetod som inte stöds"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -655,67 +775,79 @@
         }
       }
     },
-    "At most 5,000 records per import" : {
+    "At most %@ records per import" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Höchstens 5.000 Datensätze pro Import"
+            "value" : "Höchstens %@ Datensätze pro Import"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Como máximo 5000 registros por importación"
+            "value" : "Como máximo %@ registros por importación"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "5 000 enregistrements au maximum par importation"
+            "value" : "%@ enregistrements au maximum par importation"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al massimo 5.000 record per importazione"
+            "value" : "Al massimo %@ record per importazione"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1回のインポートにつきレコードは最大5,000件です"
+            "value" : "1回のインポートにつきレコードは最大%@件です"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "가져오기 한 번에 레코드는 최대 5,000개입니다"
+            "value" : "가져오기 한 번에 레코드는 최대 %@개입니다"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maks %@ oppføringer per import"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Maximaal 5.000 records per import"
+            "value" : "Maximaal %@ records per import"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Najwyżej 5000 rekordów na import"
+            "value" : "Najwyżej %@ rekordów na import"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No máximo 5.000 registros por importação"
+            "value" : "No máximo %@ registros por importação"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Högst %@ poster per import"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次导入最多 5,000 条记录"
+            "value" : "每次导入最多 %@ 条记录"
           }
         }
       }
@@ -759,6 +891,12 @@
             "value" : "백업 작업이 취소되었습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sikkerhetskopieringen ble avbrutt"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -775,6 +913,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A operação de backup foi cancelada"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Säkerhetskopieringen avbröts"
           }
         },
         "zh-Hans" : {
@@ -824,6 +968,12 @@
             "value" : "백업 비밀번호는 12자 이상이어야 합니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passordet for sikkerhetskopien må inneholde minst 12 tegn"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -840,6 +990,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A senha do backup deve conter pelo menos 12 caracteres"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lösenordet för säkerhetskopian måste innehålla minst 12 tecken"
           }
         },
         "zh-Hans" : {
@@ -889,6 +1045,12 @@
             "value" : "유출 검사를 완료할 수 없었습니다. 사용할 수 있는 결과가 없습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lekkasjesjekken kunne ikke fullføres. Det finnes ikke noe resultat."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -905,6 +1067,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A verificação de vazamentos não pôde ser concluída; nenhum resultado está disponível."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dataintrångskontrollen kunde inte slutföras. Inget resultat finns."
           }
         },
         "zh-Hans" : {
@@ -954,6 +1122,12 @@
             "value" : "유출 확인이 꺼져 있습니다. 켜면 확인 버튼이 5자 해시 접두사를 HIBP로 보낼 수 있습니다. 자동으로 확인되는 것은 없습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lekkasjesjekker er av. Hvis du slår dem på, kan en sjekkknapp sende et hashprefiks på 5 tegn til HIBP. Ingenting sjekkes automatisk."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -970,6 +1144,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "As verificações de vazamento estão desativadas. Ao ativá-las, um botão de verificação passa a enviar ao HIBP um prefixo de hash de 5 caracteres. Nada é verificado automaticamente."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dataintrångskontroller är avstängda. Om du slår på dem kan en kontrollknapp skicka ett hashprefix på 5 tecken till HIBP. Inget kontrolleras automatiskt."
           }
         },
         "zh-Hans" : {
@@ -1019,6 +1199,12 @@
             "value" : "유출됨"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lekket"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1035,6 +1221,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vazada"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läckt"
           }
         },
         "zh-Hans" : {
@@ -1084,6 +1276,12 @@
             "value" : "전체 백업을 읽을 수 없습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kunne ikke lese den fullstendige sikkerhetskopien"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1100,6 +1298,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível ler o backup completo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det gick inte att läsa hela säkerhetskopian"
           }
         },
         "zh-Hans" : {
@@ -1149,6 +1353,12 @@
             "value" : "Base32 비밀 키 또는 otpauth://totp 링크를 입력하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skriv inn en Base32-hemmelighet eller en otpauth://totp-lenke."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1165,6 +1375,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Digite um segredo Base32 ou um link otpauth://totp."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ange en Base32-hemlighet eller en otpauth://totp-länk."
           }
         },
         "zh-Hans" : {
@@ -1214,6 +1430,12 @@
             "value" : "코드의 여섯 단어를 입력하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skriv inn de seks ordene i koden."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1230,6 +1452,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Digite as seis palavras do código."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ange de sex orden i koden."
           }
         },
         "zh-Hans" : {
@@ -1279,6 +1507,12 @@
             "value" : "otpauth-migration://offline 링크가 필요합니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forventet en otpauth-migration://offline-lenke"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1295,6 +1529,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Era esperado um link otpauth-migration://offline"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Förväntade en otpauth-migration://offline-länk"
           }
         },
         "zh-Hans" : {
@@ -1344,6 +1584,12 @@
             "value" : "보통"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Middels"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1360,6 +1606,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Razoável"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hyfsad"
           }
         },
         "zh-Hans" : {
@@ -1409,6 +1661,12 @@
             "value" : "전체 백업의 압축 또는 ZIP 암호화는 지원되지 않습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komprimering eller ZIP-kryptering i den fullstendige sikkerhetskopien støttes ikke"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1425,6 +1683,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A compactação ou a criptografia ZIP do backup completo não é compatível"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komprimering eller ZIP-kryptering av hela säkerhetskopian stöds inte"
           }
         },
         "zh-Hans" : {
@@ -1474,6 +1738,12 @@
             "value" : "전체 백업에 안전하지 않은 압축 파일 구성 요소가 있습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den fullstendige sikkerhetskopien inneholder en usikker arkivfil"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1490,6 +1760,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O backup completo contém um item de arquivo inseguro"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hela säkerhetskopian innehåller en osäker arkivpost"
           }
         },
         "zh-Hans" : {
@@ -1539,6 +1815,12 @@
             "value" : "전체 백업의 압축 파일 구성 요소가 너무 많습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den fullstendige sikkerhetskopien har for mange arkivfiler"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1555,6 +1837,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O backup completo tem itens de arquivo demais"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hela säkerhetskopian har för många arkivposter"
           }
         },
         "zh-Hans" : {
@@ -1604,6 +1892,12 @@
             "value" : "전체 백업이 너무 큽니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den fullstendige sikkerhetskopien er for stor"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1620,6 +1914,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O backup completo é grande demais"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hela säkerhetskopian är för stor"
           }
         },
         "zh-Hans" : {
@@ -1669,6 +1969,12 @@
             "value" : "전체 백업이 잘렸거나 읽을 수 없습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den fullstendige sikkerhetskopien er avkortet eller uleselig"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1685,6 +1991,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O backup completo está truncado ou ilegível"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hela säkerhetskopian är avkortad eller oläsbar"
           }
         },
         "zh-Hans" : {
@@ -1734,6 +2046,12 @@
             "value" : "전체 백업 구성 요소의 인증에 실패했습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autentisering av en fil i den fullstendige sikkerhetskopien mislyktes"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1750,6 +2068,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Falha na autenticação de um item do backup completo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autentiseringen av en post i hela säkerhetskopian misslyckades"
           }
         },
         "zh-Hans" : {
@@ -1799,6 +2123,12 @@
             "value" : "전체 백업 구성 요소가 너무 큽니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fil i den fullstendige sikkerhetskopien er for stor"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1815,6 +2145,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Um item do backup completo é grande demais"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En post i hela säkerhetskopian är för stor"
           }
         },
         "zh-Hans" : {
@@ -1864,6 +2200,12 @@
             "value" : "전체 백업 구성 요소가 매니페스트와 일치하지 않습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filene i den fullstendige sikkerhetskopien samsvarer ikke med manifestet"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1880,6 +2222,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Os itens do backup completo não correspondem ao manifesto dele"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posterna i hela säkerhetskopian matchar inte dess manifest"
           }
         },
         "zh-Hans" : {
@@ -1929,6 +2277,12 @@
             "value" : "좋음"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "God"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1945,6 +2299,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Boa"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bra"
           }
         },
         "zh-Hans" : {
@@ -1994,6 +2354,12 @@
             "value" : "가져오기 원본이 8MiB를 초과합니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importkilden er større enn 8 MiB"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2010,6 +2376,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A origem da importação excede 8 MiB"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importkällan överstiger 8 MiB"
           }
         },
         "zh-Hans" : {
@@ -2059,6 +2431,12 @@
             "value" : "이 Mac의 LocalGateKeys는 비밀번호만으로 KeePass 데이터베이스를 엽니다. 키 파일은 지원되지 않습니다. 이 데이터베이스가 키 파일도 사용한다면 KeePass(데이터베이스 > 데이터베이스 보안)에서 제거한 뒤 다시 시도하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LocalGateKeys på denne Macen åpner KeePass-databaser kun med passord. Nøkkelfiler støttes ikke. Hvis denne databasen også bruker en nøkkelfil, fjerner du den i KeePass (Database > Databasesikkerhet) og prøver igjen."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2075,6 +2453,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O LocalGateKeys neste Mac abre bancos de dados do KeePass somente com senha; arquivos-chave não são compatíveis. Se este banco de dados também usa um arquivo-chave, remova-o no KeePass (Banco de dados > Segurança do banco de dados) e tente novamente."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LocalGateKeys på den här Macen öppnar KeePass-databaser endast med lösenord. Nyckelfiler stöds inte. Om databasen också använder en nyckelfil, ta bort den i KeePass (Databas > Databassäkerhet) och försök igen."
           }
         },
         "zh-Hans" : {
@@ -2124,6 +2508,12 @@
             "value" : "이전 데이터 형식이 올바르지 않습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ugyldig utformede migreringsdata"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2140,6 +2530,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dados de migração malformados"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Felformade migreringsdata"
           }
         },
         "zh-Hans" : {
@@ -2189,6 +2585,12 @@
             "value" : "이전 데이터가 유효한 Base64가 아닙니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringsdataene er ikke gyldig Base64"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2205,6 +2607,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Os dados de migração não são Base64 válido"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringsdata är inte giltig Base64"
           }
         },
         "zh-Hans" : {
@@ -2254,6 +2662,12 @@
             "value" : "이전 링크에 계정이 없습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslenken inneholder ingen kontoer"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2270,6 +2684,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O link de migração não contém contas"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslänken innehåller inga konton"
           }
         },
         "zh-Hans" : {
@@ -2319,6 +2739,12 @@
             "value" : "이전 링크에 계정이 너무 많습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslenken inneholder for mange kontoer"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2335,6 +2761,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O link de migração contém contas demais"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslänken innehåller för många konton"
           }
         },
         "zh-Hans" : {
@@ -2384,6 +2816,12 @@
             "value" : "이전 링크에 데이터가 없습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslenken har ingen data"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2400,6 +2838,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O link de migração não tem dados"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslänken saknar data"
           }
         },
         "zh-Hans" : {
@@ -2449,6 +2893,12 @@
             "value" : "마이그레이션 링크가 너무 깁니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslenken er for lang"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2465,6 +2915,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O link de migração é longo demais"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Migreringslänken är för lång"
           }
         },
         "zh-Hans" : {
@@ -2514,6 +2970,12 @@
             "value" : "아직 로그인 없음"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingen pålogginger ennå"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2530,6 +2992,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ainda não há logins"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inga inloggningar ännu"
           }
         },
         "zh-Hans" : {
@@ -2579,6 +3047,12 @@
             "value" : "저장된 항목만 공유할 수 있습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bare et lagret element kan deles."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2595,6 +3069,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Somente um item salvo pode ser compartilhado."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bara ett sparat objekt kan delas."
           }
         },
         "zh-Hans" : {
@@ -2644,6 +3124,12 @@
             "value" : "패스키와 첨부 파일은 공유할 수 없습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passnøkler og vedlegg kan ikke deles."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2660,6 +3146,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chaves de acesso e anexos não podem ser compartilhados."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En inloggningsnyckel och bilagor kan inte delas."
           }
         },
         "zh-Hans" : {
@@ -2709,6 +3201,12 @@
             "value" : "나쁨"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dårlig"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2725,6 +3223,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ruim"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dålig"
           }
         },
         "zh-Hans" : {
@@ -2774,6 +3278,12 @@
             "value" : "중복"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gjenbrukt"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2790,6 +3300,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reutilizada"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Återanvänt"
           }
         },
         "zh-Hans" : {
@@ -2839,6 +3355,12 @@
             "value" : "엄격한 오프라인 모드가 켜져 있습니다. 외부 확인을 직접 실행하려면 개인정보 보호 설정에서 끄세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Streng frakoblet modus er på. Slå den av i personverninnstillingene for å kjøre en eksplisitt ekstern sjekk."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2855,6 +3377,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O modo offline estrito está ativado. Desative-o nas configurações de Privacidade para executar uma verificação externa explícita."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strikt offlineläge är på. Stäng av det i Integritetsinställningar för att köra en uttrycklig extern kontroll."
           }
         },
         "zh-Hans" : {
@@ -2904,6 +3432,12 @@
             "value" : "해당 코드로는 이 항목을 열 수 없습니다. 여섯 단어를 확인하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den koden åpner ikke dette elementet. Kontroller de seks ordene."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2920,6 +3454,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esse código não abre este item. Confira as seis palavras."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den koden öppnar inte det här objektet. Kontrollera de sex orden."
           }
         },
         "zh-Hans" : {
@@ -2968,6 +3508,12 @@
             "value" : "현재 백업 비밀번호가 아닙니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det er ikke det nåværende passordet for sikkerhetskopier."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2984,6 +3530,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta não é a senha de backup atual."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det är inte det nuvarande lösenordet för säkerhetskopian."
           }
         },
         "zh-Hans" : {
@@ -3033,6 +3585,12 @@
             "value" : "2FA 비밀 키가 비어 있습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemmeligheten er tom."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3049,6 +3607,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O segredo 2FA está vazio."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemligheten är tom."
           }
         },
         "zh-Hans" : {
@@ -3098,6 +3662,12 @@
             "value" : "2FA 비밀 키가 유효한 Base32가 아닙니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemmeligheten er ikke gyldig Base32."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3114,6 +3684,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O segredo 2FA não é Base32 válido."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemligheten är inte giltig Base32."
           }
         },
         "zh-Hans" : {
@@ -3163,6 +3739,12 @@
             "value" : "2FA 비밀 키가 유효하지 않습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemmeligheten er ikke gyldig."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3179,6 +3761,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O segredo 2FA não é válido."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemligheten är inte giltig."
           }
         },
         "zh-Hans" : {
@@ -3228,6 +3816,12 @@
             "value" : "2FA 비밀 키가 너무 깁니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemmeligheten er for lang."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3244,6 +3838,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O segredo 2FA é longo demais."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemligheten är för lång."
           }
         },
         "zh-Hans" : {
@@ -3293,6 +3893,12 @@
             "value" : "2FA 비밀 키가 너무 짧습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemmeligheten er for kort."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3309,6 +3915,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O segredo 2FA é curto demais."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2FA-hemligheten är för kort."
           }
         },
         "zh-Hans" : {
@@ -3357,6 +3969,12 @@
             "value" : "백업 키 레코드가 손상되었습니다: %@"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nøkkelposten for sikkerhetskopien er skadet: %@"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3373,6 +3991,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O registro da chave de backup está danificado: %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Säkerhetskopians nyckelpost är skadad: %@"
           }
         },
         "zh-Hans" : {
@@ -3421,6 +4045,12 @@
             "value" : "백업 공개 키를 사용할 수 없습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den offentlige nøkkelen for sikkerhetskopien kan ikke brukes"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3437,6 +4067,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A chave pública de backup não pode ser usada"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Säkerhetskopians publika nyckel går inte att använda"
           }
         },
         "zh-Hans" : {
@@ -3486,6 +4122,12 @@
             "value" : "파일을 비밀번호 관리자 내보내기로 인식할 수 없습니다. 손상되었을 수 있습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filen ble ikke gjenkjent som en eksport fra en passordbehandler. Den kan være ødelagt."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3502,6 +4144,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível reconhecer o arquivo como uma exportação de gerenciador de senhas; ele pode estar danificado."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filen kunde inte kännas igen som en export från en lösenordshanterare; den kan vara skadad."
           }
         },
         "zh-Hans" : {
@@ -3551,6 +4199,12 @@
             "value" : "이 파일은 자격 증명 교환 계정 내보내기가 아닙니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filen er ikke en Credential Exchange-kontoeksport"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3567,6 +4221,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O arquivo não é uma exportação de conta do Credential Exchange"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filen är inte en kontoexport för Credential Exchange"
           }
         },
         "zh-Hans" : {
@@ -3616,6 +4276,12 @@
             "value" : "otpauth 링크에 유효하지 않은 매개변수가 있습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "otpauth-lenken har en ugyldig parameter."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3632,6 +4298,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O link otpauth tem um parâmetro inválido."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "otpauth-länken har en ogiltig parameter."
           }
         },
         "zh-Hans" : {
@@ -3681,6 +4353,12 @@
             "value" : "otpauth 링크의 레이블 또는 발급자가 너무 깁니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiketten eller utstederen i otpauth-lenken er for lang."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3697,6 +4375,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O rótulo ou o emissor do link otpauth é longo demais."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "otpauth-länkens etikett eller utfärdare är för lång."
           }
         },
         "zh-Hans" : {
@@ -3745,6 +4429,12 @@
             "value" : "재설정 권한 정보가 손상되었습니다: %@"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tilbakestillingsmyndigheten er skadet: %@"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3761,6 +4451,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A autorização de redefinição está danificada: %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Återställningsmyndigheten är skadad: %@"
           }
         },
         "zh-Hans" : {
@@ -3810,6 +4506,12 @@
             "value" : "보낸 사람이 이 공유 항목을 취소했습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avsenderen har tilbakekalt dette delte elementet."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3826,6 +4528,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O remetente revogou este item compartilhado."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avsändaren återkallade det här delade objektet."
           }
         },
         "zh-Hans" : {
@@ -3875,6 +4583,12 @@
             "value" : "공유된 항목의 날짜가 미래입니다. 이 기기의 시계를 확인하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det delte elementet har en dato i fremtiden. Kontroller klokken på denne enheten."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3891,6 +4605,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O item compartilhado tem uma data no futuro. Verifique o relógio deste dispositivo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det delade objektet har ett datum i framtiden. Kontrollera den här enhetens klocka."
           }
         },
         "zh-Hans" : {
@@ -3940,6 +4660,12 @@
             "value" : "공유된 항목이 손상되었습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det delte elementet er skadet."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -3956,6 +4682,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O item compartilhado está danificado."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det delade objektet är skadat."
           }
         },
         "zh-Hans" : {
@@ -4005,6 +4737,12 @@
             "value" : "단어 목록이 손상되었습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordlisten er skadet."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4021,6 +4759,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A lista de palavras está danificada."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordlistan är skadad."
           }
         },
         "zh-Hans" : {
@@ -4070,6 +4814,12 @@
             "value" : "ZIP 압축 파일에 압축 파일 밖을 가리키는 파일 이름이 있어 거부되었습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet inneholder et filnavn som peker utenfor arkivet, og ble avvist"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4086,6 +4836,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O arquivo zip contém um nome de arquivo que aponta para fora do arquivo e foi recusado"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet innehåller ett filnamn som pekar utanför arkivet och avvisades"
           }
         },
         "zh-Hans" : {
@@ -4135,6 +4891,12 @@
             "value" : "ZIP 압축 파일에 같은 파일 이름이 두 번 있어 거부되었습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet inneholder samme filnavn to ganger og ble avvist"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4151,6 +4913,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O arquivo zip contém o mesmo nome de arquivo duas vezes e foi recusado"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet innehåller samma filnamn två gånger och avvisades"
           }
         },
         "zh-Hans" : {
@@ -4200,6 +4968,12 @@
             "value" : "ZIP 압축 파일에 파일이 너무 많습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet inneholder for mange filer"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4216,6 +4990,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O arquivo zip contém arquivos demais"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet innehåller för många filer"
           }
         },
         "zh-Hans" : {
@@ -4265,6 +5045,12 @@
             "value" : "ZIP 압축 파일이 손상되었거나 불완전합니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet er skadet eller ufullstendig"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4281,6 +5067,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O arquivo zip está danificado ou incompleto"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip-arkivet är skadat eller ofullständigt"
           }
         },
         "zh-Hans" : {
@@ -4330,6 +5122,12 @@
             "value" : "이 2FA 설정은 지원되지 않는 알고리즘을 사용합니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette 2FA-oppsettet bruker en algoritme som ikke støttes."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4346,6 +5144,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta configuração 2FA usa um algoritmo não compatível."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här 2FA-konfigurationen använder en algoritm som inte stöds."
           }
         },
         "zh-Hans" : {
@@ -4395,6 +5199,12 @@
             "value" : "이 2FA 설정은 지원되지 않는 자릿수를 사용합니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette 2FA-oppsettet bruker et sifferantall som ikke støttes."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4411,6 +5221,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta configuração 2FA usa uma quantidade de dígitos não compatível."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här 2FA-konfigurationen använder ett antal siffror som inte stöds."
           }
         },
         "zh-Hans" : {
@@ -4460,6 +5276,12 @@
             "value" : "이 2FA 설정은 지원되지 않는 주기를 사용합니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette 2FA-oppsettet bruker en periode som ikke støttes."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4478,10 +5300,93 @@
             "value" : "Esta configuração 2FA usa um período não compatível."
           }
         },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här 2FA-konfigurationen använder en period som inte stöds."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 2FA 设置使用了不受支持的周期。"
+          }
+        }
+      }
+    },
+    "This KeePass database needs more memory to open than this device allows. In KeePass, lower the Argon2 memory (Database Settings › Security), then import again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese KeePass-Datenbank braucht zum Öffnen mehr Speicher, als dieses Gerät zulässt. Verringern Sie in KeePass den Argon2-Speicher (Datenbankeinstellungen › Sicherheit) und importieren Sie dann erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta base de datos de KeePass necesita más memoria para abrirse de la que permite este dispositivo. En KeePass, reduce la memoria de Argon2 (Configuración de la base de datos › Seguridad) y vuelve a importar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette base KeePass demande plus de mémoire pour s’ouvrir que cet appareil n’en permet. Dans KeePass, réduisez la mémoire Argon2 (Paramètres de la base de données › Sécurité), puis importez à nouveau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo database KeePass richiede più memoria per aprirsi di quanta ne consenta questo dispositivo. In KeePass riduci la memoria di Argon2 (Impostazioni database › Sicurezza), poi importa di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この KeePass データベースを開くには、このデバイスで使える以上のメモリが必要です。KeePass で Argon2 のメモリ（データベースの設定 › セキュリティ）を下げてから、もう一度読み込んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 KeePass 데이터베이스를 열려면 이 기기에서 허용하는 것보다 많은 메모리가 필요합니다. KeePass에서 Argon2 메모리(데이터베이스 설정 › 보안)를 낮춘 다음 다시 가져오세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne KeePass-databasen trenger mer minne for å åpnes enn denne enheten tillater. Senk Argon2-minnet i KeePass (Databaseinnstillinger › Sikkerhet), og importer på nytt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze KeePass-database heeft meer geheugen nodig om te openen dan dit apparaat toestaat. Verlaag in KeePass het Argon2-geheugen (Database-instellingen › Beveiliging) en importeer opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta baza KeePass wymaga do otwarcia więcej pamięci, niż pozwala to urządzenie. W KeePass zmniejsz pamięć Argon2 (Ustawienia bazy danych › Bezpieczeństwo), a następnie zaimportuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este banco de dados do KeePass precisa de mais memória para abrir do que este dispositivo permite. No KeePass, reduza a memória do Argon2 (Configurações do banco de dados › Segurança) e importe de novo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här KeePass-databasen behöver mer minne för att öppnas än den här enheten tillåter. Sänk Argon2-minnet i KeePass (Databasinställningar › Säkerhet) och importera sedan igen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开此 KeePass 数据库所需的内存超出了此设备允许的范围。请在 KeePass 中降低 Argon2 内存（数据库设置 › 安全），然后重新导入。"
           }
         }
       }
@@ -4525,6 +5430,12 @@
             "value" : "이 QR 코드는 LocalGateKeys 공유 코드가 아닙니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne QR-koden er ikke en delingskode fra LocalGateKeys."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4541,6 +5452,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este QR code não é um código de compartilhamento do LocalGateKeys."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här QR-koden är inte en delningskod för LocalGateKeys."
           }
         },
         "zh-Hans" : {
@@ -4590,6 +5507,12 @@
             "value" : "이 내보내기는 비밀번호로 보호되어 있습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne eksporten er passordbeskyttet"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4606,6 +5529,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta exportação é protegida por senha"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här exporten är lösenordsskyddad"
           }
         },
         "zh-Hans" : {
@@ -4655,6 +5584,12 @@
             "value" : "이 가져오기 형식은 아직 사용할 수 없습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette importformatet er ikke tilgjengelig ennå"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4671,6 +5606,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este formato de importação ainda não está disponível"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här importformatet är inte tillgängligt än"
           }
         },
         "zh-Hans" : {
@@ -4720,6 +5661,12 @@
             "value" : "공유된 LocalGateKeys 항목이 아닙니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette er ikke et delt LocalGateKeys-element."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4736,6 +5683,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este não é um item compartilhado do LocalGateKeys."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här är inte ett delat LocalGateKeys-objekt."
           }
         },
         "zh-Hans" : {
@@ -4785,6 +5738,12 @@
             "value" : "이 항목은 공유하기에 너무 큽니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette elementet er for stort til å deles."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4801,6 +5760,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este item é grande demais para ser compartilhado."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här objektet är för stort för att delas."
           }
         },
         "zh-Hans" : {
@@ -4850,6 +5815,12 @@
             "value" : "이 항목은 더 새로운 LocalGateKeys에서 공유되었습니다. 앱을 업데이트하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette elementet ble delt av en nyere LocalGateKeys. Oppdater appen."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4866,6 +5837,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este item foi compartilhado por uma versão mais nova do LocalGateKeys. Atualize o app."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här objektet delades av en nyare version av LocalGateKeys. Uppdatera appen."
           }
         },
         "zh-Hans" : {
@@ -4915,6 +5892,12 @@
             "value" : "이 종류의 항목은 이 기기에 저장할 수 없습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne typen element kan ikke lagres på denne enheten."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4931,6 +5914,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este tipo de item não pode ser salvo neste dispositivo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här typen av objekt kan inte sparas på den här enheten."
           }
         },
         "zh-Hans" : {
@@ -4980,6 +5969,12 @@
             "value" : "이 공유 항목이 만료되었습니다. 다시 공유해 달라고 요청하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette delte elementet har utløpt. Be om å få det delt på nytt."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -4996,6 +5991,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este item compartilhado expirou. Peça que ele seja compartilhado novamente."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här delade objektet har gått ut. Be om att få det delat igen."
           }
         },
         "zh-Hans" : {
@@ -5045,6 +6046,12 @@
             "value" : "이 공유 항목에는 공유할 수 없는 콘텐츠가 있습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette delte elementet inneholder innhold som ikke kan deles."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5061,6 +6068,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este item compartilhado contém conteúdo que não pode ser compartilhado."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här delade objektet innehåller innehåll som inte kan delas."
           }
         },
         "zh-Hans" : {
@@ -5110,6 +6123,12 @@
             "value" : "이 공유 항목은 이 기기에서 이미 열렸습니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette delte elementet er allerede åpnet på denne enheten."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5126,6 +6145,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este item compartilhado já foi aberto neste dispositivo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här delade objektet har redan öppnats på den här enheten."
           }
         },
         "zh-Hans" : {
@@ -5175,6 +6200,12 @@
             "value" : "이 ZIP 압축 파일은 지원되지 않는 zip64 형식을 사용합니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dette zip-arkivet bruker zip64-formatet, som ikke støttes"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5191,6 +6222,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este arquivo zip usa o formato zip64, que não é compatível"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här zip-arkivet använder formatet zip64, som inte stöds"
           }
         },
         "zh-Hans" : {
@@ -5240,6 +6277,12 @@
             "value" : "지원되지 않는 백업 암호화 매개변수입니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krypteringsparametere for sikkerhetskopien støttes ikke"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5256,6 +6299,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Parâmetros de criptografia do backup não compatíveis"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krypteringsparametrarna för säkerhetskopian stöds inte"
           }
         },
         "zh-Hans" : {
@@ -5305,6 +6354,12 @@
             "value" : "지원되지 않는 전체 백업 형식입니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formatet på den fullstendige sikkerhetskopien støttes ikke"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5321,6 +6376,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Formato de backup completo não compatível"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formatet för hela säkerhetskopian stöds inte"
           }
         },
         "zh-Hans" : {
@@ -5370,6 +6431,12 @@
             "value" : "08:30처럼 24시간제 시각을 사용하세요."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruk 24-timers klokkeslett, for eksempel 08:30."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5386,6 +6453,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Senha do backup incorreta ou backup completo modificado"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Använd 24-timmarsformat, till exempel 08:30."
           }
         },
         "zh-Hans" : {
@@ -5435,6 +6508,12 @@
             "value" : "취약"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Svakt"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5451,6 +6530,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fraca"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Svagt"
           }
         },
         "zh-Hans" : {
@@ -5500,6 +6585,12 @@
             "value" : "백업 비밀번호가 올바르지 않거나 전체 백업이 수정되었습니다"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feil passord for sikkerhetskopien, eller den fullstendige sikkerhetskopien er endret"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5516,6 +6607,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use um horário de 24 horas, como 08:30."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fel lösenord för säkerhetskopian eller ändrad säkerhetskopia"
           }
         },
         "zh-Hans" : {
@@ -5565,6 +6662,12 @@
             "value" : "비밀번호가 틀렸거나 내보내기가 손상되었습니다(MAC 불일치)"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feil passord eller ødelagt eksport (MAC stemmer ikke)"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5581,6 +6684,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Senha incorreta ou exportação corrompida (MAC não confere)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fel lösenord eller skadad export (MAC stämmer inte)"
           }
         },
         "zh-Hans" : {
@@ -5637,6 +6746,12 @@
             "value" : "긴급"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nødstilfelle"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5653,6 +6768,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Emergência"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nödsituation"
           }
         },
         "zh-Hans" : {
@@ -5709,6 +6830,12 @@
             "value" : "개인"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personlig"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5725,6 +6852,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pessoal"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personligt"
           }
         },
         "zh-Hans" : {
@@ -5781,6 +6914,12 @@
             "value" : "여행"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reise"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5797,6 +6936,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Viagens"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resor"
           }
         },
         "zh-Hans" : {
@@ -5853,6 +6998,12 @@
             "value" : "업무"
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jobb"
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5869,6 +7020,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trabalho"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arbete"
           }
         },
         "zh-Hans" : {

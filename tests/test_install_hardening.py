@@ -1,20 +1,10 @@
 from pathlib import Path
 
 
-def test_windows_installer_is_current_user_only_and_pins_native_host() -> None:
+def test_from_source_installer_is_retired() -> None:
+    # Windows ships through the Microsoft Store only; a source checkout uses repair_browser_bridge.ps1.
     root = Path(__file__).resolve().parents[1]
-    script = (root / "scripts" / "install_windows.ps1").read_text(encoding="utf-8")
-    assert 'Join-Path $env:LOCALAPPDATA "Programs\\LocalGateKeys"' in script
-    assert 'Join-Path $env:LOCALAPPDATA "LocalGateKeys"' in script
-    assert "HKEY_LOCAL_MACHINE" not in script
-    assert "HKLM:" not in script
-    assert "HKCU:\\Software\\Google\\Chrome\\NativeMessagingHosts" in script
-    assert "HKCU:\\Software\\Microsoft\\Edge\\NativeMessagingHosts" in script
-    assert "icacls" in script
-    assert "/inheritance:r" in script
-    assert "native_host_sha256" in script
-    assert "Get-FileHash -Algorithm SHA256" in script
-    assert 'scope = "current_user"' in script
+    assert not (root / "scripts" / "install_windows.ps1").exists()
 
 
 def test_uninstaller_preserves_vault_data_by_default() -> None:

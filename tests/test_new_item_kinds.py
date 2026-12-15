@@ -24,11 +24,11 @@ from localvault.item_schema import (
     validate_web_urls,
 )
 from localvault.templates import BUILTIN_TEMPLATES
-from localvault.vault import VaultError, create_vault
+from localvault.vault import VaultError, create_vault, unlock_vault
 
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
 MASTER = "new kinds test master password"
-NEW_KINDS = {"card", "bank_account", "ssh_key", "api_key", "wifi", "passkey"}
+NEW_KINDS = {"card", "bank_account", "ssh_key", "api_key", "wifi", "passkey", "app_login"}
 
 # A well-known test key: ``ssh-keygen -t ed25519`` style public key whose
 # SHA256 fingerprint is stable and independently reproducible.
@@ -51,7 +51,7 @@ def test_new_kinds_are_registered_everywhere() -> None:
     assert NEW_KINDS <= ITEM_KINDS
     assert NEW_KINDS <= TEMPLATE_KINDS
     assert NEW_KINDS == SECRET_ITEM_KINDS
-    assert ITEM_SCHEMA_VERSION == 3
+    assert ITEM_SCHEMA_VERSION == 5
     for kind in NEW_KINDS:
         assert PROTECTED_FIELDS_BY_KIND[kind], kind
     assert PROTECTED_FIELDS_BY_KIND["card"] == ("number", "cvv", "pin")
@@ -233,6 +233,32 @@ def test_api_key_payload() -> None:
         validate_payload("api_key", {"expires": "soon"})
     with pytest.raises(ItemSchemaError):
         validate_payload("api_key", {"token": "unsupported"})
+
+
+def test_app_login_payload() -> None:
+    payload = validate_payload("app_login", {"app": "Steam", "username": "player1", "password": "hunter22"})
+    assert payload == {"app": "Steam", "username": "player1", "password": "hunter22", "android_package": "",
+                       "notes": "", "template_id": None}
+    assert list(payload) == ["app", "username", "password", "android_package", "notes", "template_id"]
+    assert validate_payload("app_login", {}) == {"app": "", "username": "", "password": "", "android_package": "",
+                                                 "notes": "", "template_id": None}
+    assert validate_payload("app_login", {"android_package": " com.valvesoftware.android.steam.community "})[
+        "android_package"] == "com.valvesoftware.android.steam.community"
+    for bad in ("steam", "com.", "1com.example", "com.example-app", "com..example", "a" * 257):
+        with pytest.raises(ItemSchemaError, match="Android app"):
+            validate_payload("app_login", {"android_package": bad})
+    assert PROTECTED_FIELDS_BY_KIND["app_login"] == ("password", "totp")
+    assert item_schema.PROTECTED_FIELD_LABELS["app_login"] == {"password": "Password", "totp": "2FA setup key"}
+    assert "app_login" in item_schema.CUSTOM_FIELD_KINDS
+    with pytest.raises(ItemSchemaError, match="App login payload contains unsupported data"):
+        validate_payload("app_login", {"url": "https://example.com"})
+    with pytest.raises(ItemSchemaError):
+        validate_payload("app_login", {"app": "x" * 513})
+    with pytest.raises(ItemSchemaError):
+        validate_payload("app_login", {"password": "x" * 4097})
+    with pytest.raises(ItemSchemaError):
+        validate_payload("app_login", {"username": 5})
+    assert any(t["id"] == "builtin.app-login" and t["kind"] == "app_login" for t in BUILTIN_TEMPLATES)
 
 
 def test_wifi_payload() -> None:
@@ -446,7 +472,12 @@ def test_web_login_urls_round_trip_through_service(session) -> None:
     assert "pw" not in repr(ranked)
     assert session.items.find_web_candidates("https://evil-example.co.uk/") == []
     # Reopening the vault keeps the rows.
+    expected = session.items.web_urls(entry_id)
     session.lock()
+    reopened = unlock_vault(session.path, MASTER)
+    assert reopened.items.web_urls(entry_id) == expected
+    assert len(expected) == 2 and expected[1]["match"] == "base_domain"
+    reopened.lock()
 
 
 # ---------------------------------------------------------------------------
@@ -475,3 +506,19 @@ def test_masked_hints_are_value_free_and_card_shows_only_last4(session) -> None:
     with pytest.raises(ItemSchemaError):
         masked_hint("card", "cardholder", redacted)
     assert "4111111111111111" not in repr(session.items.metadata_summaries())
+
+
+def test_api_key_website_is_optional_checked_and_only_kept_when_set():
+    from localvault.item_schema import ItemSchemaError, validate_api_key_fields
+
+    assert "website" not in validate_api_key_fields({"service": "Cloud"})
+    assert "website" not in validate_api_key_fields({"website": "   "})
+    assert validate_api_key_fields({"website": " https://console.example.com/keys "})["website"] == \
+        "https://console.example.com/keys"
+    for bad in ("javascript:alert(1)", "console.example.com", "https://user:pw@example.com"):
+        try:
+            validate_api_key_fields({"website": bad})
+        except ItemSchemaError as error:
+            assert "website" in str(error)
+        else:
+            raise AssertionError(bad)

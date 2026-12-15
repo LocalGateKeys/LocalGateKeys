@@ -66,9 +66,13 @@ final class SafariIndexTests: XCTestCase {
                                    random: FixedRandom())
         store.limitHints = nil
         store.safariIndex = SafariIndexPublisher(keychain: vault, directory: { out })
-        var all = records
-        all["gone"] = nil
-        try store.commit(StoreChange(baseRevision: 0, records: all,
+        // First the login is live and published, then it is deleted (record gone, tombstone in the meta).
+        var withGone = records
+        withGone["gone"] = wrapper("gone", username: "gone-user")
+        try store.commit(StoreChange(baseRevision: 0, records: withGone, meta: [:], sync: nil))
+        let before = try SafariIndex.decode(Array(try Data(contentsOf: SafariSaveFiles.indexURL(in: out))))
+        XCTAssertEqual(before.classify(origin: "https://example.com", username: "gone-user", key: key), .exists)
+        try store.commit(StoreChange(baseRevision: 1, records: records,
                                      meta: ["gone": .tomb(vv: ["desk": 2], deletedAt: 50)], sync: nil))
         let published = try SafariIndex.decode(Array(try Data(contentsOf: SafariSaveFiles.indexURL(in: out))))
         XCTAssertEqual(published, index)
@@ -218,6 +222,77 @@ final class SafariIndexTests: XCTestCase {
         XCTAssertEqual(a, SafariSites.pairID(indexKey: key, origin: "https://paypal.net", saved: "https://paypal.com"))
         XCTAssertNotEqual(a, SafariSites.pairID(indexKey: otherKey, origin: "https://paypal.net", saved: "https://paypal.com"))
         XCTAssertNotEqual(a, SafariSites.pairID(indexKey: key, origin: "https://paypal.com", saved: "https://paypal.net"))
+    }
+
+    /// A login like `wrapper(_:)` tagged `tag` (travel mode hides it by tag).
+    func tagged(_ id: String, origin: String, tag: String = "Trip") -> JSONValue {
+        Wrapper.make(ns: .entry, record: .object([
+            "id": .string(id), "kind": .string("web"), "label": .string(id), "username": .string("alex"),
+            "password": .string("pw1"), "scope": .object(["origin": .string(origin)]), "tags": .array([.string(tag)]),
+            "updated_at": .int(1),
+        ]))
+    }
+
+    /// Writes the iPhone's `local-data.bin` next to `store` (the App's `PhoneLocalData` format).
+    func writePhoneLocalData(_ data: LocalData, next store: LocalStore) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let nonce = Array(repeating: UInt8(3), count: 12)
+        let sealed = try CryptoBox.sealGCM(key: store.derivedKey(info: PhoneLocalDataFile.info), nonce: nonce,
+                                           plaintext: Array(try encoder.encode(data)), aad: PhoneLocalDataFile.aad)
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try Data([PhoneLocalDataFile.formatVersion] + nonce + sealed)
+            .write(to: store.directory.appendingPathComponent(PhoneLocalDataFile.fileName))
+    }
+
+    /// Scan 2026-11-19: travel-hidden logins are left out of what the Safari extension is given.
+    func test_travel_filter_drops_hidden_records_before_publishing() {
+        let snap = StoreSnapshot(records: ["a": wrapper("a"), "h": tagged("h", origin: "https://hidden.example")], revision: 1)
+        let recorder = RecordingSafariIndexPublisher()
+        TravelSafariIndex(base: recorder, travel: { TravelMode(on: true, tags: ["trip"]) }).publish(snap)
+        TravelSafariIndex(base: recorder, travel: { .off }).publish(snap)
+        TravelSafariIndex(base: recorder, travel: { .unreadableSetting }).publish(snap)
+        XCTAssertEqual(recorder.published.count, 3)
+        XCTAssertEqual(Set(recorder.published[0].records.keys), ["a"], "the travel-hidden login is not published")
+        XCTAssertEqual(recorder.published[1], snap, "travel mode off publishes everything")
+        XCTAssertTrue(recorder.published[2].itemRecords.isEmpty, "an unreadable setting hides every item")
+    }
+
+    /// The iPhone's filter reads travel mode from `local-data.bin` at each commit: a hidden login is neither "exists" in
+    /// the index nor a saved site in the phishing shield's list; with no local data file nothing is hidden.
+    func test_phone_filter_reads_travel_mode_from_local_data() throws {
+        let vault = InMemoryKeychainVault()
+        try vault.write(.safariIndexKey, key)
+        let out = dir.appendingPathComponent("SafariSave", isDirectory: true)
+        let store = try LocalStore(directory: dir.appendingPathComponent("Vault", isDirectory: true), key: Array(repeating: 9, count: 32),
+                                   random: FixedRandom())
+        store.limitHints = nil
+        let matcher = URLMatcher(rules: PublicSuffixRules.parse(lines: ["com", "org"]))
+        store.safariIndex = TravelSafariIndex.phone(base: SafariIndexPublisher(keychain: vault, directory: { out }, matcher: matcher),
+                                                    store: store)
+        let records: [String: JSONValue] = ["a": wrapper("a"), "h": tagged("h", origin: "https://hidden.org")]
+
+        // No local data yet: nothing hidden.
+        try store.commit(StoreChange(baseRevision: 0, records: records, meta: [:], sync: nil))
+        var index = try SafariIndex.decode(Array(try Data(contentsOf: SafariSaveFiles.indexURL(in: out))))
+        XCTAssertEqual(index.classify(origin: "https://hidden.org", username: "alex", key: key), .exists)
+
+        // Travel mode on, hiding the tag: the next commit leaves the hidden login out of the index and the site list.
+        try writePhoneLocalData(LocalData(travelMode: TravelMode(on: true, tags: ["trip"])), next: store)
+        XCTAssertEqual(PhoneLocalDataFile.travel(for: store), TravelMode(on: true, tags: ["trip"]))
+        try store.commit(StoreChange(baseRevision: 1, records: records, meta: [:], sync: nil))
+        index = try SafariIndex.decode(Array(try Data(contentsOf: SafariSaveFiles.indexURL(in: out))))
+        XCTAssertEqual(index.classify(origin: "https://hidden.org", username: "alex", key: key), .new)
+        XCTAssertEqual(index.classify(origin: "https://example.com", username: "alex", key: key), .exists)
+        let sites = SafariSites.open(Array(try Data(contentsOf: SafariSites.url(in: out))), indexKey: key)
+        XCTAssertEqual(sites, ["example.com"])
+
+        // A local data file that can't be read hides everything (fail closed).
+        try Data([PhoneLocalDataFile.formatVersion] + Array(repeating: UInt8(0), count: 40))
+            .write(to: store.directory.appendingPathComponent(PhoneLocalDataFile.fileName))
+        try store.commit(StoreChange(baseRevision: 2, records: records, meta: [:], sync: nil))
+        index = try SafariIndex.decode(Array(try Data(contentsOf: SafariSaveFiles.indexURL(in: out))))
+        XCTAssertEqual(index.classify(origin: "https://example.com", username: "alex", key: key), .new)
     }
 
     func test_device_unlocked_slots_not_app_only() throws {

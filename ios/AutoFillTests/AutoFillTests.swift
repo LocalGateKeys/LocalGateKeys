@@ -100,6 +100,18 @@ enum Fixture {
 
     static let loginW1 = AutoFillLogin(id: "w1", title: "L-w1", username: "alice", password: "pw-alice", totp: nil)
 
+    /// The QuickType identities the app publishes for w1 (its exact origin, with "Include exact-site logins" on) and
+    /// for w2 (the registrable domain of its base_domain row): a record request is filled only for such a domain.
+    static let w1Site = RequestService(identifier: "example.com", isDomain: true)
+    static let w2Site = RequestService(identifier: "example.co.uk", isDomain: true)
+
+    /// Settings with "Include exact-site logins" on, so w1 publishes (and fills for) `example.com`.
+    static func exactSitesOn() -> AppSettings {
+        let s = AppSettings(defaults: UserDefaults(suiteName: "af-exact-\(UUID().uuidString)")!)
+        s.quickTypeExactSites = true
+        return s
+    }
+
     static func passkey(_ id: String, rp: String, user: String, credID: [UInt8], handle: [UInt8],
                         key: String, algorithm: String = "ES256") -> JSONValue {
         func b64(_ b: [UInt8]) -> String {
@@ -151,7 +163,7 @@ final class AutoFillTests: XCTestCase {
               settings: AppSettings? = nil) -> (CredentialFlow, FakeOpener) {
         let opener = FakeOpener(store)
         return (CredentialFlow(auth: auth, opener: opener, matcher: matcher, clipboard: clip, clock: FixedClock(59),
-                               settings: settings ?? freshSettings()), opener)
+                               settings: settings ?? Fixture.exactSitesOn()), opener)
     }
 
     func test_bundled_public_suffix_list_loads() {
@@ -176,11 +188,9 @@ final class AutoFillTests: XCTestCase {
         let auth = FakeAuth(vault: extVault)
         let f = CredentialFlow(auth: auth, opener: ExtensionStoreOpener(directory: { dir }), matcher: matcher,
                                clipboard: FakeClipboard(), clock: FixedClock(59))
-        let start = Date()
         let found = try await f.candidates(urls: ["https://example.com/login"])
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5, "Argon2id (128 MiB / 4 passes) would take far longer")
         XCTAssertEqual(found.map(\.id), ["w1"])
-        XCTAssertEqual(extVault.reads, [.localKey])
+        XCTAssertEqual(extVault.reads, [.localKey], "only the stored local key is read; no Argon2id derivation")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted(), before, "extension wrote files")
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("CURRENT")), current)
 
@@ -195,7 +205,7 @@ final class AutoFillTests: XCTestCase {
         let clip = FakeClipboard()
         let (f, opener) = flow(store, auth: FakeAuth(vault: InMemoryKeychainVault(), fail: LAErrorStub.cancelled), clip: clip)
         do { _ = try await f.candidates(urls: ["https://example.com/"]); XCTFail("must throw") } catch {}
-        do { _ = try await f.login(recordID: "w1"); XCTFail("must throw") } catch {}
+        do { _ = try await f.login(recordID: "w1", service: Fixture.w1Site); XCTFail("must throw") } catch {}
         XCTAssertEqual(opener.opened, 0, "store opened before authentication")
         XCTAssertEqual(store.loads, 0)
         XCTAssertTrue(clip.copied.isEmpty)
@@ -233,15 +243,75 @@ final class AutoFillTests: XCTestCase {
         let store = RecordingStore(Fixture.snapshot())
         let clip = FakeClipboard()
         let (f, _) = flow(store, auth: FakeAuth(vault: InMemoryKeychainVault()), clip: clip)
-        let login = try await f.login(recordID: "w1")
+        let login = try await f.login(recordID: "w1", service: Fixture.w1Site)
         let filled = f.fill(login)
         XCTAssertEqual(filled.user, "alice"); XCTAssertEqual(filled.password, "pw-alice")
         XCTAssertEqual(clip.copied, ["94287082"], "RFC 6238 SHA1 at T=59")
-        _ = f.fill(try await f.login(recordID: "w2"))
+        _ = f.fill(try await f.login(recordID: "w2", service: Fixture.w2Site))
         XCTAssertEqual(clip.copied.count, 1, "no TOTP, nothing copied")
-        do { _ = try await f.login(recordID: "w3"); XCTFail("deleted item") } catch { XCTAssertEqual(error as? CredentialFlow.Failure, .notFound) }
-        do { _ = try await f.login(recordID: "n1"); XCTFail("not a login") } catch { XCTAssertEqual(error as? CredentialFlow.Failure, .notFound) }
+        do { _ = try await f.login(recordID: "w3", service: Fixture.w1Site); XCTFail("deleted item") } catch { XCTAssertEqual(error as? CredentialFlow.Failure, .notFound) }
+        do { _ = try await f.login(recordID: "n1", service: Fixture.w1Site); XCTFail("not a login") } catch { XCTAssertEqual(error as? CredentialFlow.Failure, .notFound) }
         XCTAssertEqual(store.commits, 0)
+    }
+
+    /// A record request (QuickType) fills only for its own site: a domain the app publishes for the login, matched by
+    /// the list path's rules. Any other service, or none, is refused as not found and nothing is copied.
+    func test_record_request_fills_only_for_its_own_site() async throws {
+        let clip = FakeClipboard()
+        let (f, _) = flow(RecordingStore(Fixture.snapshot()), auth: FakeAuth(vault: InMemoryKeychainVault()), clip: clip)
+        let w1 = try await f.login(recordID: "w1", service: Fixture.w1Site)
+        XCTAssertEqual(w1.username, "alice")
+        let w1Page = try await f.login(recordID: "w1", service: RequestService(identifier: "https://example.com/login", isDomain: false))
+        XCTAssertEqual(w1Page.username, "alice", "a URL identifier on the login's own origin")
+        let w2Host = try await f.login(recordID: "w2", service: RequestService(identifier: "shop.example.co.uk", isDomain: true))
+        XCTAssertEqual(w2Host.username, "bob", "a base_domain row publishes its host too")
+        let refused: [(String, RequestService?)] = [
+            ("w1", RequestService(identifier: "example.org", isDomain: true)),
+            ("w1", RequestService(identifier: "www.example.com", isDomain: true)),   // exact origin: not its subdomains
+            ("w1", Fixture.w2Site),
+            ("w2", Fixture.w1Site),   // w2's starts_with row publishes no domain
+            ("w1", nil),
+            ("w1", RequestService(identifier: "", isDomain: true)),
+            ("w1", RequestService(identifier: "not a domain", isDomain: true)),
+            ("w1", RequestService(identifier: "http://example.com/login", isDomain: false)),
+            ("w1", RequestService(identifier: "https://example.com:8443/", isDomain: false)),
+        ]
+        for (id, service) in refused {
+            let what = "\(id) \(String(describing: service))"
+            do { _ = try await f.login(recordID: id, service: service); XCTFail(what) }
+            catch { XCTAssertEqual(error as? CredentialFlow.Failure, .notFound, what) }
+            do { _ = try await f.codeLogin(recordID: id, service: service); XCTFail(what) }
+            catch { XCTAssertEqual(error as? CredentialFlow.Failure, .notFound, what) }
+        }
+        XCTAssertTrue(clip.copied.isEmpty, "nothing filled, nothing copied")
+    }
+
+    /// "Include exact-site logins" off: w1 (exact origin) publishes nothing, so a record request for it is refused even
+    /// for its own domain; w2's base_domain row still fills.
+    func test_record_request_follows_the_exact_sites_setting() async throws {
+        let (f, _) = flow(RecordingStore(Fixture.snapshot()), auth: FakeAuth(vault: InMemoryKeychainVault()),
+                          settings: exactSitesOff())
+        do { _ = try await f.login(recordID: "w1", service: Fixture.w1Site); XCTFail("exact-site login filled") }
+        catch { XCTAssertEqual(error as? CredentialFlow.Failure, .notFound) }
+        let w2 = try await f.login(recordID: "w2", service: Fixture.w2Site)
+        XCTAssertEqual(w2.username, "bob")
+    }
+
+    /// The route carries the identity's service identifier; the driver refuses a request for another site.
+    func test_driver_refuses_a_record_request_for_another_site() async {
+        let sink = RecordingSink()
+        let (f, _) = flow(RecordingStore(Fixture.snapshot()), auth: FakeAuth(vault: InMemoryKeychainVault()))
+        let d = CredentialRequestDriver(flow: f)
+        d.sink = sink
+        let identity = ASPasswordCredentialIdentity(
+            serviceIdentifier: ASCredentialServiceIdentifier(identifier: "example.org", type: .domain),
+            user: "alice", recordIdentifier: "w1")
+        let route = CredentialRequestRoute.of(ASPasswordCredentialRequest(credentialIdentity: identity))
+        XCTAssertEqual(route, .password(recordID: "w1", service: RequestService(identifier: "example.org", isDomain: true)))
+        d.begin(route)
+        await d.task?.value
+        XCTAssertTrue(sink.completed.isEmpty)
+        XCTAssertEqual(sink.cancels, [.credentialIdentityNotFound])
     }
 
     func test_totp_copy_is_local_only_with_60s_expiry() {
@@ -402,11 +472,11 @@ final class AutoFillTests: XCTestCase {
         XCTAssertEqual(ids.replaced, [[]])
     }
     func test_fill_skips_the_code_copy_when_the_setting_is_off() async throws {
-        let clip = FakeClipboard(); let settings = freshSettings()
+        let clip = FakeClipboard(); let settings = Fixture.exactSitesOn()
         AppSettings(defaults: settings.defaults).copyCodeOnFill = false   // written by the app
         let (f, _) = flow(RecordingStore(Fixture.snapshot()), auth: FakeAuth(vault: InMemoryKeychainVault()), clip: clip,
                           settings: settings)
-        let filled = f.fill(try await f.login(recordID: "w1"))
+        let filled = f.fill(try await f.login(recordID: "w1", service: Fixture.w1Site))
         XCTAssertEqual(filled.password, "pw-alice")
         XCTAssertTrue(clip.copied.isEmpty)
     }
@@ -415,7 +485,7 @@ final class AutoFillTests: XCTestCase {
         let settings = freshSettings(); settings.erasePending = true
         let auth = FakeAuth(vault: InMemoryKeychainVault())
         let (f, opener) = flow(RecordingStore(Fixture.snapshot()), auth: auth, settings: settings)
-        do { _ = try await f.login(recordID: "w1"); XCTFail("must refuse") }
+        do { _ = try await f.login(recordID: "w1", service: Fixture.w1Site); XCTFail("must refuse") }
         catch { XCTAssertEqual(error as? CredentialFlow.Failure, .erasePending) }
         XCTAssertEqual(auth.calls, 0, "no Face ID prompt"); XCTAssertEqual(opener.opened, 0)
     }
@@ -572,7 +642,29 @@ final class FactorDeferTests: XCTestCase {
         XCTAssertEqual(sink.messages, ["Open LocalGateKeys to unlock this vault (it needs a key file or YubiKey)."])
         XCTAssertEqual(sink.cancels, [])
         XCTAssertEqual(sink.lists.count, 0)
-        XCTAssertNil(AutoFillErrorMapping.message(for: AppPasswordError.openAppFirst), "unchanged: finishes as before")
+    }
+
+    /// No biometric shortcut (it is off, or a duress hold): the list says how to turn it on and stays open. The same
+    /// text whatever the cause, so a duress hold is never revealed.
+    func test_open_app_first_shows_how_to_turn_on_the_shortcut() async {
+        XCTAssertEqual(AutoFillErrorMapping.message(for: AppPasswordError.openAppFirst, biometry: .faceID, biometrySetUp: true),
+                       "To fill passwords here, open LocalGateKeys and turn on Face ID unlock in Settings › Lock & security.")
+        // Open point 1: no Face ID / Touch ID set up, or none at all: say what is possible instead.
+        XCTAssertEqual(AutoFillErrorMapping.message(for: AppPasswordError.openAppFirst, biometry: .touchID, biometrySetUp: false),
+                       "AutoFill can't ask for your master password. Set up Touch ID in the Settings app, then turn it on in LocalGateKeys › Settings › Lock & security.")
+        XCTAssertTrue(AutoFillErrorMapping.message(for: AppPasswordError.openAppFirst, biometry: .none, biometrySetUp: false)?
+            .contains("no Face ID or Touch ID") == true)
+        let expected = AutoFillErrorMapping.message(for: AppPasswordError.openAppFirst)
+        let auth = ScriptedAuth([AppPasswordError.openAppFirst])
+        let flow = CredentialFlow(auth: auth, opener: FakeOpener(RecordingStore(Fixture.snapshot())),
+                                  matcher: .bundled(Bundle(for: FactorDeferTests.self)), clipboard: FakeClipboard(), clock: FixedClock(59))
+        let d = CredentialRequestDriver(flow: flow), sink = RecordingSink()
+        d.sink = sink
+        d.beginList(urls: ["https://example.com/"])
+        await d.task?.value
+        XCTAssertEqual(sink.messages, [expected])
+        XCTAssertEqual(sink.cancels, [])
+        XCTAssertEqual(sink.lists.count, 0)
     }
 }
 
@@ -581,7 +673,7 @@ final class RequestLifecycleTests: XCTestCase {
     func make() -> (CredentialRequestDriver, GatedAuth, FakeOpener, FakeClipboard, RecordingSink) {
         let auth = GatedAuth(), opener = FakeOpener(RecordingStore(Fixture.snapshot())), clip = FakeClipboard()
         let flow = CredentialFlow(auth: auth, opener: opener, matcher: .bundled(Bundle(for: RequestLifecycleTests.self)),
-                                  clipboard: clip, clock: FixedClock(59))
+                                  clipboard: clip, clock: FixedClock(59), settings: Fixture.exactSitesOn())
         let d = CredentialRequestDriver(flow: flow), sink = RecordingSink()
         d.sink = sink
         return (d, auth, opener, clip, sink)
@@ -595,7 +687,7 @@ final class RequestLifecycleTests: XCTestCase {
     func test_cancel_during_auth_then_release_fills_nothing() async {
         for path in ["identity", "list"] {
             let (d, auth, opener, clip, sink) = make()
-            if path == "identity" { d.beginIdentity(recordID: "w1") } else { d.beginList(urls: ["https://example.com/"]) }
+            if path == "identity" { d.beginIdentity(recordID: "w1", service: Fixture.w1Site) } else { d.beginList(urls: ["https://example.com/"]) }
             await waitForAuth(auth)
             d.cancel(.userCanceled)
             auth.release()
@@ -614,7 +706,7 @@ final class RequestLifecycleTests: XCTestCase {
     func test_cancel_before_first_run_never_prompts() async {
         for path in ["identity", "list"] {
             let (d, auth, opener, _, sink) = make()
-            if path == "identity" { d.beginIdentity(recordID: "w1") } else { d.beginList(urls: ["https://example.com/"]) }
+            if path == "identity" { d.beginIdentity(recordID: "w1", service: Fixture.w1Site) } else { d.beginList(urls: ["https://example.com/"]) }
             d.cancel(.userCanceled)          // before the task's first yield
             await d.task?.value
             XCTAssertEqual(auth.calls, 0, path)
@@ -643,7 +735,7 @@ final class RequestLifecycleTests: XCTestCase {
 
     func test_error_after_cancel_cancels_once() async {
         let (d, auth, _, _, sink) = make()
-        d.beginIdentity(recordID: "w1")
+        d.beginIdentity(recordID: "w1", service: Fixture.w1Site)
         await waitForAuth(auth)
         d.cancel(.userCanceled)
         auth.release(throwing: LAError(.authenticationFailed))
@@ -653,7 +745,7 @@ final class RequestLifecycleTests: XCTestCase {
 
     func test_identity_completes_once_and_forgets_snapshot() async {
         let (d, auth, _, clip, sink) = make()
-        d.beginIdentity(recordID: "w1")
+        d.beginIdentity(recordID: "w1", service: Fixture.w1Site)
         await waitForAuth(auth)
         auth.release()
         await d.task?.value
@@ -695,7 +787,7 @@ extension AutoFillTests {
         let ids = try await f.candidates(urls: page).map(\.id)
         XCTAssertFalse(ids.contains("w1"), "travel-hidden login is not offered")
         XCTAssertTrue(ids.contains("w2"))
-        do { _ = try await f.login(recordID: "w1"); XCTFail("travel-hidden login filled") } catch {
+        do { _ = try await f.login(recordID: "w1", service: Fixture.w1Site); XCTFail("travel-hidden login filled") } catch {
             XCTAssertEqual(error as? CredentialFlow.Failure, .notFound)
         }
         XCTAssertEqual(store.commits, 0)
@@ -707,7 +799,7 @@ extension AutoFillTests {
         f.travel = { _ in TravelMode(on: false, tags: ["trip"]) }
         let ids = try await f.candidates(urls: page).map(\.id)
         XCTAssertTrue(ids.contains("w1")); XCTAssertTrue(ids.contains("w2"))
-        let w1 = try await f.login(recordID: "w1")
+        let w1 = try await f.login(recordID: "w1", service: Fixture.w1Site)
         XCTAssertEqual(w1.username, "alice")
     }
 
@@ -717,7 +809,7 @@ extension AutoFillTests {
         f.travel = { _ in .off }
         let ids = try await f.candidates(urls: page).map(\.id)
         XCTAssertEqual(ids, ["w1"])
-        do { _ = try await f.login(recordID: "w2"); XCTFail("fill never filled") } catch {
+        do { _ = try await f.login(recordID: "w2", service: Fixture.w2Site); XCTFail("fill never filled") } catch {
             XCTAssertEqual(error as? CredentialFlow.Failure, .notFound)
         }
     }
@@ -728,7 +820,7 @@ extension AutoFillTests {
         f.travel = { _ in .off }
         let ids = try await f.candidates(urls: page).map(\.id)
         XCTAssertEqual(ids, ["w1"])
-        do { _ = try await f.login(recordID: "w2"); XCTFail("view-only login filled") } catch {
+        do { _ = try await f.login(recordID: "w2", service: Fixture.w2Site); XCTFail("view-only login filled") } catch {
             XCTAssertEqual(error as? CredentialFlow.Failure, .notFound)
         }
     }
@@ -741,5 +833,61 @@ extension AutoFillTests {
         XCTAssertEqual(f.omitted, ["w1"])
         f.reset()
         XCTAssertTrue(f.omitted.isEmpty)
+    }
+
+    // MARK: All logins (the password list's search and "All logins" section)
+
+    func test_all_logins_lists_every_live_login_by_title_with_one_unlock() async throws {
+        let store = RecordingStore(gatedSnapshot())
+        let auth = FakeAuth(vault: InMemoryKeychainVault())
+        let (f, _) = flow(store, auth: auth)
+        f.travel = { _ in .off }
+        _ = try await f.candidates(urls: ["https://example.org/"])
+        let all = try await f.allLogins()
+        XCTAssertEqual(all.map(\.id), ["w1", "w2"], "deleted w3 and the note are never listed; sorted by title")
+        XCTAssertEqual(auth.calls, 1, "the same unlock as the matched list")
+        XCTAssertEqual(store.commits, 0)
+    }
+
+    func test_all_logins_use_the_same_filters_as_candidates() async throws {
+        let travel = RecordingStore(gatedSnapshot())
+        let (f1, _) = flow(travel, auth: FakeAuth(vault: InMemoryKeychainVault()))
+        f1.travel = { _ in TravelMode(on: true, tags: ["trip"]) }
+        let hidden = try await f1.allLogins().map(\.id)
+        XCTAssertEqual(hidden, ["w2"], "travel-hidden login is not listed")
+
+        let never = RecordingStore(gatedSnapshot(w2Policy: .object(["fill": .string("never")])))
+        let (f2, _) = flow(never, auth: FakeAuth(vault: InMemoryKeychainVault()))
+        f2.travel = { _ in .off }
+        let fillNever = try await f2.allLogins().map(\.id)
+        XCTAssertEqual(fillNever, ["w1"], "fill never is not listed")
+
+        let viewOnly = RecordingStore(gatedSnapshot(w2Access: .object(["phones": .string("view")])))
+        let (f3, _) = flow(viewOnly, auth: FakeAuth(vault: InMemoryKeychainVault()))
+        f3.travel = { _ in .off }
+        let phonesView = try await f3.allLogins().map(\.id)
+        XCTAssertEqual(phonesView, ["w1"], "view-only on phones is not listed")
+    }
+
+    func test_all_logins_need_authentication() async {
+        let store = RecordingStore(Fixture.snapshot())
+        let (f, opener) = flow(store, auth: FakeAuth(vault: InMemoryKeychainVault(), fail: LAErrorStub.cancelled))
+        do { _ = try await f.allLogins(); XCTFail("must throw") } catch {}
+        XCTAssertEqual(opener.opened, 0)
+    }
+
+    func test_search_matches_title_username_and_website_ignoring_case() {
+        let a = AutoFillLogin(id: "a", title: "Bank", username: "alice@mail.test", password: "x", totp: nil,
+                              origin: "https://bank.example")
+        let b = AutoFillLogin(id: "b", title: "Shop", username: "bob", password: "y", totp: nil, origin: "https://store.example")
+        let c = AutoFillLogin(id: "c", title: "Notes app", username: "", password: "z", totp: nil)
+        let all = [a, b, c]
+        XCTAssertEqual(CredentialFlow.search(all, query: "").map(\.id), ["a", "b", "c"], "empty query: everything")
+        XCTAssertEqual(CredentialFlow.search(all, query: "  ").map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(CredentialFlow.search(all, query: "BANK").map(\.id), ["a"], "title and website")
+        XCTAssertEqual(CredentialFlow.search(all, query: "Bob").map(\.id), ["b"], "username")
+        XCTAssertEqual(CredentialFlow.search(all, query: "store.example").map(\.id), ["b"], "website")
+        XCTAssertEqual(CredentialFlow.search(all, query: "app").map(\.id), ["c"])
+        XCTAssertEqual(CredentialFlow.search(all, query: "nothing").map(\.id), [])
     }
 }

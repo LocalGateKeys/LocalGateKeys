@@ -33,6 +33,8 @@ import app.localgatekeys.core.sync.CollectionStates
 import app.localgatekeys.core.sync.FolderAccess
 import app.localgatekeys.core.sync.ShareGroups
 import app.localgatekeys.core.sync.SyncIssue
+import app.localgatekeys.android.ui.sync.RemovalText
+import app.localgatekeys.android.ui.sync.RemoveStep
 import app.localgatekeys.core.sync.FolderLayout
 import app.localgatekeys.core.keyring.Keyring
 import app.localgatekeys.core.sync.ItemStore
@@ -243,7 +245,7 @@ class SyncCoordinatorTest {
         assertEquals(1, autoFill.calls)
         assertEquals(Phase.IDLE, c.phase.value); assertTrue(c.membership.value.joined); assertEquals(peer, c.membership.value.peer)
         assertNotNull(c.lastSyncedAt.value); assertEquals(emptyList<SyncWording.IssueView>(), c.issues.value)
-        assertEquals("This phone joined the sync group. The first sync is running.", c.actionInfo.value)
+        assertNull(c.actionInfo.value) // the first sync went through: "The first sync is running" is gone
     }
 
     @Test fun qr_refusals_use_desktop_wording_and_leave_store_untouched() = test {
@@ -253,7 +255,7 @@ class SyncCoordinatorTest {
         assertEquals("That is not a valid LocalGateKeys pairing code.", c.actionError.value)
         lan.enrollReply = { throw LanSocketException("connect failed") }
         c.joinByQr(SyncVectors.qrText())
-        assertEquals("Could not connect to 192.168.1.20:48201. Check that the PC is on this Wi-Fi and shows its code.", c.actionError.value)
+        assertEquals("Could not connect to your PC. Check that it is on the same Wi-Fi as this phone and still shows its code.", c.actionError.value)
         lan.enrollReply = { Enrollment.REFUSED_MAGIC + """{"reason":"used-or-expired"}""".toByteArray() }
         c.joinByQr(SyncVectors.qrText())
         assertEquals("This pairing code was used up or expired. Show a new code.", c.actionError.value)
@@ -529,10 +531,10 @@ class SyncCoordinatorTest {
         val store = LockedStore()
         val c = coordinator(store, deps(SyncVectors.identity("B")))
         val cases = listOf(
-            LanFailure.REFUSED to "Nothing is listening at 192.168.1.20:48201. Open Sync on the PC, choose Show QR code, and scan the new code.",
-            LanFailure.UNREACHABLE to "192.168.1.20:48201 cannot be reached from this phone. Check that the PC is on this Wi-Fi and that the code shows the PC's Wi-Fi address.",
-            LanFailure.TIMED_OUT to "192.168.1.20:48201 did not answer. Check that Windows Firewall allows LocalGateKeys on Private networks, and that the PC is on this Wi-Fi.",
-            LanFailure.CLOSED_BY_PEER to "The PC at 192.168.1.20:48201 closed the connection: the code has probably expired or is no longer waiting. Show a new code on the PC and scan it again.",
+            LanFailure.REFUSED to "LocalGateKeys on the PC is not waiting for this phone. On the PC, open Sync, choose Show QR code, and scan the new code.",
+            LanFailure.UNREACHABLE to "This phone cannot reach your PC. Connect both to the same Wi-Fi (not a guest Wi-Fi), then show a new code on the PC and scan it.",
+            LanFailure.TIMED_OUT to "Your PC did not answer. Make sure LocalGateKeys is open on the PC and both are on the same Wi-Fi. If Windows asks whether to allow LocalGateKeys on the network, choose Allow, then show a new code.",
+            LanFailure.CLOSED_BY_PEER to "The PC stopped waiting for this phone. The code has probably expired. Show a new code on the PC and scan it again.",
         )
         for ((kind, text) in cases) {
             lan.enrollReply = { throw LanSocketException("x", kind) }
@@ -547,7 +549,7 @@ class SyncCoordinatorTest {
     @Test fun offer_off_this_subnet_explains_the_address_when_it_fails() = test {
         val d = deps(SyncVectors.identity("B")).copy(localSubnet = { IPv4Subnet.of("192.168.60.11", "255.255.255.0") })
         val c = coordinator(LockedStore(), d)
-        val offSubnet = "The code points to 192.168.1.20 but this phone is on 192.168.60.0/24. On the PC, set the sync address to its Wi-Fi IPv4 address (ipconfig) and show a new code."
+        val offSubnet = "Your phone and PC seem to be on different networks. Connect both to the same Wi-Fi (not a guest Wi-Fi), then show a new code on the PC and scan it."
         for (kind in listOf(LanFailure.REFUSED, LanFailure.UNREACHABLE, LanFailure.TIMED_OUT, LanFailure.OTHER)) {
             lan.enrollReply = { throw LanSocketException("x", kind) }
             c.joinByQr(SyncVectors.qrText())
@@ -557,13 +559,13 @@ class SyncCoordinatorTest {
         assertEquals(4, lan.enrolls)
         lan.enrollReply = { throw LanSocketException("x", LanFailure.CLOSED_BY_PEER) }
         c.joinByQr(SyncVectors.qrText())
-        assertTrue(c.actionError.value!!.startsWith("The PC at 192.168.1.20:48201 closed the connection"))
+        assertTrue(c.actionError.value!!.startsWith("The PC stopped waiting for this phone."))
         // On the same subnet: the plain message.
         val same = coordinator(LockedStore(), d.copy(localSubnet = { IPv4Subnet.of("192.168.1.9", "255.255.255.0") }))
         lan.enrollReply = { throw LanSocketException("x", LanFailure.REFUSED) }
         same.joinByQr(SyncVectors.qrText())
         assertEquals(
-            "Nothing is listening at 192.168.1.20:48201. Open Sync on the PC, choose Show QR code, and scan the new code.",
+            "LocalGateKeys on the PC is not waiting for this phone. On the PC, open Sync, choose Show QR code, and scan the new code.",
             same.actionError.value,
         )
     }
@@ -737,7 +739,7 @@ class SyncCoordinatorTest {
         lan.exchange = { throw LanSyncException("epoch-behind", "a1111111-0000-4000-8000-00000000000a") }
         c.sync(Trigger.MANUAL)
         assertEquals(
-            "This phone has an older sync key than Device a1111111. Leave sync on this phone, then pair it again.",
+            "This phone has an older sync key than Device a1111111. Choose Stop syncing this phone, then pair it again.",
             c.issues.value.first().text,
         )
         lan.exchange = { throw LanSyncException("bad-message") }
@@ -1147,7 +1149,7 @@ class SyncCoordinatorTest {
         assertEquals("Sync was reset on this phone.", c.actionInfo.value)
         c.reset()
         assertEquals("There was nothing to reset.", c.actionInfo.value)
-        assertEquals("Are you sure? This cannot be undone. Reset sync on this phone now?", EnglishTxt().s(SyncWording.RESET_TEXT_2))
+        assertEquals("This cannot be undone. Reset sync on this phone now?", EnglishTxt().s(SyncWording.RESET_TEXT_2))
     }
 
     /** Map rule: the hello counter is this device's own monotonic counter (kept); peer counters go with the pairing. */
@@ -1357,7 +1359,7 @@ class SyncCoordinatorTest {
         assertNotNull(store.snapshot.sync)
         assertTrue(c.membership.value.joined)
         assertEquals(slots.pairedPeer(), c.membership.value.peer)
-        assertEquals("This phone joined the sync group. The first sync is running.", c.actionInfo.value)
+        assertNull(c.actionInfo.value) // gone once the first sync went through
         assertEquals("the first sync ran", 1, lan.exchanges)
         // Free again.
         c.leave()
@@ -1705,6 +1707,140 @@ class SyncCoordinatorTest {
         assertNull(store.snapshot.shares)
     }
 
+    // MARK: removal v2 (spec 2026-11-26), the Wi-Fi initiator
+
+    @Test fun wifi_stop_before_the_view_merges_nothing_and_skips_names_files_and_probe() = test {
+        // Re-review R6: the `removals` exchange runs before the view; when it removes the peer (or this phone) the run
+        // ends there: nothing is merged, and neither files, the heir probe nor names are asked.
+        val store = LockedStore()
+        val c = qrJoined(store)
+        val pc = slots.pairedPeer()!!.deviceId
+        val (id, wrapper) = noteRecord(7, title = "Never merged")
+        lan.exchange = { peerStates(mapOf(id to wrapper), pc, clock.now) }
+        lan.preIssues = listOf(SyncIssue("removal-conflict", "a: b"))
+        lan.ended = app.localgatekeys.core.sync.RunReport(issues = listOf(SyncIssue("peer-revoked", pc)), wrote = true)
+        val names = lan.nameExchanges
+        val probes = lan.heirProbes
+        val views = lan.exchanges
+        clock.now += 1
+        c.sync(Trigger.MANUAL)
+        assertNull("nothing is merged", store.snapshot.records[id])
+        assertEquals("no view after a stop", views, lan.exchanges)
+        assertEquals(c.issues.value.toString(), listOf("removal-conflict", "peer-revoked"), c.issues.value.map { it.kind })
+        assertEquals("no name exchange after a stop", names, lan.nameExchanges)
+        assertEquals("no heir probe after a stop", probes, lan.heirProbes)
+    }
+
+    @Test fun wifi_pre_view_reports_are_shown_with_the_merge_and_with_a_failure() = test {
+        val store = LockedStore()
+        val c = qrJoined(store)
+        val pc = slots.pairedPeer()!!.deviceId
+        val (id, wrapper) = noteRecord(9, title = "Merged after the records")
+        lan.exchange = { peerStates(mapOf(id to wrapper), pc, clock.now) }
+        lan.preIssues = listOf(SyncIssue("removal-refused-member", pc))
+        clock.now += 1
+        c.sync(Trigger.MANUAL)
+        assertEquals(wrapper, store.snapshot.records[id])
+        assertEquals(c.issues.value.toString(), "removal-refused-member", c.issues.value.first().kind)
+        // A view refused afterwards (another key at this epoch): the pre-view reports stay with the failure.
+        lan.exchange = { throw app.localgatekeys.core.lan.LanSyncException("key-mismatch", pc) }
+        clock.now += 1
+        c.sync(Trigger.MANUAL)
+        // Shown by importance: the error first.
+        assertEquals(c.issues.value.toString(), listOf("key-mismatch", "removal-refused-member"), c.issues.value.map { it.kind })
+    }
+
+    @Test fun wifi_merge_lands_after_a_save_during_the_exchange() = test {
+        val store = LockedStore()
+        val c = qrJoined(store)
+        val pc = slots.pairedPeer()!!.deviceId
+        val (id, wrapper) = noteRecord(8, title = "Merged after a mid-run save")
+        lan.exchange = { peerStates(mapOf(id to wrapper), pc, clock.now) }
+        var session: app.localgatekeys.core.lan.LanRemovalSession? = null
+        // As `notePeerEpoch` does inside `LanClient.exchange`: one commit to the store while the exchange runs.
+        lan.during = { s ->
+            session = s
+            val snap = store.load()
+            store.commit(StoreChange(snap.revision, snap.records, snap.meta, snap.sync!!.copy(pairedSeenEpochs = mapOf(pc to 1L))))
+        }
+        clock.now += 1
+        c.sync(Trigger.MANUAL)
+        assertNotNull("the app passes a removal session", session)
+        assertEquals(store.snapshot.sync!!.groupId, session!!.paired?.groupId)
+        assertEquals(wrapper, store.snapshot.records[id])
+        assertEquals(mapOf(pc to 1L), store.snapshot.sync!!.pairedSeenEpochs)
+        assertTrue(c.issues.value.toString(), c.issues.value.none { it.kind == "busy" })
+    }
+
+    @Test fun a_nickname_wins_is_shown_in_the_removal_and_goes_with_the_device() = test {
+        val store = LockedStore()
+        val c = qrJoined(store)
+        val snap = store.load()
+        val state = snap.sync!!
+        val tablet = app.localgatekeys.core.lan.LanPeer(
+            "d2222222-0000-4000-8000-00000000000e", state.groupId, "Tablet", null, ByteArray(32) { 5 }, ByteArray(32) { 6 },
+            pairedAt = clock.now, hello = 3,
+        )
+        store.commit(StoreChange(snap.revision, snap.records, snap.meta, state.copy(lanPeers = listOf(tablet))))
+        assertFalse(c.setNickname(tablet.deviceId, "bad\u0001name"))
+        assertTrue(c.setNickname(tablet.deviceId, "  Kitchen tablet "))
+        assertEquals(mapOf(tablet.deviceId to "Kitchen tablet"), c.membership.value.nicknames)
+        assertEquals("Kitchen tablet", c.membership.value.allNames()[tablet.deviceId])
+        // Kept only in this phone's sealed slots: not in the store's group state.
+        assertFalse(store.snapshot.sync.toString().contains("Kitchen"))
+        assertTrue(c.removeDevices(listOf(tablet.deviceId), lost = true))
+        assertTrue((c.actionInfo.value ?: "").startsWith("Kitchen tablet"))
+        assertEquals(emptyMap<String, String>(), slots.nicknames())
+        assertEquals(emptyMap<String, String>(), c.membership.value.nicknames)
+    }
+
+    @Test fun own_device_name_is_the_stored_one_else_the_default() = test {
+        var stored: String? = null
+        val d = deps().copy(deviceName = "Pixel 9", storedName = { stored }, saveStoredName = { stored = it })
+        val c = coordinator(LockedStore(), d)
+        assertEquals("Pixel 9", c.ownDeviceName())
+        assertNull(c.storedDeviceName())
+        assertTrue(c.setOwnDeviceName("  Ilias phone "))
+        assertEquals("Ilias phone", stored)
+        assertEquals("Ilias phone", c.ownDeviceName())
+        assertFalse(c.setOwnDeviceName("x".repeat(65)))
+        assertTrue(c.setOwnDeviceName("   "))
+        assertNull(stored)
+        assertEquals("Pixel 9", c.ownDeviceName())
+        assertEquals("Pixel 9", c.defaultDeviceName())
+    }
+
+    @Test fun lost_removal_in_a_wifi_only_group_needs_no_password_and_shows_the_checklist() = test {
+        val store = LockedStore()
+        val c = qrJoined(store)
+        val snap = store.load()
+        val state = snap.sync!!
+        val tablet = app.localgatekeys.core.lan.LanPeer(
+            "d2222222-0000-4000-8000-00000000000e", state.groupId, "Tablet", null, ByteArray(32) { 5 }, ByteArray(32) { 6 },
+            pairedAt = clock.now, hello = 3,
+        )
+        store.commit(StoreChange(snap.revision, snap.records, snap.meta, state.copy(lanPeers = listOf(tablet))))
+        c.refreshMembership()
+        val folder = c.membership.value.hasFolder
+        assertFalse(folder)
+        val lost = RemovalText.afterAnswer(stillHave = false)
+        assertFalse(RemovalText.needsPassword(lost, folder))
+        // The plain path refuses a password (desktop `invalid`); nothing changes.
+        assertFalse(c.removeDevices(listOf(tablet.deviceId), lost = false, newPassword = "x"))
+        assertNotNull(c.actionError.value)
+        assertFalse(store.snapshot.sync!!.lanPeers.single().revoked)
+        assertTrue(c.actionError.value ?: "", c.removeDevices(listOf(tablet.deviceId), lost = true))
+        val after = store.snapshot.sync!!
+        assertEquals(state.epoch, after.epoch)
+        assertTrue(after.key.contentEquals(state.key))
+        assertTrue(after.lanPeers.single { it.deviceId == tablet.deviceId }.revoked)
+        assertTrue(tablet.deviceId in app.localgatekeys.core.sync.RemovalRecords.removedDeviceIds(after))
+        val info = c.actionInfo.value ?: ""
+        assertTrue(info, info.startsWith("Tablet") && info.endsWith("was removed. Your other devices update on their own."))
+        assertEquals(RemoveStep.CHECKLIST, RemovalText.afterRemove(lost))
+        assertEquals(4, RemovalText.checklist(folder).size)
+    }
+
     @Test fun wifi_asks_features_once_then_sends_collection_states() = test {
         lan.features = true
         val store = LockedStore()
@@ -1859,7 +1995,7 @@ class SyncCoordinatorTest {
         assertEquals(SyncIssue("share-removed", p.cid), issue)
         assertEquals(listOf(issue), p.member.coordinator.shareIssues.value[p.gid])
         val status = SyncWording(EnglishTxt()).shareStatus(issue!!)
-        assertEquals("You were removed from this shared collection. Its items on this phone were moved to the trash.", status.text)
+        assertEquals("You were removed from this shared collection. Its items on this phone were moved to Recently deleted.", status.text)
         assertFalse(status.joinAgain)
         assertEquals(listOf(p.cid), CollectionCatalog.collections(p.member.store.snapshot).map { it.id })
         // The owner keeps everything.
@@ -1879,7 +2015,7 @@ class SyncCoordinatorTest {
         assertEquals(1, p.member.shares.size)
         assertEquals(listOf("trash-full"), p.member.coordinator.shareIssues.value[p.gid]?.map { it.kind })
         assertEquals(
-            "You were removed from this shared collection, but the trash is full. Empty the trash so its items can be moved there.",
+            "You were removed from this shared collection, but Recently deleted is full. Empty Recently deleted so its items can be moved there.",
             p.member.coordinator.shareStatus(p.gid)?.text,
         )
         p.member.local.commitLocalData(LocalData())

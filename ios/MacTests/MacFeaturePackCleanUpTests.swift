@@ -5,7 +5,10 @@ import LGKCore
 /// Records what the Safari index publisher was given.
 private final class SpySafariIndex: SafariIndexPublishing, @unchecked Sendable {
     var published: [StoreSnapshot] = []
+    /// The whole snapshot each publish was given for the free-plan marker.
+    var wholes: [StoreSnapshot] = []
     func publish(_ snapshot: StoreSnapshot) { published.append(snapshot) }
+    func publish(_ visible: StoreSnapshot, whole: StoreSnapshot) { published.append(visible); wholes.append(whole) }
 }
 
 /// Feature pack on the Mac, wave 3: the clean-up page (findings without travel-hidden items, Pro bulk delete and
@@ -122,6 +125,7 @@ final class MacFeaturePackCleanUpTests: XCTestCase {
         pro = true
         let old = try addLogin("Bank", updated: 1_700_000_000), new = try addLogin("Bank copy", updated: 1_700_000_500)
         let m = model()
+        XCTAssertEqual(m.mergeAllCount, 1, "the confirmation counts the copies moved to Recently deleted")
         m.mergeAllSameLogins()
         XCTAssertEqual(try liveIDs(), [new], "the newest copy is the keeper")
         XCTAssertEqual(local.localData?.trash.count, 1)
@@ -161,6 +165,8 @@ final class MacFeaturePackCleanUpTests: XCTestCase {
         MacTravelSafariIndex(base: spy, travel: { travel }).publish(snap)
         XCTAssertNil(spy.published.last?.records[work])
         XCTAssertNotNil(spy.published.last?.records[home])
+        // Scan 2026-11-19 L1: the free-plan marker is computed from everything, the hidden item included.
+        XCTAssertEqual(spy.wholes.last, snap)
         MacTravelSafariIndex(base: spy, travel: { .off }).publish(snap)
         XCTAssertEqual(spy.published.last, snap, "off: the snapshot passes unchanged")
     }

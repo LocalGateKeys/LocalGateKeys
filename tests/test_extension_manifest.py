@@ -11,7 +11,6 @@ from PIL import Image, ImageChops
 
 from localvault.config import EXTENSION_ID
 
-
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = json.loads((ROOT / "browser-extension" / "manifest.json").read_text(encoding="utf-8"))
 _BRAND_SPEC = importlib.util.spec_from_file_location("generate_brand_icons", ROOT / "scripts" / "generate_brand_icons.py")

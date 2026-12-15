@@ -120,4 +120,12 @@ class CanonicalJsonTest {
         assertFailsWith<IllegalArgumentException> { JsonValue.Str("x").long() }
         assertFailsWith<IllegalArgumentException> { JsonValue.Str("x").arr() }
     }
+    /** Parsed objects share their field-name strings and booleans (the 20,000-item vault's heap, 2026-11-21). */
+    @Test
+    fun parsed_keys_and_booleans_are_shared() {
+        val a = CanonicalJson.parse("""[{"label":"x","favorite":true},{"label":"y","favorite":true}]""".toByteArray()) as JsonValue.Arr
+        val (o1, o2) = a.items.map { (it as JsonValue.Obj).fields }
+        kotlin.test.assertSame(o1.keys.first { it == "label" }, o2.keys.first { it == "label" })
+        kotlin.test.assertSame(o1["favorite"], o2["favorite"])
+    }
 }

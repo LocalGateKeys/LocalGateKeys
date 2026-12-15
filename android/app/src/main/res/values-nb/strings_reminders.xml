@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Expiry reminders (UX workstream 10). Translations from ios/Shared/Localizable.xcstrings; "iPhone" is "phone". -->
+    <string name="reminder_anonymous_body">En påminnelse forfaller</string>
+    <string name="reminder_named_body">%1$s forfaller</string>
+    <string name="reminder_save_failed">Påminnelsen kunne ikke lagres på denne telefonen.</string>
+    <string name="reminder_channel_name">Påminnelser</string>
+    <string name="reminder_section">Påminnelse</string>
+    <string name="reminder_due">Forfaller</string>
+    <string name="reminder_remind_me">Påminn meg</string>
+    <string name="reminder_change">Endre påminnelse</string>
+    <string name="reminder_remove">Fjern påminnelse</string>
+    <string name="reminder_add">Legg til påminnelse</string>
+    <string name="reminder_suggest_button">Påminn meg før det utløper</string>
+    <string name="reminder_card_expires">Dette kortet utløper %1$s.</string>
+    <string name="reminder_due_date">Forfallsdato</string>
+    <string name="reminder_on_the_day">På dagen</string>
+    <string name="reminder_upcoming">Kommende</string>
+    <string name="reminder_nothing_upcoming">Ingenting kommer de neste 30 dagene.</string>
+    <string name="reminder_overdue_due">Forfalt · forfalt %1$s</string>
+    <string name="reminder_due_on">Forfaller %1$s</string>
+    <string name="reminder_snooze">Utsett</string>
+    <string name="reminder_snooze_day">Utsett én dag</string>
+    <string name="reminder_notifications_off">Varsler er slått av for LocalGateKeys. Påminnelser vises fortsatt her.</string>
+    <string name="reminder_settings_title">Påminnelser</string>
+    <string name="reminder_show_names">Vis elementnavn i varsler</string>
+    <string name="reminder_settings_footer">Legg til en påminnelse fra et kort, dokument eller abonnement. Av: varsler sier bare «En påminnelse forfaller», så ingenting om elementet vises på låseskjermen. På: navnet på elementet kan også vises på låseskjermen, avhengig av telefonens innstilling for varsler på låseskjermen.</string>
+    <string name="reminder_editor_footer">Et varsel kommer kl. 9:00 på dagen. Det sier bare «En påminnelse forfaller» med mindre Innstillinger › Påminnelser viser elementnavn. Påminnelser blir på denne telefonen og synkroniseres aldri.</string>
+    <plurals name="reminder_days_before">
+        <item quantity="one">%1$d dag før</item>
+        <item quantity="other">%1$d dager før</item>
+    </plurals>
+</resources>

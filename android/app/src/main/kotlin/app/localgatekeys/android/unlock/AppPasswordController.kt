@@ -41,22 +41,39 @@ class AppPasswordController(
 
     suspend fun biometricOn(): Boolean = withContext(Dispatchers.IO) { lock.biometricOn() }
 
-    /** Step 1 of turning on: the record and the phrase to show. Nothing is written. */
+    /**
+     * Step 1 of setting the master password: the record and the phrase to show. Nothing is written. The new record is
+     * checked by really opening it (encoded, decoded, then unwrapped with the password and with the phrase); a record
+     * that does not give back [localKey] is refused ([MasterPasswordCheckException]) and nothing changes.
+     */
     suspend fun prepare(localKey: ByteArray, password: ByteArray): AppPasswordRecord.Created = withContext(Dispatchers.IO) {
         try {
-            AppPasswordRecord.create(localKey, password, random, params)
+            val created = AppPasswordRecord.create(localKey, password, random, params)
+            if (!lock.opensTo(created.record.encode(), password, created.phrase, localKey)) throw MasterPasswordCheckException()
+            created
         } finally {
             password.fill(0)
         }
     }
 
     /**
-     * Step 2, after the phrase was confirmed. The password file first (from then on the app is in password mode), the
-     * biometric shortcut if asked (a cancelled prompt leaves password-only; returns false), then the passcode-capable
-     * key and `vault-key.bin` are deleted.
+     * Step 2, after the phrase was confirmed. The password file first, read back and checked against the bytes [prepare]
+     * opened (a mismatch removes it again and throws, so the old unlock stays); then the biometric shortcut if asked (a
+     * cancelled prompt leaves password-only; returns false); only then are the passcode-capable key and `vault-key.bin`
+     * deleted. Killed before the file is written: nothing changed. Killed after: the file is the checked one, and
+     * [finishTurnOn] removes the old key at the next start.
      */
     suspend fun commit(created: AppPasswordRecord.Created, localKey: ByteArray, biometric: Boolean): Boolean {
-        withContext(Dispatchers.IO) { lock.write(created.record) }
+        withContext(Dispatchers.IO) {
+            val expected = created.record.encode()
+            lock.write(created.record)
+            if (!lock.onDiskMatches(expected, created.phrase, localKey)) {
+                lock.removeRecord()
+                throw MasterPasswordCheckException()
+            }
+            // Kept so Settings can show the words again; a failure here only means Settings offers new words.
+            try { lock.writeWords(localKey, created.phrase) } catch (e: Exception) {}
+        }
         var bioDone = !biometric
         if (biometric) {
             bioDone = try {
@@ -83,6 +100,53 @@ class AppPasswordController(
         } finally {
             current.fill(0); newPassword.fill(0)
         }
+        // New words with every new password, so words someone read before the change stop working (owner 2026-11-27).
+        withContext(Dispatchers.IO) { renewWords(localKey) }
+    }
+
+    /**
+     * Settings > Recovery words: the current password (and its key file / YubiKey) must open the file, a counted try;
+     * then the kept words, or null when none are kept (Settings then offers [newWords]).
+     */
+    suspend fun words(localKey: ByteArray, current: ByteArray, factors: FactorInput? = null): String? {
+        try {
+            checkPassword(current, factors)
+        } finally {
+            current.fill(0)
+        }
+        return withContext(Dispatchers.IO) { lock.readWords(localKey) }
+    }
+
+    /** After the current password: a new 24-word phrase replaces the old one (which stops working). Returns it. */
+    suspend fun newWords(localKey: ByteArray, current: ByteArray, factors: FactorInput? = null): String {
+        try {
+            checkPassword(current, factors)
+        } finally {
+            current.fill(0)
+        }
+        return withContext(Dispatchers.IO) { renewWords(localKey) }
+    }
+
+    private suspend fun checkPassword(current: ByteArray, factors: FactorInput?) {
+        val wait = withContext(Dispatchers.IO) { lock.waitSeconds() }
+        if (wait > 0) throw AppPasswordWaitException(wait)
+        val specs = withContext(Dispatchers.IO) { lock.record().factors }
+        val secrets = FactorSecrets.collect(specs, factors)
+        try {
+            withContext(Dispatchers.IO) { lock.unwrapPassword(current, secrets).fill(0) }
+        } finally {
+            secrets.forEach { it.fill(0) }
+        }
+    }
+
+    /** A new recovery wrapper (same password wrapper), checked on disk, then the words are kept. Blocking. */
+    private fun renewWords(localKey: ByteArray): String {
+        val created = lock.record().withNewPhrase(localKey, random)
+        val expected = created.record.encode()
+        lock.write(created.record)
+        if (!lock.onDiskMatches(expected, created.phrase, localKey)) throw MasterPasswordCheckException()
+        lock.writeWords(localKey, created.phrase)
+        return created.phrase
     }
 
     /** What Settings changes about the factors ([changeFactors]). */
@@ -267,6 +331,9 @@ class AppPasswordController(
         systemKey.delete()
     }
 }
+
+/** The new master password did not open the vault key when checked: nothing was kept, the old unlock still works. */
+class MasterPasswordCheckException : Exception("master password check failed")
 
 /** A factor setting that cannot change as asked (its message says why). */
 class FactorSettingsException(val reason: Reason) : Exception(reason.name) {

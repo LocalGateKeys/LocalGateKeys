@@ -69,16 +69,17 @@ The extension uses Manifest V3 (Chromium service worker; Firefox variant generat
 - Public HTTP origins are rejected; HTTP is accepted only on loopback for the included demo.
 - Shadow DOM: field discovery walks *open* shadow roots only; closed roots are not walked. Hit-testing descends through open hosts so a page overlay still blocks filling; `safeForm` (same-origin `action`/`formaction`, `_self` target) applies unchanged to forms inside shadow trees.
 - **Panels are drawn in an extension frame.** A closed shadow root keeps page scripts out of the DOM but not out of the rendered text: `window.find()` searches it. So on Chromium and Firefox the pickers, guards and prompts are drawn in `panel.html`, an extension page that the content script frames into a closed shadow root. The page sees only an opaque cross-origin frame and cannot read or search it. The frame gets what to draw from the content script through the service worker (extension messaging only, never `postMessage` or URL parameters). That includes usernames and labels, card brand and last four, identity titles, the profile name and a lookalike's saved host. Each frame gets a fresh random 128-bit token through its window name and clears it once read. The content script answers only that token and binds it to the first frame that presents it, by browser-reported frame id and document. The service worker relays only requests from its own `panel.html` inside a tab frame, type-checks every field, and addresses the content script of the frame's parent. A click in the frame counts only if it is trusted, comes at least 400 ms after the panel was drawn, and, where the browser reports it (IntersectionObserver v2, Chromium), happens while the frame is fully visible. The content script then applies the same host checks as for an in-page click (below). If the frame cannot be used, the panel is drawn in the page as before, with every vault string replaced by a neutral placeholder ("#1", "Card 2", "•••"). That happens in Safari, whose manifest has no web-accessible resources, or when a frame does not report in within 3 s (for example, blocked by the page). A page can still see that a panel host was inserted and how large it is, but every list panel (logins, cards, identities, codes) uses one fixed height, so the size does not reveal how many items match. Safari's in-page fallback is the exception: there the number of rows is visible to the page.
-- **Form destination.** `safeForm` resolves `action` / `formaction` the way the browser does (against `document.baseURI`, so an injected `<base href>` is honoured), refuses a page whose `<base href>` is cross-origin or whose `<base target>` is not `_self`, and refuses the whole form if *any* submitter (buttons, `input type=submit|image`, including ones attached with `form=`) has a cross-origin `formaction` or a non-`_self` `formtarget`. Form properties are read through prototype accessors so controls named `action` or `elements` cannot shadow them.
+- **Form destination.** `safeForm` resolves `action` / `formaction` the way the browser does (against `document.baseURI`, so an injected `<base href>` is honoured), refuses a page whose `<base href>` is cross-origin or whose `<base target>` is not `_self`, and refuses the whole form if *any* submitter (buttons, `input type=submit|image`, including ones attached with `form=`) has a cross-origin `formaction` or a non-`_self` `formtarget`. Form properties are read through prototype accessors so controls named `action` or `elements` cannot shadow them. A destination counts as staying on the site when it is this origin; or, since 2026-12-07, another https host on the default port inside the page's registrable domain (packaged public suffix list, worked out in the extension's background and handed to the page script; unknown, http, IP and public-suffix hosts get this origin only); or a `javascript:` action whose body provably does nothing (React's form-action placeholder that throws a fixed string, `void(0)`, empty). Automatic sign-in still requires this origin.
 - **In-page UI tampering.** The field icon and panel hosts are pinned with `!important` inline styles and, where supported, promoted to the top layer (`popover="manual"`). Every click must be trusted and is refused unless the host is still a direct child of `<html>`, its computed style is untouched (opacity 1, visible, no transform / filter / clip-path / mask / blend), its geometry matches what was placed, `elementFromPoint` at the click resolves to the host, and no page element in the top layer (popover, modal dialog, fullscreen element) overlaps it or paints a `::backdrop`, and no view transition is running. Since 2026-11-12 (`login-safety.js` `topLayerCover`) that search also covers closed shadow roots where the browser lets an extension open them (Firefox `openOrClosedShadowRoot`, Chromium `chrome.dom.openOrClosedShadowRoot`); an unreadable `::backdrop` counts as a cover. This is what stands in for IntersectionObserver v2 on Firefox and Safari: the host is itself in the top layer (Firefox 128+, Safari 17+), so only those can paint above it, `pointer-events:none` or not. Checked in real Firefox 160 (`tests/extension/manual/real-firefox-panels.cjs`: document, closed-root and backdrop covers refused). A single matching account still opens the picker, so filling always takes two deliberate clicks. Residual risk: a top-layer cover inside a closed shadow root on Safari (no extension API opens it there), and, on browsers without popover support (Chromium < 114, Safari < 17), a `pointer-events:none` page element stacked above the icon is invisible to `elementFromPoint`. The page can always tell that a panel opened (a new element under `<html>`, focus moving into the frame); it cannot read the panel's text, and list panels have one fixed height, so the row count does not show (accepted, design decision 2026-11-12).
 - **DOM clobbering.** The content script's re-injection guard is a `Symbol.for` key, and the `browser`, `LGKHeuristics` and `LGKLoginSafety` globals are accepted only after a function-shape check; `LGKHeuristics` is a non-writable, non-configurable property. A page element with a matching `id` cannot disable or replace them.
 - Page heuristics (sign-in / logout / failure labels, `heuristics.js`) are localized but conservative: exact label equality for the single-button sign-in rule, Unicode word-boundary matches otherwise. Automatic submit still requires exactly one visible POST submit button with an exact sign-in label; there is no Enter injection or `form.submit()`.
-- Website icons are off by default, on the desktop and the iPhone (Settings › "Show website icons"), and on the desktop strict offline mode blocks them. Only the site's own address is requested (`https://<host>/…`); no username, password or vault data is sent, but each download tells that site, and anyone watching the network, that this vault holds an account there. Downloads are public HTTPS only (no private, local, site-local, multicast or embedded-IPv4 addresses; the iPhone resolves the name first), size- and time-limited, and the image is decoded within fixed limits and re-encoded. The desktop keeps icons in memory and clears them on lock; the iPhone caches them in its app container and fetches only while unlocked.
+- Website icons are off by default, on the desktop, the iPhone and Android (Settings › "Show website icons"), and strict offline mode blocks new downloads. Only the site's own address is requested (`https://<host>/…`); no username, password or vault data is sent, but each download tells that site, and anyone watching the network, that this vault holds an account there. Downloads are public HTTPS only (no private, local, site-local, multicast or embedded-IPv4 addresses; the iPhone resolves the name first), size- and time-limited, and the image is decoded within fixed limits and re-encoded. The desktop keeps icons in memory and clears them on lock; the iPhone caches them in its app container and fetches only while unlocked. Android also resolves each name first (the first host and every redirect, at most three, HTTPS on port 443 only), fetches only while the vault is open, and keeps each icon in that vault's own folder sealed with a key derived from the vault's local key (AES-256-GCM; file names are an HMAC of the host), so the files reveal no site while locked and the duress vault never shows the real vault's sites.
 - Site icons come from the browser's favicon cache on Chromium (`favicon` permission, no network request). Firefox has no such API; the Firefox manifest drops the permission and saved entries use the neutral icon.
 - The only web-accessible resource is `panel.html` (the panel frame above); in-page icons are inline SVG built inside closed shadow roots. On Chromium the entry sets `use_dynamic_url`, so a page cannot load or probe the static `chrome-extension://` URL. Firefox has no `use_dynamic_url`, so the Firefox manifest builder drops the key; Its `moz-extension://` host is a random per-install UUID. The content script never puts that URL into DOM the page can reach, because the frame sits in a closed shadow root. Safari ships no web-accessible resources.
 - Released values (passwords, usernames, TOTP codes, card and identity fields) are blanked in the content script on every path, including early returns when the page changes during a native call. `visible()` treats opacity below 0.1, collapsing `clip-path` / `clip`, and zero-size clipping ancestors as hidden.
 - The native-host manifest pins the fixed Chromium extension ID; the Firefox id is `localgatekeys@localgatekeys.app` (`browser_specific_settings.gecko`) and must be added to the host's `allowed_extensions` before Firefox can connect.
 - The native host also checks the browser-supplied caller origin and fails closed when launched without it.
+- The extension id is derived from the manifest's public key, which is public. A side-loaded (unpacked) extension that copies that key gets the same id and passes the host's caller check, on Windows and on the Mac alike; the gesture, grant and in-app confirmation steps still apply to it.
 - The desktop agent gives a second save confirmation displaying the canonical origin and username.
 - Fill responses contain one selected credential, never the whole vault.
 - **Site matching.** Internationalised host names are converted with UTS-46 non-transitional processing (the `idna` package), the same mapping browsers use, so `straße.de` is stored as `xn--strae-oqa.de` rather than collapsing to `strasse.de`. Origins saved before this change are plain ASCII and are not recanonicalised; an old row keeps matching only the host it literally records, which fails closed. `base_domain` rows use the bundled Public Suffix List snapshot (`localvault/assets/public_suffix_list.dat`, ICANN and PRIVATE sections, wildcard and exception rules, plus one local narrowing rule `*.web.core.windows.net`), so a login is never offered to another tenant of a shared hosting suffix. If the list is missing or truncated, every host is its own base domain. `starts_with` URL rows narrow which entries are *offered*, but they are not an isolation boundary: any page on the same origin can change its path.
@@ -116,6 +117,9 @@ Before fill, the app checks:
 5. saved Authenticode signer certificate thumbprint when one was available during binding
 6. a strong, unambiguous UI-control selector
 7. a protected password-field type when the app originally exposed one
+8. the program file at that path is the file the target process runs from (same volume and file id,
+   `signature.is_running_image`); a program that was renamed or replaced on disk while it runs, or whose
+   image cannot be queried, is refused until it is restarted. The same check runs when a binding is saved.
 
 Discord is an explicit compatibility exception because its updater recreates
 the executable under a new versioned `app-*` directory and its embedded login
@@ -354,6 +358,14 @@ The data key and every key-encryption key live in `bytearray` buffers:
   directly on that buffer, so no Python `str` or `bytes` copy is made for key
   derivation. The buffer is wiped when the operation that took it ends,
   including on errors.
+- Short-lived Python `str` and `bytes` copies of a password or recovery code
+  that the app has to make (the strength estimate, comparisons, Unicode
+  normalisation, the 2FA lock's password) are overwritten in place when the
+  operation ends (`secret_text.scrub_text` and `scrub_bytes`). This runs only
+  when the object layout of the running CPython was verified on sample objects;
+  interned, shared and one-character strings are never touched. When the layout
+  cannot be verified nothing is overwritten and the residual exposure below
+  applies in full.
 
 Residual exposure that this does not remove:
 
@@ -457,7 +469,10 @@ malicious process running as the same user may inspect state or process memory.
   and skips it when the folder already has that DACL. The native host and pipe
   helpers never rewrite it. A `LOCALGATEKEYS_DATA_DIR` folder gets this ACL only
   if LocalGateKeys created it (marker file `.localgatekeys-owned`); an existing
-  folder named there keeps its own ACL.
+  folder named there keeps its own ACL. Decrypted attachment copies and their
+  per-copy folders are created with their own protected DACL, including under
+  an existing custom data folder. Opening the attachment fails if Windows
+  cannot create the private copy.
 - **Popup fallback.** If the popup's navigation lock cannot be installed, the
   popup is disabled and its prompts are shown in the main window.
 - **Packaging.** The Windows app ships as a Microsoft Store (MSIX) package. The
@@ -485,7 +500,7 @@ malicious process running as the same user may inspect state or process memory.
   importer's format error. Import KDF work is capped (KDBX Argon2 at 32 GiB of
   memory x iterations, AES-KDF 50 M rounds; Bitwarden at its own limits: PBKDF2 2 M
   iterations, Argon2id 10 iterations, 1 GiB, 16 lanes). Importers stop as soon as
-  they have seen more than 5,000 items, decompressed JSON is capped at 16 MiB, KDBX
+  they have seen more than 20,000 items, decompressed JSON is capped at 16 MiB, KDBX
   entries are counted in the expat pre-pass, protected KDBX values are size-limited
   before decryption, and diagnostics are capped, so a small crafted file cannot
   exhaust memory or stall the app.
@@ -711,6 +726,19 @@ and item id. What differs is how that local key is protected.
   while the app process holds the vault key, before the auto-lock deadline and
   with the phone unlocked; on the lock screen the tile shows no title and a tap
   asks for the phone's unlock first.
+- The Wear OS tile gets pinned codes from the phone over Google Play services'
+  Wearable Data Layer, as messages to the paired watch while it is nearby
+  (Bluetooth or Wi-Fi, never the cloud relay; no DataItems, so nothing syncs).
+  Two-factor secrets never leave the phone: each message holds the titles, the
+  current codes and how long each stays valid (never past the auto-lock
+  deadline), and is sent again at each period while the vault is open. Any
+  lock, Erase or a fresh process sends a forget, which the watch always
+  applies. The watch keeps the codes in memory only and hides them when their
+  validity ends, when a clock goes back and while the watch is locked; on disk
+  it keeps only the titles (sealed with a
+  non-exportable Keystore AES-GCM key) and their time, to show "Updated N min ago" when the
+  phone is out of reach. Known limitation: a forget that cannot reach the watch
+  leaves the last titles there (never a code) until the next message.
 - Network: raw TCP Wi-Fi sync to the paired PC's private address (bound to the
   Wi-Fi network, never cellular), Google Play Billing, and the Play licence
   claim. The network security configuration allows no cleartext traffic and
@@ -754,6 +782,24 @@ See the [privacy policy](docs/legal/privacy-policy.md), section 7.
 
 These features are off by default and opened in Settings › Developer. They add local surfaces; none of them
 protects against malware running as the same user with the vault unlocked.
+
+- **Where the switches are kept (Windows).** Command line access and its item list, the SSH agent and its keys,
+  "Allow AI agents", "Require Windows Hello for agents" and the per-item agent list are stored in the open vault's
+  encrypted, never-synced preferences (`app/developer_prefs.py`), per profile, and backups do not carry them. The
+  plain settings file is never read for them, so a process that edits that file cannot turn one on. While the vault
+  is locked every switch reads as off. Values an older version kept in the settings file are moved into the vault
+  once, at the first unlock, and removed from the file; a duress session never takes them over.
+
+- **Unlock prompt hints (Windows).** Because the switches read as off while the vault is locked, the plain settings
+  file keeps a device-local list of channel names (`developer_prompt_hints`: command line, SSH agent, AI agents),
+  rewritten from the vault's switches at every unlock and every switch change, never by a duress session, and never
+  written to a backup. The list is not authoritative. It can only let a request that arrives while the vault is
+  locked open the unlock prompt, within the existing one-prompt-at-a-time and deadline limits, and keep the SSH
+  agent pipe up while locked. It never enables a channel, selects an item or key, skips an approval or Windows
+  Hello, or changes what an open vault serves: after the unlock every request is judged again by the switches
+  loaded from the vault. A process that edits the settings file can at most cause an unlock prompt, whose request
+  is then refused when the vault's switch is off. While locked the SSH agent lists no keys and signs nothing. The
+  list does show, to someone who reads the disk, which of the three channels were on at the last unlock.
 
 - **SSH agent pipe (Windows).** A per-user named pipe (`\\.\pipe\localgatekeys-ssh-...`) with a DACL for the current
   user only, created with `FILE_FLAG_FIRST_PIPE_INSTANCE`. The name is fixed (it holds the user's SID), so a process
@@ -917,19 +963,33 @@ provider (Windows distribution is Store-only from 0.4.12 on). Design and threat 
   clears it too (see "Duress vault").
 - **User verification.** A passkey that asks for user verification (browser or Windows) always gets its own Windows
   Hello or master-password check; the two-minute grace that other actions (reveal, copy) leave does not set the UV
-  flag.
+  flag. A passkey marked "require master password", and a passkey for a site that has a login marked so (the login's
+  address matches the site under its own match rule, or lies in the passkey's site within one registrable domain),
+  always gets the master-password check, never Windows Hello. Logins waiting for Pro or hidden by travel mode count
+  too, and a lookup that fails counts as strict. The Mac applies the same rule in AutoFill and in browsers; on
+  the iPhone a strict item means a fresh system check, which every AutoFill request already makes.
 - **Pipe scope `system_passkey`.** It admits only the same user, the provider exe at the package path, the same signer
   when signed and the same package family (a peer without that identity is refused), and only the five `*_system`
   actions. Browser-scope peers cannot send them. The provider checks the app the same way in reverse.
 - **COM server.** It verifies the Windows request signature on every request before touching the pipe, enforces a 30 s
-  limit and refuses a request signature it has already accepted (replay cache).
+  limit and refuses a request signature it has already accepted (replay cache). A verified cancel signature goes
+  into the same cache. Accepted signatures are kept for 10 minutes (at most 1024) both in memory and in a per-user
+  store, `%LOCALAPPDATA%\LocalGateKeys\passkey-provider\replay-cache.bin`, which every provider process of the user
+  checks and updates under an exclusive file lock, so a provider process started later (the COM server exits about a
+  minute after its last call) still refuses them. The store holds only SHA-256 digests of the signatures and the time
+  each was accepted, is replaced atomically (temporary file, then rename), carries a checksum, and the store file
+  and a newly created lock file are created with access for the current user only. A store that cannot be read or
+  fails its checks refuses the request being checked and is then rebuilt (Windows' next request carries a fresh
+  signature and goes through); a lock still held by another provider process after 2 s also refuses the request.
+  Store entries expire by the system clock, in-memory entries by the monotonic clock.
 - **Diagnostics logs (reason codes only).** The provider appends one line per Windows call (and one per start) to
   `%LOCALAPPDATA%\LocalGateKeys\logs\passkey-provider.log`, moved to `.1` past 256 KB. A line holds the time, the
   operation, the first 8 hex digits of Windows' transaction id, an outcome word, the HRESULT, the step that ended it
   (key fetch, signature check, replay, decode, pipe, reply check, encode), the pipe stage (state file, connect, server
   pin, send, awaiting reply), a fixed reason word (failed pin sub-check such as `server_package_family`, the app's
-  error code from a fixed list, the signing key's type and length such as `key_ecs1_72`), a webauthn.dll HRESULT and
-  the elapsed milliseconds. Every text field must be a lower-case word from a fixed set, otherwise it is written as
+  error code from a fixed list, the signing key's type and length such as `key_ecs1_72`), a webauthn.dll HRESULT, the
+  caller's account class (one of `caller_system`, `caller_local_service`, `caller_network_service`,
+  `caller_same_user`, `caller_other`, `caller_unknown`; never its name or SID) and the elapsed milliseconds. Every text field must be a lower-case word from a fixed set, otherwise it is written as
   `invalid`. The app adds `system_passkey action=... result=...` and `system_passkey_refused check=...` lines (sid,
   path, package family, signer, install tree, token, setting off) to `native-host.log`. Never logged, by either side:
   request or response bytes, RP IDs or names, user names, IDs or handles, credential IDs, client data hashes, keys,
@@ -938,8 +998,10 @@ provider (Windows distribution is Store-only from 0.4.12 on). Design and threat 
 - **Residual risks.** Same-user code injected into the provider through profiler environment variables (a NativeAOT
   build is the follow-up); the lock-status query is unsigned and tells a same-user process one bit (locked or app not
   running, versus unlocked); the MSIX format has no uninstall hook, so removal relies on the switch-off path and a
-  clean-up at start-up; the Windows details listed as unverified in design note section 11 stay open until the
-  owner's device test.
+  clean-up at start-up; the pipe token, once decrypted from the state file, is held only as UTF-8 bytes that are
+  zeroed after use, and the request frame that carries it is cleared once it is sent, so a crash dump of the
+  provider taken in that short window could still hold it; the Windows details listed as unverified in design note
+  section 11 stay open until the owner's device test.
 
 ## Duress vault: what it does and does not protect
 

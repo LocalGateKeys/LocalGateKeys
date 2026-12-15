@@ -74,12 +74,12 @@ struct BackupCleanupPlan: Equatable, Identifiable {
 final class RecoveryCentreModel {
     // Copy from Windows `app/recovery.py`, `shell/security_model.py`, `app/home.py`, with "this Mac".
     nonisolated static let title = String(localized: "Recovery centre")
-    nonisolated static let intro = String(localized: "Backups are encrypted files saved on this Mac or a location you choose. To restore one, you need its backup password and the master password in use when it was created.")
+    nonisolated static let intro = String(localized: "Backups are encrypted files saved on this Mac or a place you choose. To restore, you'll need the backup password and the master password you used on the day of the backup. Keep both in your Emergency Kit.")
     nonisolated static let phraseTitle = String(localized: "Recovery phrase")
     nonisolated static let phraseSetText = String(localized: "Set · unlocks if you forget the master password")
     nonisolated static let phraseNotSetText = String(localized: "Not set")
     nonisolated static let fullBackupTitle = String(localized: "Full backup")
-    nonisolated static let fullBackupText = String(localized: "One encrypted file with every item, attachment and setting. It restores on this Mac and in LocalGateKeys for Windows. A checksum file is saved beside it.")
+    nonisolated static let fullBackupText = String(localized: "One encrypted file with every item, attachment and setting. It restores on this Mac and in LocalGateKeys for Windows.")
     nonisolated static let scheduleTitle = String(localized: "Scheduled backups")
     nonisolated static let scheduleText = String(localized: "Runs while unlocked. A run missed while the app was closed happens at the next unlock.")
     nonisolated static let oldBackupsTitle = String(localized: "Old backups")
@@ -242,8 +242,14 @@ final class RecoveryCentreModel {
     /// The model over scheduled backups: their status on the card, the folder bookmark for manual backups.
     convenience init(backup: MacFullBackup?, passwords: (any MasterPasswordService)?, scheduleModel: BackupScheduleModel) {
         self.init(backup: backup, passwords: passwords, schedule: { [weak scheduleModel] in scheduleModel?.status ?? .off },
-                  scheduleModel: scheduleModel, lastFolder: scheduleModel.manualFolder(),
+                  scheduleModel: scheduleModel, lastFolder: nil,
                   rememberFolder: { [weak scheduleModel] in scheduleModel?.rememberManualFolder($0) })
+        // The last manual folder is resolved off the main thread: a bookmark to an offline network share can take
+        // minutes, and this model is built with the main window.
+        Task { @MainActor [weak self, weak scheduleModel] in
+            guard let scheduleModel, let folder = await scheduleModel.manualFolderInBackground() else { return }
+            if self?.lastFolder == nil { self?.lastFolder = folder }
+        }
     }
 
     // MARK: status
@@ -308,11 +314,12 @@ final class RecoveryCentreModel {
 
     // MARK: full backup
 
-    /// Checks the form like Windows before anything is written.
+    /// Checks the form like Windows before anything is written. Like the scheduled backup password: equal bytes (the
+    /// key comes from the bytes, so no Unicode normalisation) and the length in code points (Python `len`).
     nonisolated static func checkCreate(password: String, confirm: String, master: String) -> String? {
         if password.isEmpty || confirm.isEmpty || master.isEmpty { return enterCreate }
-        if password != confirm { return mismatch }
-        if password.count < minimumBackupPassword { return tooShort }
+        if !password.utf8.elementsEqual(confirm.utf8) { return mismatch }
+        if password.unicodeScalars.count < minimumBackupPassword { return tooShort }
         return nil
     }
 
@@ -397,10 +404,21 @@ final class RecoveryCentreModel {
         pendingRestore = nil
     }
 
-    /// Runs after the preview sheet is dismissed (sheets chain through `onDismiss`).
-    func startApprovedRestore() {
-        guard let restore = approvedRestore, let backup else { return }
+    /// Drops every backup and master password a sheet chain still holds: the page went away (a lock, another page)
+    /// before the chain reached the restore, so nothing is kept waiting.
+    func dropPendingPasswords() {
+        readyPreview = nil
+        pendingRestore = nil
         approvedRestore = nil
+        askWithoutKeptData = nil
+    }
+
+    /// Runs after the preview sheet is dismissed (sheets chain through `onDismiss`). This is the end of the chain,
+    /// approved or not: every password a sheet still holds is dropped here, not only when the page goes away.
+    func startApprovedRestore() {
+        let approved = approvedRestore
+        approvedRestore = nil; pendingRestore = nil; readyPreview = nil
+        guard let restore = approved, let backup else { return }
         let asked = backup.requestRestore(url: restore.url, password: restore.password, vaultPassword: restore.vaultPassword,
                                           factors: restore.factors, then: { [weak self] ok in self?.restoreFinished(ok) })
         if !asked { error = backup.message }
@@ -555,7 +573,16 @@ final class RecoveryCentreModel {
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
         do {
-            let plan = try Self.plan(folder: folder)
+            var plan = try Self.plan(folder: folder)
+            // The newest pre-upgrade scheduled backup stays until the person deletes it (owner decision Q3), as in the
+            // scheduled and mirror prunes.
+            let protected = scheduleModel?.protectedOld ?? []
+            if plan.remove.contains(where: { protected.contains($0) }) {
+                plan = BackupCleanupPlan(folder: plan.folder, keep: plan.keep,
+                                         retained: plan.retained + plan.remove.filter { protected.contains($0) },
+                                         remove: plan.remove.filter { !protected.contains($0) },
+                                         orphanManifests: plan.orphanManifests)
+            }
             if plan.requiresConfirmation { pendingCleanup = plan } else {
                 message = String(localized: "Nothing to clean up. The newest \(plan.keep) backups are kept.")
             }

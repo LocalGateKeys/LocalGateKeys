@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">Códigos fixados</string>
-    <string name="widget_codes_description">Seus códigos de dois fatores fixados.</string>
+    <string name="widget_codes_description">Seus códigos 2FA fixados.</string>
     <string name="widget_codes_locked">Desbloqueie para ver os códigos</string>
     <string name="widget_codes_empty">Fixe um código no LocalGateKeys</string>
     <string name="detail_pin_code">Mostrar no widget</string>

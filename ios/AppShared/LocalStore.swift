@@ -40,7 +40,9 @@ public protocol ForwardingItemStore: ItemStore {
 /// final rename leaves the old revision current; stray `tmp-*`/newer `g*` dirs are removed on the next
 /// commit. The previous generation is kept one commit longer so a reader racing a commit still finds
 /// its files; a reader that loses that race (CURRENT moved and its generation was pruned) retries from
-/// `CURRENT`, up to three reads in all (see `load`).
+/// `CURRENT`, up to three reads in all (see `load`). Once the rename has published `CURRENT`, a failed
+/// directory sync after it does not fail the commit (as on Android): the save stands, the previous
+/// generation is still kept, and reporting a failure would only invite a duplicate save.
 ///
 /// No password KDF exists on any path here: both the app and the AutoFill extension open the store
 /// with the local key read from the Keychain.
@@ -70,6 +72,8 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
     /// Called with the snapshot a commit replaced and the commit itself (item history, feature pack §1). Best effort,
     /// on the committing thread, inside the store lock: keep it short (compute rows, then hop off).
     public var onHistory: (@Sendable (_ before: StoreSnapshot, _ change: StoreChange) -> Void)?
+    /// The clock the sync base stores are stamped and aged with (seconds; a test seam).
+    var baseClock: () -> Int64 = { Int64(Date().timeIntervalSince1970) }
 
     static let stateAAD = "localgatekeys|local-state|v1|"
     static let itemAAD = "localgatekeys|local-item|v1|"
@@ -131,7 +135,7 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
     }
 
     /// True when `directory` holds a committed store: `CURRENT` or a `g<rev>` generation.
-    static func hasStoreFiles(_ directory: URL) -> Bool {
+    public static func hasStoreFiles(_ directory: URL) -> Bool {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return false }
         return names.contains { (name: String) -> Bool in
             name == "CURRENT" || (name.hasPrefix("g") && name.count > 1 && name.utf8.dropFirst().allSatisfy { $0 >= 0x30 && $0 <= 0x39 })
@@ -214,6 +218,14 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
         return errno != ENOENT   // anything but "absent" counts as present, so read() reports the real error
     }
 
+    /// What every commit publishes after it lands: the Safari index, then `onCommit` (the pinned-code widgets and the
+    /// watch). Also called when something outside the store changes what those may show (the list of items waiting
+    /// for Pro, contract 2026-12-01), so they follow at once rather than at the next commit. Best effort: never throws.
+    public func republish(_ snapshot: StoreSnapshot) {
+        safariIndex?.publish(snapshot)   // never throws: a failed publish never fails the commit
+        onCommit?(snapshot)
+    }
+
     /// Commits are short (encrypt + write one generation), and the flock is held only for that. AppShared
     /// is extension-safe and cannot reach `UIApplication.beginBackgroundTask`; the main app runs sync runs
     /// and editor/delete commits inside a background task (`BackgroundTasking`), so it is not suspended
@@ -238,29 +250,52 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
                 let migrated = change.collectionsMigrated ?? (seen?.collectionsMigrated ?? false)
                 // The kept identity (Leave sync) is carried over unless this commit sets it.
                 let kept = change.keptIdentity(after: seen?.keptIdentity)
+                let requestedSiblings = change.siblings(after: seen?.siblings ?? SyncSiblingStores())
+                let siblingSnapshot = StoreSnapshot(records: change.records, meta: change.meta, sync: change.sync,
+                                                    shares: shares, siblings: requestedSiblings)
+                let siblings = SyncSiblings.capture(after: siblingSnapshot, now: baseClock())
                 let rev = current + 1
+                // Field merge base stores (contract 2026-12-01 F3): what the commit asks for (or the stored ones), then
+                // R1/R2 and pruning (`SyncBases.capture`). With field merge off they are carried over untouched.
+                var bases = change.bases(after: seen?.bases ?? SyncBaseStores())
+                if SyncRunner.fieldMergeEnabled {
+                    let after = StoreSnapshot(records: change.records, meta: change.meta, sync: change.sync, revision: rev,
+                                              shares: shares, collectionsMigrated: migrated, keptIdentity: kept,
+                                              bases: bases, siblings: siblings)
+                    bases = SyncBases.capture(before: seen, after: after, grewOutside: change.bases != .keep,
+                                              now: baseClock())
+                }
                 let fm = FileManager.default
                 let tmp = directory.appendingPathComponent("tmp-\(UUID().uuidString)", isDirectory: true)
+                // Set once the rename has made `CURRENT` name the new generation: from then on the commit stands.
+                var published = false
                 do {
                     try fm.createDirectory(at: tmp, withIntermediateDirectories: false)
                     try writeGeneration(records: change.records, meta: change.meta, sync: change.sync, shares: shares,
-                                        collectionsMigrated: migrated, keptIdentity: kept, revision: rev, into: tmp)
+                                        collectionsMigrated: migrated, keptIdentity: kept, bases: bases, siblings: siblings, revision: rev,
+                                        into: tmp)
                     let gen = generationURL(rev)
                     if fm.fileExists(atPath: gen.path) { try fm.removeItem(at: gen) } // leftover of a crashed commit
                     try fm.moveItem(at: tmp, to: gen)
                     try syncDirectory(directory)
-                    try writeDurably(Array("\(rev)\n".utf8), to: directory.appendingPathComponent("CURRENT"))
-                } catch let e as LocalStoreError {
-                    try? fm.removeItem(at: tmp); throw e
+                    try writeDurably(Array("\(rev)\n".utf8), to: directory.appendingPathComponent("CURRENT"),
+                                     renamed: { published = true })
                 } catch {
-                    try? fm.removeItem(at: tmp); throw LocalStoreError.io("\(error)")
+                    try? fm.removeItem(at: tmp)
+                    guard published else {
+                        if let e = error as? LocalStoreError { throw e }
+                        throw LocalStoreError.io("\(error)")
+                    }
+                    // Only the directory sync after the rename failed: CURRENT already names the new generation,
+                    // so the commit stands (reporting a failure would make the caller retry a write that took place).
+                    NSLog("LocalStore: directory sync after publish failed: %@", String(describing: error))
                 }
                 prune(keepingFrom: rev - 1, current: rev)
                 let committed = StoreSnapshot(records: change.records, meta: change.meta, sync: change.sync, revision: rev,
-                                              shares: shares, collectionsMigrated: migrated, keptIdentity: kept)
+                                              shares: shares, collectionsMigrated: migrated, keptIdentity: kept,
+                                              bases: bases, siblings: siblings)
                 publishLimitHint(committed)
-                safariIndex?.publish(committed)   // never throws: a failed publish never fails the commit
-                onCommit?(committed)
+                republish(committed)
                 if let seen { onHistory?(seen, change) }
             }
         }
@@ -269,12 +304,14 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
     /// Seals one generation's blobs (items, then state) into the existing folder `gen`, each fsynced.
     private func writeGeneration(records: [String: JSONValue], meta: [String: SyncMeta], sync: SyncGroupState?,
                                  shares: JSONValue?, collectionsMigrated: Bool, keptIdentity: KeptIdentity? = nil,
+                                 bases: SyncBaseStores = SyncBaseStores(), siblings: SyncSiblingStores = SyncSiblingStores(),
                                  revision rev: Int64, into gen: URL) throws {
         var index: [JSONValue] = []
         for (n, id) in records.keys.sorted().enumerated() {
             let file = "i\(n).blob"
             let plain = try CanonicalJSON.encode(records[id]!, dialect: .utf8)
-            try writeFileSynced(try seal(plain, aad: Self.itemAAD + "\(rev)|" + id), to: gen.appendingPathComponent(file))
+            try writeFileSynced(try seal(plain, aad: Self.itemAAD + "\(rev)|" + id), to: gen.appendingPathComponent(file),
+                                flushDriveCache: false)
             index.append(.object(["id": .string(id), "file": .string(file)]))
         }
         var fields: [String: JSONValue] = [
@@ -290,9 +327,20 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
         // The identity Leave sync kept (`KeptIdentity`): written only while there is one, so other stores are
         // unchanged. Sealed with the rest of the state; never part of any record, backup or export.
         if let keptIdentity { fields["kept_identity"] = keptIdentity.json }
+        // Field merge base stores (`SyncBases`): written only while there are some, so other stores are unchanged. An
+        // older build ignores both keys (and drops them at its next commit: no base, today's merge). Device-local:
+        // never part of any record, view, backup or export.
+        if let own = bases.own { fields["sync_bases"] = own }
+        if !bases.shares.isEmpty { fields["share_sync_bases"] = .object(bases.shares) }
+        if let own = siblings.own { fields["sync_siblings"] = own }
+        if !siblings.shares.isEmpty { fields["share_sync_siblings"] = .object(siblings.shares) }
         let state = JSONValue.object(fields)
         try writeFileSynced(try seal(try CanonicalJSON.encode(state, dialect: .utf8), aad: Self.stateAAD + "\(rev)"),
-                            to: gen.appendingPathComponent("state.blob"))
+                            to: gen.appendingPathComponent("state.blob"), flushDriveCache: false)
+        // The one drive-cache flush for the whole generation: every blob above was handed to the drive by its own
+        // fsync, and F_FULLFSYNC flushes the drive's cache (all of it, not just this folder) to stable storage. Done
+        // before the caller moves the folder into place and writes CURRENT, so CURRENT never names a generation that
+        // is not durable. One F_FULLFSYNC per blob cost about 4 ms each: 2.7 s for a 500-item commit (2026-11-25).
         try syncDirectory(gen)
     }
 
@@ -306,7 +354,7 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
         try FileManager.default.createDirectory(at: gen, withIntermediateDirectories: false)
         try staged.writeGeneration(records: snapshot.records, meta: snapshot.meta, sync: snapshot.sync, shares: snapshot.shares,
                                    collectionsMigrated: snapshot.collectionsMigrated, keptIdentity: snapshot.keptIdentity,
-                                   revision: revision, into: gen)
+                                   bases: snapshot.bases, siblings: snapshot.siblings, revision: revision, into: gen)
     }
 
     private func publishLimitHint(_ snap: StoreSnapshot) {
@@ -372,11 +420,39 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
                              sync: sync == .null ? nil : try Self.decodeSync(sync), revision: rev,
                              shares: o["shares"] == .null ? nil : o["shares"],
                              collectionsMigrated: o["collections_migrated"] == .bool(true),
-                             keptIdentity: Self.decodeKept(o["kept_identity"]))
+                             keptIdentity: Self.decodeKept(o["kept_identity"]), bases: Self.decodeBases(o),
+                             siblings: Self.decodeSiblings(o))
     }
 
-    /// Writes a new file and flushes it to stable storage (F_FULLFSYNC).
-    private func writeFileSynced(_ bytes: [UInt8], to url: URL) throws {
+    /// The decrypted top-level state object of generation `rev`, exactly as stored (tests check which keys a build
+    /// writes; `read` is what loads a store).
+    func stateObject(revision rev: Int64) throws -> [String: JSONValue] {
+        let blob = try readFile(generationURL(rev).appendingPathComponent("state.blob"))
+        guard case .object(let o) = try CanonicalJSON.parse(try open(blob, aad: Self.stateAAD + "\(rev)")) else {
+            throw LocalStoreError.corrupt("state")
+        }
+        return o
+    }
+
+    /// The sync base stores of a state (missing in states written before field merge, or by an older build: none).
+    /// Kept raw: `SyncBases` reads them fail-soft, so a damaged store never stops the vault from loading.
+    static func decodeBases(_ o: [String: JSONValue]) -> SyncBaseStores {
+        var out = SyncBaseStores()
+        if let own = o["sync_bases"], own != .null { out.own = own }
+        if case .object(let shares)? = o["share_sync_bases"] { out.shares = shares.filter { $0.value != .null } }
+        return out
+    }
+
+    static func decodeSiblings(_ o: [String: JSONValue]) -> SyncSiblingStores {
+        var result = SyncSiblingStores(own: o["sync_siblings"])
+        if case .object(let shares)? = o["share_sync_siblings"] { result.shares = shares }
+        return result
+    }
+
+    /// Writes a new file with its protection class and flushes it to stable storage (F_FULLFSYNC). With
+    /// `flushDriveCache` false it is only fsynced (handed to the drive): the caller then must F_FULLFSYNC once
+    /// afterwards (`writeGeneration` does, on the generation folder) before anything depends on the file.
+    private func writeFileSynced(_ bytes: [UInt8], to url: URL, flushDriveCache: Bool = true) throws {
         let fd = Darwin.open(url.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
         guard fd >= 0 else { throw LocalStoreError.io("create \(url.lastPathComponent)") }
         defer { close(fd) }
@@ -386,31 +462,47 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
             guard w > 0 else { throw LocalStoreError.io("write \(url.lastPathComponent)") }
             off += w
         }
-        try fullSync(fd, url.lastPathComponent)
+        // The protection class is set before the sync, so the sync covers it too.
         do {
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
                                                   ofItemAtPath: url.path)
         } catch { throw LocalStoreError.io("protect \(url.lastPathComponent)") }
+        if flushDriveCache {
+            try fullSync(fd, url.lastPathComponent)
+        } else if fsync(fd) != 0 {
+            throw LocalStoreError.io("sync \(url.lastPathComponent)")
+        }
     }
 
+    /// F_FULLFSYNC calls (drive-cache flushes) so far: tests check a commit's count stays the same whatever the item
+    /// count.
+    private(set) var driveCacheFlushes = 0
+
     private func fullSync(_ fd: Int32, _ what: String) throws {
+        driveCacheFlushes += 1
         if fcntl(fd, F_FULLFSYNC) != 0 && fsync(fd) != 0 { throw LocalStoreError.io("sync \(what)") }
     }
 
+    /// Tests only: returns true to make the sync of that directory fail (nil in the app).
+    var directorySyncFault: ((URL) -> Bool)?
+
     private func syncDirectory(_ url: URL) throws {
+        if directorySyncFault?(url) == true { throw LocalStoreError.io("sync \(url.lastPathComponent)") }
         let fd = Darwin.open(url.path, O_RDONLY)
         guard fd >= 0 else { throw LocalStoreError.io("open dir \(url.lastPathComponent)") }
         defer { close(fd) }
         try fullSync(fd, url.lastPathComponent)
     }
 
-    /// Temp file in the same directory, full sync, rename over the target, sync the directory.
-    private func writeDurably(_ bytes: [UInt8], to url: URL) throws {
+    /// Temp file in the same directory, full sync, rename over the target, sync the directory. `renamed` runs
+    /// right after the rename, before the directory sync.
+    private func writeDurably(_ bytes: [UInt8], to url: URL, renamed: () -> Void = {}) throws {
         let dir = url.deletingLastPathComponent()
         let tmp = dir.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
         do {
             try writeFileSynced(bytes, to: tmp)
             guard rename(tmp.path, url.path) == 0 else { throw LocalStoreError.io("rename \(url.lastPathComponent)") }
+            renamed()
             try syncDirectory(dir)
         } catch { try? FileManager.default.removeItem(at: tmp); throw error }
     }
@@ -474,6 +566,22 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
         if !s.collectionPeers.isEmpty { o["collection_peers"] = .array(s.collectionPeers.map { .string($0) }) }
         // Wi-Fi peers that read the emergency access plan (sub-plan 08, desktop `heir_peers`): only when not empty.
         if !s.heirPeers.isEmpty { o["heir_peers"] = .array(s.heirPeers.map { .string($0) }) }
+        // Removal v2 (desktop `removals`, `rekey_peers`): kept removal records and the Wi-Fi peers that read them, and
+        // the phone's paired host's `seen_epoch` (it has no `lan_peers` entry). Each only when not empty.
+        if !s.removals.isEmpty { o["removals"] = .array(s.removals.map { .string($0) }) }
+        if !s.rekeyPeers.isEmpty { o["rekey_peers"] = .array(s.rekeyPeers.map { .string($0) }) }
+        if !s.hostSeenEpoch.isEmpty { o["host_seen_epoch"] = ints(s.hostSeenEpoch) }
+        // A removed Wi-Fi peer still holds the key (desktop `lan_removed`): written only when true, like the desktop.
+        if s.lanRemoved { o["lan_removed"] = .bool(true) }
+        // Removal fix wave (desktop `record_signers`, `rotation_note`, `note_bound`, `cloud_lag_since`): the pinned
+        // record-signing keys, the held rotation note and whether it came with its key, the cloud-lag start time.
+        // Each only when not default.
+        if !s.recordSigners.isEmpty { o["record_signers"] = .object(s.recordSigners.mapValues { .string($0) }) }
+        if let note = s.rotationNote { o["rotation_note"] = b64(note) }
+        if s.noteBound { o["note_bound"] = .bool(true) }
+        if s.cloudLagSince != 0 { o["cloud_lag_since"] = .int(s.cloudLagSince) }
+        // Wi-Fi peers that read custom item icon states (desktop `icon_peers`): only when not empty.
+        if !s.iconPeers.isEmpty { o["icon_peers"] = .array(s.iconPeers.map { .string($0) }) }
         return .object(o)
     }
 
@@ -624,6 +732,98 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
             }
         default: throw LocalStoreError.corrupt("witness_peers")
         }
+        // Removal v2 (Task 9): absent in older states. Records are kept as stored (each is verified where it is used);
+        // bounded like the desktop (`removals` at most `RemovalRecords.maxRecords`, `rekey_peers` unique valid ids).
+        let removals: [String]
+        switch f.o["removals"] {
+        case nil: removals = []
+        case .array(let a)?:
+            removals = try a.map {
+                guard case .string(let s) = $0, !s.isEmpty, s.utf8.count <= 4 * ((RemovalRecords.maxRecordBytes + 2) / 3) else {
+                    throw LocalStoreError.corrupt("removals")
+                }
+                return s
+            }
+            guard removals.count <= RemovalRecords.maxRecords else { throw LocalStoreError.corrupt("removals") }
+        default: throw LocalStoreError.corrupt("removals")
+        }
+        let rekeyPeers: [String]
+        switch f.o["rekey_peers"] {
+        case nil: rekeyPeers = []
+        case .array(let a)?:
+            rekeyPeers = try a.map {
+                guard case .string(let s) = $0, Identifier.isValid(s) else { throw LocalStoreError.corrupt("rekey_peers") }
+                return s
+            }
+            guard rekeyPeers.count <= 64, Set(rekeyPeers).count == rekeyPeers.count else {
+                throw LocalStoreError.corrupt("rekey_peers")
+            }
+        default: throw LocalStoreError.corrupt("rekey_peers")
+        }
+        let hostSeenEpoch: [String: Int64]
+        if f.o["host_seen_epoch"] == nil {
+            hostSeenEpoch = [:]
+        } else {
+            hostSeenEpoch = try f.ints("host_seen_epoch")
+            guard hostSeenEpoch.count <= 1, hostSeenEpoch.allSatisfy({
+                Identifier.isValid($0.key) && (1...VersionVector.maxCounter).contains($0.value)
+            }) else { throw LocalStoreError.corrupt("host_seen_epoch") }
+        }
+        let lanRemoved: Bool
+        switch f.o["lan_removed"] {
+        case nil: lanRemoved = false
+        case .bool(let b)?: lanRemoved = b
+        default: throw LocalStoreError.corrupt("lan_removed")
+        }
+        // Removal fix wave: absent in older states; validated like the desktop (`vault_bridge_state`).
+        let recordSigners: [String: String]
+        if f.o["record_signers"] == nil {
+            recordSigners = [:]
+        } else {
+            recordSigners = try f.dict("record_signers").mapValues { v -> String in
+                guard case .string(let k) = v, let raw = try? Base64.decodeStrict(k), raw.count == 32 else {
+                    throw LocalStoreError.corrupt("record_signers")
+                }
+                return k
+            }
+            guard recordSigners.count <= RemovalRecords.maxRecordSigners, recordSigners.keys.allSatisfy(Identifier.isValid) else {
+                throw LocalStoreError.corrupt("record_signers")
+            }
+        }
+        var rotationNote: [UInt8]?
+        if f.o["rotation_note"] != nil {
+            let note = try f.bytes("rotation_note")
+            guard (1...RotationNote.maxBytes).contains(note.count) else { throw LocalStoreError.corrupt("rotation_note") }
+            rotationNote = note
+        }
+        let noteBound: Bool
+        switch f.o["note_bound"] {
+        case nil: noteBound = false
+        case .bool(let b)?: noteBound = b
+        default: throw LocalStoreError.corrupt("note_bound")
+        }
+        var cloudLagSince: Int64 = 0
+        if f.o["cloud_lag_since"] != nil {
+            cloudLagSince = try f.int("cloud_lag_since")
+            guard (0...SyncGroupState.maxSyncedAtValue).contains(cloudLagSince) else {
+                throw LocalStoreError.corrupt("cloud_lag_since")
+            }
+        }
+        // Wi-Fi peers that read custom item icon states (contract 2026-11-30 I4); absent in older states. Validated
+        // like `collection_peers`.
+        let iconPeers: [String]
+        switch f.o["icon_peers"] {
+        case nil: iconPeers = []
+        case .array(let a)?:
+            iconPeers = try a.map {
+                guard case .string(let s) = $0, Identifier.isValid(s) else { throw LocalStoreError.corrupt("icon_peers") }
+                return s
+            }
+            guard iconPeers.count <= 64, Set(iconPeers).count == iconPeers.count else {
+                throw LocalStoreError.corrupt("icon_peers")
+            }
+        default: throw LocalStoreError.corrupt("icon_peers")
+        }
         return SyncGroupState(
             groupID: try f.str("group_id"), epoch: try f.int("epoch"), key: try f.bytes("key"), identity: identity,
             installID: try f.str("install_id"), hasFolder: try f.bool("has_folder"), lastSeen: try f.ints("last_seen"),
@@ -634,7 +834,10 @@ public final class LocalStore: ItemStore, @unchecked Sendable {
             viewSigners: signers, lanPeers: lanPeers, unackedMembers: unacked,
             peerGenerations: peerGenerations, rollbackSuspected: suspected, witnessPeers: witnessPeers.sorted(),
             witnessCounters: witnessCounters, generationOffset: offset, attachmentPeers: attachmentPeers.sorted(),
-            peerSyncedAt: peerSyncedAt, collectionPeers: collectionPeers.sorted(), heirPeers: heirPeers.sorted())
+            peerSyncedAt: peerSyncedAt, collectionPeers: collectionPeers.sorted(), heirPeers: heirPeers.sorted(),
+            removals: removals, rekeyPeers: rekeyPeers.sorted(), hostSeenEpoch: hostSeenEpoch, lanRemoved: lanRemoved,
+            recordSigners: recordSigners, rotationNote: rotationNote, noteBound: noteBound, cloudLagSince: cloudLagSince,
+            iconPeers: iconPeers.sorted())
     }
 }
 

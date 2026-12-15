@@ -19,7 +19,7 @@ import app.localgatekeys.android.R
 
 /** The site prompts that must be answered before a save or fill goes on ([SiteCheck]). */
 internal fun SitePrompt.needsAnswer(): Boolean = this is SitePrompt.Guard || this is SitePrompt.SameAccount || this is SitePrompt.Mismatch ||
-    this is SitePrompt.UnverifiedApp
+    this is SitePrompt.UnverifiedApp || this is SitePrompt.AppSignerChanged
 
 /** The save sheet's site line: verified or related (accent), new (plain), lookalike the person continued on (error). */
 @Composable
@@ -28,7 +28,7 @@ internal fun SiteVerdictLine(site: SitePrompt) {
         SitePrompt.Verified -> stringResource(R.string.autofill_site_verified) to MaterialTheme.colorScheme.primary
         SitePrompt.Related, is SitePrompt.SameAccount -> stringResource(R.string.autofill_site_related) to MaterialTheme.colorScheme.primary
         SitePrompt.New -> stringResource(R.string.autofill_site_new) to MaterialTheme.colorScheme.onSurfaceVariant
-        is SitePrompt.Guard, is SitePrompt.Mismatch, is SitePrompt.UnverifiedApp -> stringResource(R.string.autofill_site_lookalike) to MaterialTheme.colorScheme.error
+        is SitePrompt.Guard, is SitePrompt.Mismatch, is SitePrompt.UnverifiedApp, is SitePrompt.AppSignerChanged -> stringResource(R.string.autofill_site_lookalike) to MaterialTheme.colorScheme.error
     }
     Text(text, color = color, style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("save-site-verdict"))
 }
@@ -74,6 +74,13 @@ internal fun LookalikeGuard(site: SitePrompt, onGoBack: () -> Unit, onContinue: 
                     else stringResource(R.string.autofill_app_unverified_no_site_body, site.packageName),
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+            is SitePrompt.AppSignerChanged -> {
+                Text(stringResource(R.string.autofill_app_signer_changed_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.autofill_app_signer_changed_body, site.packageName), style = MaterialTheme.typography.bodyMedium)
+                // Refused: only "Go back".
+                Button(onClick = onGoBack, modifier = Modifier.testTag("save-guard-go-back")) { Text(stringResource(R.string.autofill_guard_go_back)) }
+                return@Column
             }
             else -> return@Column
         }

@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import app.localgatekeys.android.settings.KeyValueStore
+import app.localgatekeys.android.settings.SharedPrefsStore
 import java.util.UUID
 
 /** The few clipboard calls [SystemClipboardSink] makes, so its ownership rules run in JVM tests. */
@@ -35,11 +37,18 @@ interface ClipboardPort {
  *
  * One instance per process (the listener stays registered for the app's life). Main thread only.
  */
-class SystemClipboardSink(private val port: ClipboardPort) : ClipboardSink {
-    constructor(context: Context) : this(AndroidClipboardPort(context))
+class SystemClipboardSink(
+    private val port: ClipboardPort,
+    /** Keeps the tag (never the text) of our copy, so a copy left by a stopped process is still recognised. */
+    private val tagStore: KeyValueStore? = null,
+) : ClipboardSink {
+    constructor(context: Context) : this(AndroidClipboardPort(context), SharedPrefsStore(context, "clipboard"))
 
     private var ownText: String? = null
     private var ownTag: String? = null
+
+    /** The tag of a copy an earlier process made and could not clear; its text is gone, only the tag can match. */
+    private var leftoverTag: String? = tagStore?.getString(KEY_TAG)
 
     init {
         port.onChange {
@@ -52,7 +61,21 @@ class SystemClipboardSink(private val port: ClipboardPort) : ClipboardSink {
         val tag = UUID.randomUUID().toString()
         ownText = text
         ownTag = tag
+        leftoverTag = null
+        tagStore?.putString(KEY_TAG, tag)
         port.put(text, sensitive, tag)
+    }
+
+    /**
+     * Clears a copy an earlier process left behind (stopped before its expiry ran), only while the clipboard visibly
+     * still carries that copy's tag. Without focus nothing is decided; a different clip just drops the old tag.
+     */
+    override fun clearLeftover() {
+        val left = leftoverTag ?: return
+        val t = port.visibleTag() ?: return
+        leftoverTag = null
+        tagStore?.remove(KEY_TAG)
+        if (t == left) port.clear()
     }
 
     override fun current(): String? {
@@ -67,11 +90,29 @@ class SystemClipboardSink(private val port: ClipboardPort) : ClipboardSink {
     }
 
     private fun forget() {
+        if (ownTag != null || leftoverTag != null) tagStore?.remove(KEY_TAG)
         ownText = null
         ownTag = null
+        leftoverTag = null
     }
 
     override fun toString(): String = "SystemClipboardSink(holdsCopy=${ownText != null})"
+
+    companion object {
+        private const val KEY_TAG = "clipboard.copyTag"
+
+        @Volatile
+        private var instance: SystemClipboardSink? = null
+
+        /**
+         * The process's one sink. Every copy goes through it, so one owner tag is remembered at a time and no second
+         * instance can overwrite or drop the tag of a copy the first one still has to clear.
+         */
+        fun of(context: Context): SystemClipboardSink =
+            instance ?: synchronized(this) {
+                instance ?: SystemClipboardSink(context.applicationContext).also { instance = it }
+            }
+    }
 }
 
 /** [ClipboardPort] over the system `ClipboardManager`. */

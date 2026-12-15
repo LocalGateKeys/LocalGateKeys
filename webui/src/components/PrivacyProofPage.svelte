@@ -34,7 +34,7 @@
   const purpose = (id) => (PURPOSES.includes(id) ? t(`securityPage.network.purpose.${id}`) : id);
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('privacy.title')}>
+<div class="sheet glass" role="region" aria-label={t('privacy.title')}>
   <header>
     <h2>{t('privacy.title')}</h2>
     <Button label={t('privacy.export')} variant="primary" onclick={exportProof} />

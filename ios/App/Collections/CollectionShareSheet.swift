@@ -83,13 +83,14 @@ struct CollectionShareSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             let name = SyncWording.sanitize(model.summary?.collectionName ?? "")
-            Text(model.summary?.isOwner == true ? CollectionShareModel.stopText(name) : CollectionShareModel.leaveText(name))
+            Text(model.summary?.isOwner == true ? CollectionShareModel.stopText(name)
+                 : model.withLeaveWarning(CollectionShareModel.leaveText(name)))
         }
         .alert(CollectionShareModel.forgetLinkTitle, isPresented: $confirmingForget) {
             Button(Words.forgetLink, role: .destructive) { Task { if await model.forgetLink() { onChange() } } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(CollectionShareModel.forgetLinkText(SyncWording.sanitize(model.summary?.collectionName ?? "")))
+            Text(model.withLeaveWarning(CollectionShareModel.forgetLinkText(SyncWording.sanitize(model.summary?.collectionName ?? ""))))
         }
         .onAppear { model.reload() }
         .onDisappear { model.clearPasswords() }
@@ -182,6 +183,15 @@ struct CollectionShareSheet: View {
             Text(CollectionShareModel.modeFixedText)
         }
         .listRowBackground(Palette.groupSurface)
+        if TwoFactorShareLockRow.isShown(isOwner: summary.isOwner, collectionID: summary.collectionID) {
+            // 2FA lock of this shared collection (2FA lock spec section 8): the owner turns it on, members unlock.
+            Section(TwoFactorLockText.pageTitle) {
+                TwoFactorShareLockRow(collectionID: summary.collectionID,
+                                      collectionName: SyncWording.sanitize(summary.collectionName),
+                                      isOwner: summary.isOwner)
+            }
+            .listRowBackground(Palette.groupSurface)
+        }
         if summary.canUpgradeShare {
             // The owner of a share v1 collection: upgrade to share v2 with the share password typed twice.
             Section {

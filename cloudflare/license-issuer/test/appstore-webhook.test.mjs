@@ -92,6 +92,19 @@ test("refund_before_claim_then_reversed_can_claim", async () => {
   assert.equal(env.CLAIMS.store.appstore_claims.get("2000000111111111").licence_id, lic.license_id);
 });
 
+test("reversal_before_late_refund_of_unclaimed_purchase_can_claim", async () => {
+  const env = makeStoreEnv();
+  // The REFUND_REVERSED arrives first (the REFUND got a 503 and is retried later).
+  assert.equal((await notify(env, "REFUND_REVERSED", { tx: transactionPayload() })).status, 200);
+  assert.equal((await notify(env, "REFUND", { tx: transactionPayload({ revocationDate: NOW - 60_000 }) })).status, 200);
+  assert.equal(env.CLAIMS.store.appstore_claims.get("2000000111111111").revoked, 0);
+  const first = await claim(env);
+  assert.equal(first.status, 200);
+  const lic = verifyLicence((await first.json()).licence);
+  assert.equal(env.CLAIMS.store.appstore_claims.get("2000000111111111").licence_id, lic.license_id);
+  assert.deepEqual(revokeKeys(env), []);
+});
+
 test("retried_refund_after_reversal_is_ignored", async () => {
   const env = makeStoreEnv();
   const lic = verifyLicence((await (await claim(env)).json()).licence);

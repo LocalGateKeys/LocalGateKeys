@@ -36,7 +36,7 @@ def check(*, require_camera: bool = False, require_license_keys: bool = False) -
 
     package = Path(__file__).resolve().parent
     if getattr(sys, "frozen", False):
-        assets = Path(sys._MEIPASS) / "assets"
+        assets = Path(sys._MEIPASS) / "assets"  # type: ignore[attr-defined]  # set by PyInstaller
     else:
         assets = package.parents[1] / "assets"
     for asset in (assets / "icons" / "localgatekeys.ico", assets / "icons" / "app_48.png"):

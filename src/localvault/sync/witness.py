@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import cast
 
 from .engine import is_valid_id
 from .group import FORMAT_WITNESS, MAX_WITNESS, View
@@ -75,13 +76,13 @@ def observation(view: View, witness_file: View | None = None) -> Observation | N
     """
     device_id = view.header["device_id"]
     if view.format == FORMAT_WITNESS:
-        return Observation(device_id, view.vault_generation, view.witness)
+        return Observation(device_id, cast(int, view.vault_generation), view.witness)  # format 2
     if witness_file is None or witness_file.format != FORMAT_WITNESS or witness_file.states:
         return None
     for name in ("group_id", "device_id", "epoch", "counter"):
         if witness_file.header[name] != view.header[name]:
             return None
-    return Observation(device_id, witness_file.vault_generation, witness_file.witness)
+    return Observation(device_id, cast(int, witness_file.vault_generation), witness_file.witness)  # format 2
 
 
 #: A witness of this vault more than this far above its own generation is ignored (``witness-implausible``).

@@ -50,6 +50,7 @@ final class PhoneLocalData: PhoneLocalHosting {
     }
 
     private func load() {
+        defer { LockedItemsBox.shared.ids = localData?.lockedItems.idSet ?? [] }
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { localData = .empty; return }
         do {
@@ -76,8 +77,18 @@ final class PhoneLocalData: PhoneLocalHosting {
         let sealed = try CryptoBox.sealGCM(key: key, nonce: nonce, plaintext: plain, aad: Self.aad)
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data([Self.formatVersion] + nonce + sealed).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let before = LockedItemsBox.shared.ids
         localData = valid
+        // Items waiting for Pro (contract 2026-12-01): every gate reads this vault's list from the box.
+        LockedItemsBox.shared.ids = valid.lockedItems.idSet
+        // "Use this item" without a two-factor key saves only this list (no store commit): the publishers follow
+        // here, as they do after a commit (the Mac's `MacLockModel.commitLocalData` does the same).
+        if valid.lockedItems.idSet != before { onLockedItemsChange?() }
     }
+
+    /// Called after a save that changed the waiting list (the app republishes the Safari index, the watch, the widgets
+    /// and the AutoFill identities).
+    @ObservationIgnored var onLockedItemsChange: (@MainActor () -> Void)?
 
     private func decode(_ bytes: [UInt8]) throws -> LocalData {
         guard bytes.count > 1 + 12 + 16, bytes[0] == Self.formatVersion else { throw Failure.format }

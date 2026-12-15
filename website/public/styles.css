@@ -338,6 +338,7 @@ button.button:disabled, .button.disabled {
 }
 
 .hero-price { margin: 1rem auto 0; color: var(--text); font-weight: 600; }
+.sale-badge { display: inline-block; margin-right: .35rem; padding: .05rem .55rem; border-radius: 999px; background: var(--teal); color: var(--ink); font-weight: 700; white-space: nowrap; }
 .recover-line { padding-bottom: 2rem; }
 
 /* Home: hero ------------------------------------------------------------- */
@@ -402,6 +403,7 @@ button.button:disabled, .button.disabled {
 body:has(#shots-win:target) .dock a[href="#shots-win"],
 body:has(#shots-mac:target) .dock a[href="#shots-mac"],
 body:has(#shots-ios:target) .dock a[href="#shots-ios"],
+body:has(#shots-ipad:target) .dock a[href="#shots-ipad"],
 body:has(#shots-android:target) .dock a[href="#shots-android"] {
   color: var(--text);
   background: var(--blue-wash);
@@ -621,6 +623,10 @@ a.get-tile:hover { background: rgba(76, 141, 255, .18); border-color: rgba(76, 1
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
+/* Sale: the regular price struck through, the sale price beside it, and a line with the end date. */
+.price del { color: var(--soft); font-size: .55em; text-decoration-thickness: 1px; }
+.price ins { text-decoration: none; }
+.sale-note { margin: .5rem 0 0; font-weight: 600; color: var(--text); }
 .price-card .price { font-size: clamp(2.6rem, 4vw + 1rem, 4rem); margin: .4rem 0 0; }
 .price-terms { color: var(--soft); margin: .8rem 0 0; max-width: 26rem; }
 .price-card .actions { gap: .9rem 1.5rem; }

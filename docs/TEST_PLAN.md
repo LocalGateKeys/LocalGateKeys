@@ -142,11 +142,11 @@ descends from a user gesture with a single-use nonce instead of trusting a
 
 ### Firefox native-messaging registration check (Windows, current user)
 
-`scripts/repair_browser_bridge.ps1`, `scripts/install_windows.ps1` and the
+`scripts/repair_browser_bridge.ps1` and the
 in-app repair (`localvault.browser_bridge`) write two manifests and three
 registry values; `scripts/uninstall_windows.ps1` and
 `scripts/remove_current_user_install.ps1` remove all of them. Re-running
-repair or install is idempotent (paths are refreshed, nothing is duplicated).
+repair is idempotent (paths are refreshed, nothing is duplicated).
 
 ```powershell
 $Data = Join-Path $env:LOCALAPPDATA 'LocalGateKeys'
@@ -164,7 +164,7 @@ which has no `allowed_origins`. Both manifests share `name`, `type: stdio`
 and the same pinned `path`. No `HKLM` key exists. After uninstall all three
 keys and both manifest files are gone. Automated coverage:
 `tests/test_browser_bridge_registration.py` (Python registration) and
-`tests/test_install_hardening.py` / `tests/test_bridge023.py` (script text).
+`tests/test_bridge023.py` (script text).
 
 ## 2. Browser manual matrix
 

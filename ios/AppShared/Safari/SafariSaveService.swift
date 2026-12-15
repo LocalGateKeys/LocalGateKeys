@@ -232,11 +232,13 @@ public struct SafariSaveService: Sendable {
     // MARK: site verdict
 
     /// The phishing-shield verdict for the page `origin` against the sealed site list (see the type doc); nil when an
-    /// erase is pending, the origin is not one the extension saves for, or the index key or the list is missing or
+    /// erase is pending or services are blocked, the origin is not one the extension saves for, or the index key or the list is missing or
     /// does not open (the extension then falls back to its own mixed-script check). Never counts against the
     /// per-origin limit: it reveals no username or password, and the desktop answers it the same way.
     public func siteVerdict(_ origin: String?) -> [String: String]? {
-        if erasePending() { return nil }
+        // Do this before touching the sealed site list. During duress the saved-site set is private even though
+        // classify and save still answer as though the real index were empty.
+        if erasePending() || blocked() { return nil }
         guard let origin, let canonical = Self.canonicalOrigin(origin),
               let key = try? keychain.read(.safariIndexKey), key.count == 32,
               let directory = try? files(),
@@ -344,17 +346,9 @@ public struct SafariSaveService: Sendable {
         return await !entitlement.isEntitled()
     }
 
-    /// `https:` origins, and `http:` only on `localhost` or `127.0.0.1`, canonicalised as the vault does.
-    /// nil for anything else.
+    /// `https:` origins, and `http:` only on `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`, canonical as the
+    /// Safari extension's `canonicalOrigin` and the vault name them (`SafariOrigin.canonical`). nil for anything else.
     static func canonicalOrigin(_ raw: String) -> String? {
-        guard let parts = URLComponents(string: raw), let scheme = parts.scheme?.lowercased(),
-              let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
-        switch scheme {
-        case "https": break
-        case "http": guard host == "localhost" || host == "127.0.0.1" else { return nil }
-        default: return nil
-        }
-        guard let canonical = try? Origin.canonicalize(raw) else { return nil }
-        return canonical
+        SafariOrigin.canonical(raw)
     }
 }

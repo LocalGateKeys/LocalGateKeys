@@ -56,6 +56,39 @@ public struct SyncGroupState: Equatable, Sendable {
     /// Wi-Fi peers that answered `heir-hello` (sub-plan 08, desktop `heir_peers`), sorted: only they receive the
     /// emergency access plan over Wi-Fi. Stored only when not empty.
     public var heirPeers: [String]
+    /// Removal records v2 this device accepted (desktop `removals`, `RemovalRecords`): canonical base64 of each record's
+    /// bytes, at most `RemovalRecords.maxRecords`, in the order kept (first per device wins). A removed device id never
+    /// syncs again. Stored only when not empty.
+    public var removals: [String]
+    /// Wi-Fi peers that answered a `features` message listing `removal-v2` (desktop `rekey_peers`), sorted: only they
+    /// get the `removals` exchange and the key handover. Stored only when not empty.
+    public var rekeyPeers: [String]
+    /// `seen_epoch` of a Wi-Fi peer that is not listed in `lanPeers` (the phone's QR-paired host, kept in the Keychain):
+    /// host device id -> the epoch of the last view received from it (removal v2 key handover). At most one entry (the
+    /// current host). Stored only when not empty.
+    public var hostSeenEpoch: [String: Int64]
+    /// A Wi-Fi peer removed as lost or stolen (or unpaired) since the group key last changed still holds `key`
+    /// (desktop `lan_removed`, audit M9): a cloud folder added later gets a fresh key. Cleared on every key change
+    /// (`FolderSync.epochReset`). Stored only when true.
+    public var lanRemoved: Bool
+    /// Device id -> base64 Ed25519 record-signing key pinned per keyring member (desktop `record_signers`, fix wave
+    /// R2): the first key seen. A member whose keyring key differs from its pin signs no removal record until the
+    /// user confirms it again (`RemovalRecords.repinSigners`). At most `RemovalRecords.maxRecordSigners`. Stored
+    /// only when not empty.
+    public var recordSigners: [String: String]
+    /// The verified rotation note (`RotationNote`) of the epoch this device holds: the key is handed on over Wi-Fi
+    /// only with it (desktop `rotation_note`). May be stale (another epoch); checked when used. Stored when set.
+    public var rotationNote: [UInt8]?
+    /// True when `rotationNote` came together with its epoch's key (own rotation, a folder added with a fresh key,
+    /// the folder run that moved this device to that epoch, an accepted Wi-Fi `key-update`); desktop `note_bound`
+    /// (re-review R3-C1). Only such a note refuses records (`RemovalRecords.boundNote`). Stored only when true.
+    public var noteBound: Bool
+    /// Unix seconds since the folder key file has been one epoch behind the held one (cloud lag), 0 when not
+    /// (desktop `cloud_lag_since`, fix wave R5). Stored only when not 0.
+    public var cloudLagSince: Int64
+    /// Wi-Fi peers that answered a `features` message listing `icons` (desktop `icon_peers`, contract 2026-11-30 I4),
+    /// sorted: custom item icon states go into views (and are merged) only with them. Stored only when not empty.
+    public var iconPeers: [String]
 
     public init(groupID: String, epoch: Int64, key: [UInt8], identity: DeviceIdentity, installID: String,
                 hasFolder: Bool = true, lastSeen: [String: Int64] = [:], peerDigests: [String: String] = [:],
@@ -64,7 +97,10 @@ public struct SyncGroupState: Equatable, Sendable {
                 peerGenerations: [String: Int64] = [:], rollbackSuspected: Int64 = 0, witnessPeers: [String] = [],
                 witnessCounters: [String: Int64] = [:], generationOffset: Int64 = 0,
                 attachmentPeers: [String] = [], peerSyncedAt: [String: Int64] = [:], collectionPeers: [String] = [],
-                heirPeers: [String] = []) {
+                heirPeers: [String] = [], removals: [String] = [], rekeyPeers: [String] = [],
+                hostSeenEpoch: [String: Int64] = [:], lanRemoved: Bool = false, recordSigners: [String: String] = [:],
+                rotationNote: [UInt8]? = nil, noteBound: Bool = false, cloudLagSince: Int64 = 0,
+                iconPeers: [String] = []) {
         self.groupID = groupID; self.epoch = epoch; self.key = key; self.identity = identity
         self.installID = installID; self.hasFolder = hasFolder; self.lastSeen = lastSeen
         self.peerDigests = peerDigests; self.membersEpoch = membersEpoch; self.members = members
@@ -78,6 +114,12 @@ public struct SyncGroupState: Equatable, Sendable {
         self.peerSyncedAt = peerSyncedAt
         self.collectionPeers = collectionPeers
         self.heirPeers = heirPeers
+        self.removals = removals; self.rekeyPeers = rekeyPeers
+        self.hostSeenEpoch = hostSeenEpoch
+        self.lanRemoved = lanRemoved
+        self.recordSigners = recordSigners; self.rotationNote = rotationNote; self.noteBound = noteBound
+        self.cloudLagSince = cloudLagSince
+        self.iconPeers = iconPeers
     }
 
     /// Most peers kept in `peerSyncedAt` (desktop `MAX_PEERS_SEEN`).
@@ -125,13 +167,21 @@ public struct StoreSnapshot: Equatable, Sendable {
     /// This device's identity in the sync group it last left (`KeptIdentity`), reused when it joins that group again.
     /// Device-only, like `shares`: never a record, so never synced, in a view, a backup or an export.
     public var keptIdentity: KeptIdentity?
+    /// The sync base stores for field merge (`SyncBases`, contract 2026-12-01 F3), exactly as stored. Device-only,
+    /// like `shares`: never a record, so never synced, in a view, a backup or an export.
+    public var bases: SyncBaseStores
+    /// Device-local evidence for live clashes, kept in the sealed store state.
+    public var siblings: SyncSiblingStores
 
     public init(records: [String: JSONValue] = [:], meta: [String: SyncMeta] = [:], sync: SyncGroupState? = nil,
                 revision: Int64 = 0, shares: JSONValue? = nil, collectionsMigrated: Bool = false,
-                keptIdentity: KeptIdentity? = nil) {
+                keptIdentity: KeptIdentity? = nil, bases: SyncBaseStores = SyncBaseStores(),
+                siblings: SyncSiblingStores = SyncSiblingStores()) {
         self.records = records; self.meta = meta; self.sync = sync; self.revision = revision; self.shares = shares
         self.collectionsMigrated = collectionsMigrated
         self.keptIdentity = keptIdentity
+        self.bases = bases
+        self.siblings = siblings
     }
 }
 
@@ -159,11 +209,41 @@ public struct StoreChange: Equatable, Sendable {
     /// Sets `StoreSnapshot.collectionsMigrated`; nil keeps it as stored (every write but the migration's).
     public var collectionsMigrated: Bool?
     public var keptIdentity: Kept
+    /// What a commit does with the sync base stores: `keep` them (every write but a sync run that remembered a merged
+    /// pair, and Reset sync), or `set` them. Either way the store's commit hook (`SyncBases.capture`) then remembers the
+    /// versions this commit replaces and prunes.
+    public var bases: Bases
+    public var siblings: Siblings
+
+    public enum Siblings: Equatable, Sendable {
+        case keep
+        case set(SyncSiblingStores)
+    }
+
+    /// See `bases`.
+    public enum Bases: Equatable, Sendable {
+        case keep
+        case set(SyncBaseStores)
+    }
 
     public init(baseRevision: Int64, records: [String: JSONValue], meta: [String: SyncMeta], sync: SyncGroupState?,
-                shares: Shares = .keep, collectionsMigrated: Bool? = nil, keptIdentity: Kept = .keep) {
+                shares: Shares = .keep, collectionsMigrated: Bool? = nil, keptIdentity: Kept = .keep,
+                bases: Bases = .keep, siblings: Siblings = .keep) {
         self.baseRevision = baseRevision; self.records = records; self.meta = meta; self.sync = sync
         self.shares = shares; self.collectionsMigrated = collectionsMigrated; self.keptIdentity = keptIdentity
+        self.bases = bases
+        self.siblings = siblings
+    }
+
+    public func siblings(after stored: SyncSiblingStores) -> SyncSiblingStores {
+        if case .set(let value) = siblings { return value }
+        return stored
+    }
+
+    /// The base stores after this commit (before the commit hook), given the ones stored before it.
+    public func bases(after stored: SyncBaseStores) -> SyncBaseStores {
+        if case .set(let value) = bases { return value }
+        return stored
     }
 
     /// The kept identity after this commit, given the one stored before it.
@@ -178,4 +258,14 @@ public struct StoreChange: Equatable, Sendable {
 public protocol ItemStore: AnyObject, Sendable {
     func load() throws -> StoreSnapshot
     func commit(_ change: StoreChange) throws
+}
+
+/// Never the group key, keyring or private keys in text (removal v2 review): an interpolated state shows only who and
+/// where it is.
+extension SyncGroupState: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        "SyncGroupState(group: \(groupID), epoch: \(epoch), device: \(deviceID), key: <redacted>, "
+            + "members: \(members.count), lanPeers: \(lanPeers.count), removals: \(removals.count))"
+    }
+    public var debugDescription: String { description }
 }

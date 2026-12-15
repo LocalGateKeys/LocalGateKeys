@@ -59,6 +59,28 @@ describe('Restore phone backup', () => {
     expect(screen.getByLabelText('Backup password')).toHaveValue('');
   });
 
+  it('items past the free places: the waiting line comes with Buy Pro (spec 2026-12-01 L9)', async () => {
+    const line = '2 items restored to wait for Pro (the free plan uses 7).';
+    api({ phone_backup_preview: vi.fn().mockResolvedValue({ ...PREVIEW, lines: ['9 new items', line], ready: 7, waiting: 2 }) });
+    render(PhoneBackupSheet, { onclose: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Buy Pro' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }));
+    await fireEvent.input(await screen.findByLabelText('Backup password'), { target: { value: 'pw' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/restored to wait for Pro/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Buy Pro' })).toBeInTheDocument();
+  });
+
+  it('no Buy Pro when nothing waits', async () => {
+    api();
+    render(PhoneBackupSheet, { onclose: vi.fn() });
+    await fireEvent.click(screen.getByRole('button', { name: 'Choose file…' }));
+    await fireEvent.input(await screen.findByLabelText('Backup password'), { target: { value: 'pw' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByText(/Logins: 2/);
+    expect(screen.queryByRole('button', { name: 'Buy Pro' })).toBeNull();
+  });
+
   it('shows iPhone backups by name', async () => {
     api({ phone_backup_choose: vi.fn().mockResolvedValue({ ...CHOSEN, platform: 'ios' }) });
     render(PhoneBackupSheet, { onclose: vi.fn() });

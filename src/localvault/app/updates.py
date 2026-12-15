@@ -6,7 +6,8 @@ time; it blocks only the bridge worker thread that pywebview gave the call.
 from __future__ import annotations
 
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .. import licensing, updates
 from ..api.result import ApiError

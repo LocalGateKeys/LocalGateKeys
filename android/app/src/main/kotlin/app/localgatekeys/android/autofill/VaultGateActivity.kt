@@ -44,7 +44,7 @@ import app.localgatekeys.android.unlock.UnlockedVault
 import kotlinx.coroutines.launch
 
 /**
- * The autofill, save and passkey sheets: the app's own unlock (fingerprint, screen lock or app password, the same
+ * The autofill, save and passkey sheets: the app's own unlock (the master password or its fingerprint shortcut, the same
  * [AppLockModel]) and then [Unlocked] for the open vault. Nothing is read before the unlock; a locked vault never
  * fills. "Start fresh" is never offered here (that is an erase). The window is secure and excluded from autofill, and
  * other apps' overlays are hidden while it shows ([hideOverlays]): the app password is typed here.
@@ -64,6 +64,15 @@ abstract class VaultGateActivity : FragmentActivity() {
     @Composable
     protected abstract fun Unlocked(vault: UnlockedVault)
 
+    /**
+     * The sheets copy too (a 2FA code on fill, a password from the save sheet): their window focus counts like the main
+     * app's, so a copy that expires while a sheet is on screen is checked and cleared then, not at the next app open.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        app.clipboard.focusChanged(hasFocus)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
@@ -80,6 +89,8 @@ abstract class VaultGateActivity : FragmentActivity() {
         val lock = app.lock
         wasUnlockedAtStart = lock.state.value == AppLockModel.State.UNLOCKED
         val defers = lock.sheetDefersToApp()
+        // No master password yet: the app's one-time setup comes first (the sheet never opens the vault the old way).
+        val forSetup = defers && lock.setupPending()
         var asked = defers
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -98,7 +109,7 @@ abstract class VaultGateActivity : FragmentActivity() {
                 if (state == AppLockModel.State.UNLOCKED && open != null) {
                     if (open.decoy) LaunchedEffect(open) { finish() } else Unlocked(open)
                 } else if (defers) {
-                    OpenAppToUnlock(onOpen = {
+                    OpenAppToUnlock(forSetup, onOpen = {
                         startActivity(
                             Intent(this@VaultGateActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
@@ -136,9 +147,12 @@ internal fun Window.hideOverlays() {
     if (Build.VERSION.SDK_INT >= 31) setHideOverlayWindows(true)
 }
 
-/** Task 9: "Open LocalGateKeys to unlock" (the app password needs its key file or YubiKey). */
+/**
+ * Task 9: "Open LocalGateKeys to unlock" (the master password needs its key file or YubiKey), or [forSetup]: no master
+ * password yet, so the app's one-time setup must run first.
+ */
 @Composable
-private fun OpenAppToUnlock(onOpen: () -> Unit, onCancel: () -> Unit) {
+private fun OpenAppToUnlock(forSetup: Boolean, onOpen: () -> Unit, onCancel: () -> Unit) {
     val c = LgkTheme.colors
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
@@ -146,7 +160,10 @@ private fun OpenAppToUnlock(onOpen: () -> Unit, onCancel: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(stringResource(R.string.factors_sheet_title), color = c.text, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.factors_sheet_text), color = c.secondaryText, textAlign = TextAlign.Center)
+        Text(
+            stringResource(if (forSetup) R.string.master_password_sheet_text else R.string.factors_sheet_text),
+            color = c.secondaryText, textAlign = TextAlign.Center,
+        )
         Button(
             onClick = onOpen,
             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White),

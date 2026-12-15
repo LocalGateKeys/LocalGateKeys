@@ -115,7 +115,7 @@ final class PhoneTrash {
     /// commit takes the row out again, so the item is never lost from both). `.unchanged` when it was gone.
     func moveToTrash(id: String) -> SaveResult {
         guard var data = local.localData, let snap = try? store.load() else { return .failed }
-        guard !CollectionStates.isStateID(id), case .object(let wrapper)? = snap.records[id], case .object? = wrapper["record"],
+        guard !CollectionStates.isStateID(id), !IconStates.isStateID(id), case .object(let wrapper)? = snap.records[id], case .object? = wrapper["record"],
               let record = AttachmentDocuments.trashRecord(.object(wrapper)) else {
             return .unchanged
         }
@@ -145,7 +145,7 @@ final class PhoneTrash {
         let previous = data
         var moved: [String] = []
         for id in ids where !moved.contains(id) {
-            guard !CollectionStates.isStateID(id), case .object(let wrapper)? = snap.records[id], case .object? = wrapper["record"],
+            guard !CollectionStates.isStateID(id), !IconStates.isStateID(id), case .object(let wrapper)? = snap.records[id], case .object? = wrapper["record"],
                   !EditorModel.itemIsReadOnly(id, in: snap),
                   let record = AttachmentDocuments.trashRecord(.object(wrapper)),
                   let row = try? LocalData.TrashRow(record: CollectionCatalog.trashRecord(record, itemID: id, in: snap),
@@ -205,10 +205,12 @@ final class PhoneTrash {
         guard var data = local.localData, data.trash.indices.contains(row.index),
               data.trash[row.index].deletedAt == row.deletedAt else { return .failed(String(localized: "It is no longer in Recently deleted.")) }
         guard case .object(let stored)? = try? data.trash[row.index].record(), case .string(let id)? = stored["id"], !id.isEmpty,
-              !CollectionStates.isStateID(id),
+              !CollectionStates.isStateID(id), !IconStates.isStateID(id),
               case .string(let kind)? = stored["kind"] else { return .failed(String(localized: "This entry can't be restored.")) }
         guard let snap = try? store.load() else { return .failed(String(localized: "The vault could not be read.")) }
-        guard ItemLimit.allows(.restore, snapshot: snap, isPro: isPro) else { return .limit }
+        // An item that was waiting for Pro comes back waiting, so it needs no free place (contract 2026-12-01 L2).
+        guard ItemLimit.allowsRestore(of: id, snapshot: snap, isPro: isPro,
+                                      locked: isPro ? [] : data.lockedItems.idSet) else { return .limit }
         if snap.records[id] != nil, snap.meta[id]?.deleted != true { return .failed(String(localized: "An item with the same ID already exists.")) }
         let ns: LGKCore.Namespace = kind == "web" || kind == "desktop" ? .entry : .item
         var next = snap

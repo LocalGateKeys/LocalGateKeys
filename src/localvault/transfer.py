@@ -19,15 +19,15 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from argon2.low_level import Type, hash_secret_raw
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .agent_gate import agent_scope_stripped
-from .vault import DEFAULT_KDF, MAX_KDF_MEMORY_KIB, MIN_KDF_MEMORY_KIB, free_item_slots
+from .agent_gate import AGENT_SCOPE_KEY, agent_scope_stripped
 from .i18n import t
+from .vault import DEFAULT_KDF, MAX_KDF_MEMORY_KIB, MIN_KDF_MEMORY_KIB, free_item_slots
 
 TRANSFER_FORMAT = "localgatekeys-selective-transfer"
 TRANSFER_VERSION = 1
@@ -36,9 +36,9 @@ TRANSFER_AAD = b"localgatekeys|selective-transfer|v1"
 # header inside the vault's bounded range (the header is part of the AAD).
 TRANSFER_KDF = {
     "name": "argon2id",
-    "time_cost": int(DEFAULT_KDF["time_cost"]),
-    "memory_cost_kib": int(DEFAULT_KDF["memory_cost_kib"]),
-    "parallelism": int(DEFAULT_KDF["parallelism"]),
+    "time_cost": int(cast(int, DEFAULT_KDF["time_cost"])),
+    "memory_cost_kib": int(cast(int, DEFAULT_KDF["memory_cost_kib"])),
+    "parallelism": int(cast(int, DEFAULT_KDF["parallelism"])),
     "hash_len": 32,
 }
 MIN_TRANSFER_KDF_TIME_COST, MAX_TRANSFER_KDF_TIME_COST = 1, 10
@@ -259,7 +259,11 @@ def _payload_for(session: Any) -> dict[str, Any]:
 def _entries_for(session: Any, payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     getter = getattr(session, "all_entries", None)
     if callable(getter):
-        entries = getter()
+        from . import waiting_items
+
+        # Transfer reads logins waiting for Pro as a source (they travel) and as a target (an incoming copy
+        # matches them instead of adding a second record): spec L4, "transfer source".
+        entries = getter(**waiting_items.opt_in(session))
     else:
         entries = payload.get("entries", [])
     if not isinstance(entries, list):
@@ -287,9 +291,11 @@ LOCAL_TRUST_SCOPE_KEYS = (
 
 def _sanitize_credential(entry: Mapping[str, Any]) -> dict[str, Any]:
     """Keep a selected credential, but never transfer local trust approvals."""
+    if not isinstance(entry, Mapping):
+        raise TransferError("Transfer credential is malformed")
     result = copy.deepcopy(dict(entry))
     kind = result.get("kind")
-    if kind not in {"web", "desktop"}:
+    if not isinstance(kind, str) or kind not in {"web", "desktop"}:
         raise TransferError(t("transfer.onlyWebAndDesktopCredentials"))
     policy = result.get("policy")
     if not isinstance(policy, dict):
@@ -301,6 +307,8 @@ def _sanitize_credential(entry: Mapping[str, Any]) -> dict[str, Any]:
               "require_master_password": policy.get("require_master_password", False) is not False,
               "save_prompts": policy.get("save_prompts", True)}
     result["policy"] = policy
+    # A login's collections are this vault's local metadata (as sync keeps them): never sent or taken.
+    result.pop("collection_ids", None)
     # "AI agents may use this login" is the owner's choice in one vault: a transferred login arrives with it off.
     agent_scope_stripped(result.get("scope"))
     if kind == "desktop":
@@ -310,6 +318,25 @@ def _sanitize_credential(entry: Mapping[str, Any]) -> dict[str, Any]:
         for key in LOCAL_TRUST_SCOPE_KEYS:
             scope.pop(key, None)
     return result
+
+
+def _keep_local_metadata(mapped: dict[str, Any], original: Mapping[str, Any]) -> None:
+    """A replaced login keeps what only this vault knows: its collections always, and a desktop login's local
+    trust approvals only when the replacement points at the same app (otherwise they would cover another one)."""
+    collections = original.get("collection_ids")
+    if isinstance(collections, list) and collections:
+        mapped["collection_ids"] = copy.deepcopy(collections)
+    old_scope, new_scope = original.get("scope"), mapped.get("scope")
+    if (mapped.get("kind") != "desktop" or original.get("kind") != "desktop" or not isinstance(old_scope, dict)
+            or not isinstance(new_scope, dict)):
+        return
+    ignored = {*LOCAL_TRUST_SCOPE_KEYS, AGENT_SCOPE_KEY}
+    if {k: v for k, v in old_scope.items() if k not in ignored} != {k: v for k, v in new_scope.items()
+                                                                    if k not in ignored}:
+        return
+    for key in LOCAL_TRUST_SCOPE_KEYS:
+        if key in old_scope:
+            new_scope[key] = copy.deepcopy(old_scope[key])
 
 
 def _validate_credential(entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -449,7 +476,7 @@ def _select_records(
                 matches = True
             elif record_id not in requested_set and not (wanted_kinds and record.get("kind") in wanted_kinds):
                 matches = False
-        if wanted_collections and record_kind == "item" and wanted_collections.intersection(record.get("collection_ids", [])):
+        if wanted_collections and wanted_collections.intersection(record.get("collection_ids") or []):
             matches = True
         if favorite is not None:
             if bool(record.get("favorite", False)) != favorite:
@@ -654,11 +681,50 @@ def export_selective_transfer(
         include_attachments=include_attachments, attachment_ids=attachment_ids,
         cancel=cancel,
     )
+    left_out = _open_sealed_totps(session, payload)
     _check_cancel(cancel)
     envelope = _build_envelope(manifest, payload, transfer_password, kdf_overrides)
     _check_cancel(cancel)
     _atomic_package_write(Path(destination), envelope, overwrite=overwrite)
-    return copy.deepcopy(manifest)
+    result = copy.deepcopy(manifest)
+    if left_out:
+        result["totp_left_out"] = left_out
+    return result
+
+
+def _open_sealed_totps(session: Any, payload: dict[str, Any]) -> int:
+    """A package carries plain 2FA keys: each sealed one is opened while 2FA is unlocked, else left out (2FA lock
+    spec section 4). Returns how many were left out."""
+    from .totp_lock import opened_or_left_out
+
+    left_out = 0
+    holders = [row for row in payload.get("credentials") or [] if isinstance(row, dict)]
+    holders += [row["payload"] for row in payload.get("items") or []
+                if isinstance(row, dict) and isinstance(row.get("payload"), dict)]
+    for holder in holders:
+        if "totp" not in holder:
+            continue
+        opened, missing = opened_or_left_out(session, holder.get("totp"))
+        if missing:
+            left_out += 1
+            holder["totp"] = None
+        else:
+            holder["totp"] = opened
+    return left_out
+
+
+def _sealed_for_store(session: Any, holder: dict[str, Any], original: Mapping[str, Any] | None,
+                      record: Mapping[str, Any] | None = None) -> None:
+    """While the 2FA lock is on, an incoming key is sealed before it is stored (``TotpLocked`` while locked).
+
+    ``record`` is the login or item written (``holder`` itself when omitted): in a shared collection the key
+    stays plain.
+    """
+    store = getattr(session, "totp_for_store", None)
+    totp = holder.get("totp")
+    if store is None or not isinstance(totp, dict):
+        return
+    holder["totp"] = store(totp, (original or {}).get("totp"), record=holder if record is None else record)
 
 
 export_transfer = export_selective_transfer
@@ -735,10 +801,10 @@ def _decrypt_payload(envelope: dict[str, Any], password: str) -> dict[str, Any]:
 
 def _validate_package_payload(envelope: dict[str, Any], payload: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, dict[str, Any]]]:
     manifest = envelope["manifest"]
-    raw_items = payload.get("items")
-    raw_credentials = payload.get("credentials")
-    raw_collections = payload.get("collections")
-    raw_attachments = payload.get("attachments")
+    raw_items: Any = payload.get("items")
+    raw_credentials: Any = payload.get("credentials")
+    raw_collections: Any = payload.get("collections")
+    raw_attachments: Any = payload.get("attachments")
     if not all(isinstance(value, list) for value in (raw_items, raw_credentials, raw_collections, raw_attachments)):
         raise TransferError("Transfer payload collections are malformed")
     if len(raw_items) + len(raw_credentials) > MAX_TRANSFER_ITEMS or len(raw_attachments) > MAX_TRANSFER_FILES:
@@ -765,8 +831,12 @@ def _validate_package_payload(envelope: dict[str, Any], payload: dict[str, Any])
         items.append(item)
     credentials: list[dict[str, Any]] = []
     for raw in raw_credentials:
-        entry = _sanitize_credential(raw)
-        entry = _validate_credential(entry)
+        try:
+            entry = _validate_credential(_sanitize_credential(raw))
+        except TransferError:
+            raise
+        except Exception as exc:
+            raise TransferError("Transfer credential is malformed") from exc
         if entry["id"] in ids:
             raise TransferError("Transfer contains duplicate stable IDs")
         ids.add(entry["id"])
@@ -869,24 +939,32 @@ def _apply_item_limit(
     actions: dict[str, str],
     id_map: dict[str, str | None],
     revived: frozenset[str] | set[str] = frozenset(),
+    waiting: set[str] | None = None,
 ) -> int | None:
-    """Turn new records beyond the free slots left into "limit", in plan order.
+    """Place new records beyond the free slots left, in plan order.
 
+    With ``waiting`` (a set to fill), a new record (import or copy) without documents that finds no free slot is
+    written and waits for Pro (spec L4, "transfer"): its source id joins ``waiting``. Without it, for a document or
+    an item that references documents (documents never wait), or for a trashed record revived by "replace", it
+    becomes "limit" and is left out as before.
     A new item counts together with the new documents it references, so a
     purchase is never written pointing at a document that was left out.
     A "replace" of a record in the trash (``revived``) brings it back as a
-    live record, so it takes a slot like a new one.
+    live record, so it takes a slot like a new one; a revived record that already waits stays waiting.
     Returns the free slots before this import (``None`` when unlimited).
     """
     slots = free_item_slots(session)
     if slots is None:
         return None
+    from . import waiting_items
+
+    already_waiting = waiting_items.listed_set(session) if waiting is not None else frozenset()
     remaining = slots
     admitted: set[str] = set()
     for kind, record in incoming:
         record_id = record["id"]
         action = actions[record_id]
-        if action in _NOT_WRITTEN or record_id in admitted:
+        if action in _NOT_WRITTEN or record_id in admitted or (waiting is not None and record_id in waiting):
             continue
         refs = _document_refs(record) if kind == "item" else set()
         if any(actions.get(ref) == "limit" for ref in refs):
@@ -897,9 +975,18 @@ def _apply_item_limit(
                 ref for ref in refs
                 if _takes_slot(ref, actions.get(ref), revived) and ref not in admitted and ref != record_id
             )
+        if waiting is not None and needed == [record_id] and action == "replace" and record_id in already_waiting:
+            waiting.add(record_id)  # brought back from the trash, still waiting: it takes no free slot
+            continue
         if needed is not None and len(needed) <= remaining:
             admitted.update(needed)
             remaining -= len(needed)
+            continue
+        # Only a new record (import or copy) arrives waiting. A trashed record brought back by "replace" stays
+        # left out, like a trash restore beyond the limit (spec L11).
+        if (waiting is not None and action in _NEW_RECORD and needed == [record_id] and not refs
+                and record.get("kind") != "document"):
+            waiting.add(record_id)
             continue
         actions[record_id] = "limit"
         id_map[record_id] = None
@@ -932,20 +1019,41 @@ def _apply_feature_limits(session: Any, items: list[dict[str, Any]], actions: di
             id_map[item["id"]] = None
 
 
+def _new_totp_uri(entry: Mapping[str, Any], original: Mapping[str, Any] | None) -> str | None:
+    """The otpauth link of *entry*'s new two-factor key ("" when none can be written); None when nothing is new."""
+    totp = entry.get("totp")
+    if not isinstance(totp, dict) or (original is not None and original.get("totp") == totp):
+        return None
+    if "sealed" in totp:
+        return ""  # sealed by the 2FA lock: no link can be written, so the key stays the login's key (Ruling B)
+    from .importers import totp_uri_from_secret
+
+    return totp_uri_from_secret(str(totp.get("secret", "")), label=str(entry.get("username") or ""),
+                                digits=int(totp.get("digits", 6)), period=int(totp.get("period", 30)),
+                                algorithm=str(totp.get("algorithm", "SHA1")))
+
+
+def _totp_field_fits(entry: Mapping[str, Any], original: Mapping[str, Any] | None) -> bool:
+    """False when *entry*'s new key cannot be kept as a hidden field: 50 custom fields already, no link, or a
+    link longer than a custom field holds (4,096 characters)."""
+    uri = _new_totp_uri(entry, original)
+    if uri is None:
+        return True
+    fields = entry.get("custom_fields")
+    return bool(uri) and len(fields if isinstance(fields, list) else []) < 50 and len(uri) <= 4096
+
+
 def _keep_totp_as_field(entry: dict[str, Any], original: Mapping[str, Any] | None) -> None:
     """On the free plan, keep an incoming new two-factor key as a hidden field.
 
-    The key is never lost: it moves into a custom field the user can paste
-    into the two-factor field after upgrading.  An unchanged key stays.
+    The key moves into a custom field the user can paste into the
+    two-factor field after upgrading.  An unchanged key stays.  When the
+    field cannot be added the key stays as the login's two-factor key
+    (Ruling B); callers check ``_totp_field_fits`` first.
     """
-    totp = entry.get("totp")
-    if not isinstance(totp, dict) or (original is not None and original.get("totp") == totp):
+    uri = _new_totp_uri(entry, original)
+    if uri is None:
         return
-    from .importers import totp_uri_from_secret
-
-    uri = totp_uri_from_secret(str(totp.get("secret", "")), label=str(entry.get("username") or ""),
-                               digits=int(totp.get("digits", 6)), period=int(totp.get("period", 30)),
-                               algorithm=str(totp.get("algorithm", "SHA1")))
     entry["totp"] = original.get("totp") if original is not None else None
     fields = entry.get("custom_fields")
     fields = list(fields) if isinstance(fields, list) else []
@@ -1043,7 +1151,8 @@ def _preview_import(
                 else:
                     raise TransferConflictError("A selected item references a skipped document")
     _apply_feature_limits(session, items, actions, id_map)
-    free_slots = _apply_item_limit(session, incoming, actions, id_map, trash_replaced)
+    waiting: set[str] = set()
+    free_slots = _apply_item_limit(session, incoming, actions, id_map, trash_replaced, waiting)
     target_collections = {row["id"]: row for row in payload.get("collections", []) if isinstance(row, dict)}
     collection_map: dict[str, str] = {}
     existing_collection_ids = set(target_collections)
@@ -1066,7 +1175,7 @@ def _preview_import(
         if actions[item["id"]] not in _NOT_WRITTEN:
             needed.update(_attachment_id_from_item(item))
     for attachment_id in sorted(needed):
-        attachment_map[attachment_id] = _new_uuid(set(attachment_map.values()) | {row.get("id") for row in payload.get("attachments", []) if isinstance(row, dict)})
+        attachment_map[attachment_id] = _new_uuid(set(attachment_map.values()) | cast(set[str], {row.get("id") for row in payload.get("attachments", []) if isinstance(row, dict)}))
     needed_collection_ids = {
         collection_id
         for item in items
@@ -1082,15 +1191,18 @@ def _preview_import(
         "items": items, "credentials": credentials, "collections": collections,
         "free_slots": free_slots, "item_limit": getattr(session, "item_limit", None) if free_slots is not None else None,
         "trash_replaced": {key for key in trash_replaced if actions.get(key) == "replace"},
+        # Source ids written as items waiting for Pro (no free slot left for them).
+        "waiting": {key for key in waiting if actions.get(key) not in _NOT_WRITTEN},
     }
 
 
 def _plan_outcomes(plan: dict[str, Any]) -> dict[str, Any]:
     """Per-action id lists plus the free plan figures shown in previews and results."""
     actions = plan["actions"]
+    waiting = plan.get("waiting") or set()
 
     def ids(action: str) -> list[str]:
-        return [key for key, value in actions.items() if value == action]
+        return [key for key, value in actions.items() if value == action and key not in waiting]
 
     return {
         "imported_ids": ids("import"),
@@ -1098,6 +1210,8 @@ def _plan_outcomes(plan: dict[str, Any]) -> dict[str, Any]:
         "copied_ids": ids("copy"),
         "replaced_ids": ids("replace"),
         "limit_skipped_ids": ids("limit"),
+        # Written, and waiting for Pro (spec L4): in plan order, by source id.
+        "waiting_ids": [key for key in actions if key in waiting],
         "item_limit": plan["item_limit"],
         "free_slots": plan["free_slots"],
     }
@@ -1196,7 +1310,9 @@ def _commit_plan(session: Any, plan: dict[str, Any], cancel: Any) -> None:
             # The plan already capped new records at the free slots; re-check
             # in case the vault gained items between planning and commit.
             revived = plan.get("trash_replaced", set())
-            new_records = sum(1 for key, value in plan["actions"].items() if _takes_slot(key, value, revived))
+            waiting = plan.get("waiting") or set()
+            new_records = sum(1 for key, value in plan["actions"].items()
+                              if _takes_slot(key, value, revived) and key not in waiting)
             check_can_create = getattr(session, "_check_can_create", None)
             if new_records and callable(check_can_create):
                 check_can_create(new_records)
@@ -1258,6 +1374,10 @@ def _commit_plan(session: Any, plan: dict[str, Any], cancel: Any) -> None:
                     raise TransferError("Imported document reference is unknown")
             for mapped in mapped_items:
                 original = next((row for row in target_items if row.get("id") == mapped["id"]), None)
+                if mapped.get("kind") == "app_login" and isinstance(mapped.get("payload"), dict):
+                    _sealed_for_store(session, mapped["payload"],
+                                      (original or {}).get("payload") if isinstance(original, dict) else None,
+                                      mapped)
                 if original is None:
                     target_items.append(mapped)
                 else:
@@ -1271,13 +1391,25 @@ def _commit_plan(session: Any, plan: dict[str, Any], cancel: Any) -> None:
                 mapped["id"] = plan["id_map"][entry["id"]]
                 mapped = _validate_credential(mapped)
                 original = next((row for row in target_entries if row.get("id") == mapped["id"]), None)
-                if not _feature_allowed(session, "totp"):
+                if original is not None:
+                    _keep_local_metadata(mapped, original)
+                # A new key that cannot be kept as a field stays as the login's key (Ruling B). A login that waits
+                # for Pro keeps its key as it is: "Use this item" converts it when it takes a free place.
+                if (entry["id"] not in waiting and not _feature_allowed(session, "totp")
+                        and _totp_field_fits(mapped, original)):
                     _keep_totp_as_field(mapped, original)
+                _sealed_for_store(session, mapped, original)
                 if original is None:
                     target_entries.append(mapped)
                 else:
                     original.clear()
                     original.update(mapped)
+            if waiting:
+                from . import waiting_items
+
+                # The new ids join the list in this same save (I1): nothing else can ever wait.
+                waiting_items.add_arrivals(session, sorted(str(plan["id_map"][key]) for key in waiting
+                                                           if plan["id_map"].get(key)))
             payload["updated_at"] = int(time.time())
     except BaseException:
         payload.clear()

@@ -252,7 +252,8 @@ final class MacFolderSyncTests: XCTestCase {
         let windows = try XCTUnwrap(c.model.peers.first { $0.name.hasPrefix("Windows PC") }?.name)
         XCTAssertTrue(windows.hasPrefix("Windows PC · Device "))
         XCTAssertEqual(text, SyncPageModel.lanRemovedFolderText(peers: [windows]))
-        XCTAssertTrue(text.contains("Until then they don't sync with this Mac.\n\nContinue?"))
+        XCTAssertTrue(text.contains(DeviceRemoval.qrPeersGetNewKey + "\n\nContinue?"))
+        XCTAssertFalse(text.contains("pair each of them again"), "QR-paired devices get the new key over Wi-Fi")
         XCTAssertFalse(text.contains("Old iPhone"))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(FolderLayout.keyringPath).path),
                        "nothing is written before the confirmation")

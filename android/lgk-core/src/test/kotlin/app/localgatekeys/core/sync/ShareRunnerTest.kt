@@ -1,6 +1,7 @@
 package app.localgatekeys.core.sync
 
 import app.localgatekeys.core.engine.ItemState
+import app.localgatekeys.core.engine.PeerView
 import app.localgatekeys.core.group.GroupKey
 import app.localgatekeys.core.group.ViewFile
 import app.localgatekeys.core.group.ViewSignature
@@ -12,6 +13,7 @@ import app.localgatekeys.core.keyring.KeyringException
 import app.localgatekeys.core.keyring.KeyringRotate
 import app.localgatekeys.core.keyring.ShareKeyring
 import app.localgatekeys.core.lan.DeviceIdentity
+import app.localgatekeys.core.lan.LanPeer
 import app.localgatekeys.core.primitives.Base64Std
 import app.localgatekeys.core.primitives.CryptoBox
 import app.localgatekeys.core.primitives.SystemRandomSource
@@ -741,14 +743,14 @@ class ShareRunnerTest {
         assertEquals("shared", body(s.member, ITEM_A))
         assertNotNull(ShareGroups.records(s.member.store.load())[s.gid])
         // The owner's own notice beside the same keyring is accepted.
-        assertEquals(1, ShareGroups.applyShareRemoval(s.member.store, s.gid, real, rotated, ShareTrash(0)))
+        assertEquals(ShareRemoval(1, false), ShareGroups.applyShareRemoval(s.member.store, s.gid, real, rotated, ShareTrash(0)))
     }
 
     /**
-     * Desktop `test_removal_keeps_a_shared_document_that_a_personal_item_links`: documents leave after the items that
-     * link them, and one still linked from outside the collection stays.
+     * Logins and documents never enter a share, so the ones in the collection are this device's own: a removal keeps
+     * them (whatever links them) and only takes the collection id away; the shared typed item goes to Recently deleted.
      */
-    @Test fun removal_keeps_a_document_still_linked_from_outside_the_collection() {
+    @Test fun removal_keeps_the_members_own_documents_and_logins_without_the_collection() {
         val s = Share()
         put(s.owner, ITEM_A, "A", "shared", listOf(s.cid))
         s.connect()
@@ -769,17 +771,27 @@ class ShareRunnerTest {
         val records = LinkedHashMap(m.records)
         records[docKept] = document(docKept)
         records[docGone] = document(docGone)
+        val login = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        val other = "12345678-1234-4234-8234-123456789abc"
+        records[login] = Wrapper.make(
+            Namespace.ENTRY,
+            JsonValue.Obj(mapOf("id" to s(login), "kind" to s("web"), "label" to s("Mine"), "created_at" to JsonValue.Int(T0), "updated_at" to JsonValue.Int(T0))),
+        )
         for (id in listOf(docKept, docGone)) records[CollectionStates.MEMBERSHIP_PREFIX + id] = CollectionCatalog.membershipWrapper(id, listOf(s.cid))!!
-        // The shared item A links one document (A leaves first, so it goes too); a personal note links the other.
+        records[CollectionStates.MEMBERSHIP_PREFIX + login] = CollectionCatalog.membershipWrapper(login, listOf(s.cid, other))!!
+        // The shared item A links one document; a personal note links the other.
         val ra = assertNotNull((records[ITEM_A] as JsonValue.Obj).fields["record"])
         records[ITEM_A] = Wrapper.make(Namespace.ITEM, linking(ra, docGone))
         records[ITEM_P] = Wrapper.make(Namespace.ITEM, linking(noteRecord(ITEM_P, "Mine", "diary", T0), docKept))
         s.member.store.commit(StoreChange(m.revision, records, m.meta, m.sync))
         val notice = ShareGroups.removeMember(s.owner.store, s.gid, s.deviceId(s.member), PW2, random, s.tick(), yes, cheap)
         val ring = assertNotNull(s.record(s.owner).state.keyring)
-        assertEquals(2, ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(0)))
-        assertEquals(setOf(ITEM_P, docKept), items(s.member))
-        assertEquals(setOf(ITEM_A, docGone), s.member.store.trashIds)
+        assertEquals(ShareRemoval(1, false), ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(0)))
+        assertEquals(setOf(ITEM_P, docKept, docGone, login), items(s.member))
+        assertEquals(setOf(ITEM_A), s.member.store.trashIds)
+        val after = s.member.store.load()
+        for (id in listOf(docKept, docGone)) assertEquals(emptyList(), CollectionCatalog.memberships(id, after), id)
+        assertEquals(listOf(other), CollectionCatalog.memberships(login, after))
     }
 
     @Test fun a_share_commit_on_a_changed_vault_or_outside_the_collection_is_refused() {
@@ -821,7 +833,181 @@ class ShareRunnerTest {
         val full = FolderSync(s.folder, s.member.install, share = FolderSync.Share(s.gid, true, ShareTrash(ShareTrash.MAX_TRASH)))
         assertEquals(listOf("trash-full"), kinds(full.runOnce(s.member.store, random, s.tick())))
         assertEquals("shared", body(s.member, ITEM_A))
-        assertEquals(1, ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(0)))
+        assertEquals(ShareRemoval(1, false), ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(0)))
+    }
+
+    // ---- removal with another own device (Rule A, owner decisions 2026-11-19) ----
+
+    /** Gives [d]'s vault a personal sync group: itself, plus [others] as keyring members and [peers] as Wi-Fi peers. */
+    private fun ownGroup(
+        d: Device, others: List<String> = emptyList(), peers: List<LanPeer> = emptyList(),
+        me: DeviceIdentity = DeviceIdentity.generate(random = random),
+    ) {
+        val state = SyncGroupState(
+            "personal-group", 1, ByteArray(32) { 3 }, me, d.install, membersEpoch = 1, members = listOf(me.deviceId) + others,
+            lanPeers = peers,
+        )
+        val snap = d.store.load()
+        d.store.commit(StoreChange(snap.revision, snap.records, snap.meta, state))
+    }
+
+    private fun peer(revoked: Boolean): LanPeer {
+        val other = DeviceIdentity.generate(random = random)
+        return LanPeer(other.deviceId, "personal-group", signingPublic = other.signingPublicKey, exchangePublic = other.exchangePublicKey, revoked = revoked)
+    }
+
+    @Test fun a_removal_keeps_everything_when_this_vault_has_another_own_device() {
+        val s = Share()
+        put(s.owner, ITEM_A, "A", "shared", listOf(s.cid))
+        s.connect()
+        val m = s.member.store.load()
+        val records = LinkedHashMap(m.records)
+        val login = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        records[login] = Wrapper.make(
+            Namespace.ENTRY,
+            JsonValue.Obj(mapOf("id" to s(login), "kind" to s("web"), "label" to s("Mine"), "created_at" to JsonValue.Int(T0), "updated_at" to JsonValue.Int(T0))),
+        )
+        records[CollectionStates.MEMBERSHIP_PREFIX + login] = CollectionCatalog.membershipWrapper(login, listOf(s.cid))!!
+        // A link of the collection from another own device that also shares it: it goes, as on leave.
+        records[CollectionStates.LINK_PREFIX + s.cid] = CollectionStates.wrapper(CollectionStates.link(s.cid, "edit", "member"))
+        s.member.store.commit(StoreChange(m.revision, records, m.meta, m.sync))
+        ownGroup(s.member, others = listOf(DeviceIdentity.generate(random = random).deviceId))
+        val before = s.member.store.load()
+        val notice = ShareGroups.removeMember(s.owner.store, s.gid, s.deviceId(s.member), PW2, random, s.tick(), yes, cheap)
+        val ring = assertNotNull(s.record(s.owner).state.keyring)
+        // Recently deleted full or unknown does not matter: nothing is trashed.
+        assertEquals(ShareRemoval(0, true), ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(null)))
+        val after = s.member.store.load()
+        assertEquals(setOf(ITEM_A, login), items(s.member))
+        assertEquals(emptySet(), s.member.store.trashIds)
+        assertEquals("shared", body(s.member, ITEM_A))
+        assertEquals(listOf(s.cid), CollectionCatalog.memberships(ITEM_A, after))
+        assertEquals(listOf(s.cid), CollectionCatalog.memberships(login, after))
+        assertEquals(emptyMap(), ShareGroups.records(after))
+        assertNull(after.records[CollectionStates.LINK_PREFIX + s.cid])
+        assertEquals(before.sync, after.sync, "the personal group is untouched")
+        assertEquals(before.records - (CollectionStates.LINK_PREFIX + s.cid), after.records)
+    }
+
+    @Test fun a_removal_keeps_the_items_with_a_wifi_peer_and_trashes_them_with_only_a_revoked_one() {
+        for (revoked in listOf(false, true)) {
+            val s = Share()
+            put(s.owner, ITEM_A, "A", "shared", listOf(s.cid))
+            s.connect()
+            ownGroup(s.member, peers = listOf(peer(revoked)))
+            val notice = ShareGroups.removeMember(s.owner.store, s.gid, s.deviceId(s.member), PW2, random, s.tick(), yes, cheap)
+            val ring = assertNotNull(s.record(s.owner).state.keyring)
+            val r = ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(0))
+            assertEquals(if (revoked) ShareRemoval(1, false) else ShareRemoval(0, true), r, "revoked=$revoked")
+            assertEquals(revoked, ITEM_A in s.member.store.trashIds, "revoked=$revoked")
+            assertEquals(emptyMap(), ShareGroups.records(s.member.store.load()))
+        }
+    }
+
+    @Test fun a_removal_trashes_when_the_personal_group_lists_only_this_device() {
+        val s = Share()
+        put(s.owner, ITEM_A, "A", "shared", listOf(s.cid))
+        s.connect()
+        ownGroup(s.member)
+        val notice = ShareGroups.removeMember(s.owner.store, s.gid, s.deviceId(s.member), PW2, random, s.tick(), yes, cheap)
+        val ring = assertNotNull(s.record(s.owner).state.keyring)
+        assertEquals("trash-full", reason { ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(ShareTrash.MAX_TRASH)) })
+        assertEquals(ShareRemoval(1, false), ShareGroups.applyShareRemoval(s.member.store, s.gid, notice, ring, ShareTrash(0)))
+    }
+
+    @Test fun other_own_devices_counts_members_and_live_wifi_peers_but_not_this_device() {
+        assertFalse(ShareGroups.otherOwnDevices(null))
+        val me = DeviceIdentity.generate(random = random)
+        val base = SyncGroupState("personal-group", 1, ByteArray(32), me, "install", members = listOf(me.deviceId))
+        assertFalse(ShareGroups.otherOwnDevices(base))
+        assertFalse(ShareGroups.otherOwnDevices(base.copy(members = emptyList())))
+        assertTrue(ShareGroups.otherOwnDevices(base.copy(members = listOf(me.deviceId, "other"))))
+        assertTrue(ShareGroups.otherOwnDevices(base.copy(lanPeers = listOf(peer(false)))))
+        assertFalse(ShareGroups.otherOwnDevices(base.copy(lanPeers = listOf(peer(true)))))
+        val self = LanPeer(me.deviceId, "personal-group", signingPublic = me.signingPublicKey, exchangePublic = me.exchangePublicKey)
+        assertFalse(ShareGroups.otherOwnDevices(base.copy(lanPeers = listOf(self))))
+    }
+
+    @Test fun the_share_run_reports_share_removed_kept_and_keeps_the_items() {
+        val s = Share()
+        put(s.owner, ITEM_A, "A", "shared", listOf(s.cid))
+        s.connect()
+        ownGroup(s.member, others = listOf(DeviceIdentity.generate(random = random).deviceId))
+        val memberId = s.deviceId(s.member)
+        val notice = ShareGroups.removeMember(s.owner.store, s.gid, memberId, PW2, random, s.tick(), yes, cheap)
+        assertTrue(s.fs(s.owner).publishShareNotice(memberId, notice))
+        s.run(s.owner)
+        // Even with Recently deleted full: nothing goes there.
+        val full = FolderSync(s.folder, s.member.install, share = FolderSync.Share(s.gid, true, ShareTrash(ShareTrash.MAX_TRASH)))
+        val report = full.runOnce(s.member.store, random, s.tick())
+        assertEquals(listOf("share-removed-kept"), kinds(report))
+        assertEquals(s.cid, report.issues.first().detail)
+        assertEquals("shared", body(s.member, ITEM_A))
+        assertEquals(emptySet(), s.member.store.trashIds)
+        assertEquals(emptyMap(), ShareGroups.records(s.member.store.load()))
+        assertEquals("shared", body(s.owner, ITEM_A))
+    }
+
+    /** [dst] merges [src]'s personal view, as one personal run does (collection states and share links included). */
+    private fun personalPull(dst: Device, dstId: String, src: Device, srcId: String, now: Long) {
+        val ss = src.store.load()
+        val v = SyncMeta.localView(ss.records, ss.meta, srcId, now, true, ShareGroups.collectionShares(ss))
+        src.store.commit(StoreChange(ss.revision, ss.records, v.meta, ss.sync))
+        val ds = dst.store.load()
+        val report = SyncRunner.run(
+            ds, listOf(PeerView(srcId, v.states.values.sortedBy { it.itemId })), dstId, now, collections = true,
+            shares = ShareGroups.collectionShares(ds),
+        )
+        assertEquals(emptyList(), report.issues)
+        dst.store.commit(StoreChange(ds.revision, report.records ?: ds.records, report.meta ?: ds.meta, ds.sync))
+    }
+
+    /**
+     * The cascade Rule A closes: one person's devices D and P2 are both members of an edit share; the owner removes D.
+     * D keeps the items, so its personal deletes never reach P2, P2's share view never deletes them for the owner, and
+     * P2's link comes back to D, which becomes P2's second device.
+     */
+    @Test fun removing_one_of_a_persons_two_share_devices_reaches_nobody_and_the_link_comes_back() {
+        val s = Share()
+        put(s.owner, ITEM_A, "A", "shared", listOf(s.cid))
+        s.connect()
+        val p2 = Device("install-p2")
+        s.join(p2, "P2")
+        s.run(p2)
+        s.run(s.owner)
+        ShareGroups.approve(s.owner.store, s.gid, s.pendingIds())
+        s.run(s.owner)
+        s.run(p2)
+        s.run(s.member)
+        assertEquals("shared", body(p2, ITEM_A))
+        val dIdentity = DeviceIdentity.generate(random = random)
+        val pIdentity = DeviceIdentity.generate(random = random)
+        ownGroup(s.member, others = listOf(pIdentity.deviceId), me = dIdentity)
+        ownGroup(p2, others = listOf(dIdentity.deviceId), me = pIdentity)
+        val d = dIdentity.deviceId
+        val p = pIdentity.deviceId
+        fun personal() = repeat(2) {
+            personalPull(p2, p, s.member, d, s.tick().now)
+            personalPull(s.member, d, p2, p, s.tick().now)
+        }
+        personal()
+        // Both hold the share: the identical links are not stored.
+        assertNull(ShareGroups.receivedLink(s.member.store.load(), s.cid))
+        val memberId = s.deviceId(s.member)
+        val notice = ShareGroups.removeMember(s.owner.store, s.gid, memberId, PW2, random, s.tick(), yes, cheap)
+        assertTrue(s.fs(s.owner).publishShareNotice(memberId, notice))
+        s.run(s.owner)
+        assertEquals(listOf("share-removed-kept"), kinds(s.run(s.member)))
+        s.run(p2)
+        personal()
+        assertEquals(CollectionShares.Link("edit", "member"), ShareGroups.receivedLink(s.member.store.load(), s.cid))
+        assertEquals("shared", body(s.member, ITEM_A))
+        assertEquals("shared", body(p2, ITEM_A))
+        assertEquals(emptySet(), p2.store.trashIds)
+        s.run(p2)
+        s.run(s.owner)
+        assertEquals("shared", body(s.owner, ITEM_A), "nothing reached the owner")
+        assertEquals(emptySet(), s.owner.store.trashIds)
     }
 
     // ---- Pro ----

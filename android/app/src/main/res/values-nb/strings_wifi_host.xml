@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone Wi-Fi host mode (2026-11-13): the Mac's HostPairingModel / SyncPage wording, "this phone" for "this Mac". -->
+<resources>
+    <string name="sync_host_show_qr">Vis QR-kode</string>
+    <string name="sync_host_copy_code">Kopier kodetekst</string>
+    <string name="sync_host_code">Kode: %1$s</string>
+    <string name="sync_host_expires_in">Utløper om %1$s</string>
+    <string name="sync_host_expired">Utløpt</string>
+    <string name="sync_host_accept_hint">Velg Godta bare hvis den andre enheten viser den samme koden.</string>
+    <string name="sync_host_decline_hint">Velg ellers Avslå.</string>
+    <string name="sync_host_undo_hint">Hvis du ikke kjenner den igjen, velg Angre.</string>
+    <string name="sync_host_other_pc_hint">På en annen PC, bruk Bli med med en kode og lim inn kodeteksten i stedet.</string>
+    <string name="sync_host_copied">Kodeteksten ble kopiert.</string>
+    <string name="sync_host_closed">Denne parekoden er lukket.</string>
+    <string name="sync_host_not_waiting">Den forespørselen venter ikke lenger. Vis en ny kode for å prøve igjen.</string>
+    <string name="sync_host_declined">Avslått. Enheten ble ikke lagt til. Vis en ny kode for å prøve igjen.</string>
+    <string name="sync_host_not_listening">Slå først på Wi-Fi-synk.</string>
+    <string name="sync_host_confirm">%1$s vil bli med. Velg Godta bare hvis den viser koden %2$s.</string>
+    <string name="sync_host_adding">Legger til %1$s…</string>
+    <string name="sync_host_adding_button">Legger til…</string>
+    <string name="sync_host_paired_plain">Paret: %1$s. %2$s</string>
+    <string name="sync_host_paired_title">Paret: %1$s</string>
+    <string name="sync_host_declines_in">Avslår automatisk om %1$d s.</string>
+    <string name="sync_host_stopped">Wi-Fi-synk stoppet. Sjekk nettverket og slå den på igjen.</string>
+    <string name="sync_host_accept">Godta</string>
+    <string name="sync_host_decline">Avslå</string>
+    <string name="sync_host_undo">Angre</string>
+    <string name="sync_host_keep">Behold</string>
+    <string name="sync_host_followed">Lytter nå på %1$s (adressen endret seg).</string>
+    <string name="sync_host_scan_title">Skann denne koden med LocalGateKeys på den andre enheten</string>
+    <string name="sync_host_qr_description">QR-kode for paring</string>
+    <string name="sync_host_add_named">Legge til %1$s?</string>
+    <string name="sync_host_add_device">Legge til denne enheten?</string>
+    <string name="sync_host_fingerprint">Nøkkelens fingeravtrykk: %1$s</string>
+    <string name="sync_host_paired_heading">Parede enheter</string>
+    <string name="sync_host_no_peers">Ingen enheter paret ennå.</string>
+    <string name="sync_host_remove">Fjern…</string>
+    <string name="sync_host_toggle">La de andre enhetene mine synkronisere med denne telefonen over Wi-Fi</string>
+    <string name="sync_host_intro">Andre enheter på samme Wi-Fi kan pares med denne telefonen og synkronisere med den mens LocalGateKeys er åpent og ulåst her.</string>
+    <string name="sync_host_listens">Denne telefonen lytter på %1$s.</string>
+    <string name="sync_host_free">I gratisplanen lytter denne telefonen bare mens en parekode vises og i 2 minutter etter Synkroniser nå.</string>
+    <string name="sync_host_no_wifi">Koble denne telefonen til Wi-Fi for å være vert for Wi-Fi-synk.</string>
+    <string name="sync_host_pair_hint">Begge enhetene må være på samme Wi-Fi.</string>
+    <string name="sync_host_this_phone">Denne telefonen</string>
+    <string name="sync_host_could_not_listen">Wi-Fi-synk kunne ikke starte på denne telefonen. Sjekk nettverket og prøv igjen.</string>
+</resources>

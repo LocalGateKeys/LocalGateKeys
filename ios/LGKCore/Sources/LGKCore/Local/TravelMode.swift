@@ -3,9 +3,8 @@ import Foundation
 /// Travel mode (feature pack contract §2): hide chosen collections and tags on this device only. Never synced
 /// (`LocalData.travelMode`, key `travel_mode`), never removes anything: hidden items keep syncing both ways.
 ///
-/// `hidden(record) = on && ((typed item && any collection of the item ∈ collections) || any fold(tag) ∈ fold(tags))`.
-/// Logins never belong to collections, so they are hidden by tag only (a stale collection on an old login row is
-/// ignored).
+/// `hidden(record) = on && (any collection of the item ∈ collections || any fold(tag) ∈ fold(tags))`, for every kind:
+/// a login or a document in a hidden collection is hidden too.
 public struct TravelMode: Codable, Sendable, Equatable {
     public static let maxCollections = 20
     public static let maxTags = 20
@@ -64,8 +63,6 @@ public struct TravelMode: Codable, Sendable, Equatable {
         }
     }
 
-    static let loginKinds: Set<String> = ["web", "desktop"]
-
     /// `TravelMode.hiddenIDs`: the ids the setting hides; empty when it is off.
     public func hiddenIDs(_ subjects: [Subject]) -> Set<String> {
         guard on else { return [] }
@@ -74,8 +71,7 @@ public struct TravelMode: Codable, Sendable, Equatable {
         let wantedTags = Set(tags.map(RecordDigest.foldKey))
         var out = Set<String>()
         for s in subjects {
-            let byCollection = !Self.loginKinds.contains(s.kind)
-                && s.collections.contains { wantedCollections.contains($0.lowercased()) }
+            let byCollection = s.collections.contains { wantedCollections.contains($0.lowercased()) }
             let byTag = s.tags.contains { wantedTags.contains(RecordDigest.foldKey($0)) }
             if byCollection || byTag { out.insert(s.id) }
         }

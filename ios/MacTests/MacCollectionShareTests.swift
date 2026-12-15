@@ -243,6 +243,19 @@ final class MacCollectionShareTests: XCTestCase {
         XCTAssertEqual(try ShareGroups.records(in: try member.store.load()).count, 0)
     }
 
+    /// Owner decision 2026-11-19: the Mac's words for a removal that kept the items (Rule A) and for a rotation that
+    /// found the group changed first (D).
+    func testARemovalThatKeptTheItemsAndAStaleRotationSaySo() {
+        let kept = SyncIssue("share-removed-kept", "cid")
+        XCTAssertEqual(CollectionShareModel.removedBadge(for: kept), "Removed, items kept")
+        XCTAssertEqual(CollectionShareModel.removedBadge(for: SyncIssue("share-removed", "cid")),
+                       "Removed, items moved to Recently deleted")
+        let status = SyncWording.shareStatus(kept)
+        XCTAssertEqual(status.severity, .warning)
+        XCTAssertEqual(status.text, "You were removed from this shared collection. Its items stay on this Mac because another of your devices may still be in the share. If none of them is, you can delete the items yourself.")
+        XCTAssertEqual(SyncWording.errorText(reason: "stale-trust"), "Another device changed the sync password or the device list just now, and this Mac has taken that change. Check the device list, then try again.")
+    }
+
     /// The share page's join path on the Mac: the folder and the share password; Pro is required (the upgrade sheet).
     func testJoiningFromTheSharePage() async throws {
         let owner = try await mac("owner"), member = try await mac("member")

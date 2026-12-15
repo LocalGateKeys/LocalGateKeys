@@ -1,5 +1,6 @@
 package app.localgatekeys.android.passkey
 
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.android.R
 import androidx.compose.ui.res.stringResource
 import app.localgatekeys.android.i18n.AndroidTxt
@@ -188,6 +189,8 @@ class PasskeyActivity : VaultGateActivity() {
         // A stale entry never signs with a passkey travel mode hides now (unreadable setting: hidden, scan A-M4).
         val travel = withContext(Dispatchers.IO) { app.lock.vault.value?.let { app.travelFor(it) } }
         if (travel == null || itemId in withContext(Dispatchers.IO) { TravelMode.hiddenIds(store.load(), travel) }) throw WebAuthnException(WebAuthnException.Reason.NOT_FOUND)
+        // A passkey waiting for Pro never signs (contract 2026-12-01 L4); asked before the owner is.
+        if (WaitingItems.isWaiting(itemId)) throw WebAuthnException(WebAuthnException.Reason.NOT_FOUND)
         if (!verifyOwner()) return failAndFinish()
         val clientData = if (caller.clientDataHash == null) ClientData.json(ClientData.GET, parsed.challenge, caller.origin, caller.androidPackage) else null
         val hash = caller.clientDataHash ?: ClientData.hash(clientData!!)
@@ -211,6 +214,8 @@ class PasskeyActivity : VaultGateActivity() {
         // Travel mode from the open vault's own local data; unreadable counts as hidden (fail closed, scan A-M4).
         val travel = withContext(Dispatchers.IO) { app.lock.vault.value?.let { app.travelFor(it) } }
         if (travel == null || itemId in TravelMode.hiddenIds(s, travel)) throw WebAuthnException(WebAuthnException.Reason.NOT_FOUND)
+        // A login waiting for Pro never hands its password over (contract 2026-12-01 L4).
+        if (WaitingItems.isWaiting(itemId)) throw WebAuthnException(WebAuthnException.Reason.NOT_FOUND)
         when (AccessGate.fill(AccessGate.effective(record), unlockedJustNow = !wasUnlockedAtStart)) {
             AccessGate.Need.REFUSED -> throw WebAuthnException(WebAuthnException.Reason.ORIGIN_REFUSED)
             AccessGate.Need.OWNER -> if (!app.confirmOwner(getString(R.string.access_reauth))) return failAndFinish()

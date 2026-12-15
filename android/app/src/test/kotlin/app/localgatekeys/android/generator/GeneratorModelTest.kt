@@ -77,7 +77,7 @@ class GeneratorModelTest {
         assertTrue(m.canUse)
         m.update { it.copy(lowercase = false, uppercase = false, digits = false, symbols = false) }
         assertEquals("", m.value)
-        assertEquals(GeneratorError.NoGroups.message, m.error)
+        assertEquals("Turn on at least one kind of character.", m.error) // audit L4: the plain on-screen text
         assertFalse(m.canUse)
         var dismissed = 0
         val delivered = mutableListOf<String>()

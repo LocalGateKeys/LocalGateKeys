@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">Ceci est une nouvelle phrase de récupération. Toute phrase que vous avez imprimée ou notée auparavant ne fonctionne plus : détruisez-la et gardez celle-ci.</string>
+    <string name="autofill_password_copied">Mot de passe copié. Collez-le dans un endroit sûr en attendant de pouvoir l’enregistrer.</string>
+    <string name="autofill_copy_password">Copier le mot de passe</string>
+    <string name="autofill_get_pro">Passer à Pro</string>
+    <string name="autofill_app_website_placeholder">Par exemple mabanque.fr</string>
+    <string name="autofill_app_website_help">Le site web auquel appartient cette application. LocalGateKeys l’utilise pour remplir cet identifiant ici et dans votre navigateur.</string>
+    <string name="setup_autofill_passkeys">Utiliser LocalGateKeys aussi pour les clés d’accès</string>
+    <string name="sync_plain_protect">La synchronisation s’est arrêtée pour protéger vos éléments.</string>
+    <string name="sync_plain_connection">La synchronisation n’a pas pu se terminer avec l’un de vos appareils.</string>
+    <string name="sync_plain_folder">La synchronisation n’a pas pu utiliser votre dossier de synchronisation.</string>
+    <string name="sync_plain_safe">Vos éléments sur ce téléphone sont en sécurité.</string>
+    <string name="sync_plain_details">Détails</string>
+    <string name="sync_plain_hide_details">Masquer les détails</string>
+    <string name="sync_plain_copy_details">Copier les détails pour l’assistance</string>
+    <string name="sync_plain_copied">Détails copiés</string>
+    <string name="sync_master_password_which">Changez votre mot de passe principal dans LocalGateKeys sur votre PC, ainsi que celui de ce téléphone si vous en avez défini un (Paramètres).</string>
+    <string name="editor_idn_suggestion">Les navigateurs écrivent cette adresse sous la forme %1$s.</string>
+    <string name="editor_idn_use">Utiliser cette adresse</string>
+    <string name="access_pick_date">Choisir une date</string>
+    <string name="import_keep_export_note">Certains éléments nécessitent encore Pro. Gardez le fichier d’export dans un endroit auquel vous seul avez accès (il n’est pas chiffré), passez à Pro et importez-le de nouveau, puis supprimez le fichier.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Votre forfait gratuit est plein (%1$d élément). Passez à Pro pour enregistrer cet identifiant, ou copiez le mot de passe maintenant pour ne pas le perdre.</item>
+        <item quantity="many">Votre forfait gratuit est plein (%1$d éléments). Passez à Pro pour enregistrer cet identifiant, ou copiez le mot de passe maintenant pour ne pas le perdre.</item>
+        <item quantity="other">Votre forfait gratuit est plein (%1$d éléments). Passez à Pro pour enregistrer cet identifiant, ou copiez le mot de passe maintenant pour ne pas le perdre.</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d heure</item>
+        <item quantity="other">%d heures</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d jour</item>
+        <item quantity="other">%d jours</item>
+    </plurals>
+    <string name="duress_duration_week">1 semaine</string>
+</resources>

@@ -12,8 +12,15 @@ from typing import Any
 
 from .. import licensing
 from ..api.result import ApiError
-from .licence_view import PRO_PITCH, PURCHASE_URL, install_result_text, licence_view, upgrade_prompt_text
 from ..i18n import t
+from .licence_view import (
+    PRO_PITCH,
+    PURCHASE_URL,
+    install_result_text,
+    licence_view,
+    upgrade_prompt_text,
+)
+from .ui_port import confirm_action
 
 _log = logging.getLogger(__name__)
 
@@ -47,7 +54,33 @@ class LicenceService:
             _log.warning("Licence vault copy could not be reconciled", exc_info=True)
         # Reconciling may have restored the licence file from the vault copy.
         self._apply_item_limit(session)
+        self._clear_waiting_on_pro(session)
         self._plan_changed()
+
+    def _clear_waiting_on_pro(self, session: Any) -> None:
+        """L3: the first time Pro is seen with the vault open, the list of items waiting for Pro is deleted for good.
+
+        Every way Pro arrives on Windows ends here (licence paste or file, the install link, the vault's licence
+        copy at unlock, sync and phone-backup adoption). Nothing rebuilds the list, so a later refund, revocation,
+        expiry or removed licence locks nothing. ``items.changed`` refreshes the list, the detail pane and the
+        Windows passkey provider's metadata (its snapshot leaves listed ids out).
+        """
+        from .. import waiting_items
+
+        try:
+            if licensing.item_limit() is not None:
+                return
+            cleared = waiting_items.clear(session)
+        except Exception:  # noqa: BLE001 - kept for the next unlock; never blocks licensing
+            _log.warning("Waiting items could not be released", exc_info=True)
+            return
+        if cleared:
+            bus = getattr(self._controller, "_bus", None)
+            if bus is not None:
+                try:
+                    bus.emit("items.changed", {})
+                except Exception:  # noqa: BLE001
+                    _log.warning("Item change event failed", exc_info=True)
 
     def _plan_changed(self) -> None:
         for callback in list(self.on_plan_change):
@@ -72,17 +105,24 @@ class LicenceService:
         if not controller.is_unlocked():
             return None
         try:
-            return int(controller.session.live_item_count())
+            # Items that use free places: waiting items never count, the user's other vaults do.
+            session = controller.session
+            counter = getattr(session, "usable_item_count", None)
+            return int(counter() if callable(counter) else session.live_item_count())
         except Exception:  # noqa: BLE001
             return None
 
     def view(self) -> dict[str, Any]:
         st = licensing.status()
-        view = licence_view(st, self._count())
+        count = self._count()
+        view = licence_view(st, count)
         headline, body = upgrade_prompt_text(st)
+        # Free-plan usage for the New item and Import sheets (audit M14): None when there is no limit or no count.
+        limit = licensing.item_limit(st)
+        usage = {"used": count, "limit": limit} if count is not None and limit is not None else None
         return {"headline": view.headline, "details": list(view.detail_lines), "can_remove": view.can_remove,
                 "warning": view.warning, "pitch": t(PRO_PITCH), "purchase_url": PURCHASE_URL or "",
-                "upgrade": {"headline": headline, "body": body}, "pro": st.pro_enabled}
+                "upgrade": {"headline": headline, "body": body}, "pro": st.pro_enabled, "usage": usage}
 
     def install(self, text: str) -> dict[str, Any]:
         text = str(text or "").strip()
@@ -110,8 +150,7 @@ class LicenceService:
         return self.install(text)
 
     def remove(self) -> dict[str, Any]:
-        if not self._port.confirm(t("licencePage.remove"),
-                                  t("licence.removeTheLicenceFromThis")):
+        if not confirm_action(self._port, t("licencePage.remove"), t("licence.removeTheLicenceFromThis"), confirm_label=t("confirm.remove"), cancel_label=t("confirm.keep")):
             raise ApiError("cancelled", t("error.cancelled"))
         try:
             licensing.remove_license()

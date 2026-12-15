@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using LocalGateKeys.PasskeyProvider.Protocol;
 using LocalGateKeys.PasskeyProvider.Runtime;
@@ -21,8 +20,9 @@ public class OperationRunnerTests
     };
 
     private static OperationRunner Runner(IPipeConnector pipe, IProcessLauncher? launcher = null,
-                                          TimeSpan? timeout = null, TimeSpan? window = null) =>
-        new(pipe, launcher ?? new FakeLauncher(), timeout ?? ShortTimeout, window ?? ShortWindow)
+                                          TimeSpan? timeout = null, TimeSpan? window = null,
+                                          TimeProvider? time = null) =>
+        new(pipe, launcher ?? new FakeLauncher(), timeout ?? ShortTimeout, window ?? ShortWindow, time)
         {
             RetryInterval = TimeSpan.FromMilliseconds(20),
             CancelTimeout = TimeSpan.FromMilliseconds(300),
@@ -90,11 +90,17 @@ public class OperationRunnerTests
     public async Task NoAnswerTimesOutAndSendsCancel(bool ignoreToken)
     {
         var pipe = FakeConnector.Silent(ignoreToken);
-        var watch = Stopwatch.StartNew();
-        var result = await Runner(pipe).RunAsync(Get(), Txn, CancellationToken.None);
+        var time = new ManualTimeProvider();
+        var start = time.GetTimestamp();
+        var run = Task.Run(() => Runner(pipe, time: time).RunAsync(Get(), Txn, CancellationToken.None));
+        RequestSignatureTests.WaitFor(() => pipe.Sent.Count == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 1, run);
+        time.Advance(ShortTimeout - TimeSpan.FromTicks(1));
+        Assert.False(run.IsCompleted);  // not a moment early
+        time.Advance(TimeSpan.FromTicks(1));
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HResults.Timeout, result.HResult);
-        Assert.True(watch.Elapsed >= ShortTimeout - TimeSpan.FromMilliseconds(30), watch.Elapsed.ToString());
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), watch.Elapsed.ToString());
+        Assert.Equal(ShortTimeout, time.GetElapsedTime(start));
         var cancel = Assert.Single(pipe.Of("passkey_cancel_system"));
         Assert.Equal(TxnText, (string?)cancel["transaction_id"]);
         Assert.Equal(1, cancel["system_protocol"]!.GetValue<int>());
@@ -112,12 +118,20 @@ public class OperationRunnerTests
             release.Wait(TimeSpan.FromSeconds(10));
             return Task.FromResult(new JsonObject { ["ok"] = true });
         });
-        var watch = Stopwatch.StartNew();
-        var result = await Runner(blocking).RunAsync(Get(), Txn, CancellationToken.None);
-        watch.Stop();
+        var time = new ManualTimeProvider();
+        var start = time.GetTimestamp();
+        var run = Task.Run(() => Runner(blocking, time: time).RunAsync(Get(), Txn, CancellationToken.None));
+        RequestSignatureTests.WaitFor(() => blocking.Sent.Count == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 1, run);
+        time.Advance(ShortTimeout);
+        RequestSignatureTests.WaitFor(() => blocking.Of("passkey_cancel_system").Length == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 1, run);  // the cancel's timer
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(release.IsSet);  // ended while the connector was still stuck in both calls
         release.Set();
         Assert.Equal(HResults.Timeout, result.HResult);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), watch.Elapsed.ToString());
+        Assert.Equal(ShortTimeout + TimeSpan.FromMilliseconds(300), time.GetElapsedTime(start));
         Assert.Single(blocking.Of("passkey_cancel_system"));
     }
 
@@ -130,21 +144,36 @@ public class OperationRunnerTests
             release.Wait(TimeSpan.FromSeconds(10));
             return Task.FromResult(new JsonObject { ["ok"] = true });
         });
-        using var windows = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        var watch = Stopwatch.StartNew();
-        var result = await Runner(blocking, timeout: TimeSpan.FromSeconds(20)).RunAsync(Get(), Txn, windows.Token);
-        watch.Stop();
+        var time = new ManualTimeProvider();
+        using var windows = new CancellationTokenSource(TimeSpan.FromMilliseconds(100), time);
+        var start = time.GetTimestamp();
+        var run = Task.Run(() => Runner(blocking, timeout: TimeSpan.FromSeconds(20), time: time)
+                                     .RunAsync(Get(), Txn, windows.Token));
+        RequestSignatureTests.WaitFor(() => blocking.Sent.Count == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 2, run);  // Windows' cancel and the runner's timer
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        RequestSignatureTests.WaitFor(() => blocking.Of("passkey_cancel_system").Length == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 2, run);  // the runner's timer and the cancel's timer
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(release.IsSet);
         release.Set();
         Assert.Equal(HResults.Cancelled, result.HResult);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), watch.Elapsed.ToString());
+        Assert.Equal(TimeSpan.FromMilliseconds(400), time.GetElapsedTime(start));
     }
 
     [Fact]
     public async Task WindowsCancelIsCancelledAndSendsCancel()
     {
         var pipe = FakeConnector.Silent();
-        using var windows = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        var result = await Runner(pipe, timeout: TimeSpan.FromSeconds(20)).RunAsync(Get(), Txn, windows.Token);
+        var time = new ManualTimeProvider();
+        using var windows = new CancellationTokenSource(TimeSpan.FromMilliseconds(100), time);
+        var run = Task.Run(() => Runner(pipe, timeout: TimeSpan.FromSeconds(20), time: time)
+                                     .RunAsync(Get(), Txn, windows.Token));
+        RequestSignatureTests.WaitFor(() => pipe.Sent.Count == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 2, run);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HResults.Cancelled, result.HResult);
         var cancel = Assert.Single(pipe.Of("passkey_cancel_system"));
         Assert.Equal(TxnText, (string?)cancel["transaction_id"]);
@@ -169,10 +198,18 @@ public class OperationRunnerTests
             await new TaskCompletionSource().Task;
             return new JsonObject();
         });
-        var watch = Stopwatch.StartNew();
-        var result = await Runner(silentEverything).RunAsync(Get(), Txn, CancellationToken.None);
+        var time = new ManualTimeProvider();
+        var start = time.GetTimestamp();
+        var run = Task.Run(() => Runner(silentEverything, time: time).RunAsync(Get(), Txn, CancellationToken.None));
+        RequestSignatureTests.WaitFor(() => silentEverything.Sent.Count == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 1, run);
+        time.Advance(ShortTimeout);
+        RequestSignatureTests.WaitFor(() => silentEverything.Of("passkey_cancel_system").Length == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 1, run);
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HResults.Timeout, result.HResult);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
+        Assert.Equal(ShortTimeout + TimeSpan.FromMilliseconds(300), time.GetElapsedTime(start));
         Assert.Single(silentEverything.Of("passkey_cancel_system"));
     }
 
@@ -181,14 +218,21 @@ public class OperationRunnerTests
     {
         var pipe = new FakeConnector((_, _) => throw new AgentUnavailableException());
         var launcher = new FakeLauncher();
-        var watch = Stopwatch.StartNew();
-        var result = await Runner(pipe, launcher, timeout: TimeSpan.FromSeconds(20))
-            .RunAsync(Get(), Txn, CancellationToken.None);
+        var time = new ManualTimeProvider();
+        var start = time.GetTimestamp();
+        var run = Task.Run(() => Runner(pipe, launcher, timeout: TimeSpan.FromSeconds(20), time: time)
+                                     .RunAsync(Get(), Txn, CancellationToken.None));
+        while (!run.IsCompleted)
+        {
+            PluginAuthenticatorTests.WaitArmed(time, 2, run);  // the runner's timer and the retry delay
+            if (!run.IsCompleted)
+                time.Advance(TimeSpan.FromMilliseconds(20));
+        }
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HResults.AppNotRunning, result.HResult);
         Assert.Equal(1, launcher.Calls);
-        Assert.True(watch.Elapsed >= ShortWindow - TimeSpan.FromMilliseconds(30), watch.Elapsed.ToString());
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
-        Assert.True(pipe.Sent.Count > 2);  // retried
+        Assert.Equal(ShortWindow, time.GetElapsedTime(start));  // gave up exactly at the connect window
+        Assert.Equal(1 + 300 / 20, pipe.Sent.Count);  // retried every 20 ms
         Assert.Empty(pipe.Of("passkey_cancel_system"));  // nothing ever reached an app
     }
 
@@ -247,8 +291,13 @@ public class OperationRunnerTests
     public async Task NonCeremonyTimeoutSendsNoCancel()
     {
         var pipe = FakeConnector.Silent();
-        var result = await Runner(pipe).RunAsync(new JsonObject { ["action"] = "passkey_credentials_system" }, Txn,
-                                                 CancellationToken.None);
+        var time = new ManualTimeProvider();
+        var run = Task.Run(() => Runner(pipe, time: time).RunAsync(
+            new JsonObject { ["action"] = "passkey_credentials_system" }, Txn, CancellationToken.None));
+        RequestSignatureTests.WaitFor(() => pipe.Sent.Count == 1);
+        PluginAuthenticatorTests.WaitArmed(time, 1, run);
+        time.Advance(ShortTimeout);
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(HResults.Timeout, result.HResult);
         Assert.Empty(pipe.Of("passkey_cancel_system"));
     }

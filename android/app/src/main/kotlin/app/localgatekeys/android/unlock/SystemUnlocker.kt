@@ -43,6 +43,8 @@ class SystemUnlocker private constructor(inner: VaultUnlocker) : Unlocker by inn
                 VaultOpener(
                     dirs, vaultKey, random, settings, cryptoBound = Build.VERSION.SDK_INT >= 30, appPassword = appPassword,
                     alwaysAskFactors = { settings?.factorsAlwaysAsk == true }, duress = duress,
+                    // The master password is required (LgkApp): a new install sets it first, with no system prompt.
+                    newVaultNeedsPassword = appPassword != null,
                 ),
                 BiometricAuthenticator(activity),
             ),

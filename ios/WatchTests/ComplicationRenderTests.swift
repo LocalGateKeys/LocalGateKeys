@@ -34,13 +34,42 @@ final class ComplicationRenderTests: XCTestCase {
         XCTAssertEqual(CodeComplicationProvider.entries(now: now, read: .codes([])).map(\.content), [.empty])
     }
 
-    func test_german_messages() {
+    func test_german_messages() throws {
         func de(_ key: String.LocalizationValue) -> String { String(localized: key, locale: Locale(identifier: "de")) }
-        // The watch test bundle carries no strings: compare only when German is there.
+        // The unhosted watch test bundle carries no strings: report a skip then, never a silent pass.
         let locked = de("Unlock Apple Watch to see codes")
-        if locked != "Unlock Apple Watch to see codes" {
-            XCTAssertEqual(locked, "Apple Watch entsperren, um Codes zu sehen")
-            XCTAssertEqual(de("2FA code"), "2FA-Code")
+        guard locked != "Unlock Apple Watch to see codes" else {
+            throw XCTSkip("no German strings in the watch test bundle")
+        }
+        XCTAssertEqual(locked, "Apple Watch entsperren, um Codes zu sehen")
+        XCTAssertEqual(de("2FA code"), "2FA-Code")
+    }
+
+    /// Wrist down and redacted (watch locked), the face never draws the code: two different codes of the same length
+    /// (and two account names) render to the same pixels, while in normal mode they differ.
+    func test_wrist_down_and_redacted_never_draw_the_code() throws {
+        let now = Date()
+        let a = CodeSpan(date: now, periodStart: now, end: now.addingTimeInterval(30), title: "github.com", code: "745690")
+        let b = CodeSpan(date: now, periodStart: now, end: now.addingTimeInterval(30), title: "gitlab.com", code: "123987")
+        func pixels(_ span: CodeSpan, family: WidgetFamily, size: CGSize, wristDown: Bool, redacted: Bool) throws -> Data {
+            let v = CodeComplicationView(entry: entry(.code(span)), familyOverride: family)
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(\.isLuminanceReduced, wristDown)
+                .redacted(reason: redacted ? .privacy : [])
+            let image = try XCTUnwrap(render(v, size: size))
+            return try XCTUnwrap(image.dataProvider?.data as Data?)
+        }
+        for (mm, rect, circle) in sizes {
+            for (family, size) in [(WidgetFamily.accessoryRectangular, rect), (.accessoryCircular, CGSize(width: circle, height: circle))] {
+                XCTAssertNotEqual(try pixels(a, family: family, size: size, wristDown: false, redacted: false),
+                                  try pixels(b, family: family, size: size, wristDown: false, redacted: false),
+                                  "\(mm) \(family): the comparison can see the code at all")
+                for (mode, wristDown, redacted) in [("wristdown", true, false), ("redacted", false, true)] {
+                    XCTAssertEqual(try pixels(a, family: family, size: size, wristDown: wristDown, redacted: redacted),
+                                   try pixels(b, family: family, size: size, wristDown: wristDown, redacted: redacted),
+                                   "\(mm) \(family) \(mode): the code or account is drawn")
+                }
+            }
         }
     }
 

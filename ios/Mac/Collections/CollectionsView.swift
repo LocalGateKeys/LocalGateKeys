@@ -69,7 +69,7 @@ struct CollectionsView: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Collections").font(.system(size: 18, weight: .semibold))
-            Text("Notes, cards and other typed items can be added to collections. Logins can't.")
+            Text("Any item can be added to a collection. In a shared collection, logins and documents stay on your devices and are not shared.")
                 .font(.system(size: 12.5)).foregroundStyle(theme.textMuted)
             HStack(spacing: 8) {
                 TextField("New collection", text: $newName).glassField().onSubmit(create)
@@ -124,8 +124,8 @@ struct CollectionsView: View {
                             }
                         }
                     }
-                    if sync?.removedShares[c.id] != nil {
-                        Text(CollectionShareModel.removedBadgeText).font(.system(size: 11.5)).foregroundStyle(theme.warning)
+                    if let removed = sync?.removedShares[c.id] {
+                        Text(CollectionShareModel.removedBadge(for: removed)).font(.system(size: 11.5)).foregroundStyle(theme.warning)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

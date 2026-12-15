@@ -10,6 +10,10 @@ final class MacOldBuildCollectionsUITests: MacRealVaultUITestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        // The name ends up in removeItem under the temporary folder: one plain path component only.
+        guard !Self.folder.isEmpty, !Self.folder.contains("/"), !Self.folder.contains("..") else {
+            throw XCTSkip("LGK_OLD_FOLDER must be a single folder name, got \(Self.folder)")
+        }
         vaultName = Self.folder
     }
 
@@ -143,6 +147,8 @@ final class MacOldBuildCollectionsUITests: MacRealVaultUITestCase {
     @MainActor
     func testB1CurrentBuildKeepsCollections() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LGK_OLD_APP"] != nil, "no older build given")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: vaultDir.path),
+                          "the vault made by testA1OlderBuildMakesCollections is missing: run testA1 first")
         continueAfterFailure = true
         let app = launch()
         _ = timedUnlock(app, Self.master, until: app.buttons["Settings"].firstMatch)
@@ -168,7 +174,7 @@ final class MacOldBuildCollectionsUITests: MacRealVaultUITestCase {
             }
         }
         // Restore Note D from Trash.
-        app.buttons["Trash"].firstMatch.click()
+        app.buttons["Recently deleted"].firstMatch.click()
         sleep(2)
         dumpAll(app, "new-trash")
         let pick = app.checkBoxes["Select Note D"].firstMatch

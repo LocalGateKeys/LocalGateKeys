@@ -198,11 +198,13 @@ object ComputerBackup {
 
     /** The live records (`entries` + `items`) of the backed-up vault opened with [master]. */
     fun vaultItems(vault: ByteArray, master: String): Int {
-        if (master.isEmpty()) throw WrongMasterPassword()
         val h = obj(vault, "Vault")
         val version = int(h["version"]) ?: throw Unreadable("Unsupported vault format version")
+        // A key-file/YubiKey vault (format 4) or an unknown one is never "wrong master password", even when none was
+        // given: the restore test would tell the person to type an older password that cannot help (Swift RestoreTest).
         if (version == 4L) throw NeedsFactors()
         if (version !in 1..3) throw Unreadable("Unsupported vault format version")
+        if (master.isEmpty()) throw WrongMasterPassword()
         val cipher = (h["cipher"] as? JsonValue.Obj)?.fields
         if (cipher == null || str(cipher["name"]) != "aes-256-gcm") throw Unreadable("Unsupported vault cipher")
         val kdfObj = (h["kdf"] as? JsonValue.Obj) ?: throw Unreadable("Vault KDF metadata is missing")
@@ -259,7 +261,8 @@ object ComputerBackup {
             } catch (e: Exception) {
                 throw WrongMasterPassword()
             }
-            val payload = (try { CanonicalJson.parse(plain) } catch (e: Exception) { throw WrongMasterPassword() }) as? JsonValue.Obj
+            // Decrypted and authenticated, so the password was right: a payload that does not parse is damaged.
+            val payload = (try { CanonicalJson.parse(plain) } catch (e: Exception) { throw Unreadable("Unsupported decrypted vault payload") }) as? JsonValue.Obj
                 ?: throw Unreadable("Unsupported decrypted vault payload")
             if (int(payload.fields["version"]) != catalogVersion) throw Unreadable("Unsupported decrypted vault payload")
             return listOf("entries", "items").sumOf { (payload.fields[it] as? JsonValue.Arr)?.items?.size ?: 0 }
@@ -291,8 +294,12 @@ object ComputerBackup {
 
     // MARK: helpers
 
-    private fun argon(password: String, k: Kdf): ByteArray =
+    private fun argon(password: String, k: Kdf): ByteArray = try {
         Argon2.default.derive(password.toByteArray(Charsets.UTF_8), k.salt, k.m, k.t, k.p, 32)
+    } catch (e: OutOfMemoryError) {
+        // The costs come from the file: a memory cost this device cannot afford is refused, never a crash.
+        throw Unreadable("This backup needs more memory than this device has")
+    }
 
     private fun openBlob(blob: ByteArray, key: ByteArray, aad: ByteArray): ByteArray {
         if (blob.size < 28) throw WrongBackupPassword()

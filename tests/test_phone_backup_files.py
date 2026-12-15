@@ -10,7 +10,12 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from localvault import phone_backup
-from localvault.phone_backup import PhoneBackupError, read_phone_backup, select_files, write_phone_backup
+from localvault.phone_backup import (
+    PhoneBackupError,
+    read_phone_backup,
+    select_files,
+    write_phone_backup,
+)
 from localvault.sync.attachment_sync import AttachmentRef, blob_id, seal_blob
 from localvault.sync.engine import ItemState
 from localvault.updates import canonical_json

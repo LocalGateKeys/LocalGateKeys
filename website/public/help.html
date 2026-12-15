@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/help">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/help">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/help">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/help">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/help">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/help">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac and iPhone.">
+  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac, iPhone and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys user guide: Windows, Mac, iPhone, browser">
   <meta name="twitter:description" content="Step-by-step help for every LocalGateKeys feature on Windows, Mac, iPhone, Apple Watch and in the browser extension: setup, autofill, sync and backups.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="brand/icon-256.png">
-  <link rel="stylesheet" href="styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="styles.css?v=b63991d72a">
+  <script src="dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Language</span></summary>
-        <ul class="lang-menu-list"><li><a href="help" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="es/help" hreflang="es" lang="es">Español</a></li><li><a href="it/help" hreflang="it" lang="it">Italiano</a></li><li><a href="pl/help" hreflang="pl" lang="pl">Polski</a></li><li><a href="zh-hans/help" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="ja/help" hreflang="ja" lang="ja">日本語</a></li><li><a href="de/help" hreflang="de" lang="de">Deutsch</a></li><li><a href="pt-br/help" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="ko/help" hreflang="ko" lang="ko">한국어</a></li><li><a href="nl/help" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="fr/help" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="help" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="es/help" hreflang="es" lang="es">Español</a></li><li><a href="it/help" hreflang="it" lang="it">Italiano</a></li><li><a href="pl/help" hreflang="pl" lang="pl">Polski</a></li><li><a href="zh-hans/help" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="ja/help" hreflang="ja" lang="ja">日本語</a></li><li><a href="de/help" hreflang="de" lang="de">Deutsch</a></li><li><a href="pt-br/help" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="ko/help" hreflang="ko" lang="ko">한국어</a></li><li><a href="nl/help" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="fr/help" hreflang="fr" lang="fr">Français</a></li><li><a href="sv/help" hreflang="sv" lang="sv">Svenska</a></li><li><a href="nb/help" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -86,7 +89,7 @@
   <p class="lead">Step-by-step help for every screen and feature. Pick your device, then jump to a topic. Every heading is a link you can share.</p>
   <nav class="guide-links" aria-labelledby="guide-links-title">
     <p id="guide-links-title">Guide for each device</p>
-    <ul><li><a class="guide-link" href="guide/windows">Windows</a></li><li><a class="guide-link" href="guide/mac">Mac</a></li><li><a class="guide-link" href="guide/iphone">iPhone and iPad</a></li><li><a class="guide-link" href="guide/android">Android</a></li><li><a class="guide-link" href="guide/extension">Browser extension</a></li></ul>
+    <ul><li><a class="guide-link" href="guide/windows" data-tab="windows">Windows</a></li><li><a class="guide-link" href="guide/mac" data-tab="mac">Mac</a></li><li><a class="guide-link" href="guide/iphone" data-tab="iphone">iPhone and iPad</a></li><li><a class="guide-link" href="guide/android" data-tab="android">Android</a></li><li><a class="guide-link" href="guide/extension" data-tab="extension">Browser extension</a></li></ul>
   </nav>
 </div>
 
@@ -176,7 +179,7 @@
           <h4>Forgot your master password?</h4>
           <ol>
             <li>On the unlock screen choose <strong>Forgot it? Use recovery phrase</strong>.</li>
-            <li>Type the 24 words, separated by spaces.</li>
+            <li>Type the 24 words in order. Spaces, line breaks, commas and the word numbers from a printed list are all fine.</li>
             <li>Choose a new master password (12 characters or more), type it twice and choose <strong>Recover vault</strong>.</li>
           </ol>
           <p class="note"><strong>Afterwards</strong> set up Windows Hello and camera verification again. The recovery phrase keeps working.</p>
@@ -218,6 +221,7 @@
           </ul>
           <h4>The detail pane</h4>
           <p>Shows the fields of the selected item. Passwords stay hidden until you click them. Buttons copy the username, password or 2FA code, open the website, <strong>Edit</strong>, <strong>Share</strong> or <strong>Move to trash</strong>. Documents add <strong>Open file</strong>, <strong>Safe preview</strong>, <strong>Save a copy…</strong> and <strong>Replace file…</strong>.</p>
+          <p>The overview at the top of the home screen can be collapsed to give the list more room; the app remembers your choice.</p>
         </article>
 
         <article class="topic" id="win-items">
@@ -251,6 +255,7 @@
             <li><strong>Reminders</strong> lists items that expire soon or are overdue, with <strong>Complete</strong> and <strong>Snooze 1 day</strong>.</li>
             <li><strong>Activity</strong> shows a history of what happened in the vault.</li>
           </ul>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
         </article>
 
         <article class="topic" id="win-trash">
@@ -280,6 +285,7 @@
             <li><strong>Passphrase</strong>: choose the number of words. Easier to type, just as strong when long enough.</li>
             <li><strong>Generate again</strong> for a new one, <strong>Copy</strong> to copy it.</li>
           </ul>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="win-security">
@@ -316,6 +322,14 @@
             <li>Tick the accounts, choose <strong>Add to existing login</strong> or New login, then <strong>Add</strong>. Duplicates are skipped.</li>
           </ol>
           <p class="note">New logins made this way get the tag <code>needs-password</code>: fill in the real password later. Pictures are read in memory and never saved. On Free, codes you already have keep working; adding or changing them needs Pro.</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="win-import">
@@ -342,7 +356,8 @@
               <tr><td>Anything else</td><td>CSV, with column choice</td></tr>
             </tbody>
           </table>
-          <p class="note">Not imported: trash, password history, passkeys and attachments. <code>http://</code> sites are saved as https. Entries with no website or password become secure notes. On Free, the 7-item limit applies. Credential Exchange (CXF) files (<code>.json</code> or <code>.cxf</code>) from other password managers are recognised too, and bring passkeys along.</p>
+          <p class="note">Not imported: trash, password history, passkeys (except from CXF files) and attachments. <code>http://</code> sites are saved as https. Entries with no website or password become secure notes. On Free, the 7-item limit applies. Credential Exchange (CXF) files (<code>.json</code> or <code>.cxf</code>) from other password managers are recognised too, and bring passkeys along.</p>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="win-export">
@@ -403,11 +418,12 @@
           <h4>Managing sync</h4>
           <ul>
             <li><strong>Sync now</strong> on the Sync status page (click the sync pill in the sidebar).</li>
-            <li><strong>Remove a device…</strong> (sets a new sync password), <strong>Change sync password…</strong>.</li>
+            <li><strong>Remove a device…</strong> (a new sync password only for a lost or stolen device), <strong>Change sync password…</strong>.</li>
             <li><strong>Leave sync…</strong> keeps your items and forgets the group. <strong>Reset sync on this PC…</strong> also forgets its keys (asks twice).</li>
             <li>If an item changed on two devices at once, the extra copy gets <em>(sync conflict)</em> in its title.</li>
           </ul>
           <p class="note">Every device in the group needs Pro. A free PC paired with an iPhone that has Pro takes the licence over sync and becomes Pro (see <a href="#win-pro">Pro licence</a>). Up to 16 devices per group.</p>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
         </article>
 
         <article class="topic" id="win-share">
@@ -431,11 +447,12 @@
             <li>Next time, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> in that program or click the fill button next to its password box.</li>
           </ol>
           <p>If the program changes after an update, open the login and choose <strong>App binding…</strong> › <strong>Refresh binding…</strong>. LocalGateKeys reads only the window layout, never what you type.</p>
+          <p>Brave, Vivaldi and Opera use the extension from the Chrome Web Store, so the app works with six browsers: Chrome, Edge, Firefox, Brave, Vivaldi and Opera.</p>
         </article>
 
         <article class="topic" id="win-shared">
           <h3><a href="#win-shared">Shared collections</a> <span class="badge-pro">Pro</span></h3>
-          <p>Share one collection with family or a team through a folder you all can reach, such as a shared OneDrive folder. Open the collection, choose <strong>Share collection</strong>, pick the folder, choose whether members can edit or only view, and set a share password.</p>
+          <p>Share one collection with family or a team through a folder you all can reach, such as a shared Dropbox folder. Open the collection, choose <strong>Share collection</strong>, pick the folder, choose whether members can edit or only view, and set a share password.</p>
           <p>The others choose <strong>Join a shared collection</strong>, pick the folder and type the share password; you then choose <strong>Let them in</strong>. Only that collection goes through the folder: your other items stay private. You can remove a person, <strong>Stop sharing</strong> or leave at any time.</p>
         </article>
 
@@ -544,6 +561,7 @@
             <li>Click the LocalGateKeys icon. The connection card should say <strong>Connected</strong> or <strong>Locked</strong>.</li>
           </ol>
           <p>There is nothing to pair: the extension finds the app on its own. The app's setup guide has a <strong>Test connection</strong> step to check it.</p>
+          <p>Brave, Vivaldi and Opera use the extension from the Chrome Web Store, so the app works with six browsers: Chrome, Edge, Firefox, Brave, Vivaldi and Opera.</p>
         </article>
 
         <article class="topic" id="ext-popup">
@@ -555,6 +573,7 @@
             <dt>Save prompts</dt><dd>A switch to turn save prompts off or on for this site.</dd>
           </dl>
           <p class="tip"><strong>By design nothing fills by itself.</strong> Every fill starts with your click, and the extension never asks for your master password: unlocking always happens in the LocalGateKeys window.</p>
+          <p>When the app is locked, the popup shows an <strong>Unlock</strong> button that brings up the app's unlock screen (with an older Windows or Mac app you see <strong>Unlock and fill login</strong> instead). If browser integration is paused in the app, the popup says so.</p>
         </article>
 
         <article class="topic" id="ext-fill">
@@ -582,6 +601,7 @@
           <h3><a href="#ext-2fa">Filling 2FA codes</a></h3>
           <p>When a site asks for a 6-digit code, click the LocalGateKeys icon in the code box (<em>Fill 2FA code with LocalGateKeys</em>). Only the current code reaches the page, never the setup key. If the code is about to expire, the extension waits a moment for a fresh one.</p>
           <p>The login must have a 2FA setup key saved in the app (see <a href="#win-2fa">Two-factor codes</a>). If Settings › Locking › <strong>Ask before releasing 2FA codes</strong> is on, confirm in the app each time.</p>
+          <p>If your 2FA codes are locked with a separate password, the popup asks for the 2FA password before it shows or fills a code.</p>
         </article>
 
         <article class="topic" id="ext-cards">
@@ -597,6 +617,7 @@
         <article class="topic" id="ext-generate">
           <h3><a href="#ext-generate">Creating a password on a sign-up page</a></h3>
           <p>On a sign-up or change-password form, choose <strong>Generate password</strong>. The new password goes into the new-password boxes. <strong>Save it</strong> (the save prompt or <strong>Save login</strong>) before leaving the page.</p>
+          <p>When the app is connected, a password you generate in the extension is handed to the app, so it also appears under <strong>Recently generated</strong>. While the app is locked, the extension keeps it in memory only, for up to 30 minutes.</p>
         </article>
 
         <article class="topic" id="ext-passkeys">
@@ -694,6 +715,8 @@
             <li><strong>Delete</strong>: the item goes to <em>Recently deleted</em>, with <strong>Undo</strong> for a few seconds. Settings › Data › <strong>Recently deleted</strong> lets you <strong>Restore</strong> or <strong>Delete forever</strong>.</li>
             <li><strong>Sort</strong> by name or date, favourites first, or grouped by type.</li>
           </ul>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
+          <p>The copy button on a login row in the vault list asks whether to copy the <strong>username</strong> or the <strong>password</strong>.</p>
         </article>
 
         <article class="topic" id="ios-search">
@@ -704,6 +727,7 @@
         <article class="topic" id="ios-generator">
           <h3><a href="#ios-generator">Password generator</a></h3>
           <p>From <code>&gt;</code> Generate password, or while editing a login's password. Choose a password with a <strong>Length</strong>, or a passphrase with a number of <strong>Words</strong> and a <strong>Separator</strong>. Tap the refresh button to generate again, then <strong>Use</strong>. It remembers the options you used last; Settings › Password generator › <strong>Reset to defaults</strong> brings the defaults back.</p>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="ios-2fa">
@@ -715,6 +739,14 @@
           </ol>
           <p>Codes appear in the item and in the <strong>Codes</strong> row of the vault. You can also paste a setup key into the login's <strong>2FA secret</strong> field. Google Authenticator exports (Transfer accounts) work too, including multi-part ones.</p>
           <p>Want the codes on your wrist? See <a href="#watch">Apple Watch</a>.</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="ios-autofill">
@@ -751,6 +783,7 @@
         <article class="topic" id="ios-security">
           <h3><a href="#ios-security">Security tab</a></h3>
           <p>A score and lists of logins that are <strong>Breached</strong>, <strong>Reused</strong>, <strong>Weak</strong>, <strong>Old</strong>, or could use 2FA. Swipe left on a login for <strong>Change password</strong> or <strong>Dismiss</strong>. Breach checks are off until you turn off Settings › <strong>Strict offline mode</strong> (on by default) and turn on <strong>Allow breach checks</strong>.</p>
+          <p>When you type your recovery phrase, commas and word numbers copied from a printed list are fine.</p>
         </article>
 
         <article class="topic" id="ios-import">
@@ -768,6 +801,7 @@
             <li><strong>Export as CSV</strong>: unencrypted, for moving to another app. You're asked to confirm.</li>
             <li><strong>Export to a CXF file…</strong> writes the logins, notes and passkeys you pick to a Credential Exchange file that other password managers can import. The file is not encrypted.</li>
           </ul>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="ios-sync">
@@ -784,6 +818,7 @@
           <p class="note">OneDrive and Google Drive are unavailable for sync for now, until an issue with Apple is resolved. Use Dropbox, iCloud Drive or Wi-Fi sync instead.</p>
           <h4>Stopping</h4>
           <p><strong>Leave sync…</strong> or <strong>Reset sync on this iPhone…</strong> (each asks twice). Your items stay on the phone.</p>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
         </article>
 
         <article class="topic" id="ios-share">
@@ -869,7 +904,7 @@
           <ul>
             <li><strong>Touch ID</strong>: Settings › Security › Unlocking › <strong>Touch ID</strong>. If you change fingerprints, use the master password once.</li>
             <li><strong>Change master password</strong>: Settings › Unlocking. Your items stay as they are.</li>
-            <li><strong>Recovery phrase</strong>: set it up in the <strong>Recovery centre</strong> and confirm three words. If you forget the master password, choose <strong>Forgot your master password?</strong> › <strong>Recover with your recovery phrase</strong> on the lock screen.</li>
+            <li><strong>Recovery phrase</strong>: set it up in the <strong>Recovery centre</strong> and confirm three words. If you forget the master password, choose <strong>Forgot your master password?</strong> › <strong>Recover with your recovery phrase</strong> on the lock screen. Type the 24 words in order. Spaces, line breaks, commas and numbers between the words are fine.</li>
             <li><strong>Lock</strong>: <kbd>⌘</kbd><kbd>L</kbd>. Settings › Locking sets idle lock, lock with the screen, on sleep, and a maximum session time. You can also choose what counts as activity for idle lock.</li>
           </ul>
         </article>
@@ -884,11 +919,22 @@
             <li>Attached files open with Quick Look after Touch ID or the master password.</li>
             <li><strong>Generator</strong>: random password (choose character sets, avoid look-alikes) or passphrase (capitalise, add a number, separator).</li>
           </ul>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
+          <p>The copy button on a login row in the vault list asks whether to copy the <strong>username</strong> or the <strong>password</strong>.</p>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="mac-2fa">
           <h3><a href="#mac-2fa">Two-factor codes</a> <span class="badge-pro">Pro</span></h3>
           <p>Choose <strong>Scan QR code…</strong>, then <strong>Choose image…</strong>, paste a screenshot with <kbd>⌘</kbd><kbd>V</kbd> (copy one with <kbd>⌃</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>4</kbd>), or drag an image in. Codes fill in Safari through AutoFill.</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="mac-security">
@@ -904,9 +950,10 @@
             <li><strong>Open Safari settings</strong> and turn on the LocalGateKeys extension under Safari › Settings › Extensions.</li>
           </ol>
           <p>To fill a sign-in in Safari, click the username or password box. Safari lists your LocalGateKeys logins below it: choose one and confirm with Touch ID or your master password. Passkeys and 2FA codes are offered the same way, and AutoFill works in other Mac apps too.</p>
-          <p>The Safari extension offers to save a new sign-in after you log in. Review what it caught the next time you unlock LocalGateKeys. Other browsers aren't supported on the Mac yet.</p>
+          <p>The Safari extension offers to save a new sign-in after you log in. Review what it caught the next time you unlock LocalGateKeys.</p>
           <p>No logins listed? Open <strong>Devices &amp; connections</strong> and check that AutoFill is on. On the same System Settings page you can turn off Passwords, so only LocalGateKeys offers logins.</p>
           <p>If LocalGateKeys quits when you open <strong>Devices &amp; connections</strong>, update it from the Mac App Store.</p>
+          <p>Brave, Vivaldi and Opera use the extension from the Chrome Web Store, so the app works with six browsers: Chrome, Edge, Firefox, Brave, Vivaldi and Opera.</p>
         </article>
 
         <article class="topic" id="mac-import">
@@ -917,6 +964,7 @@
             <li>iPhone and Android <code>.lgkm</code> backups: choose <strong>Add all new</strong>, <strong>Keep both for duplicates</strong> or <strong>Skip all</strong>. Nothing is wiped.</li>
             <li>Export an encrypted backup, or a CSV (unencrypted, asks first).</li>
           </ul>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="mac-backups">
@@ -937,6 +985,7 @@
             <li><strong>Cloud folder</strong>: join or create a group in a folder such as Dropbox or iCloud Drive, with the sync password. OneDrive and Google Drive are unavailable for now, until an issue with Apple is resolved.</li>
             <li><strong>Leave sync…</strong> / <strong>Reset sync on this Mac…</strong>.</li>
           </ul>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
         </article>
 
         <article class="topic" id="mac-share">
@@ -1019,8 +1068,7 @@
   <!-- ============================== ANDROID ============================== -->
   <section class="help-panel" id="android" aria-labelledby="android-title">
     <h2 class="panel-title" id="android-title">LocalGateKeys for Android</h2>
-    <p class="callout-soon"><strong>Coming soon.</strong> The Android app is not on Google Play yet. This guide shows how it will work.</p>
-    <p class="panel-lead"><a href="download#android-beta">Want the Android app now? Join the beta.</a></p>
+
     <p class="panel-lead">The app has four tabs: <strong>Vault</strong>, <strong>Sync</strong>, <strong>Security</strong> and <strong>Settings</strong>. Search is the magnifier at the top of the Vault tab.</p>
 
     <div class="help-layout">
@@ -1057,7 +1105,7 @@
           <h3><a href="#and-apppw">App password and recovery phrase</a></h3>
           <ol>
             <li>Settings › Lock &amp; security › turn on <strong>Use an app password</strong>, choose one and tap <strong>Continue</strong>. From then on it, not the screen lock, opens LocalGateKeys.</li>
-            <li>Write down the 24-word recovery phrase, tap <strong>I wrote them down</strong>, type the words it asks for and tap <strong>Turn on app password</strong>.</li>
+            <li>Write down the 24-word recovery phrase and tap <strong>I wrote them down</strong>.</li>
           </ol>
           <p>Forgot it? Tap <strong>Forgot app password?</strong>, type the 24 words, and choose a new one. <strong>Change app password</strong>, and the <strong>Use an app password</strong> switch to turn it off, are in Settings › Lock &amp; security.</p>
           <p class="note">After restoring a phone from a Google backup, the vault can't be opened (its key isn't backed up). Choose <strong>Start fresh</strong>, then sync with your PC to get everything back.</p>
@@ -1072,6 +1120,9 @@
             <li><strong>Add a file</strong> (Pro): take a photo, choose a photo or a file, up to 25 MB each.</li>
             <li><strong>Sort</strong> by title or date, favourites first.</li>
           </ul>
+          <p>On tablets and wide screens the vault shows three columns (sidebar, list and the open item) without the bottom bar.</p>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
+          <p>The copy button on a login row in the vault list asks whether to copy the <strong>username</strong> or the <strong>password</strong>.</p>
         </article>
 
         <article class="topic" id="and-search">
@@ -1082,11 +1133,21 @@
         <article class="topic" id="and-generator">
           <h3><a href="#and-generator">Password generator</a></h3>
           <p><strong>Password</strong> (length, upper and lower case, digits, symbols, avoid look-alikes) or <strong>Passphrase</strong> (words, capitalise, add a number, separator). <strong>Generate again</strong>, then <strong>Copy</strong>.</p>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="and-2fa">
           <h3><a href="#and-2fa">Two-factor codes</a> <span class="badge-pro">Pro</span></h3>
           <p>Edit a login and tap <strong>Scan QR code</strong> next to the 2FA field, or type the setup key. Codes show in the item and in the <strong>Codes</strong> row: tap one to copy it.</p>
+          <p>App logins can hold a 2FA key too (Pro).</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="and-autofill">
@@ -1106,6 +1167,7 @@
         <article class="topic" id="and-import">
           <h3><a href="#and-import">Import</a></h3>
           <p>Settings › Sync &amp; data › <strong>Import from a file</strong> › <strong>Choose export file</strong>: Chrome, Edge, Brave, Firefox, Apple Passwords, Bitwarden <code>.json</code> (also password-protected), 1Password <code>.1pux</code>, or any CSV. Review everything, then import. Delete the export file afterwards.</p>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="and-backups">
@@ -1122,6 +1184,9 @@
           </ol>
           <p>Or <strong>Join a folder…</strong> in Dropbox or Nextcloud with the sync password. The PC needs Pro too.</p>
           <p class="note">OneDrive and Google Drive are unavailable for sync for now, until an issue with Apple is resolved. Use Dropbox, Nextcloud or Wi-Fi sync instead.</p>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
+          <p>Removing a device no longer needs a new sync password: your other devices learn about the removal over Wi-Fi or the next sync.</p>
+          <p>In Settings you can set this phone's <strong>device name</strong>, the name your other devices see, and give other devices a nickname that only this phone uses. <strong>Paired with</strong> shows your PC's name.</p>
         </article>
 
         <article class="topic" id="and-share">
@@ -1138,6 +1203,9 @@
             <li><strong>Duress password</strong> (Pro): a second app password for when someone forces you to unlock. It opens a separate vault with only the items you choose, and your vault then refuses its app password for the hours you set. Turn on the app password first, then set it up under <strong>Duress password</strong> in Settings.</li>
             <li><strong>Export to a CXF file…</strong> writes the logins, notes and passkeys you pick to a Credential Exchange file that other password managers can import. The file is not encrypted.</li>
           </ul>
+          <p>Website icons are optional and off by default: Settings › Privacy.</p>
+          <p>Your recovery words are kept sealed in the vault. To see them again, enter your master password; changing the master password makes new words. Setup no longer asks you to type them back.</p>
+          <p>When you type your recovery phrase, commas and word numbers copied from a printed list are fine.</p>
         </article>
 
       </div>
@@ -1153,8 +1221,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>A password manager for Windows, Mac and iPhone that keeps your vault on your own devices.</p>
-        <p class="quiet">This website uses Cloudflare Web Analytics, which is cookieless, to count page visits. It uses no advertising trackers and sets no cookies.</p>
+        <p>A password manager for Windows, Mac, iPhone and Android that keeps your vault on your own devices.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
@@ -1192,7 +1259,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. Contact: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows is a trademark of the Microsoft group of companies. Chrome is a trademark of Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID and Safari are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
-      <nav class="lang-switch" aria-label="Language"><ul><li><a href="help" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="es/help" hreflang="es" lang="es">Español</a></li><li><a href="it/help" hreflang="it" lang="it">Italiano</a></li><li><a href="pl/help" hreflang="pl" lang="pl">Polski</a></li><li><a href="zh-hans/help" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="ja/help" hreflang="ja" lang="ja">日本語</a></li><li><a href="de/help" hreflang="de" lang="de">Deutsch</a></li><li><a href="pt-br/help" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="ko/help" hreflang="ko" lang="ko">한국어</a></li><li><a href="nl/help" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="fr/help" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="Language"><ul><li><a href="help" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="es/help" hreflang="es" lang="es">Español</a></li><li><a href="it/help" hreflang="it" lang="it">Italiano</a></li><li><a href="pl/help" hreflang="pl" lang="pl">Polski</a></li><li><a href="zh-hans/help" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="ja/help" hreflang="ja" lang="ja">日本語</a></li><li><a href="de/help" hreflang="de" lang="de">Deutsch</a></li><li><a href="pt-br/help" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="ko/help" hreflang="ko" lang="ko">한국어</a></li><li><a href="nl/help" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="fr/help" hreflang="fr" lang="fr">Français</a></li><li><a href="sv/help" hreflang="sv" lang="sv">Svenska</a></li><li><a href="nb/help" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

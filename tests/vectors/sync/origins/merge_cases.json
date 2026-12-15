@@ -1,0 +1,4065 @@
+{
+ "cases": [
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "ok-strict": {
+      "A": 1
+     },
+     "ok-top": {
+      "A": 2,
+      "B": 1
+     },
+     "ok-zero-dropped": {
+      "A": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-above-vv",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-all-zero",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-bad-key",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-bool",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-counter-2pow53",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-empty",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-float",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-key-not-in-vv",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-list",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-negative",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-null",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-number",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "bad-string",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "ok-strict",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "ok-top",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "ok-zero-dropped",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [],
+   "local_origins": {},
+   "name": "bv-invalid-origins-are-bottom",
+   "note": "A remote origin that is not a version vector, is empty after dropping zeros, or is not <= the state's vector is bottom (no entry, no error). An origin equal to the vector is kept (top); zero entries are dropped.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-above-vv",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-key-not-in-vv",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-empty",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-all-zero",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-negative",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-bool",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-float",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-counter-2pow53",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-bad-key",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-string",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-list",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-null",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "bad-number",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "ok-strict",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "ok-top",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "ok-zero-dropped",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "bad-above-vv": {
+     "A": 3
+    },
+    "bad-all-zero": {
+     "A": 0
+    },
+    "bad-bad-key": {
+     "not valid": 1
+    },
+    "bad-bool": {
+     "A": true
+    },
+    "bad-counter-2pow53": {
+     "A": 9007199254740992
+    },
+    "bad-empty": {},
+    "bad-float": {
+     "A": 1.5
+    },
+    "bad-key-not-in-vv": {
+     "C": 1
+    },
+    "bad-list": [
+     [
+      "A",
+      1
+     ]
+    ],
+    "bad-negative": {
+     "A": -1
+    },
+    "bad-null": null,
+    "bad-number": 7,
+    "bad-string": "A:1",
+    "ok-strict": {
+     "A": 1
+    },
+    "ok-top": {
+     "A": 2,
+     "B": 1
+    },
+    "ok-zero-dropped": {
+     "A": 1,
+     "C": 0
+    }
+   },
+   "rule": "B.V"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [
+     "item-1"
+    ],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 3
+    }
+   },
+   "name": "bv-invalid-local-origin-is-bottom",
+   "note": "Invalid local origin (above the local vector): bottom, so the remote origin is taken as is.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "B": 1
+    }
+   },
+   "rule": "B.V"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 2
+     },
+     "item-2": {
+      "C": 1
+     }
+    },
+    "copies": [],
+    "deletes": [
+     {
+      "deleted": true,
+      "deleted_at": 9,
+      "id": "item-2",
+      "item": null,
+      "vv": {
+       "A": 1,
+       "C": 1
+      }
+     }
+    ],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 1
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [],
+   "local_origins": {},
+   "name": "b1-new-id-takes-remote-origin",
+   "note": "No local state: the remote state with its origin.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 1
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    {
+     "deleted": true,
+     "deleted_at": 9,
+     "id": "item-2",
+     "item": null,
+     "vv": {
+      "A": 1,
+      "C": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 2
+    },
+    "item-2": {
+     "C": 1
+    }
+   },
+   "rule": "B.1"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 1
+     },
+     "vv": {
+      "A": 3
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 2
+    }
+   },
+   "name": "b2-local-dominates-nothing",
+   "note": "Local dominates: nothing is emitted and the local origin stays (no origin-only change).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "rule": "B.2"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 1
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b3-remote-dominates-takes-remote-origin",
+   "note": "Remote dominates: the remote state with the remote origin.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 1
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "B": 1
+    }
+   },
+   "rule": "B.3"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [
+     {
+      "deleted": true,
+      "deleted_at": 4,
+      "id": "item-1",
+      "item": null,
+      "vv": {
+       "A": 2
+      }
+     }
+    ],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b3-remote-dominates-bottom-drops-local",
+   "note": "Remote dominates with origin bottom: no entry, so the stored local origin is dropped.",
+   "remote": [
+    {
+     "deleted": true,
+     "deleted_at": 4,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.3"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [
+     "item-1"
+    ],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "b4a-equal-identical-bottom-takes-remote",
+   "note": "Equal vectors, identical content, local bottom: origin-only change to the remote origin.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 1,
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [
+     "item-1"
+    ],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b4a-equal-identical-join",
+   "note": "Both explicit: the join.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "B": 1
+    }
+   },
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1,
+     "B": 1
+    }
+   },
+   "name": "b4a-equal-identical-no-change",
+   "note": "The join equals the local origin: nothing (an origin never moves down).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "b4a-equal-identical-both-bottom",
+   "note": "Both bottom: nothing (today's merge).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "D": 1,
+      "dev-5": 2
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [
+     "item-1"
+    ],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "D": 1,
+      "dev-5": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "dev-5": 2
+    }
+   },
+   "name": "b4a-oscillation-reaches-top",
+   "note": "Run-2 oscillation, step 1: the join reaches the vector and is kept as top (not bottom).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "D": 1,
+      "dev-5": 2
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "D": 1
+    }
+   },
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "D": 1,
+      "dev-5": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "D": 1,
+     "dev-5": 2
+    }
+   },
+   "name": "b4a-oscillation-top-absorbs",
+   "note": "Run-2 oscillation, step 2: top absorbs a lower remote origin, nothing changes.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "D": 1,
+      "dev-5": 2
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "dev-5": 2
+    }
+   },
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 1
+     }
+    },
+    "copies": [],
+    "deletes": [
+     {
+      "deleted": true,
+      "deleted_at": 7,
+      "id": "item-1",
+      "item": null,
+      "vv": {
+       "A": 2
+      }
+     }
+    ],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": true,
+     "deleted_at": 5,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b4a-tombstones-later-deleted-at",
+   "note": "Equal tombstones, the remote deleted_at is later: delete at the vector with max deleted_at and the combined origin.",
+   "remote": [
+    {
+     "deleted": true,
+     "deleted_at": 7,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 1,
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [
+     "item-1"
+    ],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": true,
+     "deleted_at": 5,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b4a-tombstones-origin-only",
+   "note": "Equal tombstones, same deleted_at, different origins: origin-only change.",
+   "remote": [
+    {
+     "deleted": true,
+     "deleted_at": 5,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "B": 1
+    }
+   },
+   "rule": "B.4a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1,
+       "C": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b5a-concurrent-identical-explicit",
+   "note": "Concurrent, identical content: state at the merged vector, origin = join of the effective origins.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "C": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "rule": "B.5a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "b5a-concurrent-identical-bottom",
+   "note": "Both bottom: the join of the vectors equals the merged vector, so the origin is bottom.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.5a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 1,
+      "C": 1
+     }
+    },
+    "copies": [],
+    "deletes": [
+     {
+      "deleted": true,
+      "deleted_at": 8,
+      "id": "item-1",
+      "item": null,
+      "vv": {
+       "A": 2,
+       "B": 1,
+       "C": 1
+      }
+     }
+    ],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": true,
+     "deleted_at": 3,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b5a-concurrent-tombstones",
+   "note": "Concurrent tombstones: one tombstone at the merged vector, max deleted_at, joined origin.",
+   "remote": [
+    {
+     "deleted": true,
+     "deleted_at": 8,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 1,
+      "C": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.5a"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 2
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [
+     "item-1"
+    ],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "C": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "b5b-local-live-saw-remote-delete-content",
+   "note": "The remote tombstone's origin is covered by the local vector: local wins at the merged vector with origin eff(local); no conflict, no copy.",
+   "remote": [
+    {
+     "deleted": true,
+     "deleted_at": 6,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 1,
+      "C": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "rule": "B.5b"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [
+     {
+      "deleted": true,
+      "deleted_at": 6,
+      "id": "item-1",
+      "item": null,
+      "vv": {
+       "A": 2,
+       "B": 1,
+       "C": 1
+      }
+     }
+    ],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [
+     "item-1"
+    ],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "C": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 2
+    }
+   },
+   "name": "b5b-remote-delete-saw-local-content",
+   "note": "Example 1 as one merge: the local live content was written at {A:2}, the remote delete was made after seeing it: the tombstone wins (today: the live side wins with a conflict).",
+   "remote": [
+    {
+     "deleted": true,
+     "deleted_at": 6,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.5b"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "item-1": {
+      "A": 2,
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [
+     "item-1"
+    ],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 1,
+       "v": 1
+      },
+      "vv": {
+       "A": 2,
+       "B": 1,
+       "C": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 9,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "C": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 2
+    }
+   },
+   "name": "b5b-remote-edit-saw-local-content",
+   "note": "Two live versions: the remote edit saw the local content, so it replaces it with no copy.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 1,
+      "v": 1
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.5b"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {
+     "item-1": {
+      "B": 1
+     }
+    },
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+      "item": {
+       "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+       "updated_at": 1,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 2,
+       "v": 1
+      },
+      "vv": {
+       "A": 2,
+       "B": 2
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 1,
+      "v": 0
+     },
+     "vv": {
+      "A": 2,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b5b-both-see-is-a-clash",
+   "note": "Each side covers the other's origin: neither wins alone, today's clash rule (rank + copy).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 2,
+      "v": 1
+     },
+     "vv": {
+      "A": 1,
+      "B": 2
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "B": 1
+    }
+   },
+   "rule": "B.5b"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {
+     "item-1": {
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 1
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": true,
+     "deleted_at": 4,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b6-neither-sees-live-remote-wins",
+   "note": "Concurrent, neither sees: today's rule (live beats tombstone, conflict); origin eff(live).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 1
+     },
+     "vv": {
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.6"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {
+     "item-1": {
+      "A": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b6-neither-sees-live-local-wins",
+   "note": "Concurrent, the local live side wins over a remote tombstone: upsert at merged, origin eff(local) = its own origin.",
+   "remote": [
+    {
+     "deleted": true,
+     "deleted_at": 4,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.6"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {
+     "item-1": {
+      "A": 1,
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 1,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": true,
+     "deleted_at": 2,
+     "id": "item-1",
+     "item": null,
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "b6-equal-vectors-remote-live-keeps-top",
+   "note": "Equal vectors, remote live beats a local tombstone: the winner already sits at the merged vector, so its origin is kept unchanged, top included (run-3 rule).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 1,
+     "B": 1
+    }
+   },
+   "rule": "B.6"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {
+     "item-1": {
+      "A": 1
+     }
+    },
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+      "item": {
+       "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+       "updated_at": 1,
+       "v": 0
+      },
+      "vv": {
+       "A": 1
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 2,
+       "v": 1
+      },
+      "vv": {
+       "A": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 1,
+      "v": 0
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "b6-equal-vectors-top-winner-remote",
+   "note": "Run-3 case: equal vectors, differing live content, the remote ranks higher and has origin top: upsert at the same vector with origin top kept, copy of the local loser with origin bottom.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 2,
+      "v": 1
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "rule": "B.6"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {},
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+      "item": {
+       "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+       "updated_at": 1,
+       "v": 0
+      },
+      "vv": {
+       "A": 1
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": []
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 2,
+      "v": 1
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b6-equal-vectors-top-winner-local",
+   "note": "The mirror of the previous case: the local winner has origin top; nothing is upserted and its origin stays top; the remote loser becomes a copy with origin bottom.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 1,
+      "v": 0
+     },
+     "vv": {
+      "A": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.6"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {
+     "item-1": {
+      "B": 1
+     }
+    },
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+      "item": {
+       "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+       "updated_at": 1,
+       "v": 0
+      },
+      "vv": {
+       "A": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 2,
+       "v": 1
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 1,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "item-1": {
+     "A": 1
+    }
+   },
+   "name": "b6-live-live-concurrent",
+   "note": "Concurrent live/live, neither sees: rank winner at merged with origin eff(winner), loser copy with origin bottom.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 2,
+      "v": 1
+     },
+     "vv": {
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.6"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [
+     "item-1"
+    ],
+    "content_origins": {
+     "item-1": {
+      "B": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "item-1",
+      "item": {
+       "updated_at": 2,
+       "v": 1
+      },
+      "vv": {
+       "A": 2,
+       "B": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 1,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+     "item": {
+      "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+      "updated_at": 1,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "b6-copy-already-held",
+   "note": "The loser's copy is already held locally: no copy; the winner's origin rule is unchanged.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "item-1",
+     "item": {
+      "updated_at": 2,
+      "v": 1
+     },
+     "vv": {
+      "B": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "item-1": {
+     "B": 1
+    }
+   },
+   "rule": "B.6"
+  },
+  {
+   "bases": null,
+   "device_id": null,
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "a-1": {
+      "A": 2
+     },
+     "b-1": {
+      "A": 2
+     },
+     "c-1": {
+      "A": 1,
+      "B": 1
+     },
+     "d-1": {
+      "C": 1
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [
+     "c-1"
+    ],
+    "superseded": [
+     "b-1"
+    ],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "a-1",
+      "item": {
+       "updated_at": 0,
+       "v": 1
+      },
+      "vv": {
+       "A": 2
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "b-1",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "A": 2,
+       "C": 1
+      }
+     },
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "d-1",
+      "item": {
+       "updated_at": 0,
+       "v": 0
+      },
+      "vv": {
+       "C": 1
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "a-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "b-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 2
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "c-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    }
+   ],
+   "local_origins": {
+    "c-1": {
+     "A": 1
+    }
+   },
+   "name": "multi-id-batch",
+   "note": "Several ids in one batch, processed in id order; origins are per id.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "a-1",
+     "item": {
+      "updated_at": 0,
+      "v": 1
+     },
+     "vv": {
+      "A": 2
+     }
+    },
+    {
+     "deleted": true,
+     "deleted_at": 3,
+     "id": "b-1",
+     "item": null,
+     "vv": {
+      "A": 1,
+      "C": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "c-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "A": 1,
+      "B": 1
+     }
+    },
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "d-1",
+     "item": {
+      "updated_at": 0,
+      "v": 0
+     },
+     "vv": {
+      "C": 1
+     }
+    }
+   ],
+   "remote_origins": {
+    "a-1": {
+     "A": 2
+    },
+    "b-1": {
+     "A": 1
+    },
+    "c-1": {
+     "B": 1
+    },
+    "d-1": {
+     "C": 1
+    }
+   },
+   "rule": "B.1-B.6"
+  },
+  {
+   "bases": {
+    "11111111-aaaa-4000-8000-000000000001": [
+     {
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 100,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 100
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ]
+   },
+   "device_id": "a1111111-0000-4000-8000-00000000000a",
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [],
+    "merged": [
+     "11111111-aaaa-4000-8000-000000000001"
+    ],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "n",
+        "password": "p1",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 300,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p1",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 200,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 200
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 4,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "11111111-aaaa-4000-8000-000000000001": {
+     "a1111111-0000-4000-8000-00000000000a": 4
+    }
+   },
+   "name": "fm-new-content-is-bottom",
+   "note": "Password changed here, notes there: the field merge makes new content (vector bumped for the merging device), so the origin is bottom even though both sides had origins.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "n",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 300,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 300
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "remote_origins": {
+    "11111111-aaaa-4000-8000-000000000001": {
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   },
+   "rule": "B.6 field merge"
+  },
+  {
+   "bases": {
+    "11111111-aaaa-4000-8000-000000000001": [
+     {
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 100,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 100
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ]
+   },
+   "device_id": "a1111111-0000-4000-8000-00000000000a",
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "11111111-aaaa-4000-8000-000000000001": {
+      "a1111111-0000-4000-8000-00000000000a": 4,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [
+     "11111111-aaaa-4000-8000-000000000001"
+    ],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p1",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 200,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p1",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 200,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 200
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 4,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "fm-result-is-winner-content",
+   "note": "The remote equals the base, the local edit ranks higher: the result is exactly the local content at the merged vector (no bump): origin kept(local) = eff(local).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 100,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.6 field merge"
+  },
+  {
+   "bases": {
+    "11111111-aaaa-4000-8000-000000000001": [
+     {
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 100,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 100
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ]
+   },
+   "device_id": "a1111111-0000-4000-8000-00000000000a",
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "11111111-aaaa-4000-8000-000000000001": {
+      "a1111111-0000-4000-8000-00000000000a": 4
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [
+     "11111111-aaaa-4000-8000-000000000001"
+    ],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "n0",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 100,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 100
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "n0",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 100,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 4,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "local_origins": {
+    "11111111-aaaa-4000-8000-000000000001": {
+     "a1111111-0000-4000-8000-00000000000a": 4
+    }
+   },
+   "name": "fm-result-is-loser-content",
+   "note": "Same updated_at, the remote ranks higher by content hash but equals the base: the result is exactly the local (loser) content, stored at the bumped vector: origin kept(local).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 100,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.6 field merge"
+  },
+  {
+   "bases": {
+    "11111111-aaaa-4000-8000-000000000001": [
+     {
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 100,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 100
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ]
+   },
+   "device_id": "a1111111-0000-4000-8000-00000000000a",
+   "expected": {
+    "conflicts": [
+     "11111111-aaaa-4000-8000-000000000001"
+    ],
+    "content_origins": {
+     "11111111-aaaa-4000-8000-000000000001": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    },
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "ed744c2d-2a84-57de-95f0-c4cf45391581",
+      "item": {
+       "id": "ed744c2d-2a84-57de-95f0-c4cf45391581",
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p-local",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 200,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p-remote",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 300,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p-local",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 200,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 200
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 4,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "fm-unit-clash-copy-bottom",
+   "note": "Both changed the password: a unit clash keeps the winner's value and makes a copy of the loser; the copy's origin is bottom.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p-remote",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 300,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 300
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "remote_origins": {},
+   "rule": "B.6 field merge"
+  },
+  {
+   "bases": {
+    "11111111-aaaa-4000-8000-000000000001": [
+     {
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 100,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 100
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ]
+   },
+   "device_id": "a1111111-0000-4000-8000-00000000000a",
+   "expected": {
+    "conflicts": [],
+    "content_origins": {
+     "11111111-aaaa-4000-8000-000000000001": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    },
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 150,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 150
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 100,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "local_origins": {},
+   "name": "fm-metadata-merge-winner-content",
+   "note": "Equal vectors, the versions differ only in timestamps and the winner already has the earlier created_at: the result is the winner's content at the same vector, origin kept (top here).",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 10,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 150,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 150
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "remote_origins": {
+    "11111111-aaaa-4000-8000-000000000001": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   },
+   "rule": "B.6 field merge"
+  },
+  {
+   "bases": {
+    "11111111-aaaa-4000-8000-000000000001": [
+     {
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 10,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 100,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 100
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ]
+   },
+   "device_id": "a1111111-0000-4000-8000-00000000000a",
+   "expected": {
+    "conflicts": [],
+    "content_origins": {},
+    "copies": [],
+    "deletes": [],
+    "merged": [],
+    "origin_only": [],
+    "superseded": [],
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 5,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Bank",
+        "notes": "",
+        "password": "p0",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://bank.example"
+        },
+        "tags": [
+         "home"
+        ],
+        "updated_at": 150,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 150
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 5,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 100,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "local_origins": {
+    "11111111-aaaa-4000-8000-000000000001": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   },
+   "name": "fm-metadata-merge-new-content",
+   "note": "Equal vectors, timestamps only, the winner has the later created_at: the result takes the earlier created_at, which is new content, so the origin is bottom.",
+   "remote": [
+    {
+     "deleted": false,
+     "deleted_at": null,
+     "id": "11111111-aaaa-4000-8000-000000000001",
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 20,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Bank",
+       "notes": "",
+       "password": "p0",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://bank.example"
+       },
+       "tags": [
+        "home"
+       ],
+       "updated_at": 150,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 150
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 3
+     }
+    }
+   ],
+   "remote_origins": {
+    "11111111-aaaa-4000-8000-000000000001": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   },
+   "rule": "B.6 field merge"
+  }
+ ],
+ "description": "Content-origin merge rules B.V-B.8 (engine.merge_with_origins). For each case call merge_with_origins(local={s.id: s for s in local}, remote=remote, local_origins=local_origins, remote_origins=remote_origins, bases=bases (null: no field merge; else {id: [(b.vv, b.item) for b in bases[id]]}), device_id=device_id) and compare expected: upserts, deletes and copies state by state (id, vv, deleted, deleted_at, canonical JSON of item) in order; conflicts, merged and superseded as the remote item id of each pair in order; origin_only as ids in order; content_origins as a map id -> vector (an emitted id that is absent has origin bottom). Origins in the inputs are raw JSON: anything that is not a valid origin of the state is bottom, never an error. folds: start from snapshots[order[0]], merge each other snapshot in order (its states as remote, its origins as remote_origins, the running origins as local_origins), and apply each outcome: store every upsert, delete and copy and drop its stored origin, drop the stored origin of every origin_only id, then store every content_origins entry. The final states and origins must equal results[i]. Generated by scripts/make_sync_origin_vectors.py.",
+ "folds": [
+  {
+   "name": "example-1",
+   "note": "A edits; C deletes the older version; B deletes after seeing A's edit. Bare states (origins bottom): with the origin rules every order ends with the same state.",
+   "results": [
+    {
+     "order": [
+      0,
+      1,
+      2
+     ],
+     "origins": {},
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 2,
+        "B": 1,
+        "C": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      0,
+      2,
+      1
+     ],
+     "origins": {
+      "item-1": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 2,
+        "B": 1,
+        "C": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      1,
+      0,
+      2
+     ],
+     "origins": {},
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 2,
+        "B": 1,
+        "C": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      1,
+      2,
+      0
+     ],
+     "origins": {},
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 2,
+        "B": 1,
+        "C": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      2,
+      0,
+      1
+     ],
+     "origins": {
+      "item-1": {
+       "A": 2,
+       "B": 1
+      }
+     },
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 2,
+        "B": 1,
+        "C": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      2,
+      1,
+      0
+     ],
+     "origins": {},
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 2,
+        "B": 1,
+        "C": 1
+       }
+      }
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "origins": {},
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": {
+        "updated_at": 0,
+        "v": 0
+       },
+       "vv": {
+        "A": 2
+       }
+      }
+     ]
+    },
+    {
+     "origins": {},
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 2,
+        "B": 1
+       }
+      }
+     ]
+    },
+    {
+     "origins": {},
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 1,
+        "C": 1
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "example-2",
+   "note": "The documented residual: dev-4 edits, B edits later, then deletes its edit. A delete that saw only the winner of a live/live clash: two different results remain.",
+   "results": [
+    {
+     "order": [
+      0,
+      1,
+      2
+     ],
+     "origins": {
+      "item-1": {
+       "A": 1,
+       "dev-4": 1
+      }
+     },
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": {
+        "updated_at": 1,
+        "v": 0
+       },
+       "vv": {
+        "A": 1,
+        "B": 2,
+        "dev-4": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      0,
+      2,
+      1
+     ],
+     "origins": {
+      "item-1": {
+       "A": 1,
+       "B": 2
+      }
+     },
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+       "item": {
+        "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+        "updated_at": 1,
+        "v": 0
+       },
+       "vv": {
+        "A": 1,
+        "dev-4": 1
+       }
+      },
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 1,
+        "B": 2,
+        "dev-4": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      1,
+      0,
+      2
+     ],
+     "origins": {
+      "item-1": {
+       "A": 1,
+       "dev-4": 1
+      }
+     },
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": {
+        "updated_at": 1,
+        "v": 0
+       },
+       "vv": {
+        "A": 1,
+        "B": 2,
+        "dev-4": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      1,
+      2,
+      0
+     ],
+     "origins": {
+      "item-1": {
+       "A": 1,
+       "dev-4": 1
+      }
+     },
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": {
+        "updated_at": 1,
+        "v": 0
+       },
+       "vv": {
+        "A": 1,
+        "B": 2,
+        "dev-4": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      2,
+      0,
+      1
+     ],
+     "origins": {
+      "item-1": {
+       "A": 1,
+       "B": 2
+      }
+     },
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+       "item": {
+        "id": "49386ec9-74ad-5ae5-adc8-cef6aa92dbf3",
+        "updated_at": 1,
+        "v": 0
+       },
+       "vv": {
+        "A": 1,
+        "dev-4": 1
+       }
+      },
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 1,
+        "B": 2,
+        "dev-4": 1
+       }
+      }
+     ]
+    },
+    {
+     "order": [
+      2,
+      1,
+      0
+     ],
+     "origins": {
+      "item-1": {
+       "A": 1,
+       "dev-4": 1
+      }
+     },
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": {
+        "updated_at": 1,
+        "v": 0
+       },
+       "vv": {
+        "A": 1,
+        "B": 2,
+        "dev-4": 1
+       }
+      }
+     ]
+    }
+   ],
+   "snapshots": [
+    {
+     "origins": {},
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": {
+        "updated_at": 1,
+        "v": 0
+       },
+       "vv": {
+        "A": 1,
+        "dev-4": 1
+       }
+      }
+     ]
+    },
+    {
+     "origins": {},
+     "states": [
+      {
+       "deleted": true,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": null,
+       "vv": {
+        "A": 1,
+        "B": 2
+       }
+      }
+     ]
+    },
+    {
+     "origins": {},
+     "states": [
+      {
+       "deleted": false,
+       "deleted_at": null,
+       "id": "item-1",
+       "item": {
+        "updated_at": 2,
+        "v": 1
+       },
+       "vv": {
+        "A": 1,
+        "B": 1
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "format": 1
+}

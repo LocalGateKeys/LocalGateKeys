@@ -3,22 +3,25 @@
 Only Store builds offer it: the review page is found by the running package's
 family name, so no Store product id is stored. Opening it hands off to the
 Store app; LocalGateKeys itself sends nothing. The prompt appears once, at the
-first unlock from the third on, and never in strict offline mode (the Settings
-row still works there, because the user asks for it).
+first unlock from the third on. In strict offline mode it waits until ten logins
+have also been autofilled into web pages (the Settings row works at any time,
+because the user asks for it).
 """
 from __future__ import annotations
 
 import os
 import re
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .. import distribution
 from ..api.result import ApiError
-from ..settings import UNLOCK_COUNT_CAP
 from ..i18n import t
+from ..settings import UNLOCK_COUNT_CAP
 
 PROMPT_AFTER_UNLOCKS = 3
+OFFLINE_PROMPT_AFTER_FILLS = 10
 PROMPT_TITLE = "rating.enjoyingLocalgatekeys"
 PROMPT_TEXT = ("rating.aRatingOnTheMicrosoft")
 _FAMILY_NAME = re.compile(r"^[A-Za-z0-9.\-]{3,50}_[a-z0-9]{13}$")
@@ -42,6 +45,9 @@ class RatingService:
         self._available = is_available
         self._lock = threading.Lock()
         controller.on_unlock.append(self.count_unlock)
+        fills = getattr(controller, "on_login_fill", None)
+        if isinstance(fills, list):
+            fills.append(self.count_login_fill)
 
     def _save(self) -> None:
         try:
@@ -56,11 +62,20 @@ class RatingService:
                 settings.unlock_count += 1
                 self._save()
 
+    def count_login_fill(self) -> None:
+        with self._lock:
+            settings = self._controller.settings
+            if settings.login_fill_count < UNLOCK_COUNT_CAP:
+                settings.login_fill_count += 1
+                self._save()
+
     def prompt(self) -> dict[str, Any]:
         """After unlock: is the one-time rating prompt due? Uses no network."""
         settings = self._controller.settings
+        offline_waiting = (bool(getattr(settings, "strict_offline_mode", True))
+                           and settings.login_fill_count < OFFLINE_PROMPT_AFTER_FILLS)
         if (settings.rate_prompt_answered or settings.unlock_count < PROMPT_AFTER_UNLOCKS
-                or bool(getattr(settings, "strict_offline_mode", True)) or not self._available()):
+                or offline_waiting or not self._available()):
             return {"due": False}
         return {"due": True, "title": t(PROMPT_TITLE), "text": t(PROMPT_TEXT)}
 

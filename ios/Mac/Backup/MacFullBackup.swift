@@ -72,6 +72,8 @@ final class MacFullBackup {
         /// Unix milliseconds.
         let createdAtMillis: Int64
         var name: String { folder.lastPathComponent }
+        /// An automatic copy made as the vault is saved (`MacAutomaticBackups`), not one kept before a restore.
+        var isAutomatic: Bool { !name.hasPrefix(MacFullBackup.safetyPrefix) }
     }
 
     /// Test seam: where a simulated crash stops a restore (nothing after it runs, nothing is put back).
@@ -232,6 +234,8 @@ final class MacFullBackup {
         }
         // This Mac's licence goes in as the catalog's licence copy, as Windows keeps it (`vault.py` `license`).
         if let licence = Self.licenceBundle(snap) { payload["license"] = licence }
+        // Items waiting for Pro (contract 2026-12-01 L7): this Mac's list, as Windows keeps it.
+        payload = Self.withLockedItems(payload, list: local?.localData?.lockedItems ?? LockedItemsList())
         let settings = kept.settings ?? Data("{}".utf8)
         let name = kept.profileName ?? deviceName
         let (random, kdf, vaultKDF, created) = (self.random, self.kdf, self.vaultKDF, unixNow)
@@ -279,7 +283,11 @@ final class MacFullBackup {
             inventory = try await Self.checkWritten(staging, written: written, record: record, vault: credential,
                                                     expectedItems: backupItems.count)
         }
+        // On the disk before it takes the backup's name: a power cut right after must not leave an empty "verified" file
+        // (or one that replaced a good backup of the same name).
+        guard Self.syncToDisk(staging) else { throw RecoveryError(String(localized: "Could not create the recovery backup")) }
         guard rename(staging.path, url.path) == 0 else { throw RecoveryError(String(localized: "Could not create the recovery backup")) }
+        Self.syncToDisk(folder)   // the rename itself
         inventory.path = url.path
         inventory.createdAt = created
         inventory.verifiedAt = unixNow
@@ -427,7 +435,8 @@ final class MacFullBackup {
     private func takeAuthorisation() throws {
         guard restoreAuthorised else { throw Self.notAuthorised }
         restoreAuthorised = false
-        guard !Self.inFlight else { throw RecoveryError(Self.busyMessage) }
+        // An automatic copy still being written would copy files the restore is replacing.
+        guard !Self.inFlight, !MacAutomaticBackups.isWriting else { throw RecoveryError(Self.busyMessage) }
     }
 
     private func finish(_ staged: StagedRestore) throws {
@@ -526,6 +535,26 @@ final class MacFullBackup {
             if records[id] == nil { records[id] = Wrapper.make(ns: .license, record: bundle) }
         }
         let change = StoreChange(baseRevision: snap.revision, records: records, meta: snap.meta, sync: snap.sync)
+        // Items waiting for Pro (contract 2026-12-01 L7): the backup's list, for the items this restore brings, joins
+        // this Mac's before the records are written, but never for an item live and usable here now (I1,
+        // `waitingAdded`); a failed commit takes those ids out again. Pro: the list ends empty (L3).
+        var addedWaiting: [String] = []
+        if let local, var data = local.localData {
+            if LockedItemsBox.shared.isPro {
+                if !data.lockedItems.isEmpty {
+                    data.lockedItems = LockedItemsList()
+                    try? local.commitLocalData(data)
+                }
+            } else {
+                let fromBackup = LockedItemsList.parse(Self.lockedItemsValue(staged.contents.payload))
+                addedWaiting = Self.waitingAdded(fromBackup: fromBackup, restored: records, current: snap,
+                                                 listed: data.lockedItems.idSet)
+                if !addedWaiting.isEmpty {
+                    data.lockedItems = data.lockedItems.adding(addedWaiting)
+                    do { try local.commitLocalData(data) } catch { undoAll(); throw error }
+                }
+            }
+        }
         do {
             if let local {
                 try RemoteDeletes.commit(change, before: snap, local: local, now: unixNow) { try store.commit($0) }
@@ -533,6 +562,10 @@ final class MacFullBackup {
                 try store.commit(change)
             }
         } catch {
+            if let local, !addedWaiting.isEmpty, var data = local.localData {
+                data.lockedItems = data.lockedItems.removing(Set(addedWaiting))
+                try? local.commitLocalData(data)
+            }
             undoAll()
             throw error
         }
@@ -540,6 +573,16 @@ final class MacFullBackup {
         if crashPoint == .afterCommit { throw SimulatedCrash() }
         #endif
         try? fm.removeItem(at: marker)
+    }
+
+    /// Flushes a file or folder to stable storage (F_FULLFSYNC, as `MacLocalStore`; plain fsync where the volume has no
+    /// F_FULLFSYNC). False when it can't be opened or flushed.
+    @discardableResult
+    nonisolated static func syncToDisk(_ url: URL) -> Bool {
+        let fd = Darwin.open(url.path, O_RDONLY)
+        guard fd >= 0 else { return false }
+        defer { Darwin.close(fd) }
+        return fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0
     }
 
     // MARK: safety copies
@@ -595,7 +638,10 @@ final class MacFullBackup {
             try? fm.removeItem(at: tmp)
             throw RecoveryError(String(localized: "Nothing was restored: the vault as it is could not be kept first"))
         }
-        for old in Self.safetyCopies(in: directory).dropFirst(Self.safetyKeep) { try? fm.removeItem(at: old.folder) }
+        // The copy just made is never pruned, even when the clock went back and older copies carry later times;
+        // of the others, the newest 4 stay.
+        let others = Self.safetyCopies(in: directory).filter { $0.name != target.lastPathComponent }
+        for old in others.dropFirst(Self.safetyKeep - 1) { try? fm.removeItem(at: old.folder) }
         return SafetyCopy(folder: target, createdAtMillis: ms)
     }
 
@@ -893,7 +939,7 @@ final class MacFullBackup {
         for r in Self.records(opened.payload) {
             // No item may use a collection-state id (`col:`/`cm:`/`csl:`), also in a backup made before collections synced.
             guard case .object(let o) = r, case .string(let id)? = o["id"], records[id] == nil,
-                  !CollectionStates.isStateID(id) else {
+                  !CollectionStates.isStateID(id), !IconStates.isStateID(id) else {
                 throw RecoveryError(String(localized: "Full backup contains an invalid encrypted vault"))
             }
             let kind: String? = { if case .string(let k)? = o["kind"] { return k }; return nil }()
@@ -940,10 +986,16 @@ final class MacFullBackup {
     /// stale share records back (Windows ruling F3: share records never go into a backup).
     nonisolated static let deviceOnlyPayloadKeys = ["share_groups", "share_sync_meta", "collection_links", "sync_group"]
 
-    /// `payload` without `deviceOnlyPayloadKeys` and without `shared_group_id` on its collection rows.
+    /// `payload` without `deviceOnlyPayloadKeys`, without `shared_group_id` on its collection rows and without the
+    /// Windows recently generated passwords (`preferences.generated_history`, contract 2026-12-01 G4: device-only, never
+    /// in a re-serialised backup).
     nonisolated static func withoutDeviceSecrets(_ payload: [String: JSONValue]) -> [String: JSONValue] {
         var out = payload
         for key in deviceOnlyPayloadKeys { out[key] = nil }
+        if case .object(var preferences)? = out["preferences"], preferences["generated_history"] != nil {
+            preferences["generated_history"] = nil
+            out["preferences"] = .object(preferences)
+        }
         if case .array(let rows)? = out["collections"] {
             out["collections"] = .array(rows.map { row -> JSONValue in
                 guard case .object(var o) = row else { return row }
@@ -951,6 +1003,48 @@ final class MacFullBackup {
                 return .object(o)
             })
         }
+        return out
+    }
+
+    /// `payload.preferences.locked_items` (nil when missing).
+    nonisolated static func lockedItemsValue(_ payload: [String: JSONValue]) -> JSONValue? {
+        guard case .object(let preferences)? = payload["preferences"] else { return nil }
+        return preferences["locked_items"]
+    }
+
+    /// The ids a restore adds to this Mac's waiting list (contract 2026-12-01 L7 and I1): the backup's own list
+    /// (`fromBackup`), for the items the restore brings (`restored`, the records about to be written), but never an item
+    /// that is live and usable on this Mac now (live in `current` and not in `listed`): one the user made usable with
+    /// "Use this item" since the backup, or one a collection shared on this Mac keeps as it is now. Ids already listed
+    /// are not repeated and are never taken out here: a safety copy or an automatic copy carries no list (or an old
+    /// one), so an id missing from `fromBackup` says nothing about the item.
+    nonisolated static func waitingAdded(fromBackup: [String], restored: [String: JSONValue], current: StoreSnapshot,
+                                         listed: Set<String>) -> [String] {
+        var restoredItems = Set<String>()
+        for (id, wrapper) in restored {
+            let ns = Self.ns(wrapper)
+            if ns == Namespace.entry.rawValue || ns == Namespace.item.rawValue { restoredItems.insert(id) }
+        }
+        var usableNow = Set<String>()
+        for (id, wrapper) in current.records where !listed.contains(id) && Self.isLiveItem(wrapper, current) {
+            usableNow.insert(id)
+        }
+        return fromBackup.filter { restoredItems.contains($0) && !listed.contains($0) && !usableNow.contains($0) }
+    }
+
+    /// `payload` with `list` as `preferences.locked_items` (contract 2026-12-01 L7): it replaces a copy kept from an
+    /// earlier restore, and the key goes when the list is empty.
+    nonisolated static func withLockedItems(_ payload: [String: JSONValue], list: LockedItemsList) -> [String: JSONValue] {
+        var out = payload
+        var preferences: [String: JSONValue] = [:]
+        if case .object(let p)? = out["preferences"] { preferences = p }
+        if list.isEmpty {
+            guard preferences["locked_items"] != nil else { return out }
+            preferences["locked_items"] = nil
+        } else {
+            preferences["locked_items"] = list.jsonValue
+        }
+        out["preferences"] = .object(preferences)
         return out
     }
 

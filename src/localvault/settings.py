@@ -73,6 +73,8 @@ class AppSettings:
     update_reminder_snoozed_until: str = ""
     # Unlocks so far (capped); the one-time "rate us" prompt waits for the third.
     unlock_count: int = 0
+    # Logins filled into web pages so far (capped); in strict offline mode the prompt waits for the tenth.
+    login_fill_count: int = 0
     # Set once the user has answered the "rate us on the Microsoft Store?" prompt.
     rate_prompt_answered: bool = False
     # ISO date until which the installer build's "moved to the Microsoft Store"
@@ -93,6 +95,9 @@ class AppSettings:
     # Ask (desktop confirm dialog) before every 2FA code released to the
     # browser extension. Off by default; see docs/TOTP_SECURITY_DESIGN.md.
     totp_confirm: bool = False
+    # 2FA lock (docs/superpowers/specs/2026-12-02-totp-lock.md section 3): how long 2FA codes stay unlocked
+    # after the 2FA password, on this device only. 30, 60, 300, 3600 or 0 (until the vault locks).
+    totp_unlock_seconds: int = 300
     # Accept the client-asserted user_gesture flag when no gesture_nonce is
     # presented. Off by default: every shipped extension presents a nonce. Files
     # before v8 load it off (v7 and earlier stored "on" without anyone choosing it);
@@ -104,6 +109,8 @@ class AppSettings:
     #: The endpoint the user typed or picked themselves; the pairing screen keeps it even when it is
     #: not on a gateway network (direct cable, hotspot, Hyper-V external switch).
     sync_lan_endpoint_confirmed: str = ""
+    # This PC's name for sync ("" = the computer's name); this device only, never in a backup.
+    device_name: str = ""
     # Vault list order on this device (app.catalog.SORT_OPTIONS); never synced.
     # A typed search keeps its relevance order.
     list_sort: str = "title_asc"
@@ -114,6 +121,8 @@ class AppSettings:
     import_card_dismissed: bool = False
     # The Home "One-time codes" section is collapsed to its header; this device only.
     codes_collapsed: bool = False
+    # The Home overview (health, coming up, backup and the codes grid) is folded to one summary line; this device only.
+    overview_collapsed: bool = False
     # Notes and login notes are shown with Markdown formatting (display only); this device only.
     notes_show_formatting: bool = True
     # Erase a profile's vault from this PC once a device it trusted signed that it was removed from
@@ -122,6 +131,9 @@ class AppSettings:
     # Developer pack, this device only. The SSH agent pipe (ssh_agent package) is off by default and offers only the
     # ssh_key item ids in ``developer_ssh_keys``. The setup actions keep the values they replaced (environment,
     # global Git config) in ``developer_saved_env`` / ``developer_saved_git`` so Undo can restore them.
+    # The switches in ``VAULT_SWITCHES`` are kept in the open vault's encrypted preferences
+    # (``app.developer_prefs``), never in this file: here they only mirror the open vault and read as off while
+    # it is locked.
     developer_ssh_agent: bool = False
     developer_ssh_keys: list[str] = field(default_factory=list)
     developer_saved_env: dict[str, Any] = field(default_factory=dict)
@@ -140,6 +152,11 @@ class AppSettings:
     # "Exposed to an AI agent" dismissals (agent_exposure): "<item id>@<unix time>", this device only. Never
     # exported; a restore clears it.
     agent_exposure_dismissed: list[str] = field(default_factory=list)
+    # Unlock prompt hints, this device only: the channels ("cli", "ssh_agent", "agents") whose switch the last
+    # (non-duress) open vault had on (``app.developer_prefs`` keeps them in step). While the vault is locked a
+    # hinted channel may open the unlock prompt; it never turns a channel on, and after the unlock only the vault's
+    # switches decide. Never read as a switch (``prompt_hinted``).
+    developer_prompt_hints: list[str] = field(default_factory=list)
     # The last plain-secrets scan ({"count": found, "at": unix time}); empty before the first one. Feeds the
     # Security check's "Plain secrets found on this PC".
     developer_last_scan: dict[str, Any] = field(default_factory=dict)
@@ -158,10 +175,12 @@ class AppSettings:
         if raw.get("version", 1) not in LOADABLE_SETTINGS_VERSIONS:
             return cls()
         defaults = cls()
-        args = {}
+        args: dict[str, Any] = {}
         for name, default in asdict(defaults).items():
             if isinstance(default, bool):
                 args[name] = raw.get(name, default) if isinstance(raw.get(name, default), bool) else default
+        for name in VAULT_SWITCHES:  # never read from this file (see VAULT_SWITCHES)
+            args.pop(name, None)
         args.update(
             auto_lock_seconds=_validated_timeout(raw.get("auto_lock_seconds", 300)),
             max_session_seconds=_validated_timeout(raw.get("max_session_seconds", 28800), default=28800),
@@ -169,6 +188,7 @@ class AppSettings:
             clipboard_clear_seconds=_validated_clipboard_timeout(raw.get("clipboard_clear_seconds", 30)),
             automatic_backup_count=_validated_backup_count(raw.get("automatic_backup_count", 5)),
             trash_retention_days=_bounded(raw.get("trash_retention_days", 30), 1, 365, 30),
+            totp_unlock_seconds=_validated_totp_unlock(raw.get("totp_unlock_seconds", 300)),
             scheduled_backup_frequency=_validated_frequency(raw.get("scheduled_backup_frequency")),
             scheduled_backup_time=validated_time(raw.get("scheduled_backup_time")),
             scheduled_backup_weekday=_bounded(raw.get("scheduled_backup_weekday", 0), 0, 6, 0),
@@ -178,16 +198,16 @@ class AppSettings:
             sync_lan_endpoint=_validated_lan_endpoint(raw.get("sync_lan_endpoint")),
             sync_lan_endpoint_confirmed=_validated_lan_endpoint(raw.get("sync_lan_endpoint_confirmed")),
             unlock_count=_bounded(raw.get("unlock_count", 0), 0, UNLOCK_COUNT_CAP, 0),
+            login_fill_count=_bounded(raw.get("login_fill_count", 0), 0, UNLOCK_COUNT_CAP, 0),
             list_sort=_validated_list_sort(raw.get("list_sort")),
             language=_validated_language(raw.get("language")),
-            developer_ssh_keys=validated_id_list(raw.get("developer_ssh_keys")),
             developer_saved_env=_validated_small_dict(raw.get("developer_saved_env")),
             developer_saved_git=_validated_small_dict(raw.get("developer_saved_git")),
-            developer_cli_items=validated_id_list(raw.get("developer_cli_items")),
-            agent_items=validated_id_list(raw.get("agent_items")),
             agent_exposure_dismissed=validated_id_list(raw.get("agent_exposure_dismissed")),
+            developer_prompt_hints=validated_prompt_hints(raw.get("developer_prompt_hints")),
             developer_last_scan=validated_last_scan(raw.get("developer_last_scan")),
             unlock_keyfile_paths=validated_keyfile_paths(raw.get("unlock_keyfile_paths")),
+            device_name=validated_device_name(raw.get("device_name")),
         )
         version = raw.get("version", 1)
         # v7 turned website icons back off by default; v6 files stored "on"
@@ -231,7 +251,9 @@ class AppSettings:
         payload["clipboard_clear_seconds"] = _validated_clipboard_timeout(self.clipboard_clear_seconds)
         payload["automatic_backup_count"] = _validated_backup_count(self.automatic_backup_count)
         payload["unlock_count"] = _bounded(self.unlock_count, 0, UNLOCK_COUNT_CAP, 0)
+        payload["login_fill_count"] = _bounded(self.login_fill_count, 0, UNLOCK_COUNT_CAP, 0)
         payload["trash_retention_days"] = _bounded(self.trash_retention_days, 1, 365, 30)
+        payload["totp_unlock_seconds"] = _validated_totp_unlock(self.totp_unlock_seconds)
         payload["scheduled_backup_frequency"] = _validated_frequency(self.scheduled_backup_frequency)
         payload["scheduled_backup_time"] = validated_time(self.scheduled_backup_time)
         payload["scheduled_backup_weekday"] = _bounded(self.scheduled_backup_weekday, 0, 6, 0)
@@ -245,15 +267,75 @@ class AppSettings:
         payload["list_sort"] = _validated_list_sort(self.list_sort)
         payload["language"] = _validated_language(self.language)
         payload["generator_preferences"] = normalize_generator_options(self.generator_preferences).as_dict()
-        payload["developer_ssh_keys"] = validated_id_list(self.developer_ssh_keys)
         payload["developer_saved_env"] = _validated_small_dict(self.developer_saved_env)
         payload["developer_saved_git"] = _validated_small_dict(self.developer_saved_git)
-        payload["developer_cli_items"] = validated_id_list(self.developer_cli_items)
-        payload["agent_items"] = validated_id_list(self.agent_items)
         payload["agent_exposure_dismissed"] = validated_id_list(self.agent_exposure_dismissed)
+        payload["developer_prompt_hints"] = validated_prompt_hints(self.developer_prompt_hints)
         payload["developer_last_scan"] = validated_last_scan(self.developer_last_scan)
         payload["unlock_keyfile_paths"] = validated_keyfile_paths(self.unlock_keyfile_paths)
-        atomic_write_json(path or settings_path(), payload)
+        payload["device_name"] = validated_device_name(self.device_name)
+        target = path or settings_path()
+        for name in VAULT_SWITCHES:
+            payload.pop(name, None)
+        # Values an older version stored here stay until an unlock moves them into the vault.
+        payload.update(legacy_vault_switches(target))
+        atomic_write_json(target, payload)
+
+
+# Developer switches kept in the open vault's encrypted preferences (``app.developer_prefs``), not in this file.
+VAULT_SWITCHES = ("developer_cli", "developer_cli_items", "developer_ssh_agent", "developer_ssh_keys",
+                  "agents_enabled", "require_hello_for_agents", "agent_items")
+_VAULT_SWITCH_LISTS = frozenset({"developer_cli_items", "developer_ssh_keys", "agent_items"})
+
+
+def validated_vault_switches(raw: Any) -> dict[str, Any]:
+    """The ``VAULT_SWITCHES`` present in ``raw``, validated: a switch is on only when exactly ``true``."""
+    if not isinstance(raw, dict):
+        return {}
+    return {name: validated_id_list(raw[name]) if name in _VAULT_SWITCH_LISTS else raw[name] is True
+            for name in VAULT_SWITCHES if name in raw}
+
+
+PROMPT_HINT_CHANNELS = ("cli", "ssh_agent", "agents")
+
+
+def validated_prompt_hints(value: Any) -> list[str]:
+    """The known channels in ``value`` (``PROMPT_HINT_CHANNELS`` order, each once); anything else is empty."""
+    if not isinstance(value, list):
+        return []
+    named = {entry for entry in value if isinstance(entry, str)}
+    return [channel for channel in PROMPT_HINT_CHANNELS if channel in named]
+
+
+def prompt_hinted(settings: Any, channel: str) -> bool:
+    """Whether ``channel`` may open the unlock prompt for a request that arrives while the vault is locked.
+
+    Only a hint: it never enables the channel, picks an item or skips an approval. After the unlock the request is
+    judged again from the start by the vault's own switches."""
+    return channel in validated_prompt_hints(getattr(settings, "developer_prompt_hints", None))
+
+
+def legacy_vault_switches(path: Path | None = None) -> dict[str, Any]:
+    """The developer switches an older version stored in the settings file (validated); empty when none."""
+    try:
+        raw = read_json(path or settings_path())
+    except (OSError, ValueError, TypeError, RecursionError):
+        return {}
+    return validated_vault_switches(raw)
+
+
+def drop_legacy_vault_switches(path: Path | None = None) -> None:
+    """Remove the developer switches an older version stored in the settings file (raises OSError)."""
+    target = path or settings_path()
+    try:
+        raw = read_json(target)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return
+    if not isinstance(raw, dict) or not any(name in raw for name in VAULT_SWITCHES):
+        return
+    for name in VAULT_SWITCHES:
+        raw.pop(name, None)
+    atomic_write_json(target, raw)
 
 def _validated_lan_endpoint(value: Any) -> str:
     """A private/link-local "address:port" for the Wi-Fi sync listener, or "" (off)."""
@@ -263,6 +345,13 @@ def _validated_lan_endpoint(value: Any) -> str:
 
     normalized, _error = validate_lan_endpoint(value)
     return normalized or ""
+
+
+def validated_device_name(value: Any) -> str:
+    """This PC's sync name: trimmed, 1..64 UTF-8 bytes without control characters, else "" (not set)."""
+    from .sync.pairing import clean_device_name
+
+    return clean_device_name(value)
 
 
 MAX_ID_LIST = 1000
@@ -302,7 +391,8 @@ def validated_last_scan(value: Any) -> dict[str, Any]:
     """``{"count": n, "at": unix seconds}`` with non-negative whole numbers, else empty (no scan yet)."""
     if not isinstance(value, dict):
         return {}
-    count, at = value.get("count"), value.get("at")
+    count: Any = value.get("count")
+    at: Any = value.get("at")
     if any(isinstance(n, bool) or not isinstance(n, int) for n in (count, at)):
         return {}
     if not 0 <= count <= 10**6 or not 0 <= at <= 10**11:
@@ -334,6 +424,13 @@ def _is_iso_date(value: str) -> bool:
     except ValueError:
         return False
     return len(value) == 10
+
+
+def _validated_totp_unlock(value: Any) -> int:
+    """30, 60, 300, 3600 or 0; anything else is the default 300 (2FA lock spec section 3)."""
+    from .totp_lock import validated_unlock_seconds
+
+    return validated_unlock_seconds(value)
 
 
 def _bounded(value: Any, low: int, high: int, default: int) -> int:

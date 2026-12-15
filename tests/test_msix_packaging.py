@@ -340,3 +340,16 @@ def test_provider_dist_is_only_wiped_when_empty_or_a_provider_publish(tmp_path) 
     for name in ("LocalGateKeysPasskeyProvider.exe", "LocalGateKeysPasskeyProvider.runtimeconfig.json", "coreclr.dll"):
         (publish / name).write_bytes(b"x")
     assert run(publish)[0] == 0 and not publish.exists()
+
+
+def test_store_build_republishes_the_provider_from_clean_source() -> None:
+    """A Store package always rebuilds the passkey provider, refuses uncommitted provider changes first, and runs
+    dotnet from the provider folder so its global.json SDK pin applies."""
+    script = SCRIPT.read_text(encoding="utf-8")
+    gate = ('if ($Build -or $Channel -eq "Store" -or -not (Test-Path -LiteralPath $ProviderExe -PathType Leaf)) {')
+    assert gate in script
+    block = script[script.index(gate):]
+    clean = block.index('git -C $Root status --porcelain --untracked-files=all -- "windows-passkey-provider"')
+    push = block.index('Push-Location -LiteralPath (Join-Path $Root "windows-passkey-provider")')
+    restore = block.index('"dotnet restore (passkey provider)"')
+    assert clean < push < restore

@@ -3,7 +3,7 @@
 <resources>
     <string name="collections_title">Sammlungen</string>
     <string name="collections_none">Noch keine Sammlungen.</string>
-    <string name="collections_footer">Notizen, Karten und andere typisierte Einträge können Sammlungen hinzugefügt werden. Anmeldungen nicht.</string>
+    <string name="collections_footer">Jeder Eintrag kann einer Sammlung hinzugefügt werden. In einer geteilten Sammlung bleiben Anmeldungen und Dokumente auf deinen Geräten und werden nicht geteilt.</string>
     <string name="collections_add_starters">Startsammlungen hinzufügen</string>
     <string name="collections_new">Neue Sammlung</string>
     <string name="collections_name">Name</string>
@@ -22,7 +22,6 @@
     <string name="collections_read_only">Diese Sammlung wurde nur zum Ansehen mit dir geteilt und kann auf diesem Gerät nicht geändert werden.</string>
     <string name="collections_shared_delete">Eine geteilte Sammlung kann nicht gelöscht werden. Beende zuerst das Teilen oder verlasse sie.</string>
     <string name="collections_limit">Du kannst höchstens 500 Sammlungen haben.</string>
-    <string name="collections_not_member">Anmeldungen und Dokumente können keiner Sammlung hinzugefügt werden.</string>
     <string name="collections_bad_name">Dieser Name kann nicht verwendet werden.</string>
     <string name="collections_gone">Diese Sammlung existiert nicht mehr.</string>
     <string name="collections_failed">Die Sammlung konnte nicht geändert werden.</string>

@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from .updates import canonical_json
 
@@ -139,7 +139,7 @@ def findings(records: Iterable[Mapping[str, Any]], now: int, today: str) -> list
 
     def item_key(r: Mapping[str, Any]) -> Any:
         kind = r.get("kind")
-        payload = r.get("payload") if isinstance(r.get("payload"), Mapping) else {}
+        payload = cast(Mapping[str, Any], r.get("payload") if isinstance(r.get("payload"), Mapping) else {})
         if kind == "passkey":
             key = _passkey_key(payload)
             return ("passkey", *key) if key else None
@@ -248,8 +248,8 @@ def merge(keeper: Mapping[str, Any], other: Mapping[str, Any], now: int) -> dict
         for name, cap in _LIST_CAPS.items():
             if name in keeper or name in other:
                 result[name] = _union(keeper.get(name), other.get(name), cap)
-        scope = result.get("scope") if isinstance(result.get("scope"), dict) else {}
-        other_scope = other.get("scope") if isinstance(other.get("scope"), Mapping) else {}
+        scope = cast(dict[str, Any], result.get("scope") if isinstance(result.get("scope"), dict) else {})
+        other_scope = cast(Mapping[str, Any], other.get("scope") if isinstance(other.get("scope"), Mapping) else {})
         if keeper.get("kind") == "web":
             # The other login's addresses (its urls, or its legacy origin) are kept as rows; scope.origin stays the
             # keeper's. Nothing new → scope.urls is left exactly as the keeper had it.
@@ -273,14 +273,19 @@ def merge(keeper: Mapping[str, Any], other: Mapping[str, Any], now: int) -> dict
         if policy is not None:
             result["policy"] = policy
     else:
-        payload = result.get("payload") if isinstance(result.get("payload"), dict) else {}
-        other_payload = other.get("payload") if isinstance(other.get("payload"), Mapping) else {}
+        payload = cast(dict[str, Any], result.get("payload") if isinstance(result.get("payload"), dict) else {})
+        other_payload = cast(Mapping[str, Any], other.get("payload") if isinstance(other.get("payload"), Mapping) else {})
         if "notes" in payload or "notes" in other_payload:
             payload["notes"] = _notes(payload.get("notes"), other_payload.get("notes"))
         result["payload"] = payload
-        if "collection_ids" in keeper or "collection_ids" in other:
-            ids = _union(keeper.get("collection_ids"), other.get("collection_ids"), MAX_COLLECTIONS)
+    if "collection_ids" in keeper or "collection_ids" in other:
+        # Every kind keeps both records' collections (a login's too, 2026-11-18); a login holds the key only
+        # while it is in a collection.
+        ids = _union(keeper.get("collection_ids"), other.get("collection_ids"), MAX_COLLECTIONS)
+        if ids or not login:
             result["collection_ids"] = ids
+        else:
+            result.pop("collection_ids", None)
     if "favorite" in keeper or "favorite" in other:
         result["favorite"] = keeper.get("favorite") is True or other.get("favorite") is True
     result["updated_at"] = int(now)

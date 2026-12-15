@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
-import { handle } from "../src/index.js";
+import { decidesOver, handle, migrateRefundState, refundedFromEvents } from "../src/index.js";
 import { parsePaddle } from "../src/providers.js";
 import { LICENSE_KEY_ID, fallbackTokenForOrder, issueBundle, licenseIdForOrder } from "../src/sign.js";
 import { revocationIds } from "../scripts/revocation-list.mjs";
@@ -30,13 +30,20 @@ const CUSTOMERS = {
 function fakeKv(mode = "consistent") {
   const data = new Map();
   const meta = new Map();
+  const opts = new Map(); // key -> the options of its last put (expirationTtl)
   const puts = [];
   const gets = [];
   return {
     data,
     meta,
+    opts,
     puts,
     gets,
+    async delete(key) {
+      data.delete(key);
+      meta.delete(key);
+      opts.delete(key);
+    },
     async get(key) {
       gets.push(key);
       const value = data.has(key) ? data.get(key) : null;
@@ -46,7 +53,22 @@ function fakeKv(mode = "consistent") {
     async put(key, value, options) {
       puts.push(key);
       data.set(key, value);
+      opts.set(key, options);
       if (options?.metadata) meta.set(key, options.metadata);
+    },
+    // KV list(): keys in order, `pageSize` (default 1000) a page, an opaque cursor.
+    // "stale" mode returns what was there when the call started.
+    pageSize: 1000,
+    lists: 0,
+    async list({ prefix = "", cursor, limit } = {}) {
+      this.lists++;
+      const names = [...data.keys()].filter((k) => k.startsWith(prefix)).sort();
+      const start = cursor === undefined ? 0 : Number(cursor.slice("c".length));
+      const size = Math.min(limit ?? 1000, this.pageSize);
+      const keys = names.slice(start, start + size).map((name) => ({ name, ...(meta.has(name) ? { metadata: meta.get(name) } : {}) }));
+      if (mode === "stale") await new Promise((r) => setTimeout(r, 10));
+      const done = start + size >= names.length;
+      return done ? { keys, list_complete: true } : { keys, list_complete: false, cursor: `c${start + size}` };
     },
   };
 }
@@ -86,7 +108,7 @@ function adjustmentEvent(id, txn, { action = "refund", status = "approved", type
 }
 
 async function webhook(env, body, { provider = "paddle", sign = true } = {}) {
-  const ts = Math.floor(NOW / 1000);
+  const ts = Math.floor(Number(deps.now ?? NOW) / 1000);
   const headers = {};
   if (provider === "paddle") {
     const h1 = crypto.createHmac("sha256", SECRET).update(`${ts}:${body}`).digest("hex");
@@ -649,7 +671,7 @@ test("a Paddle refund of an issued licence alerts once; pending, unknown-order a
     const approved = adjustmentEvent("adj_r", "txn_r", { eventType: "adjustment.updated", occurredAt: "2026-10-24T14:00:00Z" });
     assert.equal((await webhook(env, approved)).status, 200);
     assert.equal((await webhook(env, approved)).status, 200);
-    assert.deepEqual(sent, [{ url: "https://ntfy.sh/t", title: "LocalGateKeys Pro refunded", body: "Paddle: order txn_r refunded" }]);
+    assert.deepEqual(sent, [{ url: "https://ntfy.sh/t", title: "LocalGateKeys Pro refunded", body: "Paddle: a purchase was refunded" }]);
     await webhook(env, adjustmentEvent("adj_cb", "txn_r", { action: "chargeback" }));
     assert.equal(sent[1].title, "LocalGateKeys Pro charged back");
   });
@@ -836,4 +858,426 @@ test("final review L5: a retry after a delivery that bound the claim and then fa
     assert.equal((await webhook(env, body)).status, 200);
     assert.equal(sent.length, 1, "and only once per order");
   });
+});
+
+// --- Owner decisions 2026-11-26: retention, push privacy, L-01 ----------------
+
+const DAY30 = 30 * 24 * 3600;
+const ttlOf = (env, key) => env.LICENSES.opts.get(key)?.expirationTtl;
+
+function failNextPut(env, key) {
+  const put = env.LICENSES.put.bind(env.LICENSES);
+  let failed = false;
+  env.LICENSES.put = async (target, ...args) => {
+    if (!failed && target === key) {
+      failed = true;
+      throw new Error("simulated KV write failure");
+    }
+    return put(target, ...args);
+  };
+  return () => failed;
+}
+
+test("retention: a revoked licence's entries (own token and claim) expire 30 days later; a redelivery does not extend it", async () => {
+  const env = makeEnv();
+  await issued(env, "txn_ret");
+  const keys = [`license:${CLAIM}`, `license:${await fallbackTokenForOrder("order:paddle:txn_ret", PK)}`];
+  assert.equal(tokenOf(env, "order:paddle:txn_ret"), CLAIM);
+  for (const key of keys) assert.equal(ttlOf(env, key), undefined);
+  // Pending and partial refunds keep the licence valid: no expiry.
+  await webhook(env, adjustmentEvent("adj_ret", "txn_ret", { status: "pending_approval" }));
+  await webhook(env, adjustmentEvent("adj_part", "txn_ret", { type: "partial" }));
+  for (const key of keys) assert.equal(ttlOf(env, key), undefined);
+  await webhook(env, adjustmentEvent("adj_ret", "txn_ret", { eventType: "adjustment.updated", occurredAt: "2026-10-24T14:00:00Z" }));
+  for (const key of keys) {
+    assert.equal(ttlOf(env, key), DAY30, key);
+    assert.equal(bundleAt(env, key.slice("license:".length)).license.email, "victim@example.com");
+  }
+  const lid = await licenseIdForOrder("order:paddle:txn_ret");
+  assert.ok(env.LICENSES.data.has(`licence-expiry:${lid}`));
+  // Order index, adjustment and refund-event records keep no expiry.
+  const eventKeys = [...env.LICENSES.data.keys()].filter((k) => k.startsWith(`refund-event:${lid}:`));
+  assert.ok(eventKeys.length >= 1);
+  for (const key of ["order:paddle:txn_ret", "order-license:paddle:txn_ret", "adjustment:paddle:adj_ret", ...eventKeys]) {
+    assert.equal(ttlOf(env, key), undefined, key);
+  }
+  // A redelivered refund does not rewrite the entries (the 30 days are not pushed back).
+  const before = env.LICENSES.puts.filter((k) => k.startsWith("license:")).length;
+  await webhook(env, adjustmentEvent("adj_ret", "txn_ret", { eventType: "adjustment.updated", occurredAt: "2026-10-24T14:00:00Z" }));
+  assert.equal(env.LICENSES.puts.filter((k) => k.startsWith("license:")).length, before);
+});
+
+test("retention: a reinstate before the 30 days rewrites the entries without an expiry", async () => {
+  const env = makeEnv();
+  await issued(env, "txn_back");
+  const keys = [`license:${CLAIM}`, `license:${await fallbackTokenForOrder("order:paddle:txn_back", PK)}`];
+  await webhook(env, adjustmentEvent("adj_cb", "txn_back", { action: "chargeback" }));
+  for (const key of keys) assert.equal(ttlOf(env, key), DAY30);
+  await webhook(env, adjustmentEvent("adj_cbr", "txn_back", { action: "chargeback_reverse", occurredAt: "2026-10-27T00:00:00Z" }));
+  for (const key of keys) {
+    assert.ok(env.LICENSES.data.has(key));
+    assert.equal(ttlOf(env, key), undefined, key);
+  }
+  assert.ok(!env.LICENSES.data.has(`licence-expiry:${await licenseIdForOrder("order:paddle:txn_back")}`));
+  assert.equal((await pageOf(env, CLAIM)).status, 200);
+});
+
+test("retention: a reinstate after the entries expired logs, does not crash, and still writes the reinstate record", async () => {
+  const env = makeEnv();
+  await issued(env, "txn_gone");
+  const lid = await licenseIdForOrder("order:paddle:txn_gone");
+  await webhook(env, adjustmentEvent("adj_cb", "txn_gone", { action: "chargeback" }));
+  // 30 days pass: KV drops the licence entries.
+  for (const key of [...env.LICENSES.data.keys()]) if (key.startsWith("license:")) env.LICENSES.data.delete(key);
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (m) => warnings.push(String(m));
+  try {
+    const r = await webhook(env, adjustmentEvent("adj_cbr", "txn_gone", { action: "chargeback_reverse", occurredAt: "2026-12-01T00:00:00Z" }));
+    assert.equal(r.status, 200);
+  } finally {
+    console.warn = warn;
+  }
+  assert.ok(warnings.some((m) => m.includes(lid) && m.includes("reissue")), warnings.join("\n"));
+  assert.equal(JSON.parse(env.LICENSES.data.get(`revoke:${lid}:adj_cbr`)).reinstate, true);
+  assert.deepEqual([...env.LICENSES.data.keys()].filter((k) => k.startsWith("license:")), []);
+  // With the expiry marker gone as well, a reinstate is a quiet no-op.
+  const again = makeEnv();
+  await issued(again, "txn_gone2");
+  await webhook(again, adjustmentEvent("adj_x", "txn_gone2"));
+  for (const key of [...again.LICENSES.data.keys()]) {
+    if (key.startsWith("license:") || key.startsWith("licence-expiry:")) again.LICENSES.data.delete(key);
+  }
+  const r2 = await webhook(again, adjustmentEvent("adj_x", "txn_gone2", { status: "reversed", eventType: "adjustment.updated", occurredAt: "2026-12-01T00:00:00Z" }));
+  assert.equal(r2.status, 200);
+});
+
+test("retention: a licence issued after its refund was recorded gets the 30-day expiry at once", async () => {
+  const env = makeEnv();
+  await webhook(env, adjustmentEvent("adj_first", "txn_late"));
+  await issued(env, "txn_late");
+  for (const token of [CLAIM, await fallbackTokenForOrder("order:paddle:txn_late", PK)]) {
+    assert.equal(ttlOf(env, `license:${token}`), DAY30);
+  }
+});
+
+test("retention: a sale retry finishes a failed alias write using the original durable deadline", async () => {
+  const env = makeEnv();
+  await webhook(env, adjustmentEvent("adj_first_retry", "txn_first_retry"));
+  const lid = await licenseIdForOrder("order:paddle:txn_first_retry");
+  const own = await fallbackTokenForOrder("order:paddle:txn_first_retry", PK);
+  const expiryKey = `licence-expiry:${lid}`;
+  const failed = failNextPut(env, `license:${CLAIM}`);
+
+  assert.equal((await webhook(env, transaction("txn_first_retry", "ctm_victim", CLAIM))).status, 503);
+  assert.equal(failed(), true);
+  const deadline = JSON.parse(env.LICENSES.data.get(expiryKey)).expiresAt;
+  assert.equal(env.LICENSES.opts.get(expiryKey), undefined, "the deadline marker has no expiry");
+  assert.equal(ttlOf(env, `license:${own}`), DAY30);
+  assert.equal(env.LICENSES.data.has(`license:${CLAIM}`), false);
+
+  assert.equal((await webhook(env, transaction("txn_first_retry", "ctm_victim", CLAIM))).status, 200);
+  assert.equal(ttlOf(env, `license:${own}`), DAY30);
+  assert.equal(ttlOf(env, `license:${CLAIM}`), DAY30);
+  assert.equal(JSON.parse(env.LICENSES.data.get(expiryKey)).expiresAt, deadline);
+  assert.equal(env.LICENSES.puts.filter((key) => key === expiryKey).length, 1, "retry reuses the first deadline");
+  assert.equal(env.LICENSES.data.get(`licence-expiry-done:${lid}`), "1");
+  assert.equal(env.LICENSES.opts.get(`licence-expiry-done:${lid}`), undefined);
+});
+
+test("retention: a duplicate sale reconciles a prior partial refund without reissuing or extending", async () => {
+  const env = makeEnv();
+  const sale = transaction("txn_sale_retry", "ctm_victim", CLAIM);
+  await webhook(env, sale);
+  const orderKey = "order:paddle:txn_sale_retry";
+  const lid = await licenseIdForOrder(orderKey);
+  const aliasKey = `license:${CLAIM}`;
+  const failed = failNextPut(env, aliasKey);
+  const refund = adjustmentEvent("adj_sale_retry", "txn_sale_retry");
+
+  assert.equal((await webhook(env, refund)).status, 503);
+  assert.equal(failed(), true);
+  assert.equal(env.LICENSES.data.has(orderKey), true, "the already issued order remains present");
+  assert.equal(ttlOf(env, aliasKey), undefined, "the failed alias write remains unexpired");
+  const expiryKey = `licence-expiry:${lid}`;
+  const deadline = JSON.parse(env.LICENSES.data.get(expiryKey)).expiresAt;
+  const orderPutsBefore = env.LICENSES.puts.filter((key) => key === orderKey).length;
+  const indexPutsBefore = env.LICENSES.puts.filter((key) => key === `order-license:paddle:txn_sale_retry`).length;
+
+  assert.equal((await webhook(env, sale)).status, 200);
+  assert.equal(ttlOf(env, aliasKey), DAY30);
+  assert.equal(ttlOf(env, `license:${await fallbackTokenForOrder(orderKey, PK)}`), DAY30);
+  assert.equal(JSON.parse(env.LICENSES.data.get(expiryKey)).expiresAt, deadline);
+  assert.equal(env.LICENSES.puts.filter((key) => key === orderKey).length, orderPutsBefore);
+  assert.equal(env.LICENSES.puts.filter((key) => key === `order-license:paddle:txn_sale_retry`).length, indexPutsBefore);
+  assert.equal(env.LICENSES.data.get(`licence-expiry-done:${lid}`), "1");
+});
+
+test("retention: a late retry deletes a surviving alias instead of starting another 30 days", async () => {
+  const env = makeEnv();
+  await issued(env, "txn_late_retry");
+  const lid = await licenseIdForOrder("order:paddle:txn_late_retry");
+  const aliasKey = `license:${CLAIM}`;
+  const event = adjustmentEvent("adj_late_retry", "txn_late_retry", { occurredAt: "2026-10-24T11:00:00Z" });
+  const failed = failNextPut(env, aliasKey);
+
+  assert.equal((await webhook(env, event)).status, 503);
+  assert.equal(failed(), true);
+  assert.equal(ttlOf(env, aliasKey), undefined, "the injected failure leaves a surviving alias");
+  const expiryKey = `licence-expiry:${lid}`;
+  const deadline = JSON.parse(env.LICENSES.data.get(expiryKey)).expiresAt;
+  assert.equal(env.LICENSES.data.has(`licence-expiry-done:${lid}`), false);
+
+  const originalDeps = deps;
+  deps = { ...deps, now: deadline + 60_000 };
+  try {
+    assert.equal((await webhook(env, event)).status, 200);
+  } finally {
+    deps = originalDeps;
+  }
+  assert.equal(env.LICENSES.data.has(aliasKey), false);
+  assert.equal(env.LICENSES.data.has(`licence-expiry-done:${lid}`), true);
+  assert.equal(JSON.parse(env.LICENSES.data.get(expiryKey)).expiresAt, deadline);
+  assert.equal(env.LICENSES.opts.get(expiryKey), undefined);
+});
+
+test("push privacy: the ntfy refund push names no order; the owner's email copy does", async () => {
+  const mails = [];
+  const env = makeEnv(undefined, { SALES_NTFY_TOPIC: "t", SALES_EMAIL_TO: "owner@example.com", SALES_EMAIL: { send: async (m) => { mails.push(m); } } });
+  await withAlerts(async (sent) => {
+    deps = { ...deps, makeEmail: async (from, to, raw) => ({ from, to, raw }) };
+    await webhook(env, transaction("txn_priv", "ctm_victim", CLAIM));
+    mails.length = 0;
+    sent.length = 0;
+    await webhook(env, adjustmentEvent("adj_priv", "txn_priv", { action: "chargeback" }));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body, "Paddle: a purchase was charged back");
+    for (const text of [sent[0].title, sent[0].body]) assert.doesNotMatch(text, /txn_priv|adj_priv|ctm_victim|victim/i);
+    assert.equal(mails.length, 1);
+    assert.match(mails[0].raw, /order txn_priv charged back/);
+  });
+});
+
+test("retention: after a licence-key rotation the order's own token entry still expires", async () => {
+  const env = makeEnv();
+  await issued(env, "txn_rot");
+  const ownKey = `license:${await fallbackTokenForOrder("order:paddle:txn_rot", PK)}`;
+  assert.equal(env.LICENSES.data.get("order-own-token:paddle:txn_rot"), ownKey.slice("license:".length));
+  env.LICENSE_PRIVATE_KEY = "rotated-key-for-this-test";
+  await webhook(env, adjustmentEvent("adj_rot", "txn_rot", { occurredAt: "2026-10-24T14:00:00Z" }));
+  assert.equal(ttlOf(env, ownKey), DAY30);
+  assert.equal(ttlOf(env, `license:${CLAIM}`), DAY30);
+  assert.equal(ttlOf(env, "order-own-token:paddle:txn_rot"), undefined);
+});
+
+test("L-01: refund-state times compare as instants, and a revocation wins a tie", async () => {
+  // Same second, different precision: the refund 0.9 s later is newer.
+  assert.equal(decidesOver({ at: "2026-11-26T05:27:30.900000Z", revoke: true }, { at: "2026-11-26T05:27:30Z", revoke: false }), true);
+  assert.equal(decidesOver({ at: "2026-11-26T05:27:30Z", revoke: false }, { at: "2026-11-26T05:27:30.900000Z", revoke: true }), false);
+  // Equal instants written differently: revoke wins either way round.
+  assert.equal(decidesOver({ at: "2026-11-26T05:27:30.000Z", revoke: true }, { at: "2026-11-26T05:27:30Z", revoke: false }), true);
+  assert.equal(decidesOver({ at: "2026-11-26T05:27:30Z", revoke: false }, { at: "2026-11-26T05:27:30.000Z", revoke: true }), false);
+  // Unparsable is older than parsable.
+  assert.equal(decidesOver({ at: "", revoke: true }, { at: "2026-11-26T05:27:30Z", revoke: false }), false);
+
+  // The pentest repro (LIC-F07): refund at .900000Z, then a chargeback reversal dated 0.9 s earlier.
+  const env = makeEnv();
+  const l01 = await issued(env, "txn_l01");
+  await webhook(env, adjustmentEvent("adj_ref", "txn_l01", { occurredAt: "2026-11-26T05:27:30.900000Z" }));
+  await webhook(env, adjustmentEvent("adj_rev", "txn_l01", { action: "chargeback_reverse", occurredAt: "2026-11-26T05:27:30Z" }));
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+  // An exact tie: still refunded, whichever arrives last.
+  const tie = makeEnv();
+  const tied = await issued(tie, "txn_tie");
+  await webhook(tie, adjustmentEvent("adj_rev", "txn_tie", { action: "chargeback_reverse", occurredAt: "2026-11-26T05:27:30Z" }));
+  await webhook(tie, adjustmentEvent("adj_ref", "txn_tie", { occurredAt: "2026-11-26T05:27:30.000000Z" }));
+  assert.equal((await pageOf(tie, CLAIM)).status, 403);
+
+  // The revocation list follows the same order: both licences are listed.
+  const entriesOf = (e) =>
+    [...e.LICENSES.meta].filter(([key]) => key.startsWith("revoke:")).map(([name, metadata]) => ({ name, metadata }));
+  assert.deepEqual(revocationIds(entriesOf(env)).ids, [l01]);
+  assert.deepEqual(revocationIds(entriesOf(tie)).ids, [tied]);
+  // A tie in either list order still revokes.
+  assert.deepEqual(revocationIds(entriesOf(tie).reverse()).ids, [tied]);
+});
+
+// --- ext-cloud-6: refund events are immutable per-event keys ------------------
+
+const refundEventKeys = (env, lid) => [...env.LICENSES.data.keys()].filter((k) => k.startsWith(`refund-event:${lid}:`)).sort();
+
+test("ext-cloud-6: concurrent refund events for one licence are all kept, whichever lands last", async () => {
+  // Two different adjustments delivered at the same moment, with KV reads lagging.
+  for (const order of [0, 1]) {
+    const env = makeEnv("stale");
+    const lid = await issued(env, "txn_race");
+    const events = [
+      adjustmentEvent("adj_new", "txn_race", { occurredAt: "2026-10-24T14:00:00Z" }),
+      adjustmentEvent("adj_old", "txn_race", { action: "chargeback_reverse", occurredAt: "2026-10-24T13:00:00Z" }),
+    ];
+    if (order === 1) events.reverse();
+    const results = await Promise.all(events.map((body) => webhook(env, body)));
+    for (const r of results) assert.equal(r.status, 200);
+    assert.equal(refundEventKeys(env, lid).length, 2);
+    // The newest decided adjustment (the 14:00 refund) wins.
+    assert.equal((await pageOf(env, CLAIM)).status, 403);
+  }
+  // The other way round: a refund, then a newer reinstate, concurrently: the key is served.
+  const env = makeEnv("stale");
+  const lid = await issued(env, "txn_race2");
+  await Promise.all([
+    webhook(env, adjustmentEvent("adj_r", "txn_race2", { action: "chargeback", occurredAt: "2026-10-24T13:00:00Z" })),
+    webhook(env, adjustmentEvent("adj_rr", "txn_race2", { action: "chargeback_reverse", occurredAt: "2026-10-24T14:00:00Z" })),
+  ]);
+  assert.equal(refundEventKeys(env, lid).length, 2);
+  assert.equal((await pageOf(env, CLAIM)).status, 200);
+  // Nothing is written to the old read-modify-write record any more.
+  assert.ok(!env.LICENSES.data.has(`refund-state:${lid}`));
+});
+
+test("ext-cloud-6: concurrent events of the same adjustment keep both; the newest counts", async () => {
+  const env = makeEnv("stale");
+  const lid = await issued(env, "txn_same");
+  await Promise.all([
+    webhook(env, adjustmentEvent("adj_s", "txn_same", { status: "pending_approval", occurredAt: "2026-10-24T13:00:00Z" })),
+    webhook(env, adjustmentEvent("adj_s", "txn_same", { eventType: "adjustment.updated", occurredAt: "2026-10-24T14:00:00Z" })),
+  ]);
+  assert.equal(refundEventKeys(env, lid).length, 2);
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+  // A newer event that leaves it undecided (rejected) serves the key again.
+  await webhook(env, adjustmentEvent("adj_s", "txn_same", { status: "rejected", eventType: "adjustment.updated", occurredAt: "2026-10-24T15:00:00Z" }));
+  assert.equal((await pageOf(env, CLAIM)).status, 200);
+});
+
+test("ext-cloud-6: a replayed event writes the same key once, and the state does not change", async () => {
+  const env = makeEnv("stale");
+  const lid = await issued(env, "txn_replay");
+  const body = adjustmentEvent("adj_rep", "txn_replay");
+  await webhook(env, body);
+  const keys = refundEventKeys(env, lid);
+  const values = keys.map((k) => env.LICENSES.data.get(k));
+  assert.equal(keys.length, 1);
+  assert.deepEqual(JSON.parse(values[0]), { a: "adj_rep", at: "2026-10-24T13:00:00Z", d: "revoke" });
+  assert.deepEqual(env.LICENSES.meta.get(keys[0]), { a: "adj_rep", at: "2026-10-24T13:00:00Z", d: "revoke" });
+  await webhook(env, body);
+  await Promise.all([webhook(env, body), webhook(env, body), webhook(env, body)]);
+  assert.deepEqual(refundEventKeys(env, lid), keys);
+  assert.deepEqual(keys.map((k) => env.LICENSES.data.get(k)), values);
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+});
+
+test("ext-cloud-6: a refund-state record from an older deployment is read, then migrated lazily and idempotently", async () => {
+  const env = makeEnv();
+  const lid = await issued(env, "txn_legacy");
+  // As an older deployment left it: one revoking adjustment.
+  const legacy = JSON.stringify({ adj_old: { revoke: true, at: "2026-10-20T10:00:00Z" } });
+  env.LICENSES.data.set(`refund-state:${lid}`, legacy);
+  // Read before any migration, and reading writes nothing.
+  const putsBefore = env.LICENSES.puts.length;
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+  assert.equal((await pageOf(env, CLAIM, "/file")).status, 403);
+  assert.equal(env.LICENSES.puts.length, putsBefore);
+  assert.deepEqual(refundEventKeys(env, lid), []);
+  // The next event for that licence (an undecided partial refund) copies it.
+  await webhook(env, adjustmentEvent("adj_part", "txn_legacy", { type: "partial" }));
+  const keys = refundEventKeys(env, lid);
+  assert.equal(keys.length, 2);
+  const copied = keys.map((k) => JSON.parse(env.LICENSES.data.get(k))).find((e) => e.a === "adj_old");
+  assert.deepEqual(copied, { a: "adj_old", at: "2026-10-20T10:00:00Z", d: "revoke" });
+  assert.equal(env.LICENSES.data.get(`refund-state:${lid}`), legacy); // kept, never rewritten
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+  // Running the migration again, or concurrently, changes nothing.
+  const snapshot = new Map(keys.map((k) => [k, env.LICENSES.data.get(k)]));
+  assert.equal(await migrateRefundState(env, lid), 1);
+  await Promise.all([migrateRefundState(env, lid), migrateRefundState(env, lid)]);
+  assert.deepEqual(new Map(refundEventKeys(env, lid).map((k) => [k, env.LICENSES.data.get(k)])), snapshot);
+  // With the legacy record gone, the copies alone give the same answer.
+  env.LICENSES.data.delete(`refund-state:${lid}`);
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+  // A newer reversal of the migrated adjustment serves the key again.
+  await webhook(env, adjustmentEvent("adj_old", "txn_legacy", { status: "reversed", eventType: "adjustment.updated", occurredAt: "2026-10-25T00:00:00Z" }));
+  assert.equal((await pageOf(env, CLAIM)).status, 200);
+  // A legacy record that is unreadable counts as no refund, as before.
+  const odd = makeEnv();
+  const oddLid = await issued(odd, "txn_odd");
+  odd.LICENSES.data.set(`refund-state:${oddLid}`, "{not json");
+  assert.equal((await pageOf(odd, CLAIM)).status, 200);
+  assert.equal(await migrateRefundState(odd, oddLid), 0);
+});
+
+test("ext-cloud-6: a licence without refund events is served without any list() call", async () => {
+  const env = makeEnv();
+  const lid = await issued(env, "txn_clean");
+  assert.equal((await pageOf(env, CLAIM)).status, 200);
+  assert.equal((await pageOf(env, CLAIM, "/file")).status, 200);
+  assert.equal(env.LICENSES.lists, 0);
+  assert.ok(!env.LICENSES.data.has(`refund-marker:${lid}`));
+  // The first event sets the marker; from then on the events are listed.
+  await webhook(env, adjustmentEvent("adj_m", "txn_clean"));
+  assert.equal(env.LICENSES.data.get(`refund-marker:${lid}`), "1");
+  assert.equal(ttlOf(env, `refund-marker:${lid}`), undefined);
+  const before = env.LICENSES.lists;
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+  assert.equal(env.LICENSES.lists - before, 1);
+});
+
+test("ext-cloud-6: refund events spread over several list() pages are all read", async () => {
+  const env = makeEnv();
+  const lid = await issued(env, "txn_pages");
+  env.LICENSES.pageSize = 2;
+  for (const [i, id] of ["adj_a", "adj_b", "adj_c", "adj_d"].entries()) {
+    await webhook(env, adjustmentEvent(id, "txn_pages", { action: "chargeback_reverse", occurredAt: `2026-10-2${i}T00:00:00Z` }));
+  }
+  // Sorted last, so on the last page: the newest event, a refund.
+  await webhook(env, adjustmentEvent("adj_z", "txn_pages", { occurredAt: "2026-10-29T00:00:00Z" }));
+  assert.equal(refundEventKeys(env, lid).length, 5);
+  const listsBefore = env.LICENSES.lists;
+  assert.equal((await pageOf(env, CLAIM)).status, 403);
+  assert.equal(env.LICENSES.lists - listsBefore, 3);
+});
+
+test("ext-cloud-6: a listing longer than the page limit is not trusted and counts as refunded", async () => {
+  const env = makeEnv();
+  const lid = await issued(env, "txn_long");
+  for (let i = 0; i < 21; i++) {
+    await webhook(env, adjustmentEvent(`adj_${String(i).padStart(2, "0")}`, "txn_long", { type: "partial" }));
+  }
+  assert.equal(refundEventKeys(env, lid).length, 21);
+  assert.equal((await pageOf(env, CLAIM)).status, 200); // 21 keys fit in one page
+  env.LICENSES.pageSize = 1;
+  const error = console.error;
+  const errors = [];
+  console.error = (m) => errors.push(String(m));
+  try {
+    assert.equal((await pageOf(env, CLAIM)).status, 403);
+  } finally {
+    console.error = error;
+  }
+  assert.ok(errors.some((m) => m.includes(lid)), errors.join("\n"));
+});
+
+test("ext-cloud-6: per adjustment the newest event counts; on equal times revoke, then reinstate, then undecided", () => {
+  const ev = (a, at, d) => ({ a, at, d });
+  assert.equal(refundedFromEvents([]), false);
+  assert.equal(refundedFromEvents([ev("x", "2026-10-24T13:00:00Z", "revoke")]), true);
+  // A newer undecided event drops the adjustment.
+  assert.equal(refundedFromEvents([ev("x", "2026-10-24T13:00:00Z", "revoke"), ev("x", "2026-10-24T14:00:00Z", "none")]), false);
+  // An older undecided event (delivered late) does not.
+  assert.equal(refundedFromEvents([ev("x", "2026-10-24T14:00:00Z", "revoke"), ev("x", "2026-10-24T13:00:00Z", "none")]), true);
+  // Equal times in either order.
+  for (const list of [
+    [ev("x", "2026-10-24T13:00:00Z", "none"), ev("x", "2026-10-24T13:00:00.000Z", "revoke")],
+    [ev("x", "2026-10-24T13:00:00.000Z", "revoke"), ev("x", "2026-10-24T13:00:00Z", "none")],
+    [ev("x", "2026-10-24T13:00:00Z", "reinstate"), ev("x", "2026-10-24T13:00:00Z", "revoke")],
+  ]) {
+    assert.equal(refundedFromEvents(list), true);
+  }
+  // Across adjustments the newest decided one wins, a revocation on a tie (L-01).
+  assert.equal(refundedFromEvents([ev("x", "2026-10-24T13:00:00Z", "revoke"), ev("y", "2026-10-24T14:00:00Z", "reinstate")]), false);
+  assert.equal(refundedFromEvents([ev("x", "2026-10-24T14:00:00Z", "revoke"), ev("y", "2026-10-24T14:00:00Z", "reinstate")]), true);
+  // The order of the listing never matters.
+  const mixed = [ev("x", "2026-10-24T13:00:00Z", "revoke"), ev("y", "2026-10-24T15:00:00Z", "reinstate"), ev("y", "2026-10-24T16:00:00Z", "none"), ev("z", "2026-10-24T12:00:00Z", "reinstate")];
+  for (let i = 0; i < mixed.length; i++) {
+    assert.equal(refundedFromEvents([...mixed.slice(i), ...mixed.slice(0, i)]), true);
+  }
 });

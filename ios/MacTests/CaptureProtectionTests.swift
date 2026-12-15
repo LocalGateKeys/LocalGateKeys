@@ -63,9 +63,24 @@ final class CaptureProtectionTests: XCTestCase {
         XCTAssertTrue(CaptureProtection.value(nil))
     }
 
+    func testStopRemovesTheObserver() {
+        let wasRunning = CaptureProtection.shared.isRunning
+        defer { if wasRunning { CaptureProtection.shared.start() } }
+        CaptureProtection.shared.start()
+        XCTAssertTrue(CaptureProtection.shared.isRunning)
+        CaptureProtection.shared.stop()
+        XCTAssertFalse(CaptureProtection.shared.isRunning)
+        CaptureProtection.shared.stop()   // a second stop is harmless
+        XCTAssertFalse(CaptureProtection.shared.isRunning)
+    }
+
     func testAWindowOpenedLaterIsCovered() async {
         UserDefaults.standard.set(true, forKey: CaptureProtection.key)
+        // The host app may have started it already; only an observer this test started is removed again.
+        let wasRunning = CaptureProtection.shared.isRunning
         CaptureProtection.shared.start()
+        addTeardownBlock { @MainActor in if !wasRunning { CaptureProtection.shared.stop() } }
+        XCTAssertTrue(CaptureProtection.shared.isRunning)
         let w = window()
         w.sharingType = .readOnly
         // The next pass of the event loop applies the setting.

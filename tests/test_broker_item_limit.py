@@ -5,9 +5,9 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from broker_host import BrokerHostBase as RuntimeActions
 
 from localvault.browser_broker import BrowserBroker
-from broker_host import BrokerHostBase as RuntimeActions
 from localvault.session_guard import SessionGuard
 from localvault.settings import AppSettings
 from localvault.vault import ItemLimitReached, create_vault

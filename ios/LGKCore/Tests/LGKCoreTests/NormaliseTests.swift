@@ -29,7 +29,10 @@ final class NormaliseTests: XCTestCase {
             let result = Result { try Normalise.normalForm(ns: ns, record: input) }
             if !Self.phoneKinds.contains(kind) && !Self.unknownKinds.contains(kind) {
                 // Never normalised on the phone: refused so the caller passes the record through.
-                XCTAssertThrowsError(try result.get(), name) { XCTAssertEqual($0 as? NormaliseError, .notPhoneKind, name) }
+                // A vector that expects a rejection (a passkey with custom fields) is refused as unsupported data.
+                let want: NormaliseError = ns == .item && c["error"] == .string("rejected")
+                    ? .rejected(MergeVectors.str(c["detail"]) ?? "") : .notPhoneKind
+                XCTAssertThrowsError(try result.get(), name) { XCTAssertEqual($0 as? NormaliseError, want, name) }
                 continue
             }
             checked += 1

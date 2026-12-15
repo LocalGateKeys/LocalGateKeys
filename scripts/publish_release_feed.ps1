@@ -39,12 +39,18 @@ $Python = if (Test-Path -LiteralPath $VenvPython -PathType Leaf) {
 $BundlePath = (Resolve-Path -LiteralPath $Bundle).Path
 
 # --- What the shipped client trusts -----------------------------------------
-$ClientConfig = & $Python -c @"
-import json, sys
-sys.path.insert(0, r'$Root\src')
+# The checkout path goes in through the environment, not the Python source (a quote in it would break the code).
+$env:LGK_FEED_SRC = Join-Path $Root "src"
+try {
+    $ClientConfig = & $Python -c @"
+import json, os, sys
+sys.path.insert(0, os.environ['LGK_FEED_SRC'])
 from localvault import updates
 print(json.dumps({'feed_url': updates.RELEASE_FEED_URL, 'keys': list(updates.PUBLISHER_KEYS.values())}))
 "@
+} finally {
+    Remove-Item Env:\LGK_FEED_SRC -ErrorAction SilentlyContinue
+}
 if ($LASTEXITCODE -ne 0) { throw "Could not read RELEASE_FEED_URL / PUBLISHER_KEYS from updates.py." }
 $ClientConfig = $ClientConfig | ConvertFrom-Json
 if ([string]::IsNullOrWhiteSpace($ClientConfig.feed_url) -or $ClientConfig.keys.Count -eq 0) {

@@ -58,7 +58,10 @@ internal fun DuressSection(seams: DuressSeams, refresh: Int) {
         s.on -> pluralStringResource(R.plurals.duress_status_on, s.hours, s.hours)
         else -> stringResource(R.string.duress_status_off)
     }
-    Section(stringResource(R.string.duress_section), footer = footer, tag = "settings-duress") {
+    // The iPhone's layout: the "Advanced protection" header, then "Duress password" in bold over its note.
+    Section(stringResource(R.string.duress_advanced_header), footer = footer, tag = "settings-duress") {
+        Text(stringResource(R.string.duress_section), color = c.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         Text(stringResource(R.string.duress_note), color = c.secondaryText, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         if (s.on) {
             RowButton(stringResource(R.string.duress_remove), "settings-duress-remove", destructive = true) { dialog = "remove" }
@@ -131,10 +134,10 @@ private fun DuressSetupDialog(onDismiss: () -> Unit, submit: suspend (String, St
                 AppPasswordField(confirm, { confirm = it; problem = null }, stringResource(R.string.duress_confirm), "duress-confirm")
                 Box {
                     TextButton({ open = true }, modifier = Modifier.testTag("duress-hours")) {
-                        Text(stringResource(R.string.common_label_value, stringResource(R.string.duress_hours), hours.toString()), color = c.accentText)
+                        Text(stringResource(R.string.common_label_value, stringResource(R.string.duress_hours), duressDuration(hours)), color = c.accentText)
                     }
                     DropdownMenu(open, onDismissRequest = { open = false }) {
-                        for (h in DuressText.HOURS) DropdownMenuItem(text = { Text(h.toString()) }, onClick = { hours = h; open = false })
+                        for (h in DuressText.HOURS) DropdownMenuItem(text = { Text(duressDuration(h)) }, onClick = { hours = h; open = false })
                     }
                 }
                 if (busy) CircularProgressIndicator()
@@ -157,4 +160,12 @@ private fun DuressSetupDialog(onDismiss: () -> Unit, submit: suspend (String, St
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(txt.s(R.string.common_cancel), color = c.accentText) } },
     )
+}
+
+/** The hold in plain words ("12 hours", "3 days", "1 week"), as iOS `DuressText.duration`; the value stays hours. */
+@Composable
+private fun duressDuration(hours: Int): String = when {
+    hours == 168 -> stringResource(R.string.duress_duration_week)
+    hours >= 24 && hours % 24 == 0 -> pluralStringResource(R.plurals.duress_duration_days, hours / 24, hours / 24)
+    else -> pluralStringResource(R.plurals.duress_duration_hours, hours, hours)
 }

@@ -5,6 +5,11 @@ import app.localgatekeys.android.i18n.rememberTxt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,14 +18,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +35,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -77,6 +82,9 @@ fun UnlockScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val errorMessage by model.errorMessage.collectAsStateWithLifecycle()
     val offersStartFresh by model.offersStartFresh.collectAsStateWithLifecycle()
+    // "Forgot master password?": the recovery form replaces the password field.
+    var recovering by rememberSaveable { mutableStateOf(false) }
+    val unlocking = state == AppLockModel.State.UNLOCKING
     UnlockContent(
         unlocking = state == AppLockModel.State.UNLOCKING,
         errorMessage = errorMessage,
@@ -87,10 +95,13 @@ fun UnlockScreen(
             {
                 AppPasswordUnlockPanel(
                     unlocking = state == AppLockModel.State.UNLOCKING,
+                    error = errorMessage,
                     biometric = biometricShortcut(),
                     onPassword = onPassword,
                     onBiometric = onUnlock,
                     onRecover = onRecover,
+                    recovering = recovering,
+                    onRecovering = { recovering = it },
                     factorRows = if (factorSpecs.isEmpty()) null else {
                         {
                             FactorUnlockRows(
@@ -111,6 +122,10 @@ fun UnlockScreen(
                 )
             }
         },
+        footer = if (!needsPassword || recovering) null else {
+            { ForgotPasswordLink(enabled = !unlocking) { recovering = true } }
+        },
+        recovering = needsPassword && recovering,
     )
 }
 
@@ -125,67 +140,81 @@ fun UnlockContent(
     offersStartFresh: Boolean,
     onUnlock: () -> Unit,
     onStartFresh: () -> Unit,
-    /** Task 7: shown instead of the Unlock button while the app password is needed. */
+    /** Task 7: shown instead of the Unlock button while the master password is needed (it shows the error itself). */
     passwordPanel: (@Composable () -> Unit)? = null,
+    /** At the bottom of the screen: "Forgot master password?". */
+    footer: (@Composable () -> Unit)? = null,
+    /** The recovery form is open: no "Welcome back" above it (as iOS). */
+    recovering: Boolean = false,
 ) {
     val txt = rememberTxt()
     val colors = LgkTheme.colors
     // "Start fresh anyway": 0 none, 1 first confirmation, 2 second.
     var freshStep by rememberSaveable { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         AuroraBackground()
+        // Measured inside the system bars and the keyboard, so "Forgot master password?" at the bottom stays on screen.
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+        // Landscape, the largest font or the keyboard: the logo and tagline go and everything scrolls, so the field and
+        // the Unlock button stay reachable (audit M1).
+        val compact = maxHeight < 560.dp
+        val minHeight = maxHeight
         Column(
-            Modifier.fillMaxSize().systemBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         ) {
-            Spacer(Modifier.weight(1f))
-            Image(
-                painterResource(R.drawable.brand_mark),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(96.dp)
-                    .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-                    .testTag("brandMark"),
-            )
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("LocalGateKeys", color = colors.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                // The Windows unlock screen's tagline (unlock.tagline).
-                Text(
-                    stringResource(R.string.unlock_tagline),
-                    color = colors.secondaryText,
-                    fontSize = 17.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 32.dp),
-                )
-            }
-            if (errorMessage != null) {
-                Text(
-                    errorMessage,
-                    color = colors.secondaryText,
-                    fontSize = 16.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 32.dp),
-                )
-            }
-            if (offersStartFresh) {
-                TextButton(onClick = { freshStep = 1 }, enabled = !unlocking) {
-                    Text(stringResource(R.string.unlock_start_fresh_anyway), color = if (unlocking) colors.secondaryText else colors.danger)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (passwordPanel != null) {
-                Box(Modifier.padding(bottom = 32.dp).imePadding()) { passwordPanel() }
-            } else Button(
-                onClick = onUnlock,
-                enabled = !unlocking,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = 48.dp),
+            // 2026-11-28 redesign (as iOS): the controls sit under the title instead of in the middle, and "Forgot
+            // master password?" stays at the bottom.
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = minHeight).padding(top = if (compact) 16.dp else 40.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.unlock_button), modifier = Modifier.padding(vertical = 6.dp))
+                if (!compact) {
+                    Image(
+                        painterResource(R.drawable.brand_mark),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(84.dp)
+                            .shadow(16.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                            .testTag("brandMark"),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
+                Text(
+                    "LocalGateKeys", color = colors.text, fontSize = if (compact) 22.sp else 28.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (!compact && !recovering) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        // With the password: the welcome-back line (as iOS); otherwise the Windows tagline (unlock.tagline).
+                        stringResource(if (passwordPanel != null) R.string.unlock_welcome_back else R.string.unlock_tagline),
+                        color = colors.secondaryText,
+                        fontSize = 15.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                    )
+                }
+                // With the password panel the error shows under the password field (the panel draws it).
+                if (errorMessage != null && passwordPanel == null) {
+                    Spacer(Modifier.height(16.dp))
+                    UnlockError(errorMessage)
+                }
+                if (offersStartFresh) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = { freshStep = 1 }, enabled = !unlocking) {
+                        Text(stringResource(R.string.unlock_start_fresh_anyway), color = if (unlocking) colors.secondaryText else colors.danger)
+                    }
+                }
+                Spacer(Modifier.height(if (compact) 16.dp else 32.dp))
+                if (passwordPanel != null) {
+                    passwordPanel()
+                } else Box(Modifier.padding(horizontal = 24.dp)) {
+                    UnlockPrimaryButton(stringResource(R.string.unlock_button), onUnlock, !unlocking, "unlock-button", Icons.Filled.Lock)
+                }
+                Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
+                footer?.invoke()
             }
+        }
         }
     }
     if (freshStep == 1) {
@@ -211,8 +240,32 @@ fun UnlockContent(
     }
 }
 
+/** "Forgot master password?" at the bottom of the lock screen: opens the recovery form. */
+@Composable
+internal fun ForgotPasswordLink(enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag("unlock-forgot")) {
+        Text(stringResource(R.string.app_password_forgot), color = LgkTheme.colors.accentText, fontSize = 15.sp)
+    }
+}
+
 /**
- * Task 9: under the app password field, the key file ("Key file: name" or "No key file chosen", Choose key file… and
+ * An unlock error: the error colour, announced by TalkBack as soon as it appears (audit H4), next to what it is about.
+ */
+@Composable
+internal fun UnlockError(message: String, modifier: Modifier = Modifier) {
+    Text(
+        message,
+        color = LgkTheme.colors.danger,
+        fontSize = 16.sp,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp)
+            .semantics { liveRegion = LiveRegionMode.Assertive }
+            .testTag("unlock-error"),
+    )
+}
+
+/**
+ * Task 9: under the master password field, the key file ("Key file: name" or "No key file chosen", Choose key file… and
  * Remember this key file on this phone) and, while a YubiKey is awaited, what to do with it and Cancel.
  */
 @Composable

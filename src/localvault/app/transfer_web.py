@@ -14,12 +14,17 @@ import hmac
 import secrets
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ..api.result import ApiError
-from .transfer_controller import CONFLICT_POLICIES, TransferSelection, import_limit_lines, notify_item_limit, \
-    summarize_manifest
 from ..i18n import t
+from .transfer_controller import (
+    CONFLICT_POLICIES,
+    TransferSelection,
+    import_limit_lines,
+    notify_item_limit,
+    summarize_manifest,
+)
 
 INTRO = ("transferWeb.previewFirstPackagesStayEncrypted")
 SCOPE_NOTE = "transferWeb.useCommaSeparatedIdsKinds"
@@ -139,7 +144,7 @@ class TransferService:
             raise ApiError("invalid", str(exc) or t(FAILED)) from None
 
     # ------------------------------------------------------------ preview
-    def _errors(self) -> tuple[type, ...]:
+    def _errors(self) -> tuple[type[BaseException], ...]:
         from ..session_guard import StaleSession
         from ..transfer import TransferCancelled, TransferConflictError, TransferError
         from ..vault import ItemLimitReached
@@ -241,19 +246,19 @@ class TransferService:
         """A package keeps item ids: imported items arrive with "AI agents may use this item" off on this device."""
         from dataclasses import replace
 
-        id_map = result.get("id_map") if isinstance(result.get("id_map"), dict) else {}
+        id_map = cast(dict[str, Any], result.get("id_map") if isinstance(result.get("id_map"), dict) else {})
         imported = {value for value in id_map.values() if isinstance(value, str)}
         settings = self._controller.settings
         allowed = list(getattr(settings, "agent_items", []) or [])
         kept = [item_id for item_id in allowed if item_id not in imported]
         if kept == allowed:
             return
-        candidate = replace(settings, agent_items=kept)
+        from . import developer_prefs
+
         try:
-            candidate.save()
-        except OSError:
-            pass  # the in-memory switch is still off for this run of the app
-        self._controller.settings = candidate
+            developer_prefs.save(self._controller, agent_items=kept)  # kept in the vault, not the settings file
+        except Exception:  # noqa: BLE001 - not stored: the in-memory switch is still off while the vault stays open
+            self._controller.settings = replace(settings, agent_items=kept)
 
     def cancel(self) -> dict[str, Any]:
         self._cancel.set()

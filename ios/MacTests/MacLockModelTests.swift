@@ -274,9 +274,9 @@ final class MacLockModelTests: XCTestCase {
         await m.unlock(password: "wrong one")
         XCTAssertEqual(m.message, "That password isn't right.")
         for _ in 0..<5 { await m.unlock(password: "wrong one") }
-        XCTAssertEqual(m.message, "That password isn't right. Too many attempts. Try again in 2 s.")
+        XCTAssertEqual(m.message, "That password isn't right. Too many wrong tries. Try again in 2 seconds.")
         await m.unlock(password: "correct horse")
-        XCTAssertEqual(m.message, "Too many attempts. Try again in 2 s.")
+        XCTAssertEqual(m.message, "Too many wrong tries. Try again in 2 seconds.")
         XCTAssertEqual(m.state, .locked)
         now += 2
         await m.unlock(password: "correct horse")

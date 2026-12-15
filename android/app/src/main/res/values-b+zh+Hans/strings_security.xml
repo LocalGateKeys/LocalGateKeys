@@ -10,7 +10,7 @@
     <string name="security_expl_reused">这些密码被多个登录使用。如果其中一个网站泄露，其他网站也会暴露。</string>
     <string name="security_expl_weak">这些密码太短或容易被猜到。</string>
     <string name="security_expl_old">这些密码超过一年没有更改。仅凭使用时间长并不是更改它们的理由。</string>
-    <string name="security_expl_no_2fa">此网站提供两步验证码，但此登录没有设置。</string>
+    <string name="security_expl_no_2fa">此网站提供 2FA 验证码，但此登录没有设置。</string>
     <string name="security_blocked_offline">严格离线模式已开启，因此泄露检查被阻止。请在“设置 › 泄露检查”中关闭。</string>
     <string name="security_blocked_disabled">泄露检查已关闭。请在“设置 › 泄露检查”中开启。</string>
     <string name="security_status_cancelled">泄露检查已取消。</string>

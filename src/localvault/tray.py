@@ -36,7 +36,7 @@ class TrayController:
         self.on_toggle_desktop = on_toggle_desktop
         self.on_exit = on_exit
         self.state = state
-        self.icon = None
+        self.icon: Any = None  # pystray.Icon once started
         self.thread: threading.Thread | None = None
         self.available = False
 

@@ -41,16 +41,25 @@ struct DetailPanel: View {
     let history: MacItemHistoryModel?
     /// This Mac's local data (the passkey upgrade card's "Not now", feature pack §6.3); nil hides the card.
     let local: (any LocalDataHosting)?
+    /// "Export" on an item waiting for Pro (contract 2026-12-01 L4 "Export this item"): Import & Export's CXF export
+    /// with this item ticked, as "Export marked" does. nil hides it.
+    let onExport: (() -> Void)?
     @State private var model: ItemDetailModel
     /// A strict login's code and notes stay hidden until "Show" is confirmed.
     @State private var codeShown = false
+    /// 2FA lock: the 2FA password prompt for this item's sealed secret.
+    @State private var unlockingCode = false
     @State private var notesShown = false
     /// The Wi-Fi QR popover (after the password was revealed).
     @State private var wifiQRShown = false
+    /// The icon picker (custom item icons, contract 2026-11-30 I6): click the logo, or "Change icon" in the menu.
+    @State private var choosingIcon = false
     /// "Set expiry from token" could not be saved.
     @State private var tokenExpiryFailed = false
     /// The expiry was written: the stored item is reloaded by the list, this panel keeps its model, so hide the button.
     @State private var tokenExpirySet = false
+    /// "Use this item" found no free place, or could not be saved.
+    @State private var waitingMessage: String?
     /// The per-device "Show formatting" switch under a note (Markdown, default on).
     @AppStorage(NoteFormatting.settingKey) private var showFormatting = true
     @Environment(\.macTheme) private var theme
@@ -61,8 +70,8 @@ struct DetailPanel: View {
          onExtrasSaved: @escaping () -> Void = {}, onRevealed: @escaping () -> Void = {}, collectionNames: [String] = [],
          onShare: (() -> Void)? = nil, onSetExpiry: ((String) -> SaveResult)? = nil, readOnly: Bool = false,
          pro: Bool = false, onNeedsPro: @escaping () -> Void = {}, history: MacItemHistoryModel? = nil,
-         local: (any LocalDataHosting)? = nil) {
-        self.pro = pro; self.onNeedsPro = onNeedsPro; self.history = history; self.local = local
+         local: (any LocalDataHosting)? = nil, onExport: (() -> Void)? = nil) {
+        self.pro = pro; self.onNeedsPro = onNeedsPro; self.history = history; self.local = local; self.onExport = onExport
         self.collectionNames = collectionNames; self.onShare = onShare; self.onSetExpiry = onSetExpiry; self.readOnly = readOnly
         self.extras = extras; self.store = store; self.onExtrasSaved = onExtrasSaved; self.onRevealed = onRevealed
         self.onEdit = onEdit; self.onDelete = onDelete; self.reminders = reminders
@@ -81,14 +90,21 @@ struct DetailPanel: View {
                         .font(.system(size: 13)).foregroundStyle(theme.textMuted).padding(.top, 8)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                accessBanner
-                if item.kind == "web", !readOnly, let store, let local {
-                    MacPasskeyUpgradeCard(item: item, store: store, local: local)
+                if waiting {
+                    // Waiting for Pro (contract 2026-12-01 L4): listed only, with "Use this item" or "Get Pro".
+                    waitingBanner
+                    waitingFields
+                    if !item.tags.isEmpty || !collectionNames.isEmpty { organised }
+                } else {
+                    accessBanner
+                    if item.kind == "web", !readOnly, let store, let local {
+                        MacPasskeyUpgradeCard(item: item, store: store, local: local)
+                    }
+                    if item.isLogin { loginSections } else { otherSections }
+                    if !item.tags.isEmpty || !collectionNames.isEmpty { organised }
+                    if let reminders, RemindersModel.canHaveReminder(item) { ReminderSection(item: item, model: reminders) }
+                    if let history { ItemHistorySection(item: item, model: history, gate: gate, readOnly: readOnly, onRestored: onExtrasSaved) }
                 }
-                if item.isLogin { loginSections } else { otherSections }
-                if !item.tags.isEmpty || !collectionNames.isEmpty { organised }
-                if let reminders, RemindersModel.canHaveReminder(item) { ReminderSection(item: item, model: reminders) }
-                if let history { ItemHistorySection(item: item, model: history, gate: gate, readOnly: readOnly, onRestored: onExtrasSaved) }
             }
             .padding(.horizontal, 18).padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,14 +115,96 @@ struct DetailPanel: View {
         .font(.system(size: 14))
         .onAppear { extras?.select(item.id) }
         .onChange(of: item.id) { _, id in extras?.select(id) }
+        // A change made in this pane (an item history restore, the token expiry) reloads the item under the same id:
+        // the model is rebuilt so Show and Copy give the stored values, and anything revealed is hidden again.
+        .onChange(of: item) { old, new in
+            guard old.id == new.id else { return }
+            model = ItemDetailModel(item: new, clipboard: clipboard, clock: SystemClock(),
+                                    concealSecrets: Self.concealsSecrets(new, setting: AppSettings.shared.concealSecretsInDetail))
+        }
         // Hiding the password (or anything that drops the reveal) closes the QR popover.
         .onChange(of: model.wifiQRText) { _, text in if text == nil { wifiQRShown = false } }
         .alert("Couldn't set the expiry.", isPresented: $tokenExpiryFailed) { Button("OK") {} }
+        .sheet(isPresented: $choosingIcon) {
+            if let store {
+                ItemIconSheetMac(item: item, store: store, onSaved: onExtrasSaved,
+                                 onClose: { choosingIcon = false }).macThemed()
+            }
+        }
+        .onChange(of: item.id) { _, _ in waitingMessage = nil }
         .task(id: item.id) {
             while !Task.isCancelled {
                 model.tick()
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    // MARK: waiting for Pro
+
+    /// The item waits for Pro (contract 2026-12-01): nothing of it is shown, copied, filled, edited or shared.
+    private var waiting: Bool { LockedItemsBox.shared.isWaiting(item.id) }
+
+    @ViewBuilder private var waitingBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(WaitingItems.badge, systemImage: "lock.fill").font(.system(size: 14, weight: .semibold))
+            Text(WaitingItems.detailBanner).font(.system(size: 13)).foregroundStyle(theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let places = freePlacesForThisItem {
+                Button(WaitingItems.useThisItem) { useThisItem() }
+                    .buttonStyle(PillButtonStyle(primary: true))
+                    .accessibilityIdentifier("detail.waiting.use")
+                Text(WaitingItems.freePlacesLine(places)).font(.system(size: 12)).foregroundStyle(theme.textMuted)
+            } else {
+                Text(WaitingItems.noFreePlace).font(.system(size: 12)).foregroundStyle(theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(WaitingItems.getPro) { onNeedsPro() }
+                    .buttonStyle(PillButtonStyle(primary: true))
+                    .accessibilityIdentifier("detail.waiting.getPro")
+            }
+            if let waitingMessage {
+                Text(waitingMessage).font(.system(size: 12)).foregroundStyle(theme.danger)
+            }
+            if let onExport, WaitingItems.exportsAsCXF(kind: item.kind) {
+                Button(String(localized: "Export")) { onExport() }
+                    .buttonStyle(PillButtonStyle(primary: false))
+                    .accessibilityIdentifier("detail.waiting.export")
+            }
+        }
+        .padding(.top, 10)
+    }
+
+    /// The rows a waiting item shows: its username, website or app and a passkey's site, user and dates.
+    @ViewBuilder private var waitingFields: some View {
+        ForEach(model.fields.filter(ItemDetailModel.listedWhileWaiting)) { field in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(field.label).font(.system(size: 12)).foregroundStyle(theme.textMuted)
+                Text(field.value).font(.system(size: 14)).lineLimit(2)
+            }
+            .padding(.top, 10)
+        }
+    }
+
+    /// The free places left when this item may take one ("Use this item"), else nil.
+    private var freePlacesForThisItem: Int? {
+        guard let store, local != nil, let snapshot = try? store.load(),
+              WaitingItems.mayUse(item.id, snapshot: snapshot, isPro: pro) else { return nil }
+        return WaitingItems.freePlaces(snapshot, isPro: pro)
+    }
+
+    /// "Use this item": the item takes a free place (its 2FA key becomes a hidden field, as an import does).
+    private func useThisItem() {
+        guard let store, let local else { return }
+        let result = WaitingItems.use(item.id, store: store, isPro: pro, localData: { local.localData },
+                                      commitLocal: { data in try local.commitLocalData(data) }, now: SystemClock().now)
+        switch result {
+        case .used:
+            waitingMessage = nil
+            onExtrasSaved()
+        case .noFreePlace:
+            waitingMessage = WaitingItems.noFreePlace
+        case .failed:
+            waitingMessage = String(localized: "The item could not be saved on this device.")
         }
     }
 
@@ -129,7 +227,14 @@ struct DetailPanel: View {
 
     private var titleBlock: some View {
         HStack(spacing: 12) {
-            ItemLogo(item: item, size: 40)
+            if store != nil {
+                Button { choosingIcon = true } label: { ItemLogo(item: item, size: 40) }
+                    .buttonStyle(.plain)
+                    .help(ItemIconText.change)
+                    .accessibilityLabel(ItemIconText.changeFor(item.title.isEmpty ? item.kindLabel : item.title))
+            } else {
+                ItemLogo(item: item, size: 40)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title.isEmpty ? item.kindLabel : item.title)
                     .font(.system(size: 18, weight: .semibold)).lineLimit(1)
@@ -150,14 +255,17 @@ struct DetailPanel: View {
         .accessibilityLabel(item.favorite ? String(localized: "Remove from Favourites") : String(localized: "Add to Favourites"))
         Button("Edit") { onEdit?() }
             .buttonStyle(PillButtonStyle(primary: false))
-            .disabled(onEdit == nil)
-            .help(readOnly ? EditorModel.readOnlyItemText
+            .disabled(onEdit == nil || waiting)
+            .help(waiting ? WaitingItems.itemWaits : readOnly ? EditorModel.readOnlyItemText
                   : (onEdit == nil ? String(localized: "detail.edit.unavailable", defaultValue: "This kind of item can't be edited on this Mac yet.")
                                    : String(localized: "Edit this item (⌘E)")))
         // Share and Move to Recently deleted sit in the menu beside Edit (UX refresh 2026-11-12).
-        if onShare != nil || onDelete != nil {
+        if onShare != nil || onDelete != nil || store != nil {
             Menu {
-                if let onShare {
+                if store != nil && !waiting {
+                    Button(ItemIconText.change) { choosingIcon = true }
+                }
+                if let onShare, !waiting {
                     Button(String(localized: "Share…"), action: onShare)
                 }
                 if let onDelete {
@@ -171,7 +279,7 @@ struct DetailPanel: View {
             .help(String(localized: "detail.more", defaultValue: "More actions"))
             .accessibilityLabel(String(localized: "detail.more", defaultValue: "More actions"))
         }
-        if let url = ItemActions.website(item) {
+        if !waiting, let url = ItemActions.website(item) {
             Button("Open website") { NSWorkspace.shared.open(url) }
                 .buttonStyle(PillButtonStyle(primary: true))
         }
@@ -229,8 +337,11 @@ struct DetailPanel: View {
         let fields = Dictionary(model.fields.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // Windows order: the live code first, under the header; then username, password and website together.
         if let totp = model.totp {
-            SectionLabel(String(localized: "One-time code"))
+            SectionLabel(String(localized: "2FA code"))
             codeRow(totp)
+        } else if model.totpLocked {
+            SectionLabel(String(localized: "2FA code"))
+            lockedCodeRow
         }
         if fields["username"] != nil || fields["password"] != nil || fields["target"] != nil {
             SectionLabel(String(localized: "Sign-in"))
@@ -288,10 +399,10 @@ struct DetailPanel: View {
         if item.kind == AttachmentDocuments.kind, let store {
             DocumentFileSection(item: item, store: store, gate: gate, onChanged: onExtrasSaved)
         }
-        if !rest.isEmpty || model.totp != nil {
+        if !rest.isEmpty || model.totp != nil || model.totpLocked {
             SectionLabel(String(localized: "Details"))
             ForEach(rest) { fieldRow($0) }
-            if let totp = model.totp { codeRow(totp) }
+            if let totp = model.totp { codeRow(totp) } else if model.totpLocked { lockedCodeRow }
         }
         ForEach(rest) { field in
             if let info = model.token(for: field) { tokenSection(info, field: field) }
@@ -301,7 +412,7 @@ struct DetailPanel: View {
             SectionLabel(notes.label == "Body" ? String(localized: "Notes") : notes.label)
             noteBody(notes)
         }
-        if model.fields.isEmpty && model.totp == nil && item.kind != AttachmentDocuments.kind {
+        if model.fields.isEmpty && model.totp == nil && !model.totpLocked && item.kind != AttachmentDocuments.kind {
             Text("Nothing saved in this item yet.").foregroundStyle(theme.textMuted).padding(.vertical, 14)
         }
     }
@@ -450,7 +561,7 @@ struct DetailPanel: View {
     }
 
     private func codeRow(_ totp: TOTPState) -> some View {
-        KeyValueRow(label: String(localized: "One-time code")) {
+        KeyValueRow(label: String(localized: "2FA code")) {
             if strict && !codeShown {
                 Text("Hidden").foregroundStyle(theme.textMuted)
             } else {
@@ -462,11 +573,11 @@ struct DetailPanel: View {
             }
         } actions: {
             if strict && !codeShown {
-                Button("Show") { gate.release(item, action: String(localized: "Show one-time code")) { codeShown = true } }
+                Button("Show") { gate.release(item, action: String(localized: "Show 2FA code")) { codeShown = true } }
                     .buttonStyle(.plain).foregroundStyle(theme.link)
             }
-            CopyButton(label: String(localized: "One-time code")) {
-                gate.releaseCopy(item, action: String(localized: "Copy one-time code")) { limit in
+            CopyButton(label: String(localized: "2FA code")) {
+                gate.releaseCopy(item, action: String(localized: "Copy 2FA code")) { limit in
                     // Settings › Locking › Ask before releasing 2FA codes (Windows `totp_confirm`).
                     guard MacTOTPConfirm.allow(title: item.title) else { return }
                     // The code current when the password is confirmed.
@@ -474,6 +585,21 @@ struct DetailPanel: View {
                     onCopied(String(localized: "Code"))
                 }
             }
+        }
+    }
+
+    /// 2FA lock: the secret is sealed and the codes are locked: "2FA locked" with Unlock, never a code.
+    private var lockedCodeRow: some View {
+        KeyValueRow(label: String(localized: "2FA code")) {
+            Label { Text(verbatim: TwoFactorLock.lockedLabel) } icon: { Image(systemName: "lock.fill") }
+                .foregroundStyle(theme.textMuted)
+        } actions: {
+            Button { unlockingCode = true } label: { Text(verbatim: TwoFactorLockText.unlock) }
+                .buttonStyle(.plain).foregroundStyle(theme.link)
+        }
+        .sheet(isPresented: $unlockingCode) {
+            TwoFactorUnlockSheet(totp: model.item.totp) { _ in unlockingCode = false; model.tick() }
+                .frame(width: 380).macThemed()
         }
     }
 
@@ -567,7 +693,7 @@ struct CopiedToast: View {
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(theme.text)
             .padding(.horizontal, 14).padding(.vertical, 7)
-            .background(.regularMaterial, in: Capsule())
+            .macMaterial(.regularMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(theme.panelBorder))
             .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
             .accessibilityAddTraits(.updatesFrequently)

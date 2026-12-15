@@ -56,6 +56,10 @@ final class VaultExporterTests: XCTestCase {
         }
         XCTAssertTrue(payload.states.contains { $0.id == "gone-1" && $0.deleted })
         if let path = ProcessInfo.processInfo.environment["LGK_EXPORT_BACKUP_TO"] {
+            // Only ever replaces a backup file: a mis-set variable must not delete anything else.
+            guard URL(fileURLWithPath: path).pathExtension == "lgkm" else {
+                return XCTFail("LGK_EXPORT_BACKUP_TO must name a .lgkm file: \(path)")
+            }
             try? FileManager.default.removeItem(atPath: path)
             try FileManager.default.copyItem(at: url, to: URL(fileURLWithPath: path))
         }

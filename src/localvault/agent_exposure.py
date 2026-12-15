@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 LOGIN_EVENT = "agent.fill"
 SECRET_EVENT = "agent.read"  # noqa: S105 - an event name, not a secret
@@ -64,7 +64,7 @@ def agent_name(runs: Iterable[Mapping[str, Any]], item_id: str, at: int) -> str:
     for row in runs:
         if not isinstance(row, Mapping) or row.get("stage") not in RUN_STAGES:
             continue
-        items = row.get("items") if isinstance(row.get("items"), list) else []
+        items = cast(list[Any], row.get("items") if isinstance(row.get("items"), list) else [])
         if not any(isinstance(i, Mapping) and i.get("item_id") == item_id for i in items):
             continue
         gap = abs(_int(row.get("at")) - at)

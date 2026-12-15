@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LocalGateKeys.PasskeyProvider.Protocol;
@@ -19,7 +18,8 @@ public readonly record struct OperationResult(int HResult, JsonObject? Reply)
 /// app once and retries the pipe within the connect window when it is not running, and holds a hard timer. Every
 /// path ends in an HRESULT (design note section 7); a ceremony that times out, is cancelled by Windows, or breaks
 /// after it may have reached the app is followed by <c>passkey_cancel_system</c> for the same transaction.
-/// Nothing is logged: requests and replies hold user data, and the client adds the token.
+/// Nothing is logged: requests and replies hold user data, and the client adds the token. Every timer, delay and
+/// elapsed time comes from the <see cref="TimeProvider"/> given (the system one by default).
 /// </summary>
 public sealed class OperationRunner
 {
@@ -42,9 +42,11 @@ public sealed class OperationRunner
     private readonly IProcessLauncher _launcher;
     private readonly TimeSpan _timeout;
     private readonly TimeSpan _connectWindow;
+    private readonly TimeProvider _time;
     private int _used;
 
-    public OperationRunner(IPipeConnector pipe, IProcessLauncher launcher, TimeSpan timeout, TimeSpan connectWindow)
+    public OperationRunner(IPipeConnector pipe, IProcessLauncher launcher, TimeSpan timeout, TimeSpan connectWindow,
+                           TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(pipe);
         ArgumentNullException.ThrowIfNull(launcher);
@@ -54,6 +56,7 @@ public sealed class OperationRunner
         _launcher = launcher;
         _timeout = timeout;
         _connectWindow = connectWindow;
+        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>False for <c>GetLockStatus</c>: a stopped app is reported, never started.</summary>
@@ -95,11 +98,11 @@ public sealed class OperationRunner
         var progress = PipeProgress.Current ?? new PipeProgress();
         PipeProgress.Current = progress;
         string? unavailable = null;
-        using var timer = new CancellationTokenSource(_timeout);
+        using var timer = new CancellationTokenSource(_timeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, windowsCancel);
         var ct = linked.Token;
         var mayHaveReachedApp = false;
-        Stopwatch? connecting = null;
+        long? connecting = null;
         try
         {
             while (true)
@@ -118,13 +121,13 @@ public sealed class OperationRunner
                         return Fail(HResults.AppNotRunning) with { Stage = progress.Stage, Detail = unavailable };
                     if (connecting is null)
                     {
-                        connecting = Stopwatch.StartNew();
+                        connecting = _time.GetTimestamp();
                         _launcher.StartAgentOnce();
                     }
-                    var left = _connectWindow - connecting.Elapsed;
+                    var left = _connectWindow - _time.GetElapsedTime(connecting.Value);
                     if (left <= TimeSpan.Zero)
                         return Fail(HResults.AppNotRunning) with { Stage = progress.Stage, Detail = unavailable };
-                    await Task.Delay(left < RetryInterval ? left : RetryInterval, ct).ConfigureAwait(false);
+                    await Task.Delay(left < RetryInterval ? left : RetryInterval, _time, ct).ConfigureAwait(false);
                 }
             }
         }
@@ -197,7 +200,7 @@ public sealed class OperationRunner
     private async Task SendCancelAsync(Guid transactionId)
     {
         var cancel = PrepareOutbound(new JsonObject { ["action"] = CancelAction }, transactionId);
-        using var cts = new CancellationTokenSource(CancelTimeout);
+        using var cts = new CancellationTokenSource(CancelTimeout, _time);
         try
         {
             await SendBoundedAsync(_pipe, cancel, cts.Token).ConfigureAwait(false);

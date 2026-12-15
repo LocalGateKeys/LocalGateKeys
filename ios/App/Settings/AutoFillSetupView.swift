@@ -10,13 +10,27 @@ struct AutoFillSetupView: View {
     /// Shown as a Done button when the screen is a sheet; nil when it is pushed.
     var onDone: (() -> Void)?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     static let onText = String(localized: "AutoFill is on")
     static let offText = String(localized: "AutoFill is off")
     static let stepOpen = String(localized: "Tap Open AutoFill settings below.")
     static let stepTurnOn = String(localized: "Turn on LocalGateKeys in the list of apps that fill passwords and passkeys.")
     static let stepReturn = String(localized: "Come back here. A check mark shows once it is on.")
+    /// iOS opens 2FA setup links (otpauth://) in the app chosen under "Set Up Codes In" (Apple Passwords by default).
+    static let codesInText = String(localized: "autoFillSetup.codesIn", defaultValue: "To open 2FA setup links and QR codes in LocalGateKeys, also choose LocalGateKeys under Set Up Codes In on the same settings page.")
     static let doneText = String(localized: "LocalGateKeys now offers your logins and passkeys when you tap a sign-in field.")
+    /// Shown while the AutoFill state is read (audit 2026-11-18 #27: no bare "…").
+    static let checkingText = String(localized: "autoFillSetup.checking", defaultValue: "Checking AutoFill")
+    /// The Safari extension that offers to save logins (audit 2026-11-18 #10).
+    static let safariTitle = String(localized: "autoFillSetup.safariTitle", defaultValue: "Save logins from Safari")
+    static let safariStep1 = String(localized: "autoFillSetup.safariStep1", defaultValue: "Open the Settings app and go to Apps › Safari › Extensions.")
+    static let safariStep2 = String(localized: "autoFillSetup.safariStep2", defaultValue: "Turn on LocalGateKeys.")
+    static var safariStep3: String {
+        DeviceText.isPad ? String(localized: "ipad.autoFillSetup.safariStep3", defaultValue: "Choose Allow on every website. It only looks for sign-in forms, and nothing leaves your iPad.")
+            : String(localized: "autoFillSetup.safariStep3", defaultValue: "Choose Allow on every website. It only looks for sign-in forms, and nothing leaves your iPhone.")
+    }
+    static let safariOpen = String(localized: "autoFillSetup.safariOpen", defaultValue: "Open the Settings app")
 
     var body: some View {
         List {
@@ -26,9 +40,13 @@ struct AutoFillSetupView: View {
                         .font(.title)
                         .foregroundStyle(status.enabled == true ? Palette.success : Palette.accentText)
                         .accessibilityHidden(true)
-                    Text(status.enabled == nil ? "…" : (status.enabled == true ? Self.onText : Self.offText))
-                        .font(.headline)
-                        .foregroundStyle(Palette.text)
+                    if status.enabled == nil {
+                        ProgressView().accessibilityLabel(Text(Self.checkingText))
+                    } else {
+                        Text(status.enabled == true ? Self.onText : Self.offText)
+                            .font(.headline)
+                            .foregroundStyle(Palette.text)
+                    }
                 }
                 .accessibilityElement(children: .combine)
                 .padding(.vertical, 4)
@@ -47,6 +65,11 @@ struct AutoFillSetupView: View {
             }
 
             Section {
+                Text(Self.codesInText).font(.footnote).foregroundStyle(Palette.secondaryText)
+            }
+            .listRowBackground(Palette.groupSurface)
+
+            Section {
                 Button("Open AutoFill settings") {
                     Task { await status.openSettings() }
                 }
@@ -54,6 +77,19 @@ struct AutoFillSetupView: View {
                 if let error = status.openError {
                     Text(error).font(.footnote).foregroundStyle(Palette.danger)
                 }
+            }
+            .listRowBackground(Palette.groupSurface)
+
+            Section {
+                step(1, Self.safariStep1)
+                step(2, Self.safariStep2)
+                step(3, Self.safariStep3)
+                Button(Self.safariOpen) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .foregroundStyle(Palette.accentText)
+            } header: {
+                Text(Self.safariTitle)
             }
             .listRowBackground(Palette.groupSurface)
         }

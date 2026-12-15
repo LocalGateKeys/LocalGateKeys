@@ -54,8 +54,10 @@ struct AgentApprovalCard: View {
         }
         .padding(20)
         .frame(width: 460, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .macMaterial(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .foregroundStyle(theme.text)
+        // The panel is reused: Deny, a timeout or a lock ends the request, and its password never carries over.
+        .onChange(of: gate.pending?.id) { _, _ in password = "" }
     }
 
     @ViewBuilder
@@ -94,7 +96,7 @@ struct AgentApprovalCard: View {
         }
         HStack {
             Spacer()
-            Button(String(localized: "agents.approve.deny", defaultValue: "Deny")) { gate.deny() }
+            Button(String(localized: "agents.approve.deny", defaultValue: "Deny")) { password = ""; gate.deny() }
                 .keyboardShortcut(.cancelAction)
             // Never the default button: Return alone does not approve.
             Button(String(localized: "agents.approve.once", defaultValue: "Approve once"), action: approve)

@@ -9,6 +9,24 @@ import AppShared
 /// `needsOwner`: the change loosens an access rule (feature pack §4) and needs the owner check first.
 enum SaveResult: Equatable { case saved, unchanged, needsPro, needsPunycode, invalid, failed, needsOwner }
 
+/// One custom field row in the editor (contract 2026-11-18 F4): `{name, value, hidden}`, hidden by default as on
+/// Windows and the Mac. Two rows are equal when their name, value and hidden flag are; `id` only keeps a row's place
+/// on screen.
+struct EditorCustomField: Identifiable, Equatable, Sendable {
+    let id: UUID
+    var name: String
+    var value: String
+    var hidden: Bool
+
+    init(id: UUID = UUID(), name: String = "", value: String = "", hidden: Bool = true) {
+        self.id = id; self.name = name; self.value = value; self.hidden = hidden
+    }
+
+    static func == (a: EditorCustomField, b: EditorCustomField) -> Bool {
+        a.name == b.name && a.value == b.value && a.hidden == b.hidden
+    }
+}
+
 /// Create, edit and delete one record. Records go through LGKCore `Normalise.normalForm` and `Wrapper.make`,
 /// and are committed through the store; deletes write a `SyncMeta` tombstone.
 @MainActor
@@ -21,6 +39,11 @@ final class EditorModel {
     private(set) var needsPunycode = false
     /// Inline error for the 2FA secret field.
     private(set) var totpError: String?
+    /// 2FA lock (spec 2026-12-02): the person pressed Remove on a sealed 2FA secret; the save drops it.
+    private(set) var sealedTOTPRemoved = false
+    /// 2FA lock: the save has a new 2FA secret to seal but the 2FA codes are locked; the view asks for the 2FA
+    /// password and saves again.
+    private(set) var needsTOTPUnlock = false
     /// Inline error for the Website field (`WebsiteInput` wording, never the normaliser's).
     private(set) var websiteError: String?
     /// Inline error for the Amount field.
@@ -43,6 +66,13 @@ final class EditorModel {
     /// The item is in a collection shared with this vault as view only: it opens read-only and every save or delete is
     /// refused (`readOnlyItemText`).
     private(set) var isReadOnly = false
+    /// Custom fields (contract 2026-11-18 F4): a web login's `custom_fields`, a typed item's `payload.fields`. A save
+    /// writes them only when they changed, so opening and saving an item leaves its stored rows as they were.
+    private(set) var customFields: [EditorCustomField] = []
+    /// Inline errors under the custom field rows (by row id), and under the section (more than 50 rows).
+    private(set) var customFieldErrors: [UUID: String] = [:]
+    private(set) var customFieldsError: String?
+    @ObservationIgnored private var originalCustomFields: [EditorCustomField] = []
 
     @ObservationIgnored private let store: any ItemStore
     @ObservationIgnored private let pro: ProModel
@@ -56,6 +86,10 @@ final class EditorModel {
     /// The Mac records a login's replaced password in `password_history` like the desktop (`vault.py`);
     /// off by default, so the iPhone keeps the stored history untouched.
     @ObservationIgnored private let keepsPasswordHistory: Bool
+    /// A stored wrapper of this item that differs from `original` and may still be saved over: the one the last
+    /// `changedWhileEditingText` warned about ("Save again to keep your version"), or the one this editor last wrote.
+    /// Any other change that arrived since the editor opened warns first.
+    @ObservationIgnored private var acceptedStored: JSONValue?
 
     init(store: any ItemStore, pro: ProModel, editing item: VaultItem?, kind: EditorKind,
          clock: any UnixClock, random: any RandomSource, background: (any BackgroundTasking)? = nil,
@@ -66,10 +100,9 @@ final class EditorModel {
         self.kind = item.flatMap { EditorKind(kind: $0.kind) } ?? kind
         isNew = item == nil; id = item?.id; original = item?.record
         if let r = item?.record { values = Self.values(of: r, kind: self.kind) } else { values = self.kind.defaults }
+        if let r = item?.record { customFields = Self.customFields(of: r, kind: self.kind) }
+        originalCustomFields = customFields
     }
-
-    /// Typed items only: logins (and documents, which have no editor here) never get a collection.
-    var offersCollections: Bool { !CollectionCatalog.nonMemberKinds.contains(kind.rawValue) }
 
     /// Reads the collections and this item's memberships once (a second call, e.g. after the picker closes, keeps what
     /// was picked), and whether the item is read-only here.
@@ -96,14 +129,91 @@ final class EditorModel {
     var editingID: String? { id }
     var originalRecord: [String: JSONValue]? { original }
 
-    /// A restored draft's form replaces the values shown (Task 6, EditorDraft.swift).
-    func restore(_ form: [String: String]) {
+    /// A restored draft's form replaces the values shown (Task 6, EditorDraft.swift). `customFields` nil (a draft written
+    /// before custom fields) keeps the rows the editor opened with.
+    func restore(_ form: [String: String], customFields rows: [EditorCustomField]? = nil) {
         values = form; error = nil; needsPunycode = false; totpError = nil; websiteError = nil; amountError = nil
+        if let rows { customFields = rows }
+        customFieldErrors = [:]; customFieldsError = nil
+    }
+
+    // MARK: custom fields
+
+    nonisolated static let maxCustomFields = Normalise.maxCustomFields
+    nonisolated static let maxCustomFieldName = Normalise.maxCustomFieldName
+    nonisolated static let maxCustomFieldValue = Normalise.maxCustomFieldValue
+    nonisolated static let customFieldsHelp = String(localized: "Hidden fields are masked on screen and treated like passwords when exported.")
+
+    /// The rows as stored: a login's `custom_fields` (a row without `hidden` is hidden, as `LoginExtrasModel` reads it),
+    /// a typed item's `payload.fields`.
+    nonisolated static func customFields(of r: [String: JSONValue], kind: EditorKind) -> [EditorCustomField] {
+        let rows = kind == .web ? (r["custom_fields"]?.arrayValue ?? []) : (r["payload"]?.objectValue?["fields"]?.arrayValue ?? [])
+        return rows.compactMap { row in
+            guard case .object(let o) = row else { return nil }
+            let hidden = kind == .web ? (o["hidden"] == nil || o["hidden"] == .bool(true)) : o["hidden"] == .bool(true)
+            return EditorCustomField(name: o["name"]?.stringValue ?? "", value: o["value"]?.stringValue ?? "", hidden: hidden)
+        }
+    }
+
+    /// The rows a save writes: names trimmed, rows with neither name nor value dropped (`LoginExtrasModel.filledFields`).
+    nonisolated static func filledCustomFields(_ rows: [EditorCustomField]) -> [EditorCustomField] {
+        rows.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty || !$0.value.isEmpty }
+            .map { EditorCustomField(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces), value: $0.value, hidden: $0.hidden) }
+    }
+
+    /// The limits of F1, checked the way the normaliser counts (code points): an error per row (by id) and one for the
+    /// section. Empty rows are never saved, so they are never wrong.
+    nonisolated static func customFieldProblems(_ rows: [EditorCustomField]) -> (rows: [UUID: String], section: String?) {
+        let filled = filledCustomFields(rows)
+        var out: [UUID: String] = [:]
+        for f in filled {
+            if f.name.isEmpty {
+                out[f.id] = String(localized: "Give this field a name")
+            } else if f.name.unicodeScalars.count > maxCustomFieldName {
+                out[f.id] = String(localized: "Name is longer than \(maxCustomFieldName) characters")
+            } else if f.value.unicodeScalars.count > maxCustomFieldValue {
+                out[f.id] = String(localized: "Value is longer than \(maxCustomFieldValue) characters")
+            }
+        }
+        let section = filled.count > maxCustomFields ? String(localized: "At most \(maxCustomFields) custom fields") : nil
+        return (out, section)
+    }
+
+    /// The rows differ from what the editor opened with (empty rows do not count).
+    var customFieldsChanged: Bool {
+        Self.filledCustomFields(customFields) != Self.filledCustomFields(originalCustomFields)
+    }
+
+    var canAddCustomField: Bool { customFields.count < Self.maxCustomFields }
+
+    func customField(_ id: UUID) -> EditorCustomField? { customFields.first { $0.id == id } }
+
+    /// A new empty row, hidden by default; none past 50.
+    func addCustomField() {
+        guard canAddCustomField else { customFieldsError = String(localized: "At most \(Self.maxCustomFields) custom fields"); return }
+        customFields.append(EditorCustomField())
+        customFieldsError = nil; error = nil
+    }
+
+    func updateCustomField(_ id: UUID, _ change: (inout EditorCustomField) -> Void) {
+        guard let i = customFields.firstIndex(where: { $0.id == id }) else { return }
+        change(&customFields[i])
+        customFieldErrors[id] = nil; customFieldsError = nil; error = nil
+    }
+
+    func removeCustomField(_ id: UUID) {
+        customFields.removeAll { $0.id == id }
+        customFieldErrors[id] = nil; customFieldsError = nil; error = nil
+    }
+
+    /// The stored shape of `rows`: `{name, value, hidden}` objects.
+    nonisolated static func customFieldsJSON(_ rows: [EditorCustomField]) -> JSONValue {
+        .array(filledCustomFields(rows).map { .object(["name": .string($0.name), "value": .string($0.value), "hidden": .bool($0.hidden)]) })
     }
 
     var titleKey: String { kind == .web ? "label" : "title" }
     /// Free plan: an existing 2FA code stays (and can be cleared); adding or changing one needs Pro.
-    var totpNeedsPro: Bool { kind == .web && !pro.isPro }
+    var totpNeedsPro: Bool { (kind == .web || kind == .appLogin) && !pro.isPro }
     func value(_ key: String) -> String { values[key] ?? "" }
     func set(_ key: String, _ v: String) {
         values[key] = v; error = nil
@@ -148,6 +258,7 @@ final class EditorModel {
             switch (kind, f.key) {
             case (.web, "origin"): out[f.key] = r["scope"]?.objectValue?["origin"]?.stringValue
             case (.web, "totp"): out[f.key] = r["totp"]?.objectValue?["secret"]?.stringValue
+            case (.appLogin, "totp"): out[f.key] = payload["totp"]?.objectValue?["secret"]?.stringValue
             case (.web, _), (_, "title"): out[f.key] = r[f.key]?.stringValue
             default:
                 switch payload[f.key] {
@@ -200,7 +311,9 @@ final class EditorModel {
                 }
                 scope["origin"] = .string(new)
             case (.web, "totp"):
-                r["totp"] = try Self.totp(v, current: r["totp"])
+                r["totp"] = try Self.totp(v, current: r["totp"], removeSealed: sealedTOTPRemoved)
+            case (.appLogin, "totp"):
+                payload["totp"] = try Self.totp(v, current: payload["totp"], removeSealed: sealedTOTPRemoved)
             case (.web, _), (_, "title"):
                 if !v.isEmpty || r[f.key] != nil { r[f.key] = .string(v) }
             case (_, "amount_minor"), (_, "currency"):
@@ -223,6 +336,11 @@ final class EditorModel {
                 payload["amount_minor"] = .int(try Amount.minorUnits(amount, currency: code))
             }
         }
+        // Custom fields only when edited: an untouched item keeps its stored rows (and an empty typed list is left out by
+        // the normaliser, so removing the last row returns the wrapper to schema 1).
+        if customFieldsChanged {
+            if kind == .web { r["custom_fields"] = Self.customFieldsJSON(customFields) } else { payload["fields"] = Self.customFieldsJSON(customFields) }
+        }
         if kind == .web { r["scope"] = .object(scope) } else { r["payload"] = .object(payload) }
         if let tags, !(tags.isEmpty && r["tags"] == nil) { r["tags"] = .array(tags.map(JSONValue.string)) }
         return r
@@ -230,10 +348,15 @@ final class EditorModel {
 
     /// The `totp` value for the 2FA field, in the desktop editor's `config()` shape: {secret, algorithm, digits,
     /// period}; a bare secret keeps the stored algorithm/digits/period. An empty field removes it; a field
-    /// showing the stored secret leaves the stored value as it was.
-    static func totp(_ text: String, current: JSONValue?) throws -> JSONValue? {
+    /// showing the stored secret leaves the stored value as it was. 2FA lock: a sealed secret is never shown in the
+    /// field, so an empty field keeps it as stored unless `removeSealed` (the Remove button); a typed secret replaces it
+    /// (the save seals the new one while the lock is on).
+    static func totp(_ text: String, current: JSONValue?, removeSealed: Bool = false) throws -> JSONValue? {
         let existing = current?.objectValue
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return existing == nil ? current : nil }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if TOTPLock.isSealed(existing) { return removeSealed ? nil : current }
+            return existing == nil ? current : nil
+        }
         if let existing, existing["secret"]?.stringValue == text { return current }
         var defaults = TOTPConfig(secret: "")
         if let e = existing {
@@ -310,24 +433,57 @@ final class EditorModel {
 
     // MARK: actions
 
-    static let punycodeMessage = String(localized: "Enter this website's domain in its xn-- (punycode) form.")
+    // UX audit 2026-11-18 #14: plain reasons the person can act on.
+    static let punycodeMessage = String(localized: "editor.punycodePlain", defaultValue: "This address has special letters LocalGateKeys can't check yet. Type the address as your browser's address bar shows it.")
+    static let couldNotSaveMessage = String(localized: "editor.couldNotSave", defaultValue: "Couldn't save this item. Your changes are kept. Try again.")
+    static let checkSetupKeyMessage = String(localized: "editor.checkSetupKey", defaultValue: "That setup key doesn't look right. Copy it again from the website (letters A to Z and numbers 2 to 7).")
     static let alreadyRemovedMessage = String(localized: "This item was already removed")
+    /// The changed-elsewhere answer was read (its alert closed); the next Save keeps this version.
+    func clearChangedElsewhere() { if error == Self.changedWhileEditingText { error = nil } }
+
+    static let changedWhileEditingTitle = String(localized: "editor.changedElsewhere.title", defaultValue: "Changed on another device")
+    static let saveMyVersionLabel = String(localized: "editor.changedElsewhere.saveMine", defaultValue: "Save my version")
     static let changedWhileEditingText = String(localized: "This item was changed elsewhere while you were editing. Save again to keep your version, or cancel to keep the other one.")
 
+    /// The stored 2FA secret is sealed (2FA lock) and still kept: the editor shows "2FA set up (locked)".
+    var hasSealedTOTP: Bool {
+        guard !sealedTOTPRemoved, let original else { return false }
+        return TOTPLock.isSealed(VaultItem.totp(of: original))
+    }
+
+    /// Remove on the "2FA set up (locked)" row: the save drops the sealed secret (no 2FA password needed).
+    func removeSealedTOTP() { sealedTOTPRemoved = true }
+
+    /// The store the 2FA unlock prompt reads the vault's lock record from.
+    var lockStore: any ItemStore { store }
+
+    /// The 2FA unlock prompt closed (unlocked or cancelled).
+    func clearTOTPUnlock() { needsTOTPUnlock = false }
+
     func save() -> SaveResult {
-        error = nil; needsPunycode = false; totpError = nil; websiteError = nil; amountError = nil
+        error = nil; needsPunycode = false; totpError = nil; websiteError = nil; amountError = nil; needsTOTPUnlock = false
+        customFieldErrors = [:]; customFieldsError = nil
+        if customFieldsChanged {
+            let problems = Self.customFieldProblems(customFields)
+            if !problems.rows.isEmpty || problems.section != nil {
+                customFieldErrors = problems.rows; customFieldsError = problems.section
+                let firstRow = customFields.first { problems.rows[$0.id] != nil }.flatMap { problems.rows[$0.id] }
+                error = problems.section ?? firstRow ?? Self.couldNotSaveMessage
+                return .invalid
+            }
+        }
         let edited: [String: JSONValue]
         do { edited = try self.edited() } catch AmountError.invalid(let message) {
             amountError = message; error = String(localized: "Check the amount."); return .invalid
         } catch let e as TOTPError {
-            totpError = TOTP.message(for: e); error = String(localized: "Check the 2FA secret."); return .invalid
+            totpError = TOTP.message(for: e); error = Self.checkSetupKeyMessage; return .invalid
         } catch WebsiteInputError.needsPunycode {
             needsPunycode = true; error = Self.punycodeMessage; return .needsPunycode
         } catch WebsiteInputError.required {
             websiteError = WebsiteInput.requiredMessage; error = String(localized: "Check the website."); return .invalid
         } catch WebsiteInputError.invalid(let message) {
             websiteError = message; error = String(localized: "Check the website."); return .invalid
-        } catch { self.error = String(localized: "This item cannot be saved."); return .invalid }
+        } catch { self.error = Self.couldNotSaveMessage; return .invalid }
         let membershipsChanged = memberships != originalMemberships
         // Unchanged: leave the stored bytes alone so the version vector is not bumped.
         var recordUnchanged = false
@@ -335,8 +491,8 @@ final class EditorModel {
             if !membershipsChanged { return .unchanged }
             recordUnchanged = true
         }
-        if !recordUnchanged, totpNeedsPro, ProFeatures.totpChangeNeedsPro(new: edited["totp"], old: original?["totp"]) {
-            totpError = ProFeatures.totpMessage; error = String(localized: "Two-factor codes need Pro."); showUpgrade = true
+        if !recordUnchanged, totpNeedsPro, ProFeatures.totpChangeNeedsPro(new: VaultItem.totp(of: edited).map(JSONValue.object), old: original.flatMap(VaultItem.totp(of:)).map(JSONValue.object)) {
+            totpError = ProFeatures.totpMessage; error = String(localized: "2FA codes need Pro."); showUpgrade = true
             return .needsPro
         }
         do {
@@ -350,12 +506,17 @@ final class EditorModel {
                     if attempt == 0 {
                         storedFirst = snap.records[id]
                     } else if snap.records[id] != storedFirst {
+                        acceptedStored = snap.records[id]
                         error = Self.changedWhileEditingText; return .failed
                     }
                 }
                 // A view-only shared item never changes here, whatever the editor shows (sub-plan 07).
                 if let id, Self.itemIsReadOnly(id, in: snap) {
                     isReadOnly = true; error = Self.readOnlyItemText; return .invalid
+                }
+                // An item waiting for Pro is never edited (contract 2026-12-01 L4): "Use this item" or Pro first.
+                if let id, !isNew, LockedItemsBox.shared.isWaiting(id) {
+                    error = WaitingItems.itemWaits; showUpgrade = true; return .needsPro
                 }
                 if isNew {
                     guard ItemLimit.allows(.create, snapshot: snap, isPro: pro.isPro) else { showUpgrade = true; return .needsPro }
@@ -367,6 +528,18 @@ final class EditorModel {
                     if !membershipsChanged { return .unchanged }
                     recordUnchanged = true
                 }
+                // Scan 2026-11-19: the form is built over the record the editor opened with, so a change that synced
+                // in while it was open (a password set on another device) would be overwritten with stale fields. The
+                // first Save says so; saving again over that same stored version keeps this one, as above.
+                if attempt == 0, !recordUnchanged, let id, let original,
+                   let stored = snap.records[id]?.objectValue?["record"]?.objectValue, stored != original,
+                   snap.records[id] != acceptedStored {
+                    acceptedStored = snap.records[id]
+                    error = Self.changedWhileEditingText; return .failed
+                }
+                // 2FA lock: which lock governs is read from the vault before this edit (contract 8), so the edited
+                // record's new secret never votes for a collection's current lock.
+                let unedited = snap
                 let rid: String
                 if recordUnchanged, let id {
                     rid = id
@@ -375,17 +548,26 @@ final class EditorModel {
                     if keepsPasswordHistory, kind == .web { stamped = Self.withPasswordHistory(stamped, original: original, now: clock.now) }
                     stamped["updated_at"] = .int(clock.now)
                     if case .int(let created)? = stamped["created_at"], created > clock.now { stamped["created_at"] = .int(clock.now) }
+                    // 2FA lock: a new or changed 2FA secret is sealed under the lock that governs the item after
+                    // the save (contract 8: a typed item in a shared collection follows that collection's share
+                    // lock, else the personal one). Throws `locked` when that key is locked: the view asks for that
+                    // 2FA password and saves again.
+                    stamped = try TwoFactorLock.shared.sealingChanged(stamped, original: original, snapshot: snap,
+                                                                      collections: Array(memberships))
                     let record = try Normalise.normalForm(ns: kind.ns, record: .object(stamped))
-                    guard case .object(let o) = record, case .string(let newID)? = o["id"] else { error = String(localized: "This item cannot be saved."); return .invalid }
-                    if let id, newID != id { error = String(localized: "This item cannot be saved."); return .invalid }
-                    if isNew, snap.records[newID] != nil { error = String(localized: "This item cannot be saved."); return .failed }
+                    guard case .object(let o) = record, case .string(let newID)? = o["id"] else { error = Self.couldNotSaveMessage; return .invalid }
+                    if let id, newID != id { error = Self.couldNotSaveMessage; return .invalid }
+                    if isNew, snap.records[newID] != nil { error = Self.couldNotSaveMessage; return .failed }
                     snap.records[newID] = Wrapper.make(ns: kind.ns, record: record)
                     rid = newID
                 }
                 if membershipsChanged,
                    let moved = try CollectionCatalog.setMemberships(itemID: rid, kind: kind.rawValue, to: Array(memberships),
                                                                    in: snap, readOnly: Self.readOnlyCollectionIDs(in: snap)) {
-                    snap.records = moved.records
+                    // 2FA lock: an item moved to another governing lock is sealed again under it (contract 8;
+                    // locked: the view asks for that 2FA password and saves again).
+                    snap.records = try TwoFactorLock.shared.resealedForMove(moved, base: snap, itemIDs: [rid],
+                                                                            governedBy: unedited).records
                 }
                 let change = StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync)
                 do {
@@ -394,10 +576,16 @@ final class EditorModel {
                     continue
                 }
                 savedID = rid
+                acceptedStored = snap.records[rid]
                 originalMemberships = memberships
+                originalCustomFields = customFields
                 return .saved
             }
             self.error = String(localized: "The item could not be saved on this device."); return .failed
+        } catch TOTPLockError.locked {
+            needsTOTPUnlock = true; error = TwoFactorLock.lockedMessage; return .invalid
+        } catch TOTPLockError.shareMulti {
+            error = TwoFactorLockFailure.shareMulti.message; return .invalid
         } catch let failure as CollectionCatalog.Failure {
             error = Self.collectionText(for: failure); return .invalid
         } catch is ReadOnlyCollectionError {
@@ -437,7 +625,7 @@ final class EditorModel {
     static func delete(id: String, store: any ItemStore, clock: any UnixClock, background: any BackgroundTasking) -> SaveResult {
         do {
             var snap = try store.load()
-            guard !CollectionStates.isStateID(id), snap.records[id] != nil else { return .unchanged }
+            guard !CollectionStates.isStateID(id), !IconStates.isStateID(id), snap.records[id] != nil else { return .unchanged }
             // A view-only shared item is never deleted here (the Recently deleted move goes through this too).
             if itemIsReadOnly(id, in: snap) { return .invalid }
             snap.records[id] = nil
@@ -462,7 +650,6 @@ extension EditorModel {
     nonisolated static let readOnlyCollectionText = String(localized: "This collection is shared with you as view only, so it can't be changed on this device.")
     nonisolated static let sharedDeleteText = String(localized: "A shared collection can't be deleted. Stop sharing it or leave it first.")
     nonisolated static let collectionLimitText = String(localized: "You can have at most 500 collections.")
-    nonisolated static let notMemberText = String(localized: "Logins and documents can't be added to a collection.")
     nonisolated static let badNameText = String(localized: "This name can't be used.")
     nonisolated static let collectionGoneText = String(localized: "That collection no longer exists.")
     nonisolated static let collectionFailedText = String(localized: "The collection could not be changed.")
@@ -483,6 +670,9 @@ extension EditorModel {
     /// The line shown for a refused collection change.
     nonisolated static func collectionText(for error: any Error) -> String {
         if error is ReadOnlyCollectionError { return readOnlyCollectionText }
+        // 2FA lock: a sealed item moved into a shared collection while the codes are locked.
+        if error as? TOTPLockError == .locked { return TwoFactorLock.lockedMessage }
+        if error as? TOTPLockError == .shareMulti { return TwoFactorLockFailure.shareMulti.message }
         guard let failure = error as? CollectionCatalog.Failure else { return collectionFailedText }
         switch failure {
         case .limit: return collectionLimitText
@@ -492,7 +682,6 @@ extension EditorModel {
         case .tooMany: return String(localized: "An item cannot belong to more than 20 collections.")
         case .invalidText: return badNameText
         case .notFound: return collectionGoneText
-        case .notMember: return notMemberText
         case .shared: return sharedDeleteText
         case .longDescription, .invalidID, .unknownCollection, .reserved: return collectionFailedText
         }

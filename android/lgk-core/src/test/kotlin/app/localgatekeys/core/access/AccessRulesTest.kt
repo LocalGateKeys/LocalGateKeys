@@ -158,7 +158,7 @@ class AccessRulesTest {
     // MARK: shared vectors (tests/vectors/access/)
 
     private fun cases(file: String): List<Map<String, JsonValue>> {
-        val root = Vectors.json(Vectors.optional("access/$file"))
+        val root = Vectors.json(Vectors.file("access/$file"))
         val list = (root as? JsonValue.Arr)?.items ?: ((root as JsonValue.Obj).fields["cases"] as JsonValue.Arr).items
         return list.map { (it as JsonValue.Obj).fields }
     }

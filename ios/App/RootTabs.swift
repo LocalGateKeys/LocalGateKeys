@@ -37,6 +37,9 @@ final class TwoFactorLinkRoute {
     func release() {
         guard let link = held else { return }
         held = nil
+        // A link held across a lock may have been meant for the real vault: a duress (second vault) session never
+        // receives it (its issuer and account would show in the scan flow). The person opens the link again.
+        guard !DuressSession.shared.isOpen else { return }
         pending = link
     }
 
@@ -74,6 +77,9 @@ struct RootTabs: View {
     let lock: AppLockModel
     /// Wi-Fi host mode for this unlock (the Sync screen's Wi-Fi card); nil when this vault does not sync.
     var wifiHost: PhoneWiFiHost? = nil
+    /// Nothing of the unlocked root's own is asking (the Safari save sheet, a Credential Exchange import, an editor):
+    /// the App Store rating prompt may show once the setup pages and "What's new" are closed too.
+    var reviewReady = true
     @State private var tab: RootTab = .vault
     /// The Vault tab's search screen is pushed (the toolbar button, or `-LGKScreen search`).
     @State private var searching = false
@@ -84,6 +90,8 @@ struct RootTabs: View {
     @State private var searchDepth: Int?
     /// Settings opens on Import & Export (the empty vault's import card).
     @State private var settingsOpensImport = false
+    /// Settings opens on Lock & security (the setup step "Your master password").
+    @State private var settingsOpensLockSecurity = false
     /// This iPhone's never-synced data (Recently deleted, reminders), open while unlocked.
     @State private var local: PhoneLocalData?
     @State private var trash: PhoneTrash?
@@ -121,7 +129,10 @@ struct RootTabs: View {
             }
             .fullScreenCover(isPresented: Binding(get: { onboarding.pagesOpen && showsSetupPages },
                                                   set: { if !$0 { onboarding.closePages() } })) {
-                OnboardingPages(onboarding: onboarding, onAction: runSetupStep)
+                // UX 2026-11: an empty vault is asked first whether the PC already has one (the Sync tab's pairing).
+                OnboardingPages(onboarding: onboarding,
+                                startChoice: (try? store.load()).map { ItemLimit.liveCount($0) == 0 } ?? false,
+                                onConnectPC: { tab = .sync }, onAction: runSetupStep)
             }
             .sheet(isPresented: $showAutoFillSetup, onDismiss: { Task { await detectSetup() } }) {
                 NavigationStack { AutoFillSetupView(status: autoFillStatus) { showAutoFillSetup = false } }
@@ -130,6 +141,8 @@ struct RootTabs: View {
                 WhatsNewSheet { showWhatsNew = false }
             }
             .task(id: onboarding.pagesOpen) { checkWhatsNew() }
+            .modifier(ReviewPromptPresenter(ready: reviewReady && !(onboarding.pagesOpen && showsSetupPages) && !showWhatsNew
+                                            && !showAutoFillSetup))
             .onChange(of: CodesLinkRoute.shared.pending, initial: true) { _, pending in
                 guard pending else { return }
                 CodesLinkRoute.shared.pending = false
@@ -144,7 +157,9 @@ struct RootTabs: View {
                 searching = false
                 tab = .vault
             }
-            .onDisappear { UndoToast.shared.dismiss(); HistoryRecorder.shared.detach(); TravelModeBox.shared.current = .off; AccessGate.shared.reset(); HygieneActions.clearUndo() }
+            .onDisappear { UndoToast.shared.dismiss(); HistoryRecorder.shared.detach(); TwoFactorLock.shared.vaultLocked(); GeneratedHistoryBox.shared.detach(); TravelModeBox.shared.current = .off; LockedItemsBox.shared.ids = []; AccessGate.shared.reset(); HygieneActions.clearUndo() }
+            // Pro arrived while the vault is open: the waiting list is deleted and every surface follows (L3).
+            .onChange(of: pro.isPro) { proChangedForWaitingItems() }
             #if DEBUG
             .onAppear {
                 switch ScreenshotScreen.requested {
@@ -152,6 +167,7 @@ struct RootTabs: View {
                 case .sync: tab = .sync
                 case .settings: tab = .settings
                 case .security: tab = .security
+                case .import: settingsOpensImport = true; tab = .settings
                 default: break
                 }
             }
@@ -232,7 +248,8 @@ struct RootTabs: View {
 
     private var security: some View {
         NavigationStack {
-            SecurityCheckView(model: SecurityCheckModel(store: store), store: store, pro: pro,
+            // Sub-plan 08: a duress session never reads or writes the real vault's dismissals.
+            SecurityCheckView(model: SecurityCheckModel(store: store, persistsDismissals: !lock.secondSession), store: store, pro: pro,
                               onChange: { model.reload(); sync.noteLocalEdit() })
         }
     }
@@ -240,7 +257,9 @@ struct RootTabs: View {
     private var settingsScreen: some View {
         SettingsView(pro: pro, lock: lock, sync: sync, openSync: { tab = .sync }, openImport: settingsOpensImport,
                      inTab: true, onImportOpened: { settingsOpensImport = false },
-                     showSetup: { tab = .vault; onboarding.showAgain() })
+                     showSetup: { tab = .vault; onboarding.showAgain() },
+                     openLockSecurity: settingsOpensLockSecurity,
+                     onLockSecurityOpened: { settingsOpensLockSecurity = false })
             .onChange(of: tab) { _, new in if new == .vault { model.reload(); pro.update(from: model.snapshot) } }
     }
 
@@ -253,7 +272,35 @@ struct RootTabs: View {
             CollectionsModel.migrate(store: store, local: &data, saveLocal: { try opened.commitLocalData($0) })
         }
         local = opened
+        settleLockedItems(opened)
+        opened.onLockedItemsChange = { waitingListChanged() }
         HistoryRecorder.shared.attach(opened, isPro: { [pro] in pro.isPro })
+        // 2FA lock (spec 2026-12-02): a turn on / off / password change / forget rewrites this unlock's Recently
+        // deleted and item history the same way as the store, so no plain secret stays behind locally.
+        TwoFactorLock.shared.reloadSettings()
+        // The 2FA password must differ from the app password: checked against the password file without counting a
+        // wrong unlock try, only when no key file or YubiKey is set (otherwise this app cannot tell; then nil).
+        TwoFactorLock.shared.sameAsUnlockPassword = lock.secondSession ? nil : TwoFactorLock.appPasswordCheck(AppPasswordStore.shared())
+        // The open store names a shared collection in the unlock prompt of its share lock (contract 8).
+        TwoFactorLock.shared.store = store
+        TwoFactorLock.shared.rewriteLocal = { [weak opened] scope, body in
+            guard let opened, let data = opened.localData else { return nil }
+            let next = try data.mappingTOTP(scope: scope, body)
+            guard next != data else { return nil }
+            return TwoFactorLock.LocalWrite(write: { [weak opened] in try opened?.commitLocalData(next) },
+                                            undo: { [weak opened] in try opened?.commitLocalData(data) })
+        }
+        // Recently generated passwords (contract 2026-12-01): this vault's list (a duress session has its own).
+        GeneratedHistoryBox.shared.attach(GeneratedHistoryBox.Host(
+            load: { [weak opened] in opened?.localData },
+            commit: { [weak opened] data in
+                guard let opened else { throw LocalDataError.invalid("locked") }
+                try opened.commitLocalData(data)
+            },
+            savedPasswords: { [store] in
+                guard let snapshot = try? store.load() else { return [] }
+                return GeneratedHistory.savedPasswords(in: snapshot)
+            }))
         // Travel mode (feature pack §2): hidden items leave the list and search on this device only.
         model.hidden = { [weak opened] snap in opened?.localData?.travel.hiddenIDs(in: snap) ?? [] }
         TravelSettingsRoute.shared.onChange = { [weak opened] in travelChanged(opened?.localData?.travel ?? .off) }
@@ -271,20 +318,58 @@ struct RootTabs: View {
         reminders = planner
     }
 
+    /// Items waiting for Pro (contract 2026-12-01): on Pro the list is deleted (L3: once, never rebuilt, so a refund
+    /// or an expired licence locks nothing again); on the free plan ids that are neither live nor in Recently deleted
+    /// are pruned (I2). The box follows `commitLocalData`. The rule itself is `WaitingListSettle` (shared, tested).
+    private func settleLockedItems(_ opened: PhoneLocalData) {
+        WaitingListSettle.settle(isPro: pro.isPro, load: { opened.localData }, snapshot: { try? store.load() },
+                                 commit: { data in try opened.commitLocalData(data) })
+    }
+
+    /// Pro gained (or lost) while the vault is open: the gates follow at once through the box; on Pro the list is
+    /// deleted and the list, widgets, watch, Safari index and AutoFill identities are refreshed (L3).
+    private func proChangedForWaitingItems() {
+        LockedItemsBox.shared.isPro = pro.isPro
+        if pro.isPro, let local {
+            settleLockedItems(local)
+            travelChanged()
+        } else {
+            // Watch eligibility can change while this vault stays open. A downgrade revokes without needing a store
+            // read; if the plan was upgraded before local data opened, the current set is loaded and published.
+            WatchCodes.shared.planChanged(isPro: pro.isPro, store: store)
+        }
+    }
+
+    /// The waiting list was saved without a store commit ("Use this item" on an item with no two-factor key): the
+    /// Safari index, the widgets and the watch follow through the store's own after-commit path, then the AutoFill
+    /// identities.
+    private func waitingListChanged() {
+        if let snap = try? store.load() { LocalStore.underlying(store)?.republish(snap) }
+        sync.identitySettingsChanged()
+    }
+
     /// Travel mode changed (or the local data opened): the widgets, the watch and the AutoFill identities follow.
     private func travelChanged(_ travel: TravelMode? = nil) {
         TravelModeBox.shared.current = travel ?? local?.localData?.travel ?? .off
         model.reload()
         if let snap = try? store.load() {
-            WatchCodes.shared.refresh(snapshot: snap)
-            if pro.isPro, !WatchCodes.shared.frozen, !WatchCodes.shared.pins.isEmpty {
-                WatchCodes.shared.send(snapshot: snap, isPro: true)
-            }
+            WatchCodes.shared.refresh(snapshot: snap, from: store, isPro: pro.isPro)
+            // The Safari index follows at once (scan 2026-11-19), not only at the next commit or unlock.
+            LocalStore.underlying(store)?.safariIndex?.publish(snap)
         }
         sync.identitySettingsChanged()
     }
 
-    private var syncScreen: some View { SyncScreen(coordinator: sync, showsDone: false, pro: pro, wifiHost: wifiHost) }
+    private var syncScreen: some View {
+        // "Review them" (audit 2026-11-18 #9) opens the iPhone's vault search on the conflict copies; the iPad's
+        // split view keeps its own search field, so it shows the explanation only.
+        SyncScreen(coordinator: sync, showsDone: false, pro: pro, wifiHost: wifiHost,
+                   openConflicts: usesSplitView ? nil : {
+                       model.query = SyncWording.conflictSearch
+                       tab = .vault
+                       searching = true
+                   })
+    }
 
     /// Screenshot runs (`-LGKScreen`) never show the setup pages.
     private var showsSetupPages: Bool {
@@ -338,7 +423,7 @@ struct RootTabs: View {
         switch step {
         case .vault, .unlock: break
         case .importItems: settingsOpensImport = true; tab = .settings
-        case .phrase: tab = .settings
+        case .phrase: settingsOpensLockSecurity = true; tab = .settings
         case .autofill:
             // After the setup pages' cover has gone: a sheet asked for during that dismissal would not show.
             Task { try? await Task.sleep(for: .milliseconds(600)); showAutoFillSetup = true }

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">Das ist eine neue Wiederherstellungsphrase. Jede Phrase, die Sie früher ausgedruckt oder aufgeschrieben haben, funktioniert nicht mehr: Vernichten Sie sie und bewahren Sie diese auf.</string>
+    <string name="autofill_password_copied">Passwort kopiert. Fügen Sie es an einem sicheren Ort ein, bis Sie es speichern können.</string>
+    <string name="autofill_copy_password">Passwort kopieren</string>
+    <string name="autofill_get_pro">Pro holen</string>
+    <string name="autofill_app_website_placeholder">Zum Beispiel meinebank.de</string>
+    <string name="autofill_app_website_help">Die Website, zu der diese App gehört. LocalGateKeys nutzt sie, um diese Anmeldung hier und in Ihrem Browser auszufüllen.</string>
+    <string name="setup_autofill_passkeys">LocalGateKeys auch für Passkeys verwenden</string>
+    <string name="sync_plain_protect">Sync wurde gestoppt, um Ihre Einträge zu schützen.</string>
+    <string name="sync_plain_connection">Sync konnte mit einem Ihrer Geräte nicht abgeschlossen werden.</string>
+    <string name="sync_plain_folder">Sync konnte Ihren Sync-Ordner nicht verwenden.</string>
+    <string name="sync_plain_safe">Ihre Einträge auf diesem Telefon sind sicher.</string>
+    <string name="sync_plain_details">Details</string>
+    <string name="sync_plain_hide_details">Details ausblenden</string>
+    <string name="sync_plain_copy_details">Details für den Support kopieren</string>
+    <string name="sync_plain_copied">Details kopiert</string>
+    <string name="sync_master_password_which">Ändern Sie Ihr Master-Passwort in LocalGateKeys auf Ihrem PC und auch das eigene Master-Passwort dieses Telefons, falls Sie eines festgelegt haben (Einstellungen).</string>
+    <string name="editor_idn_suggestion">Browser schreiben diese Adresse als %1$s.</string>
+    <string name="editor_idn_use">Diese Adresse verwenden</string>
+    <string name="access_pick_date">Datum wählen</string>
+    <string name="import_keep_export_note">Einige Einträge brauchen noch Pro. Bewahren Sie die Exportdatei an einem Ort auf, an den nur Sie herankommen (sie ist nicht verschlüsselt), holen Sie sich Pro, importieren Sie sie erneut und löschen Sie die Datei dann.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Ihr kostenloser Tarif ist voll (%1$d Eintrag). Holen Sie sich Pro, um diese Anmeldung zu speichern, oder kopieren Sie das Passwort jetzt, damit Sie es nicht verlieren.</item>
+        <item quantity="other">Ihr kostenloser Tarif ist voll (%1$d Einträge). Holen Sie sich Pro, um diese Anmeldung zu speichern, oder kopieren Sie das Passwort jetzt, damit Sie es nicht verlieren.</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d Stunde</item>
+        <item quantity="other">%d Stunden</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d Tag</item>
+        <item quantity="other">%d Tage</item>
+    </plurals>
+    <string name="duress_duration_week">1 Woche</string>
+</resources>

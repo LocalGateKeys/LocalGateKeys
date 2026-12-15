@@ -13,8 +13,9 @@ import copy
 import secrets
 import threading
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
+from . import waiting_items
 from .i18n import t
 
 CREDENTIAL_KINDS = frozenset({"web", "desktop"})
@@ -23,6 +24,11 @@ _ROW_KIND = {"login": "web"}
 
 def _items(session: Any) -> Any:
     return getattr(session, "item_service", None) or getattr(session, "items", None)
+
+
+def _opt_in(session: Any) -> dict[str, bool]:
+    """Digests and undo copies read the import's own records, items waiting for Pro included (nothing is shown)."""
+    return {"allow_locked": True} if waiting_items.stored_ids(session) else {}
 
 
 def census(session: Any) -> dict[str, set[str]]:
@@ -52,6 +58,8 @@ class RowFacts:
     custom_fields: int
     field_events: dict[str, int]
     attachments: int
+    #: Imported to wait for Pro (free plan, 2026-12-01): brought over, counted in the report's ``waiting``.
+    waiting: bool = False
 
     @property
     def taken(self) -> bool:
@@ -68,7 +76,8 @@ def row_facts(plan: Any) -> list[RowFacts]:
             target_id=str(row.target_id) if row.target_id else None,
             custom_fields=len(record.custom_fields or ()),
             field_events=dict(getattr(record, "field_events", None) or {}),
-            attachments=int(getattr(record, "attachments", 0) or 0)))
+            attachments=int(getattr(record, "attachments", 0) or 0),
+            waiting=bool(getattr(row, "waiting", False))))
     return facts
 
 
@@ -82,9 +91,12 @@ def _skip_reason(fact: RowFacts) -> str:
 
 def build_report(facts: list[RowFacts], arrived: dict[str, set[str]], written: int,
                  diagnostics: tuple[str, ...] | list[str], source_label: str = "",
-                 skipped_source_rows: int = 0) -> dict[str, Any]:
+                 skipped_source_rows: int = 0, waiting: int = 0) -> dict[str, Any]:
     """The switch report. Per-kind counts come from ``arrived`` (vault before/after), capped by what the
-    plan asked to add, so the page never says more arrived than did."""
+    plan asked to add, so the page never says more arrived than did.
+
+    ``waiting``: items this import created that wait for Pro (free plan). They are brought over (counted in the
+    kinds and ``added``) and get their own line; "not brought over" lists only real skips (L9)."""
     from .app.catalog import kind_label
 
     asked: dict[str, int] = {}
@@ -92,7 +104,7 @@ def build_report(facts: list[RowFacts], arrived: dict[str, set[str]], written: i
         if fact.taken and fact.decision in {"add", "keep_both"}:
             kind = "note" if fact.kind == "web" and fact.decision == "keep_both" else fact.kind
             asked[kind] = asked.get(kind, 0) + 1
-    kinds = []
+    kinds: list[dict[str, Any]] = []
     for kind in sorted(set(arrived) | set(asked)):
         count = len(arrived.get(kind, ()))
         if count:
@@ -126,6 +138,8 @@ def build_report(facts: list[RowFacts], arrived: dict[str, set[str]], written: i
         "not_carried": not_carried,
         "unreadable_rows": max(0, int(skipped_source_rows)),
         "notes": list(diagnostics)[:200],
+        **({"waiting": int(waiting), "waiting_line": t("switchReport.waiting", count=int(waiting))}
+           if waiting > 0 else {}),
         "toast": toast_text(int(written), total, len(not_carried) + max(0, int(skipped_source_rows)), not_carried),
     }
 
@@ -159,10 +173,10 @@ def record_digest(session: Any, kind: str, item_id: str) -> str | None:
     from .item_history import comparable
 
     if kind in CREDENTIAL_KINDS:
-        record = session.get_entry(item_id)
+        record = session.get_entry(item_id, **_opt_in(session))
     else:
         items = _items(session)
-        record = items.get_item(item_id, include_protected=True) if items is not None else None
+        record = items.get_item(item_id, include_protected=True, **_opt_in(session)) if items is not None else None
     if not isinstance(record, dict):
         return None
     try:
@@ -210,13 +224,13 @@ def prepare_undo(session: Any, facts: list[RowFacts]) -> tuple[dict[str, set[str
     items: dict[str, set[str]] = {}
     history = getattr(session, "history", None)
     for fact in facts:
-        if not fact.taken or fact.decision not in {"replace", "merge"} or not fact.target_id:
+        if not fact.taken or fact.decision not in {"replace", "merge", "pick"} or not fact.target_id:
             continue
         if fact.kind in CREDENTIAL_KINDS:
-            entry = session.get_entry(fact.target_id)
+            entry = session.get_entry(fact.target_id, **_opt_in(session))
             if entry is not None:
                 web_urls = getattr(_items(session), "web_urls", None)
-                entry["_urls"] = web_urls(fact.target_id) if callable(web_urls) else []
+                entry["_urls"] = web_urls(fact.target_id, **_opt_in(session)) if callable(web_urls) else []
                 entries[fact.target_id] = entry
         elif history is not None:
             items[fact.target_id] = {row["snapshot_id"] for row in history.list(fact.target_id)}
@@ -224,7 +238,7 @@ def prepare_undo(session: Any, facts: list[RowFacts]) -> tuple[dict[str, set[str
 
 
 def _restore_entry(session: Any, entry_id: str, old: dict[str, Any]) -> bool:
-    current = session.get_entry(entry_id)
+    current = session.get_entry(entry_id, **_opt_in(session))
     if current is None:
         return False
     try:
@@ -235,6 +249,15 @@ def _restore_entry(session: Any, entry_id: str, old: dict[str, Any]) -> bool:
                             notes=str(old.get("notes") or ""), totp=old.get("totp"),
                             recovery_codes=list(old.get("recovery_codes") or []), policy=old.get("policy"),
                             custom_fields=list(old.get("custom_fields") or []))
+        # The password history as it was: the import's own pushes (replace, conflict pick) are taken back too.
+        restore_history = getattr(session, "restore_password_history", None)
+        if callable(restore_history):
+            restore_history(entry_id, copy.deepcopy(old.get("password_history") or []))
+        # A conflict pick may have moved created_at to the imported password's source date (spec rule 10).
+        set_created = getattr(session, "set_entry_created_at", None)
+        created_at = old.get("created_at")
+        if callable(set_created) and type(created_at) is int and created_at >= 0                 and current.get("created_at") != created_at:
+            set_created(entry_id, created_at)
         items = _items(session)
         urls = old.get("_urls")
         if isinstance(urls, list) and urls and hasattr(items, "set_web_urls"):
@@ -302,8 +325,12 @@ def undo_import(session: Any, undo: ImportUndo) -> dict[str, Any]:
                 continue
             # Oldest snapshot taken during the import is the item as it was before it.
             oldest = min(rows, key=lambda row: (row["revision"], row["created_at"]))
-            history.restore_as_new_revision(item_id, oldest["snapshot_id"])
+            cast(Any, history).restore_as_new_revision(item_id, oldest["snapshot_id"])  # rows came from it
             restored += 1
+        # Items waiting for Pro that the undo moved to Recently deleted keep their ids there (they come back waiting
+        # if restored, L2); ids of records no longer anywhere are pruned in the same save (I2).
+        if waiting_items.stored_ids(session):
+            waiting_items.remove(session, ())
     undo.used = True
     undo.wipe()
     return {"trashed": trashed, "restored": restored, "missed": missed}

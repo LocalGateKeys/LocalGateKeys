@@ -1,7 +1,6 @@
 """Trash auto-purge switch, bulk purge, favorites and the item row menu (no Tk)."""
 from __future__ import annotations
 
-
 import pytest
 
 from localvault.settings import AppSettings

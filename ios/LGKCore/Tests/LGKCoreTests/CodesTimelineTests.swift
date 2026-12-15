@@ -38,6 +38,14 @@ final class CodesTimelineTests: XCTestCase {
         XCTAssertEqual(entries[1].codes.map { $0.code }, ["119644"])
         XCTAssertNotEqual(entries[0].codes[0].code, entries[1].codes[0].code)
         XCTAssertEqual(entries[0].codes.map { $0.title }, ["A"])
+        // UX audit 2026-11-18 #21: each code carries the end of its period, for the widget's countdown.
+        XCTAssertEqual(entries[0].codes.map { $0.end }, [at(1_767_225_630)])
+        XCTAssertEqual(entries[1].codes.map { $0.end }, [at(1_767_225_660)])
+    }
+
+    func test_mixed_periods_each_code_ends_at_its_own_boundary() {
+        let entries = CodesTimeline.entries(from: [code("a"), code("b", period: 60)], now: now, count: 1)
+        XCTAssertEqual(entries[0].codes.map { $0.end }, [at(1_767_225_630), at(1_767_225_660)])
     }
 
     func test_each_entry_holds_until_the_next_one_with_mixed_periods() {
@@ -69,7 +77,8 @@ final class CodesTimelineTests: XCTestCase {
         let (s, _) = store(pins: ["a", "b"], codes: [code("a"), code("b")])
         let entries = CodesTimeline.widgetEntries(store: s, now: now, count: 3, phoneLocked: { XCTFail(); return false })
         XCTAssertEqual(entries.map(\.date), [now, at(1_767_225_630), at(1_767_225_660), at(1_767_225_690)])
-        XCTAssertEqual(entries[0].content, .codes([.init(title: "A", code: "745690"), .init(title: "B", code: "745690")]))
+        XCTAssertEqual(entries[0].content, .codes([.init(title: "A", code: "745690", end: at(1_767_225_630)),
+                                                   .init(title: "B", code: "745690", end: at(1_767_225_630))]))
         XCTAssertEqual(entries.last?.content, .openApp, "a late reload never leaves an expired code on screen")
     }
 

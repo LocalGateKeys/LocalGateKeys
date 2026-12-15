@@ -46,6 +46,9 @@ enum class RootTab { VAULT, SYNC, SECURITY, SETTINGS }
 val FloatingTabBarHeight = 62.dp
 val FloatingTabBarBottomGap = 4.dp
 
+/** False under the tablet sidebar (expanded windows): no tab bar floats over the screens, so lists need less room below. */
+val LocalFloatingTabBar = androidx.compose.runtime.staticCompositionLocalOf { true }
+
 /** From this font scale on the capsule shows icons only (the iPhone does the same at accessibility text sizes). */
 internal const val ICONS_ONLY_FONT_SCALE = 1.5f
 

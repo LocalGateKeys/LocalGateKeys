@@ -223,7 +223,7 @@ test("fill_card: a release that contains an unapproved field is discarded and no
   assert.match(p.panelText(), /unapproved/);
 });
 
-test("fill_card: two cards show a picker with brand and last four; Cancel after approval revokes it", async () => {
+test("fill_card: two cards show a picker with brand and last four; Cancel before approval sends nothing", async () => {
   const state = {};
   const second = choice({ entry_id: "card-2", title: "Work Amex", brand: "Amex", last4: "0005", favorite: true });
   const p = await loaded({ html: AUTOCOMPLETE_FORM, respond: cardResponder(state, { choices: [second, choice()] }) });
@@ -240,6 +240,29 @@ test("fill_card: two cards show a picker with brand and last four; Cancel after 
   assert.equal(p.panelVisible(), false);
   assert.equal(p.sent("begin_card_browser").length, 1);
   assert.equal(p.sent("release_card_browser").length, 0);
+});
+
+test("fill_card: a form that changes between approval and release revokes the approval and releases nothing", async () => {
+  const state = {};
+  const inner = cardResponder(state);
+  let page = null;
+  const p = await loaded({ html: AUTOCOMPLETE_FORM, respond: async r => {
+    const reply = await inner(r);
+    // The page swaps the form's destination while the app shows its review.
+    if (r.type === "approve_card_browser") page.document.getElementById("pay").setAttribute("action", "https://evil.test/charge");
+    return reply;
+  } });
+  page = p;
+  await p.command("fill_card");
+  await p.tick(6);
+  clickPanelButton(p, "Review and approve");
+  await p.tick(10);
+  assert.equal(state.approvals.length, 1);
+  assert.equal(state.cancelled, "appr-1", "the issued approval is revoked");
+  assert.equal(p.sent("cancel_card_browser").length, 1);
+  assert.equal(p.sent("cancel_card_browser")[0].approval, "appr-1");
+  assert.equal(p.sent("release_card_browser").length, 0);
+  assert.equal(p.document.getElementById("number").value, "");
 });
 
 test("fill_card with no payment form answers card_form_not_found and card_not_found from the broker is shown", async () => {

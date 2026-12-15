@@ -59,6 +59,28 @@ class LicenceClaimTest {
     }
 
     @Test
+    fun lock_clears_licence_key_and_blocks_claims() = runBlocking {
+        val claimer = FakeClaimer(ClaimResult.Licence(licenceText))
+        val snap = StoreSnapshot(records = mapOf(vector.id to vector.wrapper))
+        val m = model(claimer, MemoryClaimFlags())
+        m.update(snap)
+        assertEquals(licenceText, m.state.value.licenceKey)
+        assertNotNull(m.license)
+        m.onLocked()
+        assertNull(m.state.value.licenceKey)
+        assertNull(m.license)
+        assertTrue("the store purchase does not come from the vault", m.state.value.purchased)
+        m.claimIfNeeded(MemStore())
+        assertTrue("no claim while locked", claimer.tokens.isEmpty())
+        m.update(snap)
+        assertNull("a late load does not bring the key back while locked", m.state.value.licenceKey)
+        m.onUnlocked()
+        m.update(snap)
+        assertEquals(licenceText, m.state.value.licenceKey)
+        assertNotNull(m.license)
+    }
+
+    @Test
     fun no_claim_when_licence_exists() = runBlocking {
         val claimer = FakeClaimer(ClaimResult.Licence(licenceText))
         val store = MemStore(StoreSnapshot(records = mapOf(vector.id to vector.wrapper)))
@@ -149,6 +171,7 @@ class LicenceClaimTest {
         assertEquals(ClaimResult.RetryLater, HttpLicenceClaim.result(503, ByteArray(0)))
         assertEquals(ClaimResult.RetryLater, HttpLicenceClaim.result(200, "not json".toByteArray()))
         assertEquals("https://licenses.localgatekeys.app/play/claim", HttpLicenceClaim.URL)
+        assertEquals("LocalGateKeys/1.2.3", HttpLicenceClaim.userAgent("1.2.3"))
     }
 
     @Test

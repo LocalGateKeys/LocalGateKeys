@@ -110,6 +110,24 @@ def test_share_then_receive_into_another_profile(env):
         env.service.preview(got["id"], code)
 
 
+def test_reject_asks_first_and_keeps_the_item_when_declined(env, monkeypatch):
+    _send(env)
+    _second_profile(env)
+    got = env.service.receive_file()
+    asked = []
+
+    def decline(title, message, **labels):
+        asked.append((title, message, labels))
+        return False
+
+    monkeypatch.setattr(env.port, "confirm", decline, raising=False)
+    with pytest.raises(ApiError) as exc:
+        env.service.reject(got["id"])
+    assert exc.value.code == "cancelled"
+    assert [row["id"] for row in env.service.incoming()["incoming"]] == [got["id"]]
+    assert asked and asked[0][2]["danger"] is True
+
+
 def test_three_wrong_codes_delete_the_package(env):
     _send(env)
     _second_profile(env)

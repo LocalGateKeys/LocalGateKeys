@@ -154,15 +154,22 @@ object ProviderEntries {
                         needsUnlock = true
                         continue
                     }
-                    val req = AssertionRequest.parse(option.requestJson)
-                    val caller = CallerOrigin(app.privilegedBrowsers, app.urlMatcher.rules)
-                        .verify(info.packageName, certs(info), origin(info, app), req.rpId, option.clientDataHash)
-                    // Travel mode (contract section 2.3): hidden passkeys are not offered on this phone.
-                    val snap = open.store.load()
-                    // Read from the vault's own local data; unreadable offers no passkey at all (fail closed, scan A-M4).
-                    val travel = app.travelFor(open) ?: continue
-                    val hidden = TravelMode.hiddenIds(snap, travel)
-                    for (c in PasskeyVault.candidates(snap, caller.rpId, req.allowed).filter { it.itemId !in hidden }) {
+                    // A refused caller or an unreadable option skips only the passkeys: the request's password option
+                    // is still answered.
+                    val found = try {
+                        val req = AssertionRequest.parse(option.requestJson)
+                        val caller = CallerOrigin(app.privilegedBrowsers, app.urlMatcher.rules)
+                            .verify(info.packageName, certs(info), origin(info, app), req.rpId, option.clientDataHash)
+                        // Travel mode (contract section 2.3): hidden passkeys are not offered on this phone.
+                        val snap = open.store.load()
+                        // Read from the vault's own local data; unreadable offers no passkey at all (fail closed, scan A-M4).
+                        val travel = app.travelFor(open) ?: continue
+                        val hidden = TravelMode.hiddenIds(snap, travel)
+                        PasskeyVault.candidates(snap, caller.rpId, req.allowed).filter { it.itemId !in hidden }
+                    } catch (e: Exception) {
+                        continue
+                    }
+                    for (c in found) {
                         val intent = Intent(context, PasskeyActivity::class.java).setAction(PasskeyActivity.GET).putExtra(PasskeyActivity.ITEM, c.itemId)
                         b.addCredentialEntry(
                             PublicKeyCredentialEntry.Builder(context, c.userName.ifEmpty { c.title }, pending(context, intent), option)

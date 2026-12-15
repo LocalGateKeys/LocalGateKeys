@@ -51,8 +51,9 @@ public enum PhoneBackup {
     public static let filesVersion: Int64 = 2
     public static let platform = "ios"
     public static let maxFileBytes = 256 * 1024 * 1024
-    /// Writers include document files until their sealed blobs add up to this; the rest are left out.
-    public static let maxBackupFilesBytes = 160 * 1024 * 1024
+    /// Writers include document files until their sealed blobs add up to this; the rest are left out. The files are
+    /// base64-encoded twice (payload, then ciphertext), so 128 MiB of files stays under `maxFileBytes` once written.
+    public static let maxBackupFilesBytes = 128 * 1024 * 1024
     public static let maxFiles = 500
     public static let maxStates = 20000
     static let timeCost: Int64 = 4, memoryKiB: Int64 = 131072, parallelism: Int64 = 4
@@ -68,8 +69,10 @@ public enum PhoneBackup {
     }
 
     /// `seal` under another header platform (tests rewrite the desktop's `android` vectors byte for byte).
+    /// A finished file larger than `maxBytes` (the readers' cap) throws `tooLarge`: a reader would refuse it.
     static func seal(states: [BackupState], password: String, appVersion: String, deviceID: String, proHint: Bool,
-                     now: Date, random: RandomSource, files: [String: [UInt8]], writerPlatform: String) throws -> Data {
+                     now: Date, random: RandomSource, files: [String: [UInt8]], writerPlatform: String,
+                     maxBytes: Int = maxFileBytes) throws -> Data {
         let createdAt = Int64(now.timeIntervalSince1970.rounded(.down))
         let ordered = states.sorted { Array($0.id.utf8).lexicographicallyPrecedes(Array($1.id.utf8)) }
         guard validAppVersion(appVersion), Identifier.isValid(deviceID), ordered.count <= maxStates,
@@ -124,7 +127,9 @@ public enum PhoneBackup {
                                        plaintext: CanonicalJSON.encode(payload, dialect: .utf8),
                                        aad: CanonicalJSON.encode(header, dialect: .utf8))
         let file: JSONValue = .object(["ciphertext": .string(Base64.encode(ct)), "header": header])
-        return Data(try CanonicalJSON.encode(file, dialect: .utf8))
+        let out = try CanonicalJSON.encode(file, dialect: .utf8)
+        guard out.count <= maxBytes else { throw Error.tooLarge }
+        return Data(out)
     }
 
     // MARK: read
@@ -320,7 +325,7 @@ public struct PhoneRestorePlan: Equatable, Sendable {
     public var deleted: Int
     /// States this version cannot read (malformed, newer, implausible version vector) or that the merge quarantined.
     public var skipped: Int
-    /// New items left out on the free plan.
+    /// New items left out on the free plan (with `waitHeld`, only conflict copies that did not fit).
     public var heldBack: Int
     /// Two-factor keys kept as hidden fields on the free plan.
     public var totpAsField: Int
@@ -338,6 +343,14 @@ public struct PhoneRestorePlan: Equatable, Sendable {
     public var fileRefs: [String: AttachmentRef] = [:]
     /// Live documents left out because their file is neither in the backup nor on this device.
     public var filesMissing: Int = 0
+    /// The store's base stores after the restore's merge (field merge R3), nil when they do not change; the commit
+    /// passes them on (`StoreChange.bases`).
+    public var bases: SyncBaseStores? = nil
+    /// Device-local clash witnesses updated by the restore merge.
+    public var siblings: SyncSiblingStores? = nil
+    /// With `waitHeld`: the new items restored past the free places, which arrive waiting for Pro (contract
+    /// 2026-12-01 L7). The caller writes them to the waiting list before it commits `records`. Counted in `new`.
+    public var waiting: [String] = []
 }
 
 extension PhoneBackup {
@@ -356,15 +369,23 @@ extension PhoneBackup {
     /// `plan_restore` and `restore`). On the free plan (`freeSlots` not nil) new items beyond the slots are held
     /// back (newest `updated_at` first, ties by id); conflict copies count as new items after plain ones. When
     /// `totpAllowed` is false a login's new two-factor key moves into a hidden custom field before the merge,
-    /// so restoring the same backup again changes nothing. Pure: the caller commits `records` and `meta`.
+    /// so restoring the same backup again changes nothing; a key that cannot be kept that way stays the login's
+    /// two-factor key (Ruling B). Pure: the caller commits `records` and `meta`.
     ///
     /// Documents (format 2, desktop `_document_files`): a live document is restored only with its file, from the
     /// backup's `files` or already in `blobs` (this device's attachment store); otherwise it is left out and
     /// counted in `filesMissing`. Nothing is stored here: the caller runs `storeFiles` and plans again on commit.
+    ///
+    /// `waitHeld` (contract 2026-12-01 L7): new items past the free places are restored too, exactly as they came
+    /// (their two-factor key stays a key), and listed in `waiting`; the caller writes that list before it commits.
+    /// Conflict copies that do not fit are still held back: a copy can carry this device's own content, so it is
+    /// never made waiting. A new document takes a free place like any new item (desktop `plan_restore` ranks it with
+    /// them) but never waits: past the free places it is held back, as on Windows.
     public static func restoreStates(_ backup: BackupPayload, into snapshot: StoreSnapshot, device: String, now: Int64,
                                      freeSlots: Int? = nil, totpAllowed: Bool = true,
                                      licenseKeys: [String: [UInt8]] = [:],
-                                     blobs: (any AttachmentBlobStore)? = nil) throws -> PhoneRestorePlan {
+                                     blobs: (any AttachmentBlobStore)? = nil,
+                                     waitHeld: Bool = false) throws -> PhoneRestorePlan {
         let overlay = BackupBlobs(local: blobs, files: backup.files)
         guard backup.deviceID != device else { throw RestoreError.sameDevice }
         let local: [String: ItemState]
@@ -372,14 +393,15 @@ extension PhoneBackup {
             local = try SyncMeta.localView(records: snapshot.records, meta: snapshot.meta, device: device, now: now).states
         } catch { throw RestoreError.failed("local-data") }
         var byID: [String: ItemState] = [:]
+        var asCame: [String: ItemState] = [:]
         var order: [String] = []
         var rewritten = Set<String>()
         var unreadable = 0
         var noFile = 0
         let known = Set([device, backup.deviceID]).union(snapshot.sync?.members ?? [])
         for s in backup.states {
-            // Collection states never come back from a backup (it holds none; a stray one is unreadable).
-            if CollectionStates.isStateID(s.id) { unreadable += 1; continue }
+            // Collection and icon states never come back from a backup (it holds none; a stray one is unreadable).
+            if CollectionStates.isStateID(s.id) || IconStates.isStateID(s.id) { unreadable += 1; continue }
             guard var state = try? ItemState(itemID: s.id, vv: s.vv, deleted: s.deleted, deletedAt: s.deletedAt, item: s.item)
             else { unreadable += 1; continue }
             // Unreadable first (Windows and Android order): a document that is both is skipped, not "file missing".
@@ -394,6 +416,7 @@ extension PhoneBackup {
                 continue
             }
             if !totpAllowed, let moved = keepTOTPAsField(state, local: local[s.id]) {
+                asCame[s.id] = state
                 state = moved
                 rewritten.insert(s.id)
             }
@@ -406,11 +429,28 @@ extension PhoneBackup {
                 return ua != ub ? ua > ub : a < b
             }
         }
+        // The merge the run below makes (field merge with this store's bases), so the counts match the restore.
+        let inputs = SyncRunner.fieldMergeInputs(store: snapshot, licenseKeys: licenseKeys, blobs: overlay,
+                                                 collections: false, shares: .none, icons: false, fieldMerge: true,
+                                                 shareCollection: nil)
         var held = Set<String>()
+        var waiting: [String] = []
         if let slots = freeSlots {
-            let t = try tally(local, order.compactMap { byID[$0] })
+            let t = try tally(local, order.compactMap { byID[$0] }, inputs: inputs, device: device)
             let newIDs = ranked(t.new)
-            held.formUnion(newIDs.dropFirst(max(0, slots)))
+            let past = Array(newIDs.dropFirst(max(0, slots)))
+            if waitHeld {
+                // Restored waiting, as they came: the two-factor key is kept for when Pro arrives. A document never
+                // waits (desktop `plan_restore`): past the free places it is held back, as without `waitHeld`.
+                for id in past {
+                    if let s = byID[id], AttachmentDocuments.isDocumentState(s) { held.insert(id); continue }
+                    waiting.append(id)
+                    if let original = asCame[id] { byID[id] = original }
+                    rewritten.remove(id)
+                }
+            } else {
+                held.formUnion(past)
+            }
             var remaining = max(0, slots - newIDs.count)
             for id in ranked(t.copies.keys) {
                 let n = t.copies[id] ?? 0
@@ -418,7 +458,9 @@ extension PhoneBackup {
             }
         }
         let final = order.filter { !held.contains($0) }.compactMap { byID[$0] }
-        let t = try tally(local, final)
+        let t = try tally(local, final, inputs: inputs, device: device)
+        // Only ids the merge really creates are listed (I1: never an item that is already here).
+        waiting = waiting.filter { t.new.contains($0) }
         let touched = t.new.union(t.updated).union(t.copies.keys)
         let report = SyncRunner.run(store: snapshot, views: [PeerView(deviceID: backup.deviceID, states: final)],
                                     device: device, now: now, licenseKeys: licenseKeys, known: known, blobs: overlay)
@@ -442,9 +484,11 @@ extension PhoneBackup {
             heldBack: held.count,
             totpAsField: touched.intersection(rewritten).count,
             records: records, meta: meta, licenses: report.licenses,
-            changes: records != snapshot.records || meta != snapshot.meta,
+            changes: records != snapshot.records || meta != snapshot.meta || report.siblings != nil,
             files: files, fileRefs: fileRefs,
-            filesMissing: noFile + report.issues.filter { $0.kind == "attachment-missing" }.count)
+            filesMissing: noFile + report.issues.filter { $0.kind == "attachment-missing" }.count,
+            bases: report.bases, siblings: report.siblings,
+            waiting: waiting.filter { records[$0] != nil && meta[$0]?.deleted != true })
     }
 
     /// Verifies each backup file the plan needs against its reference (hash, AES-GCM, frame, digest, nonce) and
@@ -478,11 +522,24 @@ extension PhoneBackup {
         return n
     }
 
-    /// (new ids, updated ids, conflict copies per backup id, deleted ids) of merging `states` into `local`.
-    private static func tally(_ local: [String: ItemState], _ states: [ItemState]) throws
+    /// (new ids, updated ids, conflict copies per backup id, deleted ids) of merging `states` into `local`. With
+    /// `inputs` (field merge on) the merge is the field merge `SyncRunner.run` makes (desktop `phone_restore._tally`:
+    /// the store's candidates plus the local state of each id).
+    private static func tally(_ local: [String: ItemState], _ states: [ItemState], inputs: FieldMergeInputs?,
+                              device: String) throws
         -> (new: Set<String>, updated: Set<String>, copies: [String: Int], deleted: Set<String>) {
         let out: MergeOutcome
-        do { out = try Engine.merge(local: local, remote: states) } catch { throw RestoreError.failed("bad-peer-data") }
+        do {
+            if let inputs {
+                out = try Engine.merge(local: local, remote: states,
+                                       bases: Engine.candidates(inputs.bases, local, [:], states), deviceID: device,
+                                       accept: inputs.accept)
+            } else {
+                out = try Engine.merge(local: local, remote: states)
+            }
+        } catch {
+            throw RestoreError.failed("bad-peer-data")
+        }
         let upserts = Set(out.upserts.filter(isContent).map(\.itemID))
         let new = upserts.filter { local[$0] == nil || local[$0]!.deleted }
         let deleted = Set(out.deletes.map(\.itemID).filter { local[$0].map(isContent) ?? false })
@@ -500,11 +557,35 @@ extension PhoneBackup {
         return (new, upserts.subtracting(new), copies, deleted)
     }
 
+    /// "Use this item" on the free plan (contract 2026-12-01 L2): `record` (a login) with its two-factor key moved into
+    /// the hidden custom field "Two-factor key (needs Pro)", as an import on the free plan does. Nil when it has no
+    /// key, or when the field cannot be added (Ruling B: 50 custom fields already, or a link longer than a field
+    /// holds): the key then stays the login's two-factor key.
+    public static func movingTOTPToField(_ record: [String: JSONValue]) -> [String: JSONValue]? {
+        // A sealed secret (2FA lock) cannot be written as a link: it stays the login's two-factor key, as it is.
+        guard case .object(let totp)? = record["totp"], !TOTPLock.isSealed(totp) else { return nil }
+        func int(_ k: String, _ d: Int) -> Int { if case .int(let n)? = totp[k] { return Int(n) }; return d }
+        func str(_ v: JSONValue?) -> String { if case .string(let s)? = v { return s }; return "" }
+        let uri = ImportRules.totpURI(str(totp["secret"]), label: str(record["username"]), digits: int("digits", 6),
+                                      period: int("period", 30), algorithm: str(totp["algorithm"]).isEmpty ? "SHA1" : str(totp["algorithm"]))
+        var fields: [JSONValue] = []
+        if case .array(let f)? = record["custom_fields"] { fields = f }
+        guard !uri.isEmpty, fields.count < 50, uri.unicodeScalars.count <= Normalise.maxCustomFieldValue else { return nil }
+        var out = record
+        out["totp"] = nil
+        fields.append(.object(["name": .string(totpFieldName), "value": .string(uri), "hidden": .bool(true)]))
+        out["custom_fields"] = .array(fields)
+        return out
+    }
+
     /// Desktop `transfer._keep_totp_as_field`: a login's new two-factor key becomes a hidden custom field; an
-    /// unchanged key stays. Nil when nothing changes.
+    /// unchanged key stays. Nil when nothing changes. Ruling B (as on Android): when the field cannot be added (50
+    /// custom fields already, a key that cannot be written as a link, or a link longer than a field holds) it is nil
+    /// too, so the login is restored exactly as it came, with its key as the login's two-factor key.
     static func keepTOTPAsField(_ state: ItemState, local: ItemState?) -> ItemState? {
         guard !state.deleted, ns(state) == "entry", case .object(var wrapper)? = state.item,
-              case .object(var record)? = wrapper["record"], case .object(let totp)? = record["totp"] else { return nil }
+              case .object(var record)? = wrapper["record"], case .object(let totp)? = record["totp"],
+              !TOTPLock.isSealed(totp) else { return nil }   // a sealed secret is restored as it came (2FA lock)
         var original: [String: JSONValue]?
         if let local, !local.deleted, case .object(let lw)? = local.item, case .object(let lr)? = lw["record"] { original = lr }
         if let original, original["totp"] == record["totp"] { return nil }
@@ -512,12 +593,11 @@ extension PhoneBackup {
         func str(_ v: JSONValue?) -> String { if case .string(let s)? = v { return s }; return "" }
         let uri = ImportRules.totpURI(str(totp["secret"]), label: str(record["username"]), digits: int("digits", 6),
                                       period: int("period", 30), algorithm: str(totp["algorithm"]).isEmpty ? "SHA1" : str(totp["algorithm"]))
-        record["totp"] = original?["totp"]
         var fields: [JSONValue] = []
         if case .array(let f)? = record["custom_fields"] { fields = f }
-        if !uri.isEmpty, fields.count < 50 {
-            fields.append(.object(["name": .string(totpFieldName), "value": .string(uri), "hidden": .bool(true)]))
-        }
+        guard !uri.isEmpty, fields.count < 50, uri.unicodeScalars.count <= Normalise.maxCustomFieldValue else { return nil }
+        record["totp"] = original?["totp"]
+        fields.append(.object(["name": .string(totpFieldName), "value": .string(uri), "hidden": .bool(true)]))
         record["custom_fields"] = .array(fields)
         wrapper["record"] = .object(record)
         return try? ItemState(itemID: state.itemID, vv: state.vv, deleted: false, deletedAt: nil, item: .object(wrapper))

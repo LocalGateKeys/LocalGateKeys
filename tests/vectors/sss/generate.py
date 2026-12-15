@@ -102,7 +102,8 @@ def make_case(name: str, secret: bytes, k: int, n: int) -> dict:
     }
 
 
-def main() -> None:
+def main(out: Path | None = None) -> None:
+    """Write v1.json next to this file, or to *out* (the drift test compares the two)."""
     cases = [
         make_case("zero-secret-2of2", bytes(32), 2, 2),
         make_case("ff-secret-2of3", b"\xff" * 32, 2, 3),
@@ -120,7 +121,7 @@ def main() -> None:
         "hashicorp/vault shamir algorithm; see hashicorp.json for that package's own known answers",
         "cases": cases,
     }
-    (HERE / "v1.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (out or HERE / "v1.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

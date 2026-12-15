@@ -136,9 +136,12 @@ final class CollectionInteropTests: XCTestCase {
         return try Keyring.finish(m, key: gk)
     }
 
+    /// Second-kind capability files take fresh nonces (not from the stream) and are not in these vectors.
+    static func isV2(_ path: String) -> Bool { path.hasSuffix(".lgkcol2") || path.hasSuffix(".lgkcol2.lgksig") }
+
     func test_swift_b_writes_the_android_bytes() throws {
         let out = try flow()
-        let mine = out.written(syncDir)
+        let mine = out.written(syncDir).filter { !Self.isV2($0.key) }
         let dir = Vectors.shareCollections("folder/from_android")
         var kotlin: [String: [UInt8]] = [:]
         let files = try XCTUnwrap(FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey]))
@@ -176,7 +179,8 @@ final class CollectionInteropTests: XCTestCase {
         let out = try flow()
         let again = try flow()
         XCTAssertEqual(out.deviceID, again.deviceID)
-        let written = out.written(syncDir), second = again.written(syncDir)
+        let written = out.written(syncDir).filter { !Self.isV2($0.key) }
+        let second = again.written(syncDir).filter { !Self.isV2($0.key) }
         XCTAssertEqual(written.keys.sorted(), second.keys.sorted())
         for (rel, data) in written where !rel.hasSuffix(".lgksig") && rel != "keyring.lgkkeys" {
             XCTAssertEqual(data, second[rel], "\(rel): the same stream writes the same bytes")

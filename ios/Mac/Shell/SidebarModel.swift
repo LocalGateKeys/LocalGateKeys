@@ -20,7 +20,7 @@ enum Tool: CaseIterable, Hashable {
         case .importExport: String(localized: "Import & export")
         case .recoveryCentre: String(localized: "Recovery centre")
         case .activity: String(localized: "Activity")
-        case .trash: String(localized: "Trash")
+        case .trash: String(localized: "Recently deleted")
         case .settings: String(localized: "Settings")
         case .cleanUp: String(localized: "Clean-up")
         }
@@ -103,7 +103,7 @@ final class SidebarModel {
                                    memberships: [String: [String]] = [:]) -> [VaultItem] {
         switch selection {
         case .collection(let c):
-            items.filter { MacCollectionsModel.canBeMember($0) && (memberships[$0.id] ?? []).contains(c) }
+            items.filter { (memberships[$0.id] ?? []).contains(c) }
         case .all, .tool: items
         case .favourites: items.filter(\.favorite)
         case .kind(let k): items.filter { $0.kind == k }
@@ -127,6 +127,7 @@ final class SidebarModel {
         case "web": String(localized: "Logins")
         case "desktop": String(localized: "Desktop apps")
         case "api_key": String(localized: "API keys")
+        case "app_login": String(localized: "App logins")
         case "ssh_key": String(localized: "SSH keys")
         case "identity": String(localized: "Identities")
         case "license": String(localized: "Software licences")

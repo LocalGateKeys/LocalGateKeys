@@ -210,7 +210,7 @@ class ShareGatingTest {
     @Test fun owner_reconcile_reuses_its_stored_content_wraps() {
         // C joined from the folder's join_b while the owner approved B on its own copy: the merge keeps B's stored wrap.
         val approved = ring("approve_b")
-        val (racedC, _) = ShareKeyring.join(ring("join_b"), pwKey(ring("join_b")), id("C"), "Cy", QueueRandom(emptyList()), FixedClock(now + 90))
+        val (racedC, _) = ShareKeyring.join(ring("join_b"), pwKey(ring("join_b")), id("C"), "Cy", QueueRandom(emptyList(), thenSystem = true), FixedClock(now + 90))
         val merged = assertNotNull(ShareKeyring.reconcileOwner(approved, racedC, gk1(), id("A"), pin))
         assertEquals(obj(obj(approved)["content"]), obj(obj(merged)["content"]))
         ShareKeyring.checkSameEpochGrowth(approved, merged)

@@ -32,6 +32,8 @@ function canonicalOrigin(value) {
   if (u.username || u.password || u.search || u.hash || (u.pathname !== "/" && u.pathname !== "")) throw new Error("Expected an origin");
   const local = u.hostname === "localhost" || u.hostname.endsWith(".localhost") || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
   if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new Error("Use HTTPS (or local test pages)");
+  // "bank.test." is its own browser origin: refuse it rather than let the app fold it onto "bank.test" (EXT-1).
+  if (u.hostname.endsWith(".")) throw new Error("A host ending in a dot is a different site");
   return u.origin;
 }
 // The document's real origin where the browser reports it (Chromium,
@@ -60,20 +62,21 @@ function pageUrlFor(value, origin) {
 const readableErrors = {
   get agent_offline() { return tr("bg_err_agent_offline"); },
   get agent_state_missing() { return tr("bg_err_agent_state_missing"); },
-  get agent_state_invalid() { return tr("bg_err_agent_state_invalid"); },
+  get agent_state_invalid() { return tr("bg_err_restart"); },
   get agent_access_denied() { return tr("bg_err_agent_access_denied"); },
   get agent_unavailable() { return tr("bg_err_agent_unavailable"); },
   get agent_busy() { return tr("bg_err_agent_busy"); },
-  get agent_connection_lost() { return tr("bg_err_agent_connection_lost"); },
-  get agent_connection_changed() { return tr("bg_err_agent_connection_changed"); },
-  get bridge_dependencies_missing() { return tr("bg_err_bridge_dependencies_missing"); },
-  get bridge_protocol_error() { return tr("bg_err_bridge_protocol_error"); },
-  get bridge_internal_error() { return tr("bg_err_bridge_internal_error"); },
+  get agent_connection_lost() { return tr("bg_err_restart"); },
+  get agent_connection_changed() { return tr("bg_err_restart"); },
+  get bridge_dependencies_missing() { return tr("bg_err_restart"); },
+  get bridge_protocol_error() { return tr("bg_err_restart"); },
+  get bridge_internal_error() { return tr("bg_err_restart"); },
   get caller_not_browser() { return tr("bg_err_caller_not_browser"); },
+  get caller_not_allowed() { return tr("bg_err_caller_not_allowed"); },
   get rate_limited() { return tr("bg_err_rate_limited"); },
-  get unauthorized() { return tr("bg_err_unauthorized"); },
+  get unauthorized() { return tr("bg_err_restart"); },
   get version_mismatch() { return tr("bg_err_version_mismatch"); },
-  get client_not_allowed() { return tr("bg_err_client_not_allowed"); },
+  get client_not_allowed() { return tr("bg_err_restart"); },
   get session_changed() { return tr("bg_err_session_changed"); },
   get integration_disabled() { return tr("bg_err_integration_disabled"); },
   get not_found() { return tr("bg_err_not_found"); },
@@ -91,17 +94,28 @@ const readableErrors = {
   get card_not_found() { return tr("bg_err_card_not_found"); },
   get invalid_card_fields() { return tr("bg_err_invalid_card_fields"); },
   get totp_not_found() { return tr("bg_err_totp_not_found"); },
+  // 2FA lock: the grant is kept, so a click after unlocking in the app works.
+  get totp_locked() { return tr("bg_err_totp_locked"); },
   get unsupported_request() { return tr("bg_err_unsupported_request"); },
+  // The app's own text for these names developer steps; Store users get the
+  // plain restart / repair / reinstall steps instead.
+  get client_pin_unregistered() { return tr("bg_err_restart"); },
+  get client_pin_mismatch() { return tr("bg_err_restart"); },
+  get client_signer_mismatch() { return tr("bg_err_restart"); },
 };
 function itemLimitMessage(limit) {
   const count = Number.isInteger(limit) && limit > 0 ? limit : 7;
   return tr("content_item_limit", count);
 }
+// Chrome/Edge: "Specified native messaging host not found."; Firefox: "No such
+// native application ...". Both mean the desktop app is not installed (yet).
+function appMissing(message) { return /not found|no such native application/i.test(message); }
+// A Mac gets the Mac app's text (it also explains that Safari fills through the app's own extension).
+const ON_MAC = /mac/i.test(globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform || "");
 function hostError(message) {
-  if (/not found/i.test(message)) return tr("bg_host_not_registered");
+  if (appMissing(message)) return ON_MAC ? tr("bg_host_not_registered_mac") : tr("bg_host_not_registered");
   if (/forbidden/i.test(message)) return tr("bg_host_forbidden");
-  if (/exited/i.test(message)) return tr("bg_host_exited");
-  return tr("bg_host_failed");
+  return tr("bg_err_restart");
 }
 const TIMEOUT_CANCEL = {begin_browser:"cancel_browser",get_browser:"cancel_browser",
   begin_identity_browser:"cancel_identity_browser",approve_identity_browser:"cancel_identity_browser",release_identity_browser:"cancel_identity_browser",
@@ -163,18 +177,113 @@ function takeProbeTicket(tabId, origin) {
   ticket.uses -= 1;
   return true;
 }
-if (api.tabs?.onRemoved) api.tabs.onRemoved.addListener(tabId => { dropStepUsername(tabId); probeTickets.delete(tabId); });
-// "Never for this site": one writer, so near-simultaneous clicks in several
-// tabs cannot overwrite each other's entries.
+// Finding EXT-2: a page can loop pushState / location.hash with no user input,
+// and every navigation nudge and content-script check used to cost one native
+// request (and one native-host process). The app keeps a capture for 90 s,
+// keyed by tab, and only a capture_browser this worker forwarded creates one.
+// So the pending actions go to the app only for a tab that sent a capture in
+// the last CAPTURE_OUTSTANDING_MS; any other tab is answered here ("nothing
+// waiting"), which is exactly what the app would say. The mark survives a
+// worker restart in storage.session. While a capture is outstanding, checks of
+// one document are coalesced (one native request per PENDING_MIN_INTERVAL_MS,
+// later callers share its reply) and at most MAX_PENDING_INFLIGHT run at once.
+const CAPTURE_OUTSTANDING_MS = 95000;
+const CAPTURE_OUTSTANDING_KEY = "capture_outstanding_tabs";
+const MAX_OUTSTANDING_TABS = 64;
+const PENDING_TYPES = new Set(["pending_browser","discard_pending_browser","clear_pending_browser"]);
+const PENDING_MIN_INTERVAL_MS = 1500;
+const MAX_PENDING_INFLIGHT = 4;
+const MAX_PENDING_REPLIES = 64;
+const captureOutstanding = new Map();
+let captureOutstandingLoaded = null;
+function loadCaptureOutstanding() {
+  if (!captureOutstandingLoaded) {
+    captureOutstandingLoaded = Promise.resolve()
+      .then(() => api.storage?.session?.get?.({[CAPTURE_OUTSTANDING_KEY]:{}}))
+      .then(stored => {
+        const saved = stored?.[CAPTURE_OUTSTANDING_KEY];
+        if (!saved || typeof saved !== "object") return;
+        for (const [key, until] of Object.entries(saved)) {
+          const tabId = Number(key);
+          if (Number.isInteger(tabId) && Number.isFinite(until) && !captureOutstanding.has(tabId)) captureOutstanding.set(tabId, until);
+        }
+      }).catch(() => {});
+  }
+  return captureOutstandingLoaded;
+}
+function persistCaptureOutstanding() {
+  const now = Date.now();
+  for (const [tabId, until] of captureOutstanding) if (now >= until || now < until - CAPTURE_OUTSTANDING_MS) captureOutstanding.delete(tabId);
+  try {
+    const saved = api.storage?.session?.set?.({[CAPTURE_OUTSTANDING_KEY]:Object.fromEntries(captureOutstanding)});
+    if (saved && typeof saved.catch === "function") saved.catch(() => {});
+  } catch { /* no session storage: the in-memory mark still applies */ }
+}
+function markCaptureOutstanding(tabId) {
+  captureOutstanding.delete(tabId);
+  if (captureOutstanding.size >= MAX_OUTSTANDING_TABS) captureOutstanding.delete(captureOutstanding.keys().next().value);
+  captureOutstanding.set(tabId, Date.now() + CAPTURE_OUTSTANDING_MS);
+  persistCaptureOutstanding();
+  forgetPendingReplies(tabId);
+}
+function forgetCaptureOutstanding(tabId) {
+  if (captureOutstanding.delete(tabId)) persistCaptureOutstanding();
+  forgetPendingReplies(tabId);
+}
+async function hasCaptureOutstanding(tabId) {
+  await loadCaptureOutstanding();
+  const until = captureOutstanding.get(tabId);
+  const now = Date.now();
+  return Number.isFinite(until) && now < until && now >= until - CAPTURE_OUTSTANDING_MS;
+}
+const pendingReplies = new Map();
+let pendingInflight = 0;
+function forgetPendingReplies(tabId) {
+  const prefix = `${tabId}|`;
+  for (const key of [...pendingReplies.keys()]) if (key.startsWith(prefix)) pendingReplies.delete(key);
+}
+function coalescedPending(key, payload) {
+  const now = Date.now();
+  const previous = pendingReplies.get(key);
+  if (previous && now >= previous.at && now - previous.at < PENDING_MIN_INTERVAL_MS) return previous.promise;
+  // Over the global cap a check reads "nothing waiting": a later check (the
+  // content script retries on its own schedule) still finds the capture.
+  if (pendingInflight >= MAX_PENDING_INFLIGHT) return Promise.resolve({ok:true,pending:false});
+  pendingInflight += 1;
+  const promise = nativeRequest(payload).finally(() => { pendingInflight -= 1; });
+  pendingReplies.delete(key);
+  if (pendingReplies.size >= MAX_PENDING_REPLIES) pendingReplies.delete(pendingReplies.keys().next().value);
+  pendingReplies.set(key, {at:now, promise});
+  return promise;
+}
+if (api.tabs?.onRemoved) api.tabs.onRemoved.addListener(tabId => { dropStepUsername(tabId); probeTickets.delete(tabId); forgetCaptureOutstanding(tabId); });
+// "Never for this site" and the popup's save-offer switch: one writer, so
+// near-simultaneous changes from several tabs and the popup cannot overwrite
+// each other's entries.
 const AUTOMATIC_ORIGIN_KEY = "automatic_save_blocked_origins";
 let neverSiteQueue = Promise.resolve();
-function blockAutomaticSave(origin) {
-  neverSiteQueue = neverSiteQueue.then(async () => {
+function setAutomaticSaveBlocked(origin, blocked) {
+  const run = neverSiteQueue.then(async () => {
     const stored = await api.storage.local.get({[AUTOMATIC_ORIGIN_KEY]:[]});
     const list = Array.isArray(stored[AUTOMATIC_ORIGIN_KEY]) ? stored[AUTOMATIC_ORIGIN_KEY] : [];
-    if (!list.includes(origin)) await api.storage.local.set({[AUTOMATIC_ORIGIN_KEY]:[...list, origin]});
-  }).catch(() => {});
-  return neverSiteQueue;
+    const next = blocked ? (list.includes(origin) ? list : [...list, origin]) : list.filter(o => o !== origin);
+    if (next.length !== list.length) await api.storage.local.set({[AUTOMATIC_ORIGIN_KEY]:next});
+    return {ok:true};
+  });
+  neverSiteQueue = run.catch(() => {});
+  return run.catch(() => ({ok:false, error:"unavailable"}));
+}
+function blockAutomaticSave(origin) { return setAutomaticSaveBlocked(origin, true); }
+// The popup's switch for the active tab's site. The origin is the one the
+// popup shows (any http or https origin, as stored by the content script's own check).
+function popupAutomaticSave(request) {
+  let origin = null;
+  try {
+    const u = new URL(request.origin);
+    if (u.protocol === "http:" || u.protocol === "https:") origin = u.origin;
+  } catch { /* refused below */ }
+  if (!origin || origin === "null" || origin !== request.origin || typeof request.blocked !== "boolean") return {ok:false, error:"invalid_request"};
+  return setAutomaticSaveBlocked(origin, request.blocked);
 }
 function nativeRequest(payload) {
   return new Promise((resolve) => {
@@ -183,7 +292,7 @@ function nativeRequest(payload) {
     const interactive = ["begin_browser","get_browser","save_browser","save_pending_browser",
       "begin_identity_browser","approve_identity_browser","release_identity_browser",
       "begin_card_browser","approve_card_browser","release_card_browser","begin_totp_browser","get_totp_browser",
-      "passkey_create_browser","passkey_get_browser"].includes(payload.action);
+      "passkey_create_browser","passkey_get_browser","save_generated_browser","unlock_browser"].includes(payload.action);
     const timeoutMs = interactive ? 90000 : 15000;
     const timer = setTimeout(() => {
       // An approval the user did not answer in time, or a bridge that did not answer.
@@ -205,7 +314,8 @@ function nativeRequest(payload) {
         if (!response.ok && response.error === "item_limit") response.message = itemLimitMessage(response.limit);
         else if (!response.ok && readableErrors[response.error]) response.message = readableErrors[response.error];
         finish(response);
-      }, error => finish({ok:false,error:"native_host_error",message:hostError(error?.message || "")}));
+        noteAppAnswered(response);
+      }, error => finish({ok:false,error:appMissing(error?.message || "") ? "app_not_installed" : "native_host_error",message:hostError(error?.message || "")}));
   });
 }
 function validText(value, length, empty = false) { return typeof value === "string" && value.length <= length && !value.includes("\0") && (empty || !!value); }
@@ -269,12 +379,14 @@ async function documentStillCurrent(sender, expectedOrigin, activeRequired) {
   const chain = await frameChain(sender, expectedOrigin, activeRequired);
   return !!chain && !chain.crossOrigin;
 }
-function nudgePendingSave(details) {
+async function nudgePendingSave(details) {
   if (!details || !Number.isInteger(details.tabId) || !Number.isInteger(details.frameId) || details.frameId < 0) return;
   try {
     const protocol = new URL(details.url).protocol;
     if (protocol !== "http:" && protocol !== "https:") return;
   } catch { return; }
+  // Only a tab with a capture the app may still hold is asked to check (EXT-2).
+  if (!(await hasCaptureOutstanding(details.tabId))) return;
   // Delivered to the navigated frame only. Frames without our content script
   // (cross-origin ancestry) have no listener; that rejection is expected.
   try {
@@ -348,12 +460,22 @@ async function siteLogo(origin) {
 const VERDICT_KINDS = new Set(["exact","related","lookalike","unknown"]);
 let lookalikeRules = null;
 async function localVerdict(origin) {
-  if (typeof LGKLookalike === "undefined") return null;
+  try { return (await suffixRules()) ? LGKLookalike.classify(origin, []) : null; } catch { return null; }
+}
+function suffixRules() {
+  if (typeof LGKLookalike === "undefined") return Promise.resolve(false);
   if (lookalikeRules === null) {
     lookalikeRules = fetch(api.runtime.getURL("psl-min.json")).then(r => r.json()).then(data => { LGKLookalike.setRules(data); return true; })
       .catch(() => { lookalikeRules = null; return false; });
   }
-  try { return (await lookalikeRules) ? LGKLookalike.classify(origin, []) : null; } catch { return null; }
+  return lookalikeRules;
+}
+// The registrable domain of a page's own origin, from the packaged suffix
+// list: no app, no vault, nothing the page could not work out itself. The
+// content script uses it to tell a form that posts to another host of the
+// same site (www.example.com to auth.example.com) from one that leaves it.
+async function siteScope(origin) {
+  try { return (await suffixRules()) ? LGKLookalike.registrable(origin) : null; } catch { return null; }
 }
 async function siteVerdictReply(response, origin) {
   if (response?.ok && VERDICT_KINDS.has(response.kind)) {
@@ -457,21 +579,227 @@ async function popupSiteLogins() {
     const url = new URL(tab?.url || "");
     if (!tab || !Number.isInteger(tab.id) || !["https:","http:"].includes(url.protocol)) return {ok:false, error:"unsupported_page"};
     const origin = canonicalOrigin(url.origin);
+    // Keep path and query for starts_with matching. Oversized or otherwise
+    // unsafe URLs fall back to the broker's origin-only lookup.
+    const pageUrl = pageUrlFor(tab.url, origin);
     const context = JSON.stringify([tab.id,"popup",origin,crypto.randomUUID()]);
-    const reply = siteLoginsReply(await nativeRequest({action:"site_logins_browser", origin, context}));
+    const request = {action:"site_logins_browser", origin, context};
+    if (pageUrl !== undefined) request.url = pageUrl;
+    const reply = siteLoginsReply(await nativeRequest(request));
     // The tab may have moved on while the app answered.
     const [now] = await api.tabs.query({active:true, currentWindow:true});
-    try { if (!now || now.id !== tab.id || canonicalOrigin(new URL(now.url).origin) !== origin) return {ok:false, error:"destination_changed"}; } catch { return {ok:false, error:"destination_changed"}; }
+    try {
+      const current = new URL(now?.url || "");
+      const currentOrigin = canonicalOrigin(current.origin);
+      const currentPageUrl = pageUrlFor(now.url, currentOrigin);
+      if (!now || now.id !== tab.id || currentOrigin !== origin || (pageUrl !== undefined && currentPageUrl !== pageUrl)) return {ok:false, error:"destination_changed"};
+    } catch { return {ok:false, error:"destination_changed"}; }
     return reply.ok ? {...reply, origin} : reply;
   } catch { return {ok:false, error:"unsupported"}; }
+}
+// ---- Recently generated passwords. A password the user took from a
+// generator (filled into a page or copied in the popup) is handed to the app,
+// which keeps a short encrypted list in the vault. When the app is locked or
+// not reachable, the value waits in this worker's memory only: at most
+// GENERATED_QUEUE_MAX values for GENERATED_QUEUE_MS, sent again when the app
+// next answers. It is never written to any storage area; a stopped worker
+// loses it (the popup says so). An older app answers unsupported_action: the
+// value is dropped.
+const GENERATED_QUEUE_MAX = 5;
+const GENERATED_QUEUE_MS = 30 * 60000;
+// Replies that mean "the app could not take it now": keep it in memory.
+const GENERATED_WAIT_ERRORS = new Set(["locked","unavailable","app_not_installed","native_host_error","timeout","invalid_native_response",
+  "agent_offline","agent_state_missing","agent_unavailable","agent_busy","agent_connection_lost","agent_connection_changed","session_changed","busy"]);
+// Replies that mean "this app does not know the action": drop it.
+const GENERATED_OLD_APP_ERRORS = new Set(["unsupported_action","unsupported_request","unknown_action","version_mismatch"]);
+// A page that keeps asking cannot flood the app's list: per tab (and for the popup) per minute.
+const GENERATED_RECORD_WINDOW_MS = 60000;
+const GENERATED_RECORD_LIMIT = 10;
+const GENERATED_ENTRY_ID = /^[0-9a-f]{16}$/;
+const generatedQueue = [];
+const generatedRecordTimes = new Map();
+let generatedFlushing = false;
+let generatedTimer = null;
+// The value as a generator makes it: 1..4096 characters, no control characters.
+function validGeneratedValue(value) { return typeof value === "string" && value.length >= 1 && value.length <= 4096 && !/[\u0000-\u001f\u007f]/.test(value); }
+function pruneGeneratedQueue(now = Date.now()) {
+  for (let i = generatedQueue.length - 1; i >= 0; i--) {
+    const at = generatedQueue[i].at;
+    if (now - at >= GENERATED_QUEUE_MS || now < at) generatedQueue.splice(i, 1);
+  }
+  while (generatedQueue.length > GENERATED_QUEUE_MAX) generatedQueue.shift();
+  clearTimeout(generatedTimer);
+  generatedTimer = null;
+  if (generatedQueue.length) {
+    const next = Math.min(...generatedQueue.map(e => e.at)) + GENERATED_QUEUE_MS - now;
+    generatedTimer = setTimeout(() => pruneGeneratedQueue(), Math.max(1000, next));
+  }
+}
+function queueGenerated(entry) {
+  generatedQueue.push({value:entry.value, origin:entry.origin, context:entry.context, via:entry.via, at:Date.now()});
+  pruneGeneratedQueue();
+}
+function generatedRateOk(key) {
+  const now = Date.now();
+  const recent = (generatedRecordTimes.get(key) || []).filter(at => now - at < GENERATED_RECORD_WINDOW_MS && now >= at);
+  if (recent.length >= GENERATED_RECORD_LIMIT) { generatedRecordTimes.set(key, recent); return false; }
+  recent.push(now);
+  generatedRecordTimes.delete(key);
+  if (generatedRecordTimes.size >= 64) generatedRecordTimes.delete(generatedRecordTimes.keys().next().value);
+  generatedRecordTimes.set(key, recent);
+  return true;
+}
+function recordPayload(entry, clear) {
+  const payload = {action:"record_generated_browser", value:entry.value, via:entry.via, clear:clear === true};
+  if (entry.origin) payload.origin = entry.origin;
+  if (entry.context) payload.context = entry.context;
+  return payload;
+}
+// Every answer the app gives with ok:true sends the waiting values once.
+function noteAppAnswered(response) {
+  if (response?.ok === true && generatedQueue.length && !generatedFlushing) void flushGenerated();
+}
+async function flushGenerated() {
+  generatedFlushing = true;
+  try {
+    pruneGeneratedQueue();
+    const waiting = generatedQueue.splice(0);
+    pruneGeneratedQueue();
+    for (const entry of waiting) {
+      const response = await nativeRequest(recordPayload(entry, false));
+      // Still locked: it waits again, inside its original 30 minutes.
+      if (response?.ok !== true && GENERATED_WAIT_ERRORS.has(response?.error)) generatedQueue.push(entry);
+    }
+    pruneGeneratedQueue();
+  } finally { generatedFlushing = false; }
+}
+// {ok:true, kept:"app"|"memory"|false, copied, clear_seconds?, old_app?}. Never carries the value.
+async function recordGenerated(entry, clear) {
+  const response = await nativeRequest(recordPayload(entry, clear));
+  if (response?.ok === true) {
+    const copied = clear === true && response.recorded === true;
+    const out = {ok:true, kept:"app", copied};
+    if (copied) out.clear_seconds = Number.isInteger(response.clear_seconds) && response.clear_seconds >= 0 && response.clear_seconds <= 86400 ? response.clear_seconds : 0;
+    return out;
+  }
+  if (GENERATED_OLD_APP_ERRORS.has(response?.error)) return {ok:true, kept:false, copied:false, old_app:true};
+  if (GENERATED_WAIT_ERRORS.has(response?.error)) { queueGenerated(entry); return {ok:true, kept:"memory", copied:false}; }
+  return {ok:true, kept:false, copied:false};
+}
+// The active tab, when the popup acts for it: {tab, origin} or {tab, origin:null} on a non-web page.
+async function popupActiveTab() {
+  const [tab] = await api.tabs.query({active:true, currentWindow:true});
+  let origin = null;
+  try {
+    const url = new URL(tab?.url || "");
+    if (["https:","http:"].includes(url.protocol)) origin = canonicalOrigin(url.origin);
+  } catch { origin = null; }
+  return {tab, origin};
+}
+async function popupTabUnchanged(tab, origin) {
+  try {
+    const [now] = await api.tabs.query({active:true, currentWindow:true});
+    return !!now && now.id === tab.id && canonicalOrigin(new URL(now.url).origin) === origin;
+  } catch { return false; }
+}
+async function popupRecordGenerated(request) {
+  if (!validGeneratedValue(request.value) || !["copy","fill"].includes(request.via)) return {ok:false, error:"invalid_request"};
+  if (!generatedRateOk("popup")) return {ok:false, error:"rate_limited"};
+  let tab = null, origin = null;
+  try { ({tab, origin} = await popupActiveTab()); } catch { /* no tab: no origin */ }
+  const entry = {value:request.value, via:request.via};
+  if (origin && tab && Number.isInteger(tab.id)) { entry.origin = origin; entry.context = JSON.stringify([tab.id,"popup",origin,crypto.randomUUID()]); }
+  // Only a copy asks the app to write the clipboard.
+  return recordGenerated(entry, request.via === "copy" && request.clear === true);
+}
+// "Save the password you generated here": yes/no and an entry id, never the value.
+async function popupGeneratedOffer() {
+  try {
+    const {tab, origin} = await popupActiveTab();
+    if (!tab || !Number.isInteger(tab.id) || !origin) return {ok:false, error:"unsupported_page"};
+    const context = JSON.stringify([tab.id,"popup",origin,crypto.randomUUID()]);
+    const response = await nativeRequest({action:"generated_offer_browser", origin, context});
+    if (!(await popupTabUnchanged(tab, origin))) return {ok:false, error:"destination_changed"};
+    if (response?.ok !== true) return {ok:false, error:response?.error === "locked" ? "locked" : "unsupported"};
+    const offer = response.offer === true && typeof response.entry_id === "string" && GENERATED_ENTRY_ID.test(response.entry_id);
+    return offer ? {ok:true, offer:true, offer_id:response.entry_id, origin} : {ok:true, offer:false};
+  } catch { return {ok:false, error:"unsupported"}; }
+}
+// Saving it: only from a click in the popup. The app's gesture gate wants a
+// nonce, minted here for the same origin and context right before the save.
+async function popupSaveGenerated(request) {
+  if (request.user_gesture !== true) return {ok:false, error:"user_gesture_required", message:readableErrors.user_gesture_required};
+  if (typeof request.offer_id !== "string" || !GENERATED_ENTRY_ID.test(request.offer_id)) return {ok:false, error:"invalid_entry_id"};
+  if (request.username !== undefined && !validText(request.username, 512, true)) return {ok:false, error:"invalid_credential"};
+  try {
+    const {tab, origin} = await popupActiveTab();
+    if (!tab || !Number.isInteger(tab.id) || !origin) return {ok:false, error:"unsupported_page"};
+    const context = JSON.stringify([tab.id,"popup",origin,crypto.randomUUID()]);
+    const gesture = await nativeRequest({action:"begin_gesture_browser", origin, context, user_gesture:true});
+    if (gesture?.ok !== true || typeof gesture.gesture_nonce !== "string" || !/^[0-9a-f]{32}$/.test(gesture.gesture_nonce)) {
+      return {ok:false, error:gesture?.error || "unsupported", message:gesture?.message};
+    }
+    const payload = {action:"save_generated_browser", origin, context, entry_id:request.offer_id, gesture_nonce:gesture.gesture_nonce, user_gesture:true};
+    if (request.username) payload.username = request.username;
+    const icon = await siteIcon(tab.url);
+    if (icon) payload.site_icon = icon;
+    const response = await nativeRequest(payload);
+    if (!(await popupTabUnchanged(tab, origin))) return {ok:false, error:"destination_changed", message:readableErrors.destination_changed};
+    // The save reply, minus anything that could carry a secret.
+    const out = {ok:response?.ok === true};
+    if (typeof response?.error === "string") out.error = response.error.slice(0, 64);
+    if (typeof response?.message === "string") out.message = response.message.slice(0, 512);
+    return out;
+  } catch { return {ok:false, error:"unsupported"}; }
+}
+// ---- The popup's Unlock button: the app shows its usual unlock prompt (the
+// one a fill shows) and answers {unlocked} only. Nothing is filled, copied or
+// revealed. Only the popup's own page reaches this (see the listener below);
+// one request at a time: a second click while the prompt is open joins it.
+// An older app answers unsupported_action (or version_mismatch): the popup
+// then keeps its earlier locked view, remembered here for that app version.
+const UNLOCK_ERRORS = new Set(["user_gesture_required","busy","not_available","rate_limited","cancelled","integration_disabled"]);
+let popupUnlockRequest = null;
+let unlockOldAppVersion = null;
+let lastPingVersion = null;
+function unlockReply(response) {
+  if (response?.ok === true && response.unlocked === true) return {ok:true, unlocked:true};
+  const error = typeof response?.error === "string" ? response.error : "";
+  if (GENERATED_OLD_APP_ERRORS.has(error)) {
+    unlockOldAppVersion = lastPingVersion;
+    return {ok:false, unlocked:false, error:"unsupported_action"};
+  }
+  // A prompt nobody answered before the timeout is a cancel too.
+  if (error === "timeout") return {ok:false, unlocked:false, error:"cancelled"};
+  return {ok:false, unlocked:false, error:UNLOCK_ERRORS.has(error) ? error : "not_available"};
+}
+function popupUnlock(request) {
+  if (request.user_gesture !== true) return {ok:false, unlocked:false, error:"user_gesture_required"};
+  if (popupUnlockRequest) return popupUnlockRequest;
+  popupUnlockRequest = (async () => {
+    try {
+      const {tab, origin} = await popupActiveTab();
+      if (!tab || !Number.isInteger(tab.id) || !origin) return {ok:false, unlocked:false, error:"not_available"};
+      const context = JSON.stringify([tab.id,"popup",origin,crypto.randomUUID()]);
+      return unlockReply(await nativeRequest({action:"unlock_browser", origin, context, user_gesture:true}));
+    } catch { return {ok:false, unlocked:false, error:"not_available"}; }
+  })().finally(() => { popupUnlockRequest = null; });
+  return popupUnlockRequest;
 }
 api.runtime.onMessage.addListener((request, sender, sendResponse) => {
   (async () => {
     if (!request || typeof request !== "object" || sender.id !== api.runtime.id) return {ok:false,error:"untrusted_sender"};
     // Only the packaged extension popup can request diagnostics without a tab.
-    if (!sender.tab && sender.url === api.runtime.getURL("popup.html") && request.type === "diagnostics") {
+    // The first-run page (welcome.html) runs in a tab and may run the same check.
+    if (request.type === "diagnostics" && ((!sender.tab && sender.url === api.runtime.getURL("popup.html")) || sender.url === api.runtime.getURL("welcome.html"))) {
       const r = await nativeRequest({action:"ping"});
-      return {...r,extension_version:EXTENSION_VERSION};
+      const out = {...r,extension_version:EXTENSION_VERSION};
+      if (r?.ok === true && typeof r.version === "string") {
+        lastPingVersion = r.version;
+        // This app version answered the Unlock button as unknown: the popup shows its earlier locked view.
+        if (unlockOldAppVersion !== null && r.version === unlockOldAppVersion) out.unlock_supported = false;
+      }
+      return out;
     }
     // The panel frame (panel.html, framed into a page by content.js).
     if (PANEL_TYPES[request.type]) return panelRelay(request, sender);
@@ -479,6 +807,17 @@ api.runtime.onMessage.addListener((request, sender, sendResponse) => {
     // from the browser's tab, never from the request; titles and usernames
     // only, never a secret. An app without the command answers unsupported.
     if (!sender.tab && sender.url === api.runtime.getURL("popup.html") && request.type === "site_logins") return popupSiteLogins();
+    // The popup generator's Copy and Fill, and the generated-password offer.
+    if (!sender.tab && sender.url === api.runtime.getURL("popup.html")) {
+      if (request.type === "record_generated") return popupRecordGenerated(request);
+      if (request.type === "generated_offer") return popupGeneratedOffer();
+      if (request.type === "save_generated") return popupSaveGenerated(request);
+      if (request.type === "automatic_save_popup") return popupAutomaticSave(request);
+      // The Unlock button. Popup only: a page, a content script, the panel frame
+      // or an extension page in a tab (sender.tab set) never reaches it; their
+      // messages fall through to the checks below, which refuse this type.
+      if (request.type === "unlock_app") return popupUnlock(request);
+    }
     // Any frame may ask; frameChain verifies it against the browser's frame
     // tree (same-origin ancestry up to the top frame; a passkey get alone may
     // come from a frame of another site, see below).
@@ -487,9 +826,25 @@ api.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (origin !== canonicalOrigin(request.origin)) return {ok:false,error:"origin_mismatch"};
     if (!senderOriginOk(sender, origin)) return {ok:false,error:"origin_mismatch"};
     if (!validText(request.operation_id, 128)) return {ok:false,error:"invalid_request"};
+    if (request.type === "site_scope") return {ok:true, site: await siteScope(origin)};
     // The site's login list and the passkey hint are for the top frame only.
     if (SITE_PROBE_TYPES.has(request.type) && sender.frameId !== 0) return {ok:false,error:"destination_changed",message:readableErrors.destination_changed};
     if (SITE_PROBE_TYPES.has(request.type) && !takeProbeTicket(sender.tab.id, origin)) return {ok:false,error:"user_gesture_required"};
+    // A page filled with a generated password (the in-page Generate menu).
+    // Same checks as a fill: the browser-reported origin, a same-origin frame
+    // chain in the active tab, the user's click; a fill only (a page never
+    // asks the app to write the clipboard), and a per-tab budget.
+    if (request.type === "record_generated") {
+      if (request.user_gesture !== true) return {ok:false,error:"user_gesture_required"};
+      if (request.via !== "fill" || !validGeneratedValue(request.value)) return {ok:false,error:"invalid_request"};
+      const chain = await frameChain(sender, origin, true);
+      if (!chain || chain.crossOrigin) return {ok:false,error:"destination_changed",message:readableErrors.destination_changed};
+      if (!generatedRateOk(`tab:${sender.tab.id}`)) return {ok:false,error:"rate_limited"};
+      const key = sender.documentId ?? (typeof request.document_key === "string" && DOCUMENT_KEY.test(request.document_key)
+        ? `frame:${sender.frameId}:${request.document_key}` : `frame:${sender.frameId}`);
+      const context = JSON.stringify([sender.tab.id,key,origin,request.operation_id]);
+      return recordGenerated({value:request.value, via:"fill", origin, context}, false);
+    }
     if (["step_username_browser","recall_username_browser","never_site_browser"].includes(request.type)) {
       const chain = await frameChain(sender, origin, false);
       if (!chain || chain.crossOrigin) return {ok:false,error:"destination_changed",message:readableErrors.destination_changed};
@@ -507,6 +862,10 @@ api.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     const allowed = new Set(["site_logins_browser","passkey_hint_browser","ping","begin_browser","begin_gesture_browser","get_browser","validate_browser","submit_browser","cancel_browser","check_browser","save_browser","capture_browser","pending_browser","save_pending_browser","discard_pending_browser","clear_pending_browser","begin_identity_browser","approve_identity_browser","release_identity_browser","cancel_identity_browser","begin_card_browser","approve_card_browser","release_card_browser","cancel_card_browser","begin_totp_browser","get_totp_browser","passkey_create_browser","passkey_get_browser","passkey_confirm_browser","passkey_discard_browser","classify_site_browser","new_site_username_browser","fill_grant_browser"]);
     if (!allowed.has(request.type)) return {ok:false,error:"unsupported_request"};
+    // EXT-2: no capture sent from this tab recently, so the app holds none for it.
+    if (PENDING_TYPES.has(request.type) && !(await hasCaptureOutstanding(sender.tab.id))) {
+      return request.type === "pending_browser" ? {ok:true,pending:false} : {ok:true};
+    }
     const activeRequired = !["ping","cancel_browser","check_browser","capture_browser","pending_browser","discard_pending_browser","clear_pending_browser","classify_site_browser","passkey_confirm_browser","passkey_discard_browser"].includes(request.type);
     const passkeyOutcome = PASSKEY_OUTCOME_TYPES.has(request.type);
     // A confirm or discard is sent while the page may already be leaving (a
@@ -663,7 +1022,11 @@ api.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const icon = await siteIcon(sender.url);
       if (icon) payload.site_icon = icon;
     }
-    const response = await nativeRequest(payload);
+    if (request.type === "capture_browser") markCaptureOutstanding(sender.tab.id);
+    else if (["save_pending_browser","discard_pending_browser","clear_pending_browser"].includes(request.type)) forgetPendingReplies(sender.tab.id);
+    const response = request.type === "pending_browser"
+      ? await coalescedPending(`${sender.tab.id}|${documentKey}|${origin}`, payload)
+      : await nativeRequest(payload);
     // A top-frame capture the app answered grants the ticket even when the
     // page navigated before the reply (a classic POST change-password form):
     // the next page of this origin then offers the update. The ticket is for
@@ -694,11 +1057,17 @@ api.runtime.onMessage.addListener((request, sender, sendResponse) => {
       if (logo) response.site_logo = logo;
     }
     return response;
-  })().then(sendResponse).catch(() => sendResponse({ok:false,error:"internal_error",message:tr("bg_host_failed")}));
+  })().then(sendResponse).catch(() => sendResponse({ok:false,error:"internal_error",message:tr("bg_err_restart")}));
   return true;
 });
 // Keyboard shortcut (manifest "commands"): the same fill as the popup's
 // button, in the active tab's top frame; the content script keeps every check.
+// First run: show the three-step welcome page once, on a fresh install only
+// (not on updates or browser updates).
+api.runtime.onInstalled?.addListener?.(details => {
+  if (details?.reason !== "install") return;
+  Promise.resolve().then(() => api.tabs.create({url: api.runtime.getURL("welcome.html")})).catch(() => {});
+});
 if (api.commands?.onCommand) api.commands.onCommand.addListener(async command => {
   if (command !== "fill-login") return;
   try {

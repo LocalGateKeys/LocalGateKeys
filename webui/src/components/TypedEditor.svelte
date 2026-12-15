@@ -2,11 +2,13 @@
   /** Schema-driven editor for every typed item kind. Protected fields are write-only. */
   import { dialog } from '../lib/dialog.js';
   import ErrorLogLink from './ErrorLogLink.svelte';
+  import { tick } from 'svelte';
   import { call } from '../lib/api.js';
   import { t } from '../lib/i18n.svelte.js';
   import { okOrToast, toast } from '../lib/toast.js';
   import Button from './Button.svelte';
   import AgentExposureNotice from './AgentExposureNotice.svelte';
+  import Modal from './Modal.svelte';
 
   let { kind, ref = null, onclose } = $props();
 
@@ -23,15 +25,55 @@
   let error = $state('');
   // "AI agents may use this item": a device setting (not item data), saved at once; only for kinds with secrets.
   let agents = $state(null);
+  // Custom fields (every kind but documents and passkeys). A stored hidden value never reaches the page:
+  // its row is `kept` and an empty box sends value null, which keeps it; typing a value replaces it.
+  let rows = $state([]);
+  let removed = $state([]);
+  let limits = $state({ rows: 50, name: 100, value: 4096 });
+  let checked = $state(false);
+
+  function rowError(row) {
+    const name = (row.name ?? '').trim();
+    if (!name && (checked || row.value)) return t('customFields.nameRequired');
+    if (name.length > limits.name) return t('customFields.nameTooLong', { max: limits.name });
+    if ((row.value ?? '').length > limits.value) return t('customFields.valueTooLong', { max: limits.value });
+    return '';
+  }
+  const rowErrors = $derived(rows.map(rowError));
+
+  function addRow() {
+    if (rows.length >= limits.rows) return;
+    rows = [...rows, { index: null, name: '', value: '', hidden: true, kept: false }];
+  }
+
+  function removeRow(i) {
+    const row = rows[i];
+    if (row.index !== null) removed = [...removed, row.index];
+    rows = rows.filter((_, j) => j !== i);
+  }
+
+  const forget = () => { secrets = {}; rows = []; };
+
+  // The item the form was loaded from: save writes to this one only, never to a ref passed in later.
+  let loaded = null;
+  // The form as loaded, to tell whether anything was changed since.
+  let baseline = '';
+  const snapshot = () => JSON.stringify({ title, tags, favorite, values, rows });
+  const dirty = () => baseline !== snapshot() || Object.values(secrets).some(Boolean) || cleared.length > 0 || removed.length > 0;
 
   $effect(() => {
+    // Read the props before the first await: one editor instance belongs to one item (Home keys it).
+    const itemKind = kind, itemRef = ref;
     (async () => {
       const result = await call('typed_schema');
       if (!okOrToast(result, t('typedEditor.couldNotOpenEditor'))) { onclose(null); return; }
-      schema = result.kinds.find((k) => k.kind === kind) ?? null;
-      if (!schema) { onclose(null); return; }
-      if (ref) {
-        const item = await call('typed_open', ref);
+      // The form shows once schema is set: set it only after the item is filled in, so nothing empty shows
+      // behind a master-password prompt that typed_open may be waiting on.
+      const found = result.kinds.find((k) => k.kind === itemKind) ?? null;
+      if (!found) { onclose(null); return; }
+      if (result.custom_field_limits) limits = { ...result.custom_field_limits };
+      if (itemRef) {
+        const item = await call('typed_open', itemRef);
         if (!okOrToast(item, t('typedEditor.couldNotOpenItem'))) { onclose(null); return; }
         title = item.title;
         tags = (item.tags ?? []).join(', ');
@@ -39,13 +81,40 @@
         values = { ...item.values };
         present = { ...item.protected_present };
         revision = item.revision;
-        if (ref.id) {
-          const state = await call('developer_agent_item_get', ref.id);
+        rows = (item.custom_fields ?? []).map((row) => ({ index: row.index, name: row.name,
+          value: row.value ?? '', hidden: row.hidden === true, kept: row.value === null || row.value === undefined }));
+        if (itemRef.id) {
+          const state = await call('developer_agent_item_get', itemRef.id);
           agents = state.ok && state.available ? { allowed: state.allowed === true } : null;
         }
       }
+      schema = found;
+      loaded = { kind: itemKind, ref: itemRef };
+      await tick(); // selects write their first option back on mount
+      baseline = snapshot();
     })();
   });
+
+  // "Discard your changes?" in the app's own dialog. While it is open, another close request (Escape, Cancel,
+  // Home opening another item) is turned down instead of asking a second time.
+  let asking = $state(null); // the pending answer's resolve
+  function answerDiscard(yes) {
+    const resolve = asking;
+    asking = null;
+    resolve?.(yes);
+  }
+
+  /** Before Home puts another item in this editor's place: ask about unsaved changes, then drop typed secrets. */
+  export async function release() {
+    if (asking) return false;
+    if (loaded && dirty() && !(await new Promise((resolve) => { asking = resolve; }))) return false;
+    forget();
+    return true;
+  }
+
+  async function cancel() {
+    if (await release()) onclose(null);
+  }
 
   async function setAgents(control) {
     const on = control.checked;
@@ -57,27 +126,40 @@
   const tagList = () => tags.split(',').map((t) => t.trim()).filter(Boolean);
 
   async function save() {
-    if (busy) return;
-    busy = true;
+    if (busy || !loaded) return;
+    const { kind, ref } = loaded;
     error = '';
+    if (schema?.custom_fields) {
+      checked = true;
+      const first = rows.map(rowError).find(Boolean);
+      if (first) { error = first; return; }
+      if (rows.length > limits.rows) { error = t('customFields.tooMany', { max: limits.rows }); return; }
+    }
+    busy = true;
     let result;
     if (kind === 'document' && !ref) {
       result = await call('doc_create', title, values.description ?? '');
     } else {
       const protectedValues = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v));
-      result = await call('typed_save', ref, kind, {
-        title, tags: tagList(), favorite, values: { ...values }, protected: protectedValues, clear: cleared, revision,
-      });
+      const data = { title, tags: tagList(), favorite, values: { ...values }, protected: protectedValues, clear: cleared, revision };
+      if (schema.custom_fields) {
+        data.custom_fields = rows.map((row) => ({
+          ...(row.index !== null ? { index: row.index } : {}), name: row.name.trim(),
+          value: row.kept && row.value === '' ? null : row.value, hidden: row.hidden,
+        }));
+        data.custom_fields_removed = [...removed];
+      }
+      result = await call('typed_save', ref, kind, data);
     }
     busy = false;
     // Typed secrets stay in the form after a failed save so they need not be retyped.
-    if (result.ok) { secrets = {}; toast(t('typedEditor.saved', { kind: schema.label })); onclose(result.ref); return; }
+    if (result.ok) { forget(); toast(t('typedEditor.saved', { kind: schema.label })); onclose(result.ref); return; }
     if (result.error.code !== 'cancelled') error = result.error.message;
   }
 
   function keys(event) {
     if (event.key === 's' && event.ctrlKey) { event.preventDefault(); save(); }
-    if (event.key === 'Escape') { event.preventDefault(); secrets = {}; onclose(null); }
+    if (event.key === 'Escape') { event.preventDefault(); cancel(); }
   }
 </script>
 
@@ -116,6 +198,26 @@
         </label>
       {/each}
     </div>
+    {#if schema.custom_fields}
+      <div class="section-label">{t('loginMore.customFields')}</div>
+      <div class="group custom">
+        {#each rows as row, i (i)}
+          <div class="row">
+            <input class="name" aria-label={t('loginMore.fieldName')} bind:value={row.name} aria-invalid={rowErrors[i] ? 'true' : undefined} />
+            <input class="value" aria-label={t('loginMore.valueOf', { name: row.name })} autocomplete="off"
+              type={row.hidden ? 'password' : 'text'} bind:value={row.value}
+              placeholder={row.kept ? t('typedEditor.savedReplace') : ''} />
+            <label class="muted"><input type="checkbox" bind:checked={row.hidden} /> {t('loginMore.hidden')}</label>
+            <button type="button" class="text-btn" onclick={() => removeRow(i)}>{t('loginMore.remove')}</button>
+          </div>
+          {#if rowErrors[i]}<p class="error row-error" role="alert">{rowErrors[i]}</p>{/if}
+        {/each}
+        <div class="row actions">
+          <span class="hint">{rows.length >= limits.rows ? t('customFields.tooMany', { max: limits.rows }) : t('loginMore.fieldsHint')}</span>
+          <button type="button" class="text-btn" disabled={rows.length >= limits.rows} onclick={addRow}>{t('loginMore.addField')}</button>
+        </div>
+      </div>
+    {/if}
     {#if agents}
       <div class="group">
         <label class="field"><span class="k">{t('typedEditor.aiAgents')}</span>
@@ -127,11 +229,15 @@
     {#if error}<p class="error" role="alert">{error}<ErrorLogLink text={error} /></p>{/if}
     <footer>
       <span class="keys" aria-hidden="true">{t('loginEditor.keysHint')}</span>
-      <Button label={t('common.cancel')} onclick={() => { secrets = {}; onclose(null); }} />
+      <Button label={t('common.cancel')} onclick={cancel} />
       <Button label={kind === 'document' && !ref ? t('typedEditor.chooseSave') : t('typedEditor.save')} variant="primary" busy={busy} busyLabel={t('typedEditor.saving')} onclick={save} />
     </footer>
   {/if}
 </div>
+{#if asking}
+  <Modal title={t('loginEditor.discard')} allowLabel={t('loginEditor.discardAction')} denyLabel={t('loginEditor.keepEditing')} danger
+    onanswer={answerDiscard} />
+{/if}
 
 <style>
   .sheet {
@@ -152,6 +258,14 @@
   textarea { min-height: 90px; resize: vertical; }
   .text-btn { background: none; border: none; color: var(--link); cursor: pointer; }
   .error { color: var(--danger); margin: 8px 2px 0; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 8px 14px; min-height: 40px; }
+  .row + .row { border-top: 1px solid var(--separator); }
+  .row .name { flex: 0 0 140px; }
+  .row .value { flex: 1; }
+  .row-error { margin: 0 14px 6px; font-size: 12.5px; }
+  .muted, .hint { color: var(--text-muted); font-size: 12.5px; }
+  .actions .hint { margin-right: auto; }
+  .text-btn:disabled { color: var(--text-faint); cursor: default; }
   footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; }
   .keys { margin-right: auto; color: var(--text-muted); font-size: 12px; }
 </style>

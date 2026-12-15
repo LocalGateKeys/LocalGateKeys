@@ -30,6 +30,7 @@
 
   let pasting = $state(false);
   let pasted = $state('');
+  const MAX_PASTED = 300 * 1024; // the bridge's share_receive_text limit
 
   async function received(r) {
     if (!r.ok) { error = r.error.message; return; }
@@ -41,7 +42,7 @@
   /** A phone shows the item as a QR code: paste its text (from a scanner) or a snip of the QR (Win+Shift+S). */
   async function receivePasted() {
     error = '';
-    await received(await call('share_receive_text', pasted.trim()));
+    await received(await call('share_receive_text', pasted.trim().slice(0, MAX_PASTED)));
   }
 
   function onPaste(e) {
@@ -85,11 +86,13 @@
 
   async function reject(id) {
     const r = await call('share_reject', id);
-    if (r.ok) { incoming = r.incoming; toast(r.status); if (active?.id === id) close(); } else error = r.error.message;
+    // Python asks before deleting (a 'cancelled' reply means the person kept the item).
+    if (r.ok) { incoming = r.incoming; toast(r.status); if (active?.id === id) close(); }
+    else if (r.error.code !== 'cancelled') error = r.error.message;
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('incomingSheet.title')}>
+<div class="sheet glass" role="region" aria-label={t('incomingSheet.title')}>
   <header>
     <h2>{t('incomingSheet.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>
@@ -103,7 +106,7 @@
     <div class="group pop" aria-label={t('incomingSheet.pasteQr')}>
       <p class="muted">{t('incomingSheet.pasteHelp')}</p>
       <textarea aria-label={t('incomingSheet.qrText')} rows="3" bind:value={pasted} onpaste={onPaste} autocomplete="off"
-        spellcheck="false"></textarea>
+        spellcheck="false" maxlength={MAX_PASTED}></textarea>
       <footer>
         <Button label={t('common.cancel')} onclick={() => { pasting = false; pasted = ''; }} />
         <Button label={t('incomingSheet.receive')} variant="primary" disabled={!pasted.trim()} onclick={receivePasted} />

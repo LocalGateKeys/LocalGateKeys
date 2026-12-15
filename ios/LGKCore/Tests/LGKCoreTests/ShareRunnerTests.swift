@@ -899,12 +899,13 @@ final class ShareRunnerTests: XCTestCase {
         XCTAssertNotNil(try ShareGroups.records(in: try s.member.store.load())[s.gid])
         // The owner's own notice beside the same keyring is accepted.
         XCTAssertEqual(try ShareGroups.applyShareRemoval(store: s.member.store, groupID: s.gid, notice: real,
-                                                         folderKeyring: rotated, trash: ShareTrash(count: 0)), 1)
+                                                         folderKeyring: rotated, trash: ShareTrash(count: 0)),
+                       ShareGroups.ShareRemoval(moved: 1, kept: false))
     }
 
-    /// Desktop `test_removal_keeps_a_shared_document_that_a_personal_item_links`: documents leave after the items that
-    /// link them, and one still linked from outside the collection stays.
-    func test_removal_keeps_a_document_still_linked_from_outside_the_collection() throws {
+    /// Logins and documents never enter a share, so the ones in the collection are this device's own: a removal keeps
+    /// them (whatever links them) and only takes the collection id away; the shared typed item goes to Recently deleted.
+    func test_removal_keeps_the_members_own_documents_and_logins_without_the_collection() throws {
         let s = try Share()
         try Self.put(s.owner, Self.itemA, "A", body: "shared", in: [s.cid])
         try s.connect()
@@ -927,7 +928,14 @@ final class ShareRunnerTests: XCTestCase {
         for id in [docKept, docGone] {
             records[CollectionStates.membershipPrefix + id] = try CollectionCatalog.membershipWrapper(itemID: id, ids: [s.cid])
         }
-        // The shared item A links one document (A leaves first, so it goes too); a personal note links the other.
+        let login = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        let other = "12345678-1234-4234-8234-123456789abc"
+        records[login] = Wrapper.make(ns: .entry, record: .object(["id": .string(login), "kind": .string("web"),
+                                                                   "label": .string("Mine"), "created_at": .int(Self.t0),
+                                                                   "updated_at": .int(Self.t0)]))
+        records[CollectionStates.membershipPrefix + login] = try CollectionCatalog.membershipWrapper(itemID: login,
+                                                                                                    ids: [s.cid, other])
+        // The shared item A links one document; a personal note links the other.
         guard case .object(let wa)? = records[Self.itemA], let ra = wa["record"] else { return XCTFail() }
         records[Self.itemA] = Wrapper.make(ns: .item, record: linking(ra, docGone))
         records[Self.itemP] = Wrapper.make(ns: .item, record: linking(Self.noteRecord(Self.itemP, "Mine", body: "diary",
@@ -938,9 +946,15 @@ final class ShareRunnerTests: XCTestCase {
                                                   derive: Self.cheap)
         let ring = try XCTUnwrap(try s.record(s.owner).state.keyring)
         XCTAssertEqual(try ShareGroups.applyShareRemoval(store: s.member.store, groupID: s.gid, notice: notice,
-                                                         folderKeyring: ring, trash: ShareTrash(count: 0)), 2)
-        XCTAssertEqual(try Self.items(s.member), [Self.itemP, docKept])
-        XCTAssertEqual(s.member.store.trashIDs, [Self.itemA, docGone])
+                                                         folderKeyring: ring, trash: ShareTrash(count: 0)),
+                       ShareGroups.ShareRemoval(moved: 1, kept: false))
+        XCTAssertEqual(try Self.items(s.member), [Self.itemP, docKept, docGone, login])
+        XCTAssertEqual(s.member.store.trashIDs, [Self.itemA])
+        let after = try s.member.store.load()
+        for id in [docKept, docGone] {
+            XCTAssertEqual(CollectionCatalog.memberships(of: id, in: after), [], id)
+        }
+        XCTAssertEqual(CollectionCatalog.memberships(of: login, in: after), [other], "the login only leaves the collection")
     }
 
     func test_a_share_commit_on_a_changed_vault_or_outside_the_collection_is_refused() throws {
@@ -991,7 +1005,127 @@ final class ShareRunnerTests: XCTestCase {
         }
         XCTAssertEqual(try Self.body(s.member, Self.itemA), "shared")
         XCTAssertEqual(try ShareGroups.applyShareRemoval(store: s.member.store, groupID: s.gid, notice: notice,
-                                                         folderKeyring: ring, trash: ShareTrash(count: 0)), 1)
+                                                         folderKeyring: ring, trash: ShareTrash(count: 0)),
+                       ShareGroups.ShareRemoval(moved: 1, kept: false))
+    }
+
+    // MARK: removal while another of this person's devices may hold the share (owner decision 2026-11-19, Rule A)
+
+    static let personalGroupID = "personal-group-1"
+
+    /// Gives `d` a personal sync group: this device, `others` as further keyring members, and `lanPeers`.
+    static func personalGroup(_ d: Device, others: [String] = [], lanPeers: [LanPeer] = []) throws {
+        let me = try DeviceIdentity.generate(random: random)
+        let state = SyncGroupState(groupID: personalGroupID, epoch: 1, key: Array(repeating: 9, count: 32), identity: me,
+                                   installID: d.install, members: [me.deviceID] + others, lanPeers: lanPeers)
+        let s = try d.store.load()
+        try d.store.commit(StoreChange(baseRevision: s.revision, records: s.records, meta: s.meta, sync: state))
+    }
+
+    static func lanPeer(_ id: String, revoked: Bool) -> LanPeer {
+        LanPeer(deviceID: id, groupID: personalGroupID, signingPublic: Array(repeating: 1, count: 32),
+                exchangePublic: Array(repeating: 2, count: 32), revoked: revoked)
+    }
+
+    /// The owner removes the member: its notice and the rotated keyring (nothing published yet).
+    static func removal(_ s: Share) throws -> (notice: [UInt8], ring: [UInt8]) {
+        let notice = try ShareGroups.removeMember(store: s.owner.store, groupID: s.gid, deviceID: try s.deviceID(s.member),
+                                                  newPassword: pw2, random: random, clock: s.tick(), derive: cheap)
+        return (notice, try XCTUnwrap(try s.record(s.owner).state.keyring))
+    }
+
+    func test_removal_keeps_items_when_another_own_device_exists() throws {
+        let s = try Share()
+        try Self.put(s.owner, Self.itemA, "A", body: "shared", in: [s.cid])
+        try s.connect()
+        XCTAssertEqual(try Self.body(s.member, Self.itemA), "shared")
+        // A login of the member's own in the collection, and another device's (B1) link of it.
+        let login = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+        let m = try s.member.store.load()
+        var records = m.records
+        records[login] = Wrapper.make(ns: .entry, record: .object(["id": .string(login), "kind": .string("web"),
+                                                                   "label": .string("Mine"), "created_at": .int(Self.t0),
+                                                                   "updated_at": .int(Self.t0)]))
+        records[CollectionStates.membershipPrefix + login] = try CollectionCatalog.membershipWrapper(itemID: login, ids: [s.cid])
+        records[CollectionStates.linkPrefix + s.cid] =
+            CollectionStates.wrapper(CollectionStates.link(collectionID: s.cid, mode: "edit", role: "owner"))
+        try s.member.store.commit(StoreChange(baseRevision: m.revision, records: records, meta: m.meta, sync: m.sync))
+        try Self.personalGroup(s.member, others: ["other-own-device"])
+        let personal = try s.member.store.load().sync
+        let (notice, ring) = try Self.removal(s)
+        XCTAssertEqual(try ShareGroups.applyShareRemoval(store: s.member.store, groupID: s.gid, notice: notice,
+                                                         folderKeyring: ring, trash: ShareTrash(count: 0)),
+                       ShareGroups.ShareRemoval(moved: 0, kept: true))
+        let after = try s.member.store.load()
+        XCTAssertEqual(try Self.body(s.member, Self.itemA), "shared", "the shared item stays live")
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.itemA, in: after), [s.cid], "and keeps its collection")
+        XCTAssertNotNil(after.records[login])
+        XCTAssertEqual(CollectionCatalog.memberships(of: login, in: after), [s.cid], "the login keeps the collection id")
+        XCTAssertEqual(s.member.store.trashIDs, [])
+        XCTAssertEqual(try ShareGroups.records(in: after), [:], "the group is forgotten")
+        XCTAssertNil(after.records[CollectionStates.linkPrefix + s.cid], "the link goes, as with Leave")
+        XCTAssertEqual(after.sync, personal, "the personal group is untouched")
+        XCTAssertEqual(try Self.body(s.owner, Self.itemA), "shared")
+    }
+
+    func test_removal_counts_a_live_wifi_peer_but_not_a_revoked_one() throws {
+        XCTAssertFalse(ShareGroups.otherOwnDevices(nil))
+        for (revoked, kept) in [(false, true), (true, false)] {
+            let s = try Share()
+            try Self.put(s.owner, Self.itemA, "A", body: "shared", in: [s.cid])
+            try s.connect()
+            try Self.personalGroup(s.member, lanPeers: [Self.lanPeer("wifi-peer-1", revoked: revoked)])
+            XCTAssertEqual(ShareGroups.otherOwnDevices(try s.member.store.load().sync), kept)
+            let (notice, ring) = try Self.removal(s)
+            XCTAssertEqual(try ShareGroups.applyShareRemoval(store: s.member.store, groupID: s.gid, notice: notice,
+                                                             folderKeyring: ring, trash: ShareTrash(count: 0)),
+                           ShareGroups.ShareRemoval(moved: kept ? 0 : 1, kept: kept), "revoked: \(revoked)")
+            XCTAssertEqual(try Self.body(s.member, Self.itemA), kept ? "shared" : nil)
+            XCTAssertEqual(s.member.store.trashIDs, Set(kept ? [] : [Self.itemA]))
+            XCTAssertEqual(try ShareGroups.records(in: try s.member.store.load()), [:])
+        }
+        // This device alone in its personal group: the items leave, as before.
+        let s = try Share()
+        try Self.put(s.owner, Self.itemA, "A", body: "shared", in: [s.cid])
+        try s.connect()
+        try Self.personalGroup(s.member)
+        XCTAssertFalse(ShareGroups.otherOwnDevices(try s.member.store.load().sync))
+        let (notice, ring) = try Self.removal(s)
+        XCTAssertEqual(try ShareGroups.applyShareRemoval(store: s.member.store, groupID: s.gid, notice: notice,
+                                                         folderKeyring: ring, trash: ShareTrash(count: 0)),
+                       ShareGroups.ShareRemoval(moved: 1, kept: false))
+    }
+
+    func test_keeping_never_checks_recently_deleted() throws {
+        for trash in [ShareTrash(count: LocalData.maxTrash), ShareTrash(count: nil)] {
+            let s = try Share()
+            try Self.put(s.owner, Self.itemA, "A", body: "shared", in: [s.cid])
+            try s.connect()
+            try Self.personalGroup(s.member, others: ["other-own-device"])
+            let (notice, ring) = try Self.removal(s)
+            XCTAssertEqual(try ShareGroups.applyShareRemoval(store: s.member.store, groupID: s.gid, notice: notice,
+                                                             folderKeyring: ring, trash: trash),
+                           ShareGroups.ShareRemoval(moved: 0, kept: true))
+            XCTAssertEqual(try Self.body(s.member, Self.itemA), "shared")
+            XCTAssertEqual(try ShareGroups.records(in: try s.member.store.load()), [:])
+        }
+    }
+
+    func test_a_folder_run_that_keeps_the_items_reports_share_removed_kept() throws {
+        let s = try Share()
+        try Self.put(s.owner, Self.itemA, "A", body: "shared", in: [s.cid])
+        try s.connect()
+        try Self.personalGroup(s.member, others: ["other-own-device"])
+        let memberID = try s.deviceID(s.member)
+        let (notice, _) = try Self.removal(s)
+        XCTAssertTrue(try s.fs(s.owner).publishShareNotice(deviceID: memberID, notice: notice))
+        try s.run(s.owner)
+        let report = try s.run(s.member)
+        XCTAssertEqual(Self.kinds(report), ["share-removed-kept"])
+        XCTAssertEqual(report.issues.first?.detail, s.cid)
+        XCTAssertEqual(try Self.body(s.member, Self.itemA), "shared")
+        XCTAssertEqual(s.member.store.trashIDs, [])
+        XCTAssertEqual(try ShareGroups.records(in: try s.member.store.load()), [:])
     }
 
     // MARK: Pro

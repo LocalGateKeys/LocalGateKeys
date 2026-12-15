@@ -44,7 +44,7 @@ class UpgradeCopyTest {
         assertEquals(
             listOf(
                 "Unlimited items" to "Logins, cards, notes and everything else, past the free 7.",
-                "Two-factor codes" to "Add and change 2FA codes. Codes you already saved keep working without Pro.",
+                "2FA codes" to "Add and change 2FA codes. Codes you already saved keep working without Pro.",
                 "One payment" to "No subscription and no account. Restore it on another phone with the same Google account.",
             ),
             benefits(),

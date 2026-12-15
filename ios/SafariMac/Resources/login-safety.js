@@ -116,13 +116,74 @@
    return (right!==null && left!==null && right-left<1) || (bottom!==null && top!==null && bottom-top<1);
  }
  const clipsOverflow=s=>[s.overflow,s.overflowX,s.overflowY].some(v=>v==="hidden" || v==="clip");
+ // Alpha of a computed colour (rgb/rgba, or the "/ a" form of newer colour
+ // functions); 1 when it states none.
+ function colorAlpha(v) {
+   const s=clean(v);
+   if (!s || s==="transparent") return 0;
+   const m=/^rgba\([^)]*,\s*([\d.]+)(%?)\s*\)$/.exec(s) || /\/\s*([\d.]+)(%?)\s*\)$/.exec(s);
+   if (!m) return 1;
+   const a=parseFloat(m[1])/(m[2]?100:1);
+   return Number.isFinite(a) ? Math.max(0,Math.min(1,a)) : 1;
+ }
+ // Product of every opacity() in a `filter` (EXT-3: filter:opacity(0)).
+ function filterOpacity(value) {
+   const v=clean(value);
+   if (!v || v==="none") return 1;
+   let product=1;
+   for (const m of v.matchAll(/opacity\(\s*([\d.]+)(%?)\s*\)/g)) {
+     const a=parseFloat(m[1])/(m[2]?100:1);
+     product*=Number.isFinite(a) ? Math.max(0,Math.min(1,a)) : 0;
+   }
+   return product;
+ }
+ // A mask that may leave nothing of the box (EXT-3). A gradient mask hides
+ // when no colour stop is at least MIN_OPACITY opaque; an image mask (url(),
+ // image-set(), element()) cannot be read here and counts as hiding, as does
+ // luminance mode (a black mask hides everything).
+ const GRADIENT_MASK=/^((repeating-)?(linear|radial|conic)-gradient\(.*\)\s*,?\s*)+$/;
+ const MASK_COLOR=/(rgba?|hsla?|color|oklch|oklab|lab|lch|hwb)\([^()]*\)|transparent/g;
+ function maskHides(s) {
+   const modes=clean(s.maskMode || s.webkitMaskMode || "");
+   for (const value of [s.maskImage, s.webkitMaskImage]) {
+     const v=clean(value);
+     if (!v || v==="none") continue;
+     if (/luminance/.test(modes) || !GRADIENT_MASK.test(v)) return true;
+     if (!(v.match(MASK_COLOR) || []).some(c=>colorAlpha(c)>=MIN_OPACITY)) return true;
+   }
+   return false;
+ }
+ const BORDER_SIDES=["Top","Right","Bottom","Left"];
+ function borderPaints(s) {
+   return BORDER_SIDES.some(side=>!noPaint(s[`border${side}Style`]) && clean(s[`border${side}Style`])!=="hidden" &&
+     parseFloat(s[`border${side}Width`])>0 && colorAlpha(s[`border${side}Color`])>=MIN_OPACITY);
+ }
+ // A password field whose text, background and border are all transparent
+ // shows nothing at all (EXT-3). Other fields are left alone: one-time-code
+ // widgets commonly draw their digits outside a transparent input.
+ function transparentPasswordField(el,s) {
+   if (!(el instanceof HTMLInputElement) || el.type!=="password") return false;
+   const fill=s.webkitTextFillColor;
+   const textAlpha=Math.min(colorAlpha(s.color), fill ? colorAlpha(fill) : 1);
+   if (textAlpha>=MIN_OPACITY) return false;
+   if (colorAlpha(s.backgroundColor)>=MIN_OPACITY || !noPaint(s.backgroundImage)) return false;
+   return !borderPaints(s);
+ }
  function visible(el) {
    if (!(el instanceof HTMLElement) || !el.isConnected || el.hidden || el.closest('[inert],[aria-hidden="true"]')) return false;
    if (el instanceof HTMLInputElement && (el.disabled || el.readOnly)) return false;
+   // Opacity multiplies down the tree: three .3 ancestors leave .027.
+   let opacity=1;
    for (let p=el;p instanceof HTMLElement;p=composedParent(p)) {
      const s=getComputedStyle(p);
      if (s.display === "none" || s.visibility !== "visible" || !(Number(s.opacity) >= MIN_OPACITY)) return false;
-     if (clipPathHides(s.clipPath) || clipHides(s.clip)) return false;
+     opacity*=Number(s.opacity)*filterOpacity(s.filter);
+     if (!(opacity >= MIN_OPACITY)) return false;
+     if (clipPathHides(s.clipPath) || clipHides(s.clip) || maskHides(s)) return false;
+     // Blending can make the field match whatever is behind it (white "screen" on white).
+     const blend=clean(s.mixBlendMode);
+     if (blend && blend!=="normal") return false;
+     if (p===el && transparentPasswordField(el,s)) return false;
      // A zero-size ancestor that clips its overflow hides everything inside it.
      if (p!==el && clipsOverflow(s)) { const pr=p.getBoundingClientRect(); if (pr.width<1 || pr.height<1) return false; }
    }
@@ -140,6 +201,41 @@
    }
    return hit;
  }
+ // Whether `other` contains `el` in the composed tree (crossing shadow roots).
+ function composedContains(other,el) {
+   for (let p=el;p;p=composedParent(p)) if (p===other) return true;
+   return false;
+ }
+ // An element that paints an opaque box: a background colour, a background
+ // image, or replaced content.
+ const REPLACED=new Set(["IMG","VIDEO","CANVAS","IFRAME","OBJECT","EMBED","svg"]);
+ function paintsOpaque(node,s) {
+   if (s.visibility!=="visible" || !(Number(s.opacity)*filterOpacity(s.filter) >= 0.5)) return false;
+   return colorAlpha(s.backgroundColor)>=0.5 || !noPaint(s.backgroundImage) || REPLACED.has(node.tagName);
+ }
+ // EXT-3: elementFromPoint (and elementsFromPoint) skip an element with
+ // pointer-events:none, so a page can lay an opaque cover over a field and the
+ // hit test still finds the field. Look for such a cover directly: an opaque
+ // pointer-events:none element (not an ancestor or descendant of the field)
+ // whose box holds every sample point and that paints above the field (later
+ // in tree order, or positioned). The scan is bounded; past the bound it
+ // gives up (the other checks still apply).
+ const MAX_COVER_SCAN=6000;
+ function pointerlessCover(el,points) {
+   const all=everyElement();
+   const following=typeof Node!=="undefined" ? Node.DOCUMENT_POSITION_FOLLOWING : 4;
+   for (let i=0;i<all.length && i<MAX_COVER_SCAN;i++) {
+     const node=all[i];
+     if (node===el || el.contains(node) || composedContains(node,el)) continue;
+     const b=node.getBoundingClientRect();
+     if (!points.every(([x,y])=>x>=b.left && x<b.right && y>=b.top && y<b.bottom)) continue;
+     let s;
+     try { s=getComputedStyle(node); } catch { continue; }
+     if (clean(s.pointerEvents)!=="none" || !paintsOpaque(node,s)) continue;
+     if ((el.compareDocumentPosition(node) & following) || (clean(s.position) && clean(s.position)!=="static")) return true;
+   }
+   return false;
+ }
  function onTop(el) {
    if (!visible(el)) return false;
    const r=el.getBoundingClientRect();
@@ -147,7 +243,11 @@
    const x=Math.max(1,Math.min(innerWidth-1,r.left+Math.min(10,r.width/2)));
    const y=Math.max(1,Math.min(innerHeight-1,r.top+r.height/2));
    const hit=deepElementFromPoint(x,y);
-   return hit===el || el.contains(hit);
+   if (!(hit===el || el.contains(hit))) return false;
+   // Covered only when the left, middle and right of the field are all under
+   // an opaque element: a floating label over part of the field is fine.
+   const xs=[x, r.left+r.width/2, r.right-Math.min(30,r.width/4)].map(v=>Math.max(1,Math.min(innerWidth-1,v)));
+   return !pointerlessCover(el,xs.map(px=>[px,y]));
  }
  // ---- New-password fields (sign-up, change-password). autocomplete wins;
  // without it, a name/label hint, a password + confirm pair, or a sign-up URL.
@@ -184,6 +284,39 @@
  const formActionIdl=getter(HTMLFormElement.prototype,"action");
  const submitterActionIdl=el=>getter(el instanceof HTMLButtonElement?HTMLButtonElement.prototype:HTMLInputElement.prototype,"formAction");
  function sameOrigin(url) { try { return new URL(url).origin===location.origin; } catch { return false; } }
+ // A javascript: action never sends the form anywhere: the browser runs the
+ // script in this page instead of navigating. Only bodies that provably do
+ // nothing are accepted (React's form-action placeholder, which throws a fixed
+ // string, and the classic void(0) / empty forms), so injected markup cannot
+ // use the action to read the filled fields.
+ const inertScript=/^javascript:\s*(?:;?|void\s*\(?\s*0\s*\)?\s*;?|(?:return\s+)?false\s*;?|undefined\s*;?|\/\/.*|throw new Error\((?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")\)\s*;?)\s*$/i;
+ function staysHere(url, strict=false) {
+   const text=String(url ?? "").trim();
+   if (/^javascript:/i.test(text)) { try { return inertScript.test(decodeURIComponent(text)) && inertScript.test(text); } catch { return false; } }
+   return sameOrigin(text) || (!strict && sameSite(text));
+ }
+ // ---- Same site. A sign-in form often posts to another host of the same
+ // site (www.example.com to auth.example.com). That is allowed over https
+ // only, on the default port, and only inside this page's registrable domain,
+ // which the background works out from the packaged public suffix list and
+ // hands over with setSite. Until it does, and on http pages, IP addresses
+ // and hosts without a registrable domain, only this origin is accepted.
+ let site=null;
+ function setSite(value) {
+   site=null;
+   if (typeof value!=="string" || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(value) || value.length>253) return false;
+   const host=location.hostname;
+   if (location.protocol!=="https:" || !(host===value || host.endsWith("."+value))) return false;
+   site=value;
+   return true;
+ }
+ function sameSite(url) {
+   if (!site || location.protocol!=="https:") return false;
+   try {
+     const u=new URL(url);
+     return u.protocol==="https:" && !u.port && !u.username && !u.password && (u.hostname===site || u.hostname.endsWith("."+site));
+   } catch { return false; }
+ }
  function selfTarget(value) { const t=clean(value); return !t || t==="_self"; }
  // An injected <base href> re-targets every relative URL on the page and a
  // <base target> every form without its own target.
@@ -218,13 +351,14 @@
    const images=typeof root.querySelectorAll==="function" ? Array.from(root.querySelectorAll('input[type="image" i]')).filter(el=>el.form===form) : [];
    return [...listed, ...images];
  }
- function safeForm(form, submitter=null) {
+ // strict: this origin only (automatic sign-in never posts to another host).
+ function safeForm(form, submitter=null, strict=false) {
    if (!(form instanceof HTMLFormElement) || !form.isConnected) return false;
    try {
      if (!baseSafe()) return false;
      const ways=[null, ...formSubmitters(form)];
      if (submitter && !ways.includes(submitter)) ways.push(submitter);
-     return ways.every(b=>sameOrigin(resolvedAction(form,b)) && selfTarget(resolvedTarget(form,b)));
+     return ways.every(b=>staysHere(resolvedAction(form,b),strict) && selfTarget(resolvedTarget(form,b)));
    } catch { return false; }
  }
  // Attribute fingerprint of the form, compared by unchanged()/cardUnchanged().
@@ -257,7 +391,7 @@
    if (candidates.length!==1) return null;
    const b=candidates[0];
    const label=attr(b,"aria-label") || (b instanceof HTMLInputElement ? b.value : b.textContent);
-   if (!isSignInLabel(label) || !safeForm(form,b)) return null;
+   if (!isSignInLabel(label) || !safeForm(form,b,true)) return null;
    const method=clean(attr(b,"formmethod") || attr(form,"method") || "get");
    if (method!=="post" || form.noValidate || b.formNoValidate) return null;
    return b;
@@ -269,27 +403,81 @@
    const labels=Array.from(el.labels||[]).slice(0,4).map(l=>String(l.textContent||"").slice(0,HINT_TEXT_MAX)).join(" ");
    return hintText([el.name,el.id,el.placeholder,el.getAttribute("aria-label"),labels]);
  }
- function otpBoxes(el){
-   // Split inputs: 6-8 single-character boxes sharing one container.
-   if (el.maxLength!==1 || !el.parentElement) return null;
-   let root=el.parentElement;
-   for (let i=0;i<3 && root;i++,root=root.parentElement){
-     const boxes=Array.from(root.querySelectorAll("input")).filter(x=>x.maxLength===1 && otpTypes.has(x.type) && visible(x));
-     if (boxes.length>=6 && boxes.length<=8) return boxes;
-     if (boxes.length>8) return null;
-   }
-   return null;
+ // Split inputs: one character per box. A box has maxlength 1, or no
+ // maxlength and a small, roughly square shape (pages that move the caret in
+ // script often leave maxlength out). Password-type boxes count too.
+ const boxTypes=new Set(["text","tel","number","password",""]);
+ function narrow(el){
+   const r=el.getBoundingClientRect();
+   return r.width>0 && r.width<=72 && r.width<=r.height*1.75;
  }
+ function oneChar(el){
+   return el instanceof HTMLInputElement && boxTypes.has(el.type) && (el.maxLength===1 || (el.maxLength<0 && narrow(el)));
+ }
+ // The whole group of boxes a box belongs to (3 to 12, any code length), or
+ // null. Callers keep every button off these boxes except the one-time-code
+ // button on the first box of a 6 to 8 box group.
+ function splitBoxes(el){
+   if (!oneChar(el) || !el.parentElement) return null;
+   let best=null, root=el.parentElement;
+   for (let i=0;i<4 && root;i++,root=root.parentElement){
+     const boxes=Array.from(root.querySelectorAll("input")).filter(x=>oneChar(x) && visible(x));
+     if (boxes.length>12) break;
+     if (boxes.length>=3 && (!best || boxes.length>best.length)) best=boxes;
+     if (best && best.length>=6) break;
+   }
+   return best;
+ }
+ function otpBoxes(el){
+   const boxes=splitBoxes(el);
+   return boxes && boxes.length>=6 && boxes.length<=8 ? boxes : null;
+ }
+ const digitBox=b=>b.type==="tel" || b.type==="number" || /^(numeric|decimal)$/.test(clean(b.inputMode)) || /\\d|0-9/.test(b.getAttribute("pattern")||"");
  function otpField(el){
-   if (!(el instanceof HTMLInputElement) || !otpTypes.has(el.type) || !visible(el)) return false;
+   if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
+   const group=splitBoxes(el);
+   if (group) {
+     // Only the first box of a 6 to 8 box group carries the button.
+     if (group.length<6 || group.length>8 || group[0]!==el) return false;
+     return group.some(b=>clean(b.autocomplete)==="one-time-code") || otpHint.test(otpText(el)) || group.every(digitBox);
+   }
+   if (!otpTypes.has(el.type)) return false;
    const ac=clean(el.autocomplete);
    if (ac==="one-time-code") return true;
    if (ac==="username" || ac==="email" || ac.startsWith("cc-")) return false;
-   const boxes=otpBoxes(el);
-   if (boxes) return boxes[0]===el && (otpHint.test(otpText(el)) || boxes.some(b=>clean(b.autocomplete)==="one-time-code") ||
-                                       el.inputMode==="numeric");
    if (el.maxLength>0 && (el.maxLength<6 || el.maxLength>8)) return false;
    return otpHint.test(otpText(el));
+ }
+ // ---- Sign-in name fields on a page that asks for the name first and the
+ // password on the next step. autocomplete=username is authoritative. Without
+ // it the field must be the only text field of its form (or page), look like
+ // an email / user name field, and sit on a sign-in page or in a form whose
+ // only submit button is labelled as sign-in.
+ const idTypes=new Set(["text","email",""]);
+ const idHint=/(^|[^a-z])(user(name|[\s_-]?id)?|log[\s_-]?in|e[\s_-]?mail|identifier|account|u[zż]ytkownik|benutzer(name)?|utilisateur|identifiant|usuario|correo|utente|gebruiker(snaam)?)/i;
+ const signInPlace=/(^|[/._-])(log[-_]?[io]n|sign[-_]?[io]n|sso|auth|authenticate|authentication|session|identity|accounts?|id|zaloguj|logowanie|anmelden|connexion|acceso|accedi|inloggen)([/._-]|$)/i;
+ function ownScope(el){ return el.form || el.getRootNode(); }
+ function loginIdField(el){
+   if (!(el instanceof HTMLInputElement) || !idTypes.has(el.type) || !visible(el)) return false;
+   const scope=ownScope(el);
+   if (typeof scope.querySelectorAll!=="function") return false;
+   const mine=selector=>Array.from(scope.querySelectorAll(selector)).filter(x=>ownScope(x)===scope && visible(x));
+   const tokens=clean(el.autocomplete).split(" ");
+   if (tokens.includes("username")) return mine('input[type="password"]').length===0;
+   if (tokens.includes("one-time-code") || tokens.some(t=>t.startsWith("cc-"))) return false;
+   if (!(el.type==="email" || tokens.includes("email") || idHint.test(otpText(el)))) return false;
+   if (/^(combobox|searchbox)$/i.test(el.getAttribute("role")||"") || el.closest('[role="search"]')) return false;
+   if (signUpPath.test(location.pathname)) return false;
+   let signIn=signInPlace.test(location.pathname) || signInPlace.test(location.hostname.split(".")[0]);
+   if (!signIn && el.form) {
+     const buttons=formSubmitters(el.form).filter(visible);
+     signIn=buttons.length===1 && isSignInLabel(attr(buttons[0],"aria-label") || (buttons[0] instanceof HTMLInputElement ? buttons[0].value : buttons[0].textContent));
+   }
+   if (!signIn) return false;
+   if (splitBoxes(el) || otpField(el)) return false;
+   if (mine('input[type="password"]').length) return false;
+   const texts=mine("input").filter(x=>idTypes.has(x.type) || x.type==="tel" || x.type==="number");
+   return texts.length===1 && texts[0]===el;
  }
  function otpSnapshot(field){
    if (!onTop(field) || !otpField(field)) throw new Error(tr("err_code_field_hidden"));
@@ -407,7 +595,7 @@
    const wanted=new Set(candidates.map(c=>clean(c)));
    return Array.from(select.options).find(o=>wanted.has(clean(o.value)) || wanted.has(clean(o.textContent))) || null;
  }
- const api={visible,clipHides,clipPathHides,onTop,topLayerCover,currentPassword,newPassword,safeForm,formState,sameFormState,snapshot,unchanged,submitCandidate,otpField,otpBoxes,otpSnapshot,queryAll,shadowRoots,isSignInLabel,
+ const api={setSite,visible,clipHides,clipPathHides,onTop,topLayerCover,currentPassword,newPassword,safeForm,formState,sameFormState,snapshot,unchanged,submitCandidate,otpField,otpBoxes,splitBoxes,loginIdField,otpSnapshot,queryAll,shadowRoots,isSignInLabel,
    cardToken,cardScope,cardFieldMap,cardSnapshot,cardUnchanged,cardExpiryShape,cardExpiryParts,formatCardExpiry,formatCardYear,formatCardMonth,cardSelectOption,CARD_TOKENS};
  globalThis.LGKLoginSafety=api;
 })();

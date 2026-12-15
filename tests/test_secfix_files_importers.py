@@ -1,7 +1,7 @@
 """Regression tests for the 2026-10-24 extended audit, importer findings (M-8, L-19, L-11).
 
 The crafted files are scaled-down versions of the audit PoCs: each one used to
-build every record (and diagnostic) before the 5,000-record limit applied;
+build every record (and diagnostic) before the record limit (MAX_RECORDS) applied;
 now the readers stop while iterating.  Memory is measured with tracemalloc.
 """
 from __future__ import annotations
@@ -42,6 +42,7 @@ TEST_KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len
 KDBX_PASSWORD = "synthetic-kdbx-password"
 FAST_KDF = {"rounds": 1}
 MiB = 1024 * 1024
+LIMIT = f"{MAX_RECORDS:,}"  # "20,000", as the readers print it
 
 
 @pytest.fixture
@@ -97,8 +98,8 @@ def test_json_item_flood_stops_early_with_bounded_memory(kind: str) -> None:
         source = b'{"items":[' + _empty_items(count) + b"]}"
         loader = bitwarden.load_bitwarden_json
     error, elapsed, peak = _measure(lambda: loader(source))
-    assert isinstance(error, ImportFormatError) and "5,000" in str(error)
-    assert peak < 120 * MiB, f"peak {peak // MiB} MiB"
+    assert isinstance(error, ImportFormatError) and LIMIT in str(error)
+    assert peak < 90 * MiB, f"peak {peak // MiB} MiB"  # measured 58 MiB at the 20,000 cap (2026-11-20)
     assert elapsed < 10
 
 
@@ -109,7 +110,7 @@ def test_trashed_and_malformed_items_count_towards_the_limit() -> None:
     result = protonpass.load_protonpass_json(at_limit)
     assert len(result.records) == MAX_RECORDS - 1
     over = b'{"vaults":{"x":{"items":[' + _empty_items(MAX_RECORDS, trashed) + b",0]}}}"
-    with pytest.raises(ImportFormatError, match="5,000"):
+    with pytest.raises(ImportFormatError, match=LIMIT):
         protonpass.load_protonpass_json(over)
 
 
@@ -117,7 +118,7 @@ def test_bitwarden_refuses_an_oversized_list_before_converting(monkeypatch: pyte
     calls: list[int] = []
     monkeypatch.setattr(bitwarden, "item_to_record", lambda *args, **kwargs: calls.append(1))
     document = {"items": [{"deletedDate": "2026-01-01"}] * (MAX_RECORDS + 1)}
-    with pytest.raises(ImportFormatError, match="5,000"):
+    with pytest.raises(ImportFormatError, match=LIMIT):
         bitwarden.records_from_document(document, source_format="bitwarden-json")
     assert calls == []
 
@@ -161,8 +162,8 @@ def test_kdbx_entry_flood_is_refused_in_the_expat_pre_pass(case_dir: Path) -> No
     path = case_dir / "flood.kdbx"
     path.write_bytes(blob)
     error, elapsed, peak = _measure(lambda: load_records(path, password=KDBX_PASSWORD))
-    assert isinstance(error, ImportFormatError) and "5,000" in str(error)
-    assert peak < 40 * MiB, f"peak {peak // MiB} MiB"
+    assert isinstance(error, ImportFormatError) and LIMIT in str(error)
+    assert peak < 10 * MiB, f"peak {peak // MiB} MiB"  # measured 5.6 MiB at the 20,000 cap (2026-11-20)
     assert elapsed < 10
 
 
@@ -171,7 +172,7 @@ def test_kdbx_entry_limit_counts_recycle_bin_but_not_history() -> None:
     ok = _keepass_xml(b"<Entry><String><Key>Title</Key><Value>a</Value></String>" + history + b"</Entry>"
                       + b"<Entry/>" * (MAX_RECORDS - 1))
     assert len(kdbx.load_keepass_xml(ok).records) == MAX_RECORDS
-    with pytest.raises(ImportFormatError, match="5,000"):
+    with pytest.raises(ImportFormatError, match=LIMIT):
         kdbx.load_keepass_xml(_keepass_xml(b"<Entry/>" * (MAX_RECORDS + 1)))
 
 

@@ -19,6 +19,7 @@ from ..api.result import ApiError
 from ..i18n import t
 from ..secret_text import SecretText, secrets_match
 from ..vault import InvalidMasterPassword, ProFeatureRequired, UnlockThrottled, VaultError
+from .ui_port import confirm_action
 
 #: How often the timer looks for markers in the sync folder (the schedule timer ticks every minute).
 LOOK_EVERY = 10 * 60
@@ -148,7 +149,7 @@ class DuressService:
             raise ApiError("generic", t("duress.err.generic"))
         if not duress.configured(session.path):
             raise ApiError("missing", t("duress.err.missing"))
-        if not self._port.confirm(t("duress.removeTitle"), t("duress.removeText")):
+        if not confirm_action(self._port, t("duress.removeTitle"), t("duress.removeText"), confirm_label=t("confirm.remove"), cancel_label=t("confirm.keep")):
             raise ApiError("cancelled", t("error.cancelled"))
         self._controller.require_lease(lease)
         try:

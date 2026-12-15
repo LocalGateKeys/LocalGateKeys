@@ -94,7 +94,8 @@ def test_discord_stable_binding_ignores_version_hash_title_and_layout(monkeypatc
     assert password.automation_id == "new-password"
 
 
-def test_discord_stable_requires_discord_executable():
+def test_discord_stable_requires_discord_executable(monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\test\AppData\Local")
     original = snap()
     original.exe_path = r"C:\Users\test\Discord\app-1.0.1\Discord.exe"
     saved = entry(original, "discord_stable")

@@ -223,6 +223,21 @@ class PasskeyVaultTest {
         }
     }
 
+    /** Contract 2026-12-01: a passkey waiting for Pro is never offered nor used to sign in. */
+    @Test
+    fun a_waiting_passkey_is_never_offered_or_used() {
+        val key = PasskeyKey.generate()
+        val s = passkeySnapshot("example.com", key, byteArrayOf(1))
+        assertTrue(PasskeyVault.candidates(s, "example.com", emptyList(), waiting = { it == "p1" }).isEmpty())
+        assertEquals(1, PasskeyVault.candidates(s, "example.com", emptyList(), waiting = { false }).size)
+        try {
+            PasskeyVault.assert(s, "p1", "example.com", ByteArray(32), true, waiting = { it == "p1" })
+            org.junit.Assert.fail("a waiting passkey signed")
+        } catch (e: WebAuthnException) {
+            assertEquals(WebAuthnException.Reason.NOT_FOUND, e.reason)
+        }
+    }
+
     @Test
     fun candidates_exact_rp_allow_list_and_tombstones() {
         val key = PasskeyKey.generate()

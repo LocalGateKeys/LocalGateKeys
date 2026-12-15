@@ -36,7 +36,7 @@ CASES = [
     ("two-buckets", "00000000-0000-4000-8000-000000000004", bytes([7]) * 32,
      bytes(i % 251 for i in range(a.PAD_BLOCK - 7)), "next.bin", "application/octet-stream"),
     ("unicode-name", "00000000-0000-4000-8000-000000000005", bytes(range(32, 64)),
-     "Ünïcødé ✓".encode("utf-8"), "Rechnung März ✓.txt", "text/plain"),
+     "Ünïcødé ✓".encode(), "Rechnung März ✓.txt", "text/plain"),
 ]
 
 

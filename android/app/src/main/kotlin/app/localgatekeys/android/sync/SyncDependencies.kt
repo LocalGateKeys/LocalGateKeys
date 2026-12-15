@@ -14,6 +14,7 @@ import app.localgatekeys.core.primitives.SystemClock
 import app.localgatekeys.core.primitives.SystemRandomSource
 import app.localgatekeys.core.primitives.UnixClock
 import app.localgatekeys.core.sync.ItemStore
+import app.localgatekeys.core.sync.CapabilityPinStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -43,7 +44,12 @@ data class SyncDependencies(
     val random: RandomSource,
     val clock: UnixClock,
     val licenseKeys: Map<String, ByteArray>,
+    /** This phone's default name (the model name in the app): used when no name is stored in Settings. */
     val deviceName: String = SyncWording.DEVICE_NAME,
+    /** The "Device name" setting (null: unset). Read on each use, so a rename applies to the next setup or run. */
+    val storedName: () -> String? = { null },
+    /** Stores the "Device name" setting (null: unset). */
+    val saveStoredName: (String?) -> Unit = {},
     val newIdentity: (RandomSource) -> DeviceIdentity = { DeviceIdentity.generate(random = it) },
     /** Waits before a sync triggered by an edit (debounce). */
     val sleep: suspend (Long) -> Unit = { delay(it) },
@@ -77,7 +83,15 @@ data class SyncDependencies(
      * "Sync now" and pull-to-refresh still do.
      */
     val autoSync: () -> Boolean = { true },
+    /** This phone's capability pins ([CapabilityPinFile]); null: none is kept, first-kind capability files always count (tests). */
+    val capabilityPins: CapabilityPinStore? = null,
 ) {
+    /** The stored "Device name" when valid, else null ([DeviceNames.clean]). */
+    fun storedOwnName(): String? = runCatching { storedName() }.getOrNull()?.let { DeviceNames.clean(it) }
+
+    /** The name sent for new setups and over Wi-Fi: the stored name, else [deviceName] ([DeviceNames.effective]). */
+    fun ownName(): String = DeviceNames.effective(storedOwnName(), deviceName)
+
     /** Never shows the slots, keys or licence keys. */
     override fun toString(): String = "SyncDependencies(deviceName=$deviceName, editDebounceMillis=$editDebounceMillis)"
 
@@ -96,6 +110,10 @@ data class SyncDependencies(
             removalWatch: RemovalWatchFile? = null,
             onRemovalNotice: () -> Unit = {},
             autoSync: () -> Boolean = { true },
+            deviceName: String = SyncWording.DEVICE_NAME,
+            storedName: () -> String? = { null },
+            saveStoredName: (String?) -> Unit = {},
+            capabilityPins: CapabilityPinStore? = null,
         ): SyncDependencies {
             val clock = SystemClock()
             val random = SystemRandomSource()
@@ -104,6 +122,8 @@ data class SyncDependencies(
                 slots = slots, folders = folders, lan = lan(counters, random, clock), random = random, clock = clock,
                 licenseKeys = LicenseKeys.production, localSubnet = localSubnet, attachments = attachments,
                 removalWatch = removalWatch, onRemovalNotice = onRemovalNotice, counters = counters, autoSync = autoSync,
+                deviceName = DeviceNames.effective(null, deviceName), storedName = storedName, saveStoredName = saveStoredName,
+                capabilityPins = capabilityPins,
             )
         }
     }

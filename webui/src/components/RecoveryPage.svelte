@@ -4,6 +4,7 @@
   import ErrorLogLink from './ErrorLogLink.svelte';
   import { call } from '../lib/api.js';
   import { t } from '../lib/i18n.svelte.js';
+  import { dialog } from '../lib/dialog.js';
   import { okOrToast } from '../lib/toast.js';
   import Button from './Button.svelte';
   import EmergencyAccess from './EmergencyAccess.svelte';
@@ -157,7 +158,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('recoveryPage.title')}>
+<div class="sheet glass" role="dialog" aria-modal="true" use:dialog aria-label={t('recoveryPage.title')}>
   <header>
     <h2>{t('recoveryPage.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

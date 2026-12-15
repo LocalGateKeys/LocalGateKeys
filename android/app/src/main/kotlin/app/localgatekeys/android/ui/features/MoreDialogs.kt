@@ -58,6 +58,7 @@ fun CleanUpDialog(model: CleanUpModel, title: (String) -> String, onNeedsPro: ()
     var message by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmAll by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<List<String>?>(null) }
     val scope = rememberCoroutineScope()
     val needsPro = stringResource(R.string.hygiene_bulk_needs_pro)
     val refusedFmt = stringResource(R.string.hygiene_refused)
@@ -81,6 +82,22 @@ fun CleanUpDialog(model: CleanUpModel, title: (String) -> String, onNeedsPro: ()
             text = { Text(stringResource(R.string.hygiene_merge_review)) },
             confirmButton = { TextButton({ confirmAll = false; run { model.mergeAllSameLogin() } }, Modifier.testTag("hygiene-merge-all-confirm")) { Text(stringResource(R.string.hygiene_merge)) } },
             dismissButton = { TextButton({ confirmAll = false }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+        return
+    }
+    val doomed = confirmDelete
+    if (doomed != null) {
+        // A delete asks first, as a merge does and as the vault's own Delete does (to Recently deleted either way).
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text(pluralStringResource(R.plurals.vault_selection_delete_title, doomed.size, doomed.size)) },
+            text = { Text(doomed.take(6).joinToString("\n") { title(it) }) },
+            confirmButton = {
+                TextButton({ confirmDelete = null; run { model.delete(doomed) } }, Modifier.testTag("hygiene-delete-confirm")) {
+                    Text(stringResource(R.string.common_delete))
+                }
+            },
+            dismissButton = { TextButton({ confirmDelete = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
         return
     }
@@ -127,9 +144,9 @@ fun CleanUpDialog(model: CleanUpModel, title: (String) -> String, onNeedsPro: ()
                                 if (f.type in Hygiene.DUPLICATE_TYPES && f.ids.size >= 2) {
                                     TextButton({ confirm = f.ids[0] to f.ids[1] }) { Text(stringResource(R.string.hygiene_merge)) }
                                 }
-                                TextButton({ run { model.delete(listOf(f.ids.last())) } }) { Text(stringResource(R.string.common_delete)) }
+                                TextButton({ confirmDelete = listOf(f.ids.last()) }) { Text(stringResource(R.string.common_delete)) }
                                 if (f.ids.size > 1 && f.type !in Hygiene.DUPLICATE_TYPES) {
-                                    TextButton({ run { model.delete(f.ids) } }) { Text(pluralStringResource(R.plurals.hygiene_delete_selected, f.ids.size, f.ids.size)) }
+                                    TextButton({ confirmDelete = f.ids }) { Text(pluralStringResource(R.plurals.hygiene_delete_selected, f.ids.size, f.ids.size)) }
                                 }
                             }
                             HorizontalDivider()
@@ -181,7 +198,11 @@ fun PrivacyProofDialog(
             }
         },
         confirmButton = {
-            TextButton({ onPickerOpen(); saver.launch(fileName) }, enabled = made != null, modifier = Modifier.testTag("privacy-export")) {
+            TextButton({
+                onPickerOpen()
+                // No picker came up: the lock's allowance for it closes again.
+                try { saver.launch(fileName) } catch (e: Exception) { onPickerClose() }
+            }, enabled = made != null, modifier = Modifier.testTag("privacy-export")) {
                 Text(stringResource(R.string.privacy_export))
             }
         },

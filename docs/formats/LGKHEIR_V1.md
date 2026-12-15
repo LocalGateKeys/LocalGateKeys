@@ -159,6 +159,11 @@ trusted, and the folder sync's `read_peers` skips these names silently.
 - `deny-<id>.lgkheirdeny` (`heir-deny`: `plan_id`, `request_id`, `created`), signed by the plan key. Any valid
   deny for the request present in the folder when the requester combines wins, whatever its time says. The
   owner's app keeps refused ids in the record and writes a missing deny again when it next lists requests.
+- `seen-<id>.lgkheirseen` (`heir-seen`: `plan_id`, `request_id`, `first_seen`), signed by the plan key: the
+  time on the owner's device when its app first listed the request. The owner's app remembers that time on the
+  device (not synced, per plan, the newest 64) and writes a missing file again on its next look; a time, once
+  written, never moves later. A requester reads the file under its own name first, then any conflict copy, and
+  uses the earliest valid time. Apps released before this file ignore it.
 - `grant-<id>.lgkheirgrant` (`heir-grant`: `plan_id`, `request_id`, `box_public`, `ephemeral`, `wrapped`,
   `created`), signed by the plan key: the 32-byte entropy under AES-256-GCM (zero nonce) with
   `kek = HKDF-SHA256(ikm=X25519(esk, box_public), salt=ephemeral || box_public,
@@ -174,8 +179,9 @@ trusted, and the folder sync's `read_peers` skips these names silently.
   the manifest and every member are encrypted to the plan's backup key.
 
 Combining: the requester's newest own request (same Ed25519 and X25519 keys) must exist (`no-request`) and have
-no deny (`denied`); then either a grant for it, or `k` shards (`need-more`) once `created + wait_days` days have
-passed on the requester's clock (`waiting`). The entropy is checked against the plan's check before anything
+no deny (`denied`); then either a grant for it, or `k` shards (`need-more`) once `wait_days` days have passed
+on the requester's clock (`waiting`), counted from the later of the request's `created` and the owner's
+`first_seen` for it (the request's `created` alone while no valid seen file exists). The entropy is checked against the plan's check before anything
 uses it (`check-failed`). The backup must be signed by the plan key, written at or after the plan's `created`,
 match the signed size and SHA-256, and be locked to this entropy's backup key (`no-backup`: "no recent
 backup"). A private copy is restored as a new profile opened with the recovery phrase under the heir's new

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import csv
 import argparse
+import csv
 import json
 import re
 import sys
@@ -13,10 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from localvault.i18n import SUPPORTED  # noqa: E402
-import i18n_pseudo  # noqa: E402
 import android_strings as andr  # noqa: E402
+import i18n_pseudo  # noqa: E402
 import xcstrings as xc  # noqa: E402
+
+from localvault.i18n import SUPPORTED  # noqa: E402
 
 DEFAULT_DIR = ROOT / "src" / "localvault" / "assets" / "i18n"
 DEFAULT_GLOSSARY = ROOT / "i18n" / "glossary.csv"
@@ -26,7 +27,7 @@ DEFAULT_WEAR = ROOT / "android" / "wear" / "src" / "main" / "res"
 DEFAULT_LOCALES = ROOT / "browser-extension" / "_locales"
 DEFAULT_WEBSITE = ROOT / "website" / "i18n"
 _PH = re.compile(r"\{([^{}]*)\}")
-_FOLDER = {"zh_CN": "zh-Hans", "pt_BR": "pt-BR"}
+_FOLDER = {"zh_CN": "zh-Hans", "pt_BR": "pt-BR", "no": "nb"}
 
 
 def _load(path: Path) -> dict:

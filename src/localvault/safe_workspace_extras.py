@@ -297,9 +297,10 @@ class SafeWorkspaceController:
             return
         try:
             rollback()
-        except Exception:
+        except Exception as exc:
             # Cleanup is best effort and must not hide the stale-session cause.
-            pass
+            from .error_log import log_exception
+            log_exception("safe workspace rollback", exc)
 
     def _call(self, session: Any, action: Callable[[], Any], *,
               rollback: Callable[[], Any] | None = None) -> Any:
@@ -380,7 +381,7 @@ class SafeWorkspaceController:
     # ----- collections -------------------------------------------------
     def list_collections(self) -> list[dict[str, Any]]:
         session = self.require_session()
-        summaries = session.items.metadata_summaries()
+        summaries = session.items.all_metadata_summaries()  # logins count too (every kind may be in one)
         counts: dict[str, int] = {}
         for summary in summaries:
             for collection_id in summary.collection_ids:

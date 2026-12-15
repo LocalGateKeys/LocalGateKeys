@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import os
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,7 +17,7 @@ def _acquire(fd: int) -> None:
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     while True:
         try:
-            if os.name == 'nt':
+            if sys.platform == 'win32':
                 import msvcrt
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
@@ -38,7 +39,7 @@ def exclusive_writer(path: Path):
     with os.fdopen(fd,'r+b') as handle:  # closed after the unlock below, as before
         held=False
         try:
-            if os.name=='nt':
+            if sys.platform=='win32':
                 if os.fstat(fd).st_size<1:
                     handle.write(b'0');handle.flush()
                 handle.seek(0)
@@ -47,7 +48,7 @@ def exclusive_writer(path: Path):
             yield
         finally:
             if held:
-                if os.name=='nt':
+                if sys.platform=='win32':
                     import msvcrt
                     handle.seek(0);msvcrt.locking(fd,msvcrt.LK_UNLCK,1)
                 else:

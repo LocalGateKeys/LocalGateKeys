@@ -92,52 +92,52 @@ final class MacSettingsModel {
 
     var autoLock: IdleLock {
         get { settings.idleLock }
-        set { settings.idleLock = newValue }
+        set { guard canChangeLocking else { return }; settings.idleLock = newValue }
     }
 
     var maxSession: Int64? {
         get { settings.maxSessionSeconds }
-        set { settings.maxSessionSeconds = newValue }
+        set { guard canChangeLocking else { return }; settings.maxSessionSeconds = newValue }
     }
 
     var lockOnScreenLock: Bool {
         get { settings.lockOnScreenLock }
-        set { settings.lockOnScreenLock = newValue }
+        set { guard canChangeLocking else { return }; settings.lockOnScreenLock = newValue }
     }
 
     var lockOnSleep: Bool {
         get { settings.lockOnSleep }
-        set { settings.lockOnSleep = newValue }
+        set { guard canChangeLocking else { return }; settings.lockOnSleep = newValue }
     }
 
     /// The iPhone's choices (30 s, 60 s, 2 min, 5 min; copies always expire) so both apps agree.
     var clipboardExpiry: ClipboardExpiry {
         get { settings.clipboardExpiry }
-        set { settings.clipboardExpiry = newValue }
+        set { guard isUnlocked else { return }; settings.clipboardExpiry = newValue }
     }
 
     /// Windows `breach_check_enabled` (off by default): lets the Security centre's check buttons run.
     var breachCheckEnabled: Bool {
         get { settings.breachCheckEnabled }
-        set { settings.breachCheckEnabled = newValue }
+        set { guard isUnlocked else { return }; settings.breachCheckEnabled = newValue }
     }
 
     /// Windows `erase_on_sync_removal` (on by default): a verified removal notice erases this Mac's vault.
     var eraseOnSyncRemoval: Bool {
         get { settings.eraseOnSyncRemoval }
-        set { settings.eraseOnSyncRemoval = newValue }
+        set { guard isUnlocked else { return }; settings.eraseOnSyncRemoval = newValue }
     }
 
     /// Windows `strict_offline_mode` (on by default): refuses every breach check.
     var strictOfflineMode: Bool {
         get { settings.strictOfflineMode }
-        set { settings.strictOfflineMode = newValue }
+        set { guard isUnlocked else { return }; settings.strictOfflineMode = newValue }
     }
 
     /// Mac only (on by default): reminder notifications name the item; off says "A reminder is due".
     var showItemNamesInReminders: Bool {
         get { settings.showItemNamesInReminders }
-        set { settings.showItemNamesInReminders = newValue }
+        set { guard isUnlocked else { return }; settings.showItemNamesInReminders = newValue }
     }
 
     /// The iPhone's "Show logins in the QuickType bar" (on by default): off removes every AutoFill identity.
@@ -160,29 +160,32 @@ final class MacSettingsModel {
 
     /// Windows `restore_test_weekly` (on by default): the same value the Security centre's restore test switch uses.
     var restoreTestWeekly: Bool {
-        didSet { settings.defaults.set(restoreTestWeekly, forKey: RestoreTestModel.weeklyKey) }
+        didSet { guard isUnlocked else { return }; settings.defaults.set(restoreTestWeekly, forKey: RestoreTestModel.weeklyKey) }
     }
 
     // MARK: Windows settings added 2026-11-14 (MacExtraSettings)
 
     /// Windows `idle_source` (Computer by default): what resets the auto-lock timer.
     var idleSource: MacExtraSettings.IdleSource {
-        didSet { settings.defaults.set(idleSource.rawValue, forKey: MacExtraSettings.idleSourceKey) }
+        didSet { guard canChangeLocking else { return }; settings.defaults.set(idleSource.rawValue, forKey: MacExtraSettings.idleSourceKey) }
     }
 
     /// Windows `totp_confirm` (off by default): ask before each copy of a 2FA code.
     var totpConfirm: Bool {
-        didSet { settings.defaults.set(totpConfirm, forKey: MacExtraSettings.totpConfirmKey) }
+        didSet { guard canChangeLocking else { return }; settings.defaults.set(totpConfirm, forKey: MacExtraSettings.totpConfirmKey) }
     }
 
     /// Windows `document_open_enabled` (on by default): documents may open in their default app.
     var documentOpenEnabled: Bool {
-        didSet { settings.defaults.set(documentOpenEnabled, forKey: MacExtraSettings.documentOpenKey) }
+        didSet { guard isUnlocked else { return }; settings.defaults.set(documentOpenEnabled, forKey: MacExtraSettings.documentOpenKey) }
     }
 
     /// Windows `automatic_backup_count` (5 by default, 0 is Off): copies kept as you save.
     var automaticBackupCount: Int {
-        didSet { settings.defaults.set(MacExtraSettings.validatedBackupCount(automaticBackupCount), forKey: MacExtraSettings.automaticBackupCountKey) }
+        didSet {
+            guard isUnlocked else { return }
+            settings.defaults.set(MacExtraSettings.validatedBackupCount(automaticBackupCount), forKey: MacExtraSettings.automaticBackupCountKey)
+        }
     }
 
     var appearance: Appearance {
@@ -192,7 +195,9 @@ final class MacSettingsModel {
 
     var touchIDOn: Bool { settings.touchIDUnlock }
     static let lockedMessage = String(localized: "Unlock LocalGateKeys to change settings.")
-    /// Locking and Unlocking change only while the vault is open (Appearance, Privacy and Plan always).
+    /// Locking, Unlocking, Privacy, the reminder names and the backup switches change only while the vault is open
+    /// (Appearance, AutoFill and Plan always). The setters refuse too, not only the controls: while locked a change is
+    /// not saved (a switch kept in this model may show it until the window is rebuilt).
     var isUnlocked: Bool { passwords?.isUnlocked ?? false }
     var canChangeLocking: Bool { isUnlocked }
     var canChangeUnlocking: Bool { isUnlocked && (passwords?.hasVault ?? false) }
@@ -313,6 +318,8 @@ struct MacSettingsView: View {
     @State private var tab: SettingsTab = .general
     @State private var query = ""
     @State private var changingPassword = false
+    /// 2FA lock (spec 2026-12-02): its settings sheet.
+    @State private var twoFactorLockShown = false
     @State private var recoveryPhrase: RecoveryPhraseSheet.Mode?
     @State private var touchIDPrompt: Bool?   // the state being turned to, while asking for the password
     @AppStorage(QuickAccessSettings.showMenuBarKey) private var showMenuBarIcon = true
@@ -505,6 +512,7 @@ struct MacSettingsView: View {
         detail: String(localized: "Blocks background internet requests, website icons and breach checks")) }
     private var tCapture: SettingsRowText { .init(title: String(localized: "settings.hideFromCapture.title", defaultValue: "Hide from screenshots and screen sharing"),
         detail: String(localized: "settings.hideFromCapture.desc", defaultValue: "Other programs, screen recorders and video calls cannot capture this window")) }
+    private var tTwoFactorLock: SettingsRowText { .init(title: TwoFactorLockText.rowTitle, detail: TwoFactorLockText.explain) }
     private var tErase: SettingsRowText { .init(title: DeviceRemoval.eraseSettingTitle, detail: DeviceRemoval.eraseSettingText) }
     private var tQuickType: SettingsRowText { .init(title: String(localized: "Show logins in AutoFill suggestions"),
         detail: String(localized: "Usernames and website names only, never passwords.")) }
@@ -518,14 +526,14 @@ struct MacSettingsView: View {
     private var tRestoreTest: SettingsRowText { .init(title: RestoreTestModel.weeklyLabel,
         detail: String(localized: "Each week, prove that a scheduled backup restores. Nothing is stored; if no backup ran, the test runs at the next unlock.")) }
     private var tSchedule: SettingsRowText { .init(title: RecoveryCentreModel.scheduleTitle, detail: RecoveryCentreModel.scheduleText) }
-    private var tAutoPurge: SettingsRowText { .init(title: String(localized: "Empty trash automatically"),
-        detail: String(localized: "When off, deleted items stay in the trash until you delete them")) }
+    private var tAutoPurge: SettingsRowText { .init(title: String(localized: "Empty Recently deleted automatically"),
+        detail: String(localized: "When off, deleted items stay in Recently deleted until you delete them")) }
     private var tRetention: SettingsRowText { .init(title: String(localized: "Empty Recently deleted after"),
         detail: String(localized: "Used while automatic emptying is on")) }
     private var tTheme: SettingsRowText { .init(title: String(localized: "Theme"),
         detail: String(localized: "settings.help.theme", defaultValue: "Light, dark, or the same as macOS.")) }
     private var tLicence: SettingsRowText { .init(title: String(localized: "Licence"),
-        detail: String(localized: "settings.help.licence", defaultValue: "Your licence key, and how to move Pro to another device.")) }
+        detail: String(localized: "settings.help.licence", defaultValue: "Your license key, and how to move Pro to another device.")) }
     private var tPlan: SettingsRowText { .init(title: String(localized: "Plan"),
         detail: String(localized: "Pro and purchases")) }
     private var tDeveloper: SettingsRowText { .init(title: String(localized: "developer.title", defaultValue: "Developer"),
@@ -548,7 +556,9 @@ struct MacSettingsView: View {
     private var tEula: SettingsRowText { .init(title: String(localized: "Licence agreement"),
         detail: String(localized: "The terms for using LocalGateKeys")) }
     private var extraTerms: [SettingsRowText] { [tIdleSource, tTotpConfirm, tDocOpen, tAutoBackups] + helpTerms }
-    private var helpTerms: [SettingsRowText] { [tShortcuts, tConnections, tPrivacyPolicy, tEula] }
+    private var helpTerms: [SettingsRowText] { [tShortcuts, tConnections, tRate, tPrivacyPolicy, tEula] }
+    private var tRate: SettingsRowText { .init(title: String(localized: "Rate LocalGateKeys"),
+        detail: String(localized: "Write a review on the App Store")) }
 
     // MARK: main window pages
 
@@ -597,6 +607,7 @@ struct MacSettingsView: View {
         section(String(localized: "settings.section.notifications", defaultValue: "Notifications"), terms: [tReminderNames]) {
             toggleRow(tReminderNames, isOn: $model.showItemNamesInReminders)
         }
+        .disabled(!model.isUnlocked)   // item names on the lock screen are a privacy choice
         section(String(localized: "Setup"), terms: [tSetup]) {
             row(tSetup) {
                 Button(Onboarding.showAgainTitle, action: showSetup).buttonStyle(PillButtonStyle(primary: false))
@@ -614,6 +625,11 @@ struct MacSettingsView: View {
             }
             row(tConnections) {
                 Button(String(localized: "Open")) { showInMainWindow(.connections) }.buttonStyle(PillButtonStyle(primary: false))
+            }
+            row(tRate) {
+                // The Mac App Store's review page; a button never calls the rating prompt (it may not show).
+                Button(String(localized: "Open")) { NSWorkspace.shared.open(ReviewPrompt.writeReviewMacURL) }
+                    .buttonStyle(PillButtonStyle(primary: false))
             }
             row(tPrivacyPolicy) {
                 Button(String(localized: "Open")) { NSWorkspace.shared.open(MacExtraSettings.privacyPolicyURL) }
@@ -658,7 +674,7 @@ struct MacSettingsView: View {
             }
             if let factors = model.factors, matches(SettingsRowText(title: FactorTexts.section, detail: nil)) {
                 divider
-                Text(FactorTexts.section.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.textFaint)
+                Text(FactorTexts.section.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.textFaint)
                     .padding(.horizontal, 14).padding(.top, 10)
                 FactorSettingsRows(model: factors, touchIDOn: model.touchIDOn)
             }
@@ -688,6 +704,27 @@ struct MacSettingsView: View {
                 MacTravelModeSection(local: local, store: store, pro: model.pro, onNeedsPro: { query = ""; tab = .plan })
             }
         }
+        // 2FA lock (spec 2026-12-02): a second password for the 2FA codes; never offered in a duress session.
+        if model.isUnlocked, !DuressSession.shared.isOpen, MacAppEnvironment.lockState?.isSecondSession != true,
+           let store = MacAppEnvironment.lockState?.store {
+            section(TwoFactorLockText.pageTitle, id: "twofa-lock", terms: [tTwoFactorLock]) {
+                row(tTwoFactorLock) {
+                    Button(String(localized: "Open")) { twoFactorLockShown = true }.buttonStyle(PillButtonStyle(primary: false))
+                }
+            }
+            .sheet(isPresented: $twoFactorLockShown) {
+                VStack(spacing: 0) {
+                    TwoFactorLockSettingsView(store: store).formStyle(.grouped)
+                    HStack {
+                        Spacer()
+                        Button(TwoFactorLockText.done) { twoFactorLockShown = false }.keyboardShortcut(.defaultAction)
+                    }
+                    .padding(12)
+                }
+                .frame(width: 520, height: 600)
+                .macThemed()
+            }
+        }
         section(String(localized: "Privacy"), id: SettingsSection.privacy.rawValue,
                 terms: [tClipboard, tBreach, tOffline, tCapture, tErase, tDocOpen]) {
             pickerRow(tClipboard, selection: $model.clipboardExpiry) {
@@ -712,6 +749,8 @@ struct MacSettingsView: View {
             row(tErase) { Toggle("", isOn: $model.eraseOnSyncRemoval).toggleStyle(.switch).labelsHidden() }
             toggleRow(tDocOpen, isOn: $model.documentOpenEnabled)
         }
+        // Someone at a locked Mac must not turn off capture protection, offline mode or erase on removal.
+        .disabled(!model.isUnlocked)
         // Privacy proof (feature pack §5): this Mac's facts as a file, signed with the sync key when sync is on.
         if model.isUnlocked, !DuressSession.shared.isOpen, MacAppEnvironment.lockState?.isSecondSession != true,
            let store = MacAppEnvironment.lockState?.store {
@@ -744,12 +783,15 @@ struct MacSettingsView: View {
             row(tRecoveryCentre) {
                 Button("Open", action: openRecoveryCentre).buttonStyle(PillButtonStyle(primary: false))
             }
-            toggleRow(tRestoreTest, isOn: $model.restoreTestWeekly)
-            pickerRow(tAutoBackups, selection: $model.automaticBackupCount) {
-                ForEach(MacExtraSettings.backupCountOptions(current: model.automaticBackupCount), id: \.self) {
-                    Text(MacExtraSettings.backupCountLabel($0)).tag($0)
+            Group {
+                toggleRow(tRestoreTest, isOn: $model.restoreTestWeekly)
+                pickerRow(tAutoBackups, selection: $model.automaticBackupCount) {
+                    ForEach(MacExtraSettings.backupCountOptions(current: model.automaticBackupCount), id: \.self) {
+                        Text(MacExtraSettings.backupCountLabel($0)).tag($0)
+                    }
                 }
             }
+            .disabled(!model.isUnlocked)
         }
         if let schedule {
             // The Recovery centre's own controls (frequency, time, day, keep, folders, backup password).
@@ -1016,7 +1058,13 @@ struct MacSettingsWindow: View {
         .preferredColorScheme(AppSettings.shared.appearance.colorScheme)
         .macThemed()
         .onAppear {
-            if model == nil { model = MacSettingsModel(settings: .shared, pro: MacAppEnvironment.pro, passwords: lock, local: lock) }
+            if model == nil { model = Self.makeModel(lock) }
         }
+        // Another profile opened (MacProfileSession makes a new lock model): Settings acts on that profile's vault.
+        .onChange(of: ObjectIdentifier(lock)) { _, _ in model = Self.makeModel(lock) }
+    }
+
+    @MainActor private static func makeModel(_ lock: MacLockModel) -> MacSettingsModel {
+        MacSettingsModel(settings: .shared, pro: MacAppEnvironment.pro, passwords: lock, local: lock)
     }
 }

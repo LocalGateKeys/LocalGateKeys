@@ -12,12 +12,12 @@ import json
 from types import SimpleNamespace as NS
 
 import pytest
-
-from localvault.browser_broker import BrowserBroker
-from localvault.vault import create_vault
 from test_phase2c_identity_broker import _Broker as CardBroker
 from test_phase2c_identity_broker import _card_session
 from test_security_audit_ipc import KDF, MASTER, SITE, _Broker
+
+from localvault.browser_broker import BrowserBroker
+from localvault.vault import create_vault
 
 RIGHT, WRONG = "pw-right-guess", "pw-wrong-guess"
 
@@ -91,15 +91,15 @@ def test_the_comparison_happens_in_the_desktop_app_after_the_click(session, prom
     # Unchanged password: the app says "already saved" in its own window and writes nothing.
     broker = _Broker(session)
     token = broker.request("capture_browser", username="alice", password=RIGHT)["pending_token"]
-    before = session.find_web(SITE)[0]["updated_at"] if "updated_at" in session.find_web(SITE)[0] else None
+    before = session.path.read_bytes()
     same = broker.request("save_pending_browser", pending_token=token, gesture_nonce=broker.nonce())
     assert same == {"ok": True, "status": "existing"}
     assert prompts.asked == []
     assert [t for t, _ in prompts.told] == ["Already saved"]
     assert "alice" in prompts.told[0][1] and RIGHT not in prompts.told[0][1]
     assert len(session.find_web(SITE)) == 1
-    if before is not None:
-        assert session.find_web(SITE)[0]["updated_at"] == before
+    # Nothing was written: the vault file is byte for byte the same.
+    assert session.path.read_bytes() == before
     # Changed password: the desktop asks "Update password?" and replaces it.
     token = broker.request("capture_browser", username="alice", password=WRONG)["pending_token"]
     changed = broker.request("save_pending_browser", pending_token=token, gesture_nonce=broker.nonce())

@@ -13,7 +13,8 @@ struct WatchDemoStore: WatchSecretStoring {
          WatchCode(id: "demo-3", title: "google.com", secret: "MFRGGZDFMZTWQ2LK"),
          WatchCode(id: "demo-4", title: "Bank", secret: "KRSXG5CTMVRXEZLU", digits: 8)]
     }
-    func save(_ codes: [WatchCode]) throws {}
+    func apply(_ message: WatchMessage) throws {}
+    func requiresRefresh() -> Bool { false }
     func removeAll() {}
 }
 #endif

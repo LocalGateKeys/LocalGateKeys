@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 # lgk.exe (LocalGateKeysCli.spec) bundles neither ``cryptography`` nor ``localvault.updates`` (which imports it), and
 # ``lgk proof verify`` must work there: keep this module's import path free of both.
@@ -60,11 +60,18 @@ def fingerprint(public_key: bytes) -> str:
     return hashlib.sha256(public_key).hexdigest()[:16]
 
 
-def sign(document: Mapping[str, Any], signing_private: bytes, device_id: str) -> dict[str, Any]:
+def sign(document: Mapping[str, Any], signing_private: bytes | bytearray, device_id: str) -> dict[str, Any]:
+    """*document* with an Ed25519 signature.  A ``bytearray`` key is read in place (no immutable copy) and
+    zeroed once the key object is built."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ed25519
 
-    key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes(signing_private))
+    try:
+        key = ed25519.Ed25519PrivateKey.from_private_bytes(
+            signing_private if isinstance(signing_private, bytearray) else bytes(signing_private))
+    finally:
+        if isinstance(signing_private, bytearray):
+            signing_private[:] = bytes(len(signing_private))
     public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     out = {k: copy.deepcopy(v) for k, v in document.items() if k != "signature"}
     out["signature"] = {"alg": "Ed25519", "device_id": str(device_id),
@@ -207,8 +214,9 @@ def _small_order(point: _Point) -> bool:
     return _edwards_equal(point, _IDENTITY)
 
 
-_BASE = _edwards_decode((4 * pow(5, _P - 2, _P) % _P).to_bytes(32, "little"))
-assert _BASE is not None and not _small_order(_BASE) and _edwards_equal(_edwards_mul(_L, _BASE), _IDENTITY)
+_BASE = cast(_Point, _edwards_decode((4 * pow(5, _P - 2, _P) % _P).to_bytes(32, "little")))  # the standard base point always decodes
+if _BASE is None or _small_order(_BASE) or not _edwards_equal(_edwards_mul(_L, _BASE), _IDENTITY):
+    raise RuntimeError("privacy proof: the Ed25519 base point failed its self-check")
 
 
 def _strict_parts(public: bytes, signature: bytes) -> tuple[_Point, _Point, int] | None:

@@ -14,6 +14,8 @@ import XCTest
 ///   wait <label> [seconds]          wait for the element; res says found or missing
 ///   labels | tree | shot <name>     list the labels / write the element tree / write a screenshot
 ///   swipe <up|down|left|right> | home | sleep <s> | quit
+///   swipeel <label> <dir> | press <label> <s> | drag <x1> <y1> <x2> <y2> | openurl <url> | value <label> | typekeys <text> | clear <n>
+///   printb64 <prefix> <host path>   (a file under the remote dir) print "<prefix> <base64 of the file>" on one line in the test log
 final class RemoteDriverUITests: XCTestCase {
     private var dir: URL!
     private var target: XCUIApplication!
@@ -83,6 +85,7 @@ final class RemoteDriverUITests: XCTestCase {
             e.tap()
             return "tapped \(arg)"
         case "tapxy":
+            guard words.count > 2 else { return "tapxy needs 2 numbers" }
             let x = Double(words[1]) ?? 0.5, y = Double(words[2]) ?? 0.5
             target.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
             return "tapped \(x),\(y)"
@@ -121,6 +124,60 @@ final class RemoteDriverUITests: XCTestCase {
             default: target.swipeRight()
             }
             return "swiped \(arg)"
+        case "swipeel":
+            // swipeel <label> <left|right|up|down> [index]: swipe on one element (a row's swipe actions).
+            let e = element(arg, words.count > 3 ? Int(words[3]) ?? 0 : 0)
+            guard e.waitForExistence(timeout: 5) else { return "missing \(arg)" }
+            switch words.count > 2 ? words[2] : "left" {
+            case "right": e.swipeRight()
+            case "up": e.swipeUp()
+            case "down": e.swipeDown()
+            default: e.swipeLeft()
+            }
+            return "swiped \(arg)"
+        case "press":
+            // press <label> <seconds>: a long press.
+            let e = element(arg)
+            guard e.waitForExistence(timeout: 5) else { return "missing \(arg)" }
+            e.press(forDuration: words.count > 2 ? Double(words[2]) ?? 1 : 1)
+            return "pressed \(arg)"
+        case "drag":
+            // drag <x1> <y1> <x2> <y2>: normalised points of the target app.
+            guard words.count > 4 else { return "drag needs 4 numbers" }
+            let n = words.dropFirst().map { Double($0) ?? 0.5 }
+            target.coordinate(withNormalizedOffset: CGVector(dx: n[0], dy: n[1]))
+                .press(forDuration: 0.1, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: n[2], dy: n[3])))
+            return "dragged"
+        case "openurl":
+            guard let url = URL(string: arg), url.scheme != nil else { return "bad url \(arg)" }
+            XCUIDevice.shared.system.open(url)
+            return "opened \(arg)"
+        case "value":
+            // value <label> [index]: the element's value and frame.
+            let e = element(arg, words.count > 2 ? Int(words[2]) ?? 0 : 0)
+            guard e.waitForExistence(timeout: 5) else { return "missing \(arg)" }
+            return "value=\(String(describing: e.value)) frame=\(e.frame) hittable=\(e.isHittable) enabled=\(e.isEnabled) selected=\(e.isSelected)"
+        case "typekeys":
+            // typekeys <text>: typed into the target app without looking for the focused field (web content).
+            target.typeText(arg.replacingOccurrences(of: "\\n", with: "\n"))
+            return "typed"
+        case "clear":
+            // clear <n>: n deletes into the focused field (typeText without one raises and would end the session).
+            guard target.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch.exists
+            else { return "nofocus" }
+            target.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: Int(arg) ?? 1))
+            return "cleared"
+        case "printb64":
+            // printb64 <prefix> <path>: prints "<prefix> <base64 of the file>" on one line in the test log (a file the
+            // Mac copied out of the app's container, e.g. the privacy proof for the desktop verifier).
+            // Only files under the remote dir, so the log cannot carry any other host file.
+            guard words.count > 2 else { return "missing file" }
+            let file = URL(fileURLWithPath: words[2]).standardizedFileURL.resolvingSymlinksInPath().path
+            let root = dir.standardizedFileURL.resolvingSymlinksInPath().path
+            guard file.hasPrefix(root + "/") else { return "outside remote dir" }
+            guard let data = FileManager.default.contents(atPath: file) else { return "missing file" }
+            print("\(arg) \(data.base64EncodedString())")
+            return "printed \(data.count) bytes"
         case "home": XCUIDevice.shared.press(.home); return "home"
         case "sleep": sleep(UInt32(Int(arg) ?? 1)); return "slept"
         default: return "unknown \(op)"

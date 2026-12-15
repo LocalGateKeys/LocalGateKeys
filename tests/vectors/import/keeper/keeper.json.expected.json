@@ -1,0 +1,89 @@
+{
+  "format": "keeper",
+  "input": "tests/fixtures/imports/keeper.json",
+  "python_format": "keeper-json",
+  "result": {
+    "diagnostics": [],
+    "records": [
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [
+          {
+            "hidden": false,
+            "name": "Security question",
+            "value": "First pet"
+          },
+          {
+            "hidden": true,
+            "name": "pinCode",
+            "value": "4321"
+          },
+          {
+            "hidden": false,
+            "name": "Plan",
+            "value": "Family"
+          }
+        ],
+        "favorite": false,
+        "folder": "Personal",
+        "identity": {},
+        "kind": "login",
+        "modified": null,
+        "notes": "Main account",
+        "password": "K33per-pass",
+        "source_row": 1,
+        "tags": [],
+        "title": "Example",
+        "totp_uri": "otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+        "urls": [
+          "https://www.example.com"
+        ],
+        "username": "alex@example.com"
+      },
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [
+          {
+            "hidden": false,
+            "name": "Ports",
+            "value": "22, 443"
+          }
+        ],
+        "favorite": false,
+        "folder": "Team Shared/Network",
+        "identity": {},
+        "kind": "login",
+        "modified": null,
+        "notes": "",
+        "password": "router-pass",
+        "source_row": 2,
+        "tags": [],
+        "title": "Router",
+        "totp_uri": "otpauth://totp/Router?secret=JBSWY3DPEHPK3PXP",
+        "urls": [],
+        "username": "admin"
+      },
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [],
+        "favorite": false,
+        "folder": "",
+        "identity": {},
+        "kind": "note",
+        "modified": null,
+        "notes": "Combination 12-34-56",
+        "password": "",
+        "source_row": 3,
+        "tags": [],
+        "title": "Locker",
+        "totp_uri": "",
+        "urls": [],
+        "username": ""
+      }
+    ],
+    "source_format": "keeper-json"
+  }
+}

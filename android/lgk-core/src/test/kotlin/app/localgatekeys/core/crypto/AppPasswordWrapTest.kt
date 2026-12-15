@@ -47,7 +47,17 @@ class AppPasswordWrapTest {
         assertContentEquals(local, back.unwrapWithPassword(pw))
         assertContentEquals(local, back.unwrapWithPhrase(c.phrase))
         assertEquals(AppPasswordRecord.SIZE, c.record.encode().size)
-        assertTrue(!c.record.toString().contains(c.phrase.split(" ")[0] + " "))
+        // No phrase word may surface in the record's or the result's text, nor in the stored bytes.
+        val words = c.phrase.split(" ")
+        assertEquals(24, words.size)
+        val shown = (c.record.toString() + " " + c.toString()).split(Regex("[^A-Za-z]+")).toSet()
+        for (w in words) assertTrue(w !in shown, "phrase word in toString")
+        val stored = String(c.record.encode(), Charsets.ISO_8859_1)
+        assertTrue(!stored.contains(c.phrase), "phrase in stored bytes")
+        // Words of five or more letters cannot match random bytes by chance in a test run.
+        for (w in words.filter { it.length >= 5 }) assertTrue(!stored.contains(w), "phrase word in stored bytes")
+        val entropy = String(Bip39.entropy(c.phrase), Charsets.ISO_8859_1)
+        assertTrue(!stored.contains(entropy), "phrase entropy in stored bytes")
     }
 
     @Test fun desktop_parameters_are_the_default_and_work() {
@@ -120,5 +130,15 @@ class AppPasswordWrapTest {
         assertEquals(20, AppPasswordDelay.remaining(5, 100, now = 110, lastFailureElapsed = -1, elapsed = 3, sameBoot = true))
         assertEquals(20, AppPasswordDelay.remaining(5, 100, now = 110, lastFailureElapsed = 500, elapsed = 3, sameBoot = true))
         assertEquals(30, AppPasswordDelay.remaining(5, 100, now = 50, lastFailureElapsed = 500, elapsed = 3, sameBoot = false))
+    }
+}
+
+/** R8 renames Bip39 in release builds, so the word list must load by an absolute path that names the real file. */
+class Bip39ResourcePathTest {
+    @Test
+    fun word_list_resource_is_absolute_and_present() {
+        kotlin.test.assertTrue(Bip39.WORD_LIST_RESOURCE.startsWith("/"))
+        kotlin.test.assertNotNull(Bip39::class.java.getResourceAsStream(Bip39.WORD_LIST_RESOURCE))
+        assertEquals(2048, Bip39.words.size)
     }
 }

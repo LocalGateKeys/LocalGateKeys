@@ -873,7 +873,8 @@ def test_a_member_cannot_forge_owner_changes():
     usurp = copy.deepcopy(joined)
     usurp["metadata"]["owner"], usurp["metadata"]["owner_key"] = b.device_id, b64(b.signing_public_key)
     usurp = kr._sign_owner(usurp, b, content=kr.GroupKey(usurp["group_id"], usurp["epoch"], bytes(32)))
-    structure(remac(usurp, gk))  # self-consistent, so pinning the owner (share_group) is what refuses it
+    structure(remac(usurp, gk))  # self-consistent, so pinning the owner (share_group) is what refuses it:
+    # tests/test_share_group.py (usurp -> "tampered" in adopt_keyring) covers that refusal.
     # A rotation by a member is refused outright, and so is an approval.
     assert reason(rotate, joined, gk, b) == "not-owner"
     assert reason(kr.owner_approve_members, joined, gk, b, _kdf_override=CHEAP) == "not-owner"

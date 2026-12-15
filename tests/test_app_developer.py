@@ -5,15 +5,15 @@ import threading
 from pathlib import Path
 
 import pytest
+from test_dev_setup import FakeGit, FakeRegistry, FakeUser32
 
 from localvault import dev_setup
 from localvault.api.result import ApiError
-from localvault.app import developer
+from localvault.app import developer, developer_prefs
 from localvault.app.controller import WebController
 from localvault.app.developer import GIT_KEYS, DeveloperService
 from localvault.profiles import ProfileManager
 from localvault.settings import AppSettings
-from test_dev_setup import FakeGit, FakeRegistry, FakeUser32
 
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
 MASTER = "correct horse battery"
@@ -51,6 +51,14 @@ class Port:
 
     def show_upgrade(self, *, limit, message, on_enter):
         self.upgrades.append(limit)
+
+    def ask_password(self, title, message):  # giving other programs access asks first
+        from localvault.secret_text import SecretText
+
+        return SecretText.from_str(MASTER)
+
+    def notify(self, kind, title, message):
+        pass
 
 
 def _vector(name):
@@ -252,7 +260,9 @@ def test_generate_key_creates_ssh_item_and_allowlists(env):
     row = _key(service.status(), result["id"])
     assert row["state"] == "ok" and row["offered"] is True and row["fingerprint"].startswith("SHA256:")
     assert "items.changed" in service.bus.events
-    assert result["id"] in AppSettings.load().developer_ssh_keys  # saved to disk too
+    # Saved in the vault (D11), never in the plain settings file.
+    assert result["id"] in developer_prefs.stored(controller.session)["developer_ssh_keys"]
+    assert AppSettings.load().developer_ssh_keys == []
     assert service.generate_key("")["id"] != result["id"]  # a default title
 
 
@@ -273,7 +283,8 @@ def test_toggle_key_updates_allowlist(env):
     service.toggle_key(item_id, True)
     assert controller.settings.developer_ssh_keys == [item_id]
     assert _key(service.status(), item_id)["offered"] is True
-    assert AppSettings.load().developer_ssh_keys == [item_id]
+    assert developer_prefs.stored(controller.session)["developer_ssh_keys"] == [item_id]
+    assert AppSettings.load().developer_ssh_keys == []  # vault only (D11)
     service.toggle_key(item_id, True)  # idempotent
     assert controller.settings.developer_ssh_keys == [item_id]
     service.toggle_key(item_id, False)
@@ -333,7 +344,8 @@ def test_set_agent_saves_and_applies(env):
     result = service.set_agent(True)
     assert result["enabled"] is True
     assert applied == [True] and "developer.changed" in service.bus.events
-    assert AppSettings.load().developer_ssh_agent is True
+    assert developer_prefs.stored(controller.session)["developer_ssh_agent"] is True
+    assert AppSettings.load().developer_ssh_agent is False  # vault only (D11)
     assert service.status()["agent"] == {"enabled": True, "status": "running"}
     service.set_agent(False)
     assert applied == [True, False]

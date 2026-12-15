@@ -108,12 +108,13 @@ internal fun FactorSection(seams: FactorSeams, refresh: Int) {
         Status(stringResource(R.string.factors_keyfile), stringResource(if (state.keyFile) R.string.factors_keyfile_set else R.string.factors_keyfile_none), divider = false)
         RowButton(stringResource(R.string.factors_add_keyfile), "factors-add-keyfile") {
             seams.willOpenPicker()
-            opener.launch(arrayOf("*/*"))
+            // No picker came up: the lock's allowance for it closes again.
+            try { opener.launch(arrayOf("*/*")) } catch (e: Exception) { seams.pickerClosed() }
         }
         if (!state.keyFile) {
             RowButton(stringResource(R.string.factors_create_keyfile), "factors-create-keyfile") {
                 seams.willOpenPicker()
-                creator.launch(NEW_KEY_FILE_NAME)
+                try { creator.launch(NEW_KEY_FILE_NAME) } catch (e: Exception) { seams.pickerClosed() }
             }
         } else {
             RowButton(stringResource(R.string.factors_remove_keyfile), "factors-remove-keyfile", destructive = true) { action = FactorAction.RemoveFile }
@@ -217,7 +218,10 @@ private fun FactorPasswordDialog(seams: FactorSeams, state: FactorState, action:
                         if (name != null) stringResource(R.string.factors_prompt_keyfile, name) else stringResource(R.string.factors_prompt_no_keyfile),
                         color = c.secondaryText,
                     )
-                    TextButton(enabled = !busy, onClick = { seams.willOpenPicker(); chooser.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("factors-choose-current")) {
+                    TextButton(enabled = !busy, onClick = {
+                        seams.willOpenPicker()
+                        try { chooser.launch(arrayOf("*/*")) } catch (e: Exception) { seams.pickerClosed() }
+                    }, modifier = Modifier.testTag("factors-choose-current")) {
                         Text(stringResource(R.string.factors_prompt_choose), color = c.accentText)
                     }
                 }

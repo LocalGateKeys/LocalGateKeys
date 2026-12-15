@@ -90,7 +90,7 @@ def _load_locked(path: Path) -> None:
     """Point the in-memory copy at *path* (the data folder can change, e.g. between tests)."""
     if _state["path"] == path:
         return
-    entries: list[dict[str, str]] = []
+    entries: list[dict[str, Any]] = []
     counts: dict[str, int] = {}
     try:
         import json

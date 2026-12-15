@@ -216,8 +216,11 @@ final class CollectionShareModel {
         if let problem = Self.passwordProblem(pw, again) { error = problem; return false }
         // The owner check comes last, right before the items are handed over; refused: nothing is shared.
         guard await confirmOwner() else { error = Self.ownerNotConfirmedText; return false }
+        // 2FA lock (contract 8 "Sharing a collection"): personal-sealed 2FA secrets in it are stored plain in the
+        // share's own save; refused while the personal 2FA codes are locked.
         let group = await sync.createShare(collectionID: collectionID, bookmark: picked.bookmark, password: pw,
-                                           deviceName: Self.memberName(name), membersCanEdit: membersCanEdit)
+                                           deviceName: Self.memberName(name), membersCanEdit: membersCanEdit,
+                                           restore: TwoFactorLock.shared.shareStarter())
         guard group != nil else { refused(); return false }
         self.picked = nil
         reload()
@@ -327,11 +330,64 @@ final class CollectionShareModel {
         guard let summary, let groupID = summary.groupID, !busy else { return false }
         start()
         defer { busy = false }
-        guard await sync.leaveShare(groupID: groupID) else { refused(); return false }
+        // 2FA lock (contract 8): the items sealed under this collection's share lock are re-stored, the local copies
+        // (Recently deleted, item history) first; they are put back when the leave fails.
+        guard let ended = endingShareTOTP(summary, owner: summary.isOwner) else { return false }
+        let localWrites = ended.local
+        guard await sync.leaveShare(groupID: groupID, restore: ended.restore) else {
+            for write in localWrites.reversed() { try? write.undo() }
+            refused()
+            if sync.shareActionReason == "totp-locked" {
+                error = TwoFactorLockText.promptTitle(collection: SyncWording.sanitize(summary.collectionName))
+            }
+            return false
+        }
+        if summary.isOwner { TwoFactorLock.shared.shareStopped(summary.collectionID) }
         reload()
         let name = SyncWording.sanitize(summary.collectionName)
         message = summary.isOwner ? Self.stoppedDoneText(name) : Self.leftDoneText(name)
         return true
+    }
+
+    /// 2FA lock (contract 8) when `summary`'s collection stops being shared here: the re-store for the leave's own save
+    /// and the local copies already re-stored (undo them when the leave fails). The owner's needs the keys: nil, with
+    /// the error set, when one is locked. A member's never fails (a copy whose share key is locked loses its sealed
+    /// 2FA secret; the confirmation said so: `lockedOnLeave`).
+    private func endingShareTOTP(_ summary: Summary, owner: Bool)
+        -> (restore: ShareSync.ShareStopRestore, local: [TwoFactorLock.LocalWrite])? {
+        let lock = TwoFactorLock.shared
+        guard owner else {
+            let local = (try? lock.restoreLocalAfterStop(summary.collectionID, store: sync.store, member: true)) ?? []
+            return (lock.leaveRestorer(), local)
+        }
+        do {
+            return (lock.stopRestorer(), try lock.restoreLocalAfterStop(summary.collectionID, store: sync.store))
+        } catch {
+            let locked = (error as? TOTPLockError) == .locked
+            self.error = locked ? TwoFactorLockText.promptTitle(collection: SyncWording.sanitize(summary.collectionName))
+                : Self.reasonText("error")
+            return nil
+        }
+    }
+
+    /// The number of 2FA codes leaving would remove from this device's copy (a member whose share key is locked;
+    /// contract 8): the leave and forget confirmations warn first. 0 for the owner.
+    var lockedOnLeave: Int {
+        guard let summary else { return 0 }
+        let owner = summary.isOwner || ((try? sync.store.load()).map { TOTPShareLocks.isOwner(summary.collectionID, in: $0) } ?? false)
+        return owner ? 0 : TwoFactorLock.shared.lockedOnLeave(summary.collectionID, store: sync.store)
+    }
+
+    /// The leave confirmation's 2FA warning, nil when nothing would be removed.
+    var lockedOnLeaveWarning: String? {
+        let n = lockedOnLeave
+        return n > 0 ? TwoFactorLockText.leaveRemoves(n) : nil
+    }
+
+    /// `text` (a leave or forget-link confirmation) with the 2FA warning after it when codes would be removed.
+    func withLeaveWarning(_ text: String) -> String {
+        guard let warning = lockedOnLeaveWarning else { return text }
+        return text + "\n\n" + warning
     }
 
     /// Forget the share link another of this person's devices published (final review finding 4; the screen asks
@@ -342,7 +398,19 @@ final class CollectionShareModel {
         guard let summary, !summary.shared, summary.linked != nil, !busy else { return false }
         start()
         defer { busy = false }
-        guard await sync.forgetShareLink(collectionID: summary.collectionID) else { refused(); return false }
+        // 2FA lock (contract 8 "a collection stops being shared"): an owner's link is forgotten like a stop, any other
+        // like a member leaving.
+        let owner = (try? sync.store.load()).map { TOTPShareLocks.isOwner(summary.collectionID, in: $0) } ?? false
+        guard let ended = endingShareTOTP(summary, owner: owner) else { return false }
+        guard await sync.forgetShareLink(collectionID: summary.collectionID, restore: ended.restore) else {
+            for write in ended.local.reversed() { try? write.undo() }
+            refused()
+            if sync.shareActionReason == "totp-locked" {
+                error = TwoFactorLockText.promptTitle(collection: SyncWording.sanitize(summary.collectionName))
+            }
+            return false
+        }
+        if owner { TwoFactorLock.shared.shareStopped(summary.collectionID) }
         reload()
         message = Self.forgetLinkDoneText(SyncWording.sanitize(summary.collectionName))
         return true
@@ -421,6 +489,7 @@ final class CollectionShareModel {
         case "not-joined": String(localized: "collectionShare.notShared", defaultValue: "This collection is not shared.")
         case "not-member": notAMemberText
         case "password": String(localized: "collectionShare.wrongPassword", defaultValue: "That share password is not right for this folder.")
+        case "password-backoff": SyncWording.passwordBackoffText
         case "password-reused": String(localized: "collectionShare.passwordReused", defaultValue: "Choose a new share password; it must differ from the current one.")
         case "too-many-members": String(localized: "collectionShare.tooManyMembers", defaultValue: "This shared collection has as many people as it can hold.")
         case "no-link": String(localized: "collectionShare.notShared", defaultValue: "This collection is not shared.")
@@ -431,6 +500,8 @@ final class CollectionShareModel {
         case "keyring-unreadable": String(localized: "collectionShare.folderUnreadable", defaultValue: "LocalGateKeys could not read that folder.")
         case "share-undo-failed": String(localized: "collectionShare.undoFailed", defaultValue: "LocalGateKeys could not write to that folder, and the share could not be undone. Choose Stop sharing, then try again with another folder.")
         case "password-mismatch": String(localized: "The two passwords do not match.")
+        case "totp-locked": TwoFactorLock.unlockFirstMessage
+        case "totp-share-multi": TwoFactorLockFailure.shareMulti.message
         case "collection-limit": String(localized: "collectionShare.failed", defaultValue: "The shared collection could not be changed.")
         case "already-upgraded": String(localized: "collectionShare.alreadyUpgraded", defaultValue: "This shared collection is already upgraded.")
         // The share's key file is from a later app version (keyring `newer-format`, folder run `update-required`).
@@ -444,8 +515,13 @@ final class CollectionShareModel {
 
     nonisolated static var confirmToShareText: String { String(localized: "collectionShare.confirmToShare", defaultValue: "Confirm to share this collection") }
     nonisolated static var ownerNotConfirmedText: String {
-        SyncWording.onDevice(phone: String(localized: "collectionShare.ownerNotConfirmed", defaultValue: "Sharing needs Face ID, Touch ID or the device passcode. Nothing was shared."),
-                             mac: String(localized: "collectionShare.ownerNotConfirmed.mac", defaultValue: "Sharing needs your master password. Nothing was shared."))
+        let mac = String(localized: "collectionShare.ownerNotConfirmed.mac", defaultValue: "Sharing needs your master password. Nothing was shared.")
+        #if os(iOS)
+        // With the app password on, the phone never offers the passcode either (`AppPasswordGate`): the Mac's text.
+        if AppPasswordStore.shared()?.isOn == true { return mac }
+        #endif
+        return SyncWording.onDevice(phone: String(localized: "collectionShare.ownerNotConfirmed", defaultValue: "Sharing needs Face ID, Touch ID or the device passcode. Nothing was shared."),
+                                    mac: mac)
     }
     nonisolated static var unnamedText: String { String(localized: "collectionShare.unnamed.device", defaultValue: "Unnamed device") }
     nonisolated static var modeEditText: String { String(localized: "collectionShare.modeEdit", defaultValue: "Members can edit") }
@@ -473,7 +549,14 @@ final class CollectionShareModel {
     nonisolated static var stopTitle: String { String(localized: "collectionShare.stopTitle", defaultValue: "Stop sharing?") }
     nonisolated static var leaveTitle: String { String(localized: "collectionShare.leaveTitle", defaultValue: "Leave the shared collection?") }
     /// Under a collection this device was removed from (the Collections list).
-    nonisolated static var removedBadgeText: String { String(localized: "collectionShare.removedBadge", defaultValue: "Removed, items moved to the trash") }
+    nonisolated static var removedBadgeText: String { String(localized: "collectionShare.removedBadge", defaultValue: "Removed, items moved to Recently deleted") }
+    /// Under a collection this device was removed from while another of its devices may still hold the share
+    /// (`share-removed-kept`, owner decision 2026-11-19 Rule A).
+    nonisolated static var removedKeptBadgeText: String { String(localized: "collectionShare.removedKeptBadge", defaultValue: "Removed, items kept") }
+    /// The badge for the removal `issue` the coordinator keeps for a collection (`SyncCoordinator.removedShares`).
+    nonisolated static func removedBadge(for issue: SyncIssue) -> String {
+        issue.kind == "share-removed-kept" ? removedKeptBadgeText : removedBadgeText
+    }
     nonisolated static var upgradeTitle: String { String(localized: "collectionShare.upgradeTitle", defaultValue: "Make this share safer") }
     nonisolated static var upgradeText: String { String(localized: "collectionShare.upgradeText", defaultValue: "Right now anyone who knows the share password can open the items in the shared folder. After the upgrade, only the people you let in can. Type the share password twice: the current one or a new one. Everyone in this collection needs this app version or later; older versions stop syncing it until they are updated.") }
     nonisolated static var upgradedDoneText: String { String(localized: "collectionShare.upgradedDone", defaultValue: "Share upgraded. Only the people you let in can open its items.") }
@@ -487,8 +570,10 @@ final class CollectionShareModel {
     nonisolated static func approvedDoneText(_ names: String) -> String {
         String(localized: "collectionShare.approvedDone", defaultValue: "Let in: \(names).")
     }
-    nonisolated static func approveText(names: String, collection name: String) -> String {
-        String(localized: "collectionShare.approveText", defaultValue: "Let these people into “\(name)”: \(names)? Their devices then sync every item in this collection, and their edits count. Only approve names you recognise.")
+    nonisolated static func approveText(names: String, collection: String) -> String {
+        // The collection name comes from the share's folder: no bidi or control characters in an approval question.
+        let name = SyncWording.sanitize(collection)
+        return String(localized: "collectionShare.approveText", defaultValue: "Let these people into “\(name)”: \(names)? Their devices then sync every item in this collection, and their edits count. Only approve names you recognise.")
     }
     nonisolated static func removedDoneText(_ person: String) -> String {
         String(localized: "collectionShare.removedDone", defaultValue: "\(person) was removed.")
@@ -501,8 +586,9 @@ final class CollectionShareModel {
     }
     /// `person` appears twice, so the catalog value reuses `%1$@` (`%1$@ … %2$@ … %1$@`); the third argument is
     /// ignored on purpose. Do not change it to `%3$@`.
-    nonisolated static func removeText(person: String, collection name: String) -> String {
-        String(localized: "collectionShare.removeText", defaultValue: "\(person) will stop receiving changes to “\(name)”, and their copies of its items will move to their trash. Because \(person) knows the current share password, the collection gets the new share password you typed. The others keep syncing without typing it.")
+    nonisolated static func removeText(person: String, collection: String) -> String {
+        let name = SyncWording.sanitize(collection)
+        return String(localized: "collectionShare.removeText", defaultValue: "\(person) will stop receiving changes to “\(name)”, and their copies of its items will move to Recently deleted on their devices. Because \(person) knows the current share password, the collection gets the new share password you typed. The others keep syncing without typing it.")
     }
     nonisolated static func removeButton(_ person: String) -> String {
         String(localized: "collectionShare.removeButton", defaultValue: "Remove \(person)")

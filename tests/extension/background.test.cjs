@@ -205,3 +205,14 @@ test("an opaque-origin (sandboxed) sender is refused for fill, save and passkeys
   await absent.send({ type: "begin_browser", user_gesture: true });
   assert.equal(absent.calls.length, 1);
 });
+
+test("site_scope answers the registrable domain of the sender's own origin without asking the app", async () => {
+  const h = harness({ ok: true }, { url: "https://www.example.co.uk/login" });
+  assert.deepEqual(await h.send({ type: "site_scope" }), { ok: true, site: "example.co.uk" });
+  assert.equal(h.calls.length, 0, "no native call");
+  assert.equal((await h.send({ type: "site_scope", origin: "https://evil.test" })).error, "origin_mismatch");
+  const suffix = harness({ ok: true }, { url: "https://github.io/login" });
+  assert.deepEqual(await suffix.send({ type: "site_scope" }), { ok: true, site: null });
+  const none = harness({ ok: true }, { url: "https://www.example.co.uk/login", lookalike: false });
+  assert.deepEqual(await none.send({ type: "site_scope" }), { ok: true, site: null });
+});

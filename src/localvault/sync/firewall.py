@@ -22,8 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..winpaths import system32, windows_powershell
 from ..i18n import t
+from ..winpaths import system32, windows_powershell
 
 RULE_NAME = "LocalGateKeys Wi-Fi sync"
 ERROR_CANCELLED = 1223  # the user said No at the UAC prompt
@@ -36,9 +36,9 @@ def program_path() -> str:
     ``Scripts\\python.exe`` redirector, while the process that listens is the base interpreter.
     """
     try:
-        import psutil  # type: ignore[import-not-found]
+        import psutil
 
-        image = psutil.Process().exe()
+        image: str = psutil.Process().exe()
         if image:
             return os.path.abspath(image)
     except Exception:  # noqa: BLE001, S110 - fall back to sys.executable
@@ -211,8 +211,8 @@ def _shell_execute_elevated(executable: str, parameters: str) -> int:
     info.lpFile = executable
     info.lpParameters = parameters
     info.nShow = 0  # SW_HIDE
-    shell32 = ctypes.WinDLL("shell32", use_last_error=True)  # type: ignore[attr-defined]
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]  # Windows-only ctypes names
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]  # Windows-only ctypes names
     shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
     shell32.ShellExecuteExW.restype = wintypes.BOOL
     kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
@@ -222,7 +222,7 @@ def _shell_execute_elevated(executable: str, parameters: str) -> int:
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
     if not shell32.ShellExecuteExW(ctypes.byref(info)):
-        error = ctypes.get_last_error()  # type: ignore[attr-defined]
+        error = ctypes.get_last_error()  # type: ignore[attr-defined, unused-ignore]  # Windows-only ctypes names
         return ERROR_CANCELLED if error == ERROR_CANCELLED else (error or -1)
     if not info.hProcess:
         return -1  # started, but no process handle to wait on: the caller re-checks the rule

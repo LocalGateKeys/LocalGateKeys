@@ -4,14 +4,16 @@ Texts and rules follow ``FeatureUI.trash_clicked``.
 """
 from __future__ import annotations
 
-from typing import Any
+import builtins
+from typing import Any, cast
 
 from ..api.result import ApiError
+from ..i18n import t
 from ..vault import VaultError
 from .catalog import _safe_display, kind_label
 from .setting_links import open_settings
 from .trash_restore import restore_trash_entries
-from ..i18n import t
+from .ui_port import confirm_action
 
 
 class TrashService:
@@ -38,7 +40,7 @@ class TrashService:
 
         hidden = hidden_id_set(session)
         rows = [r for r in rows if r["id"] not in hidden]
-        rows.sort(key=lambda r: r["deleted_at"], reverse=True)
+        rows.sort(key=lambda r: cast(int, r["deleted_at"]), reverse=True)
         return rows
 
     def list(self) -> dict[str, Any]:
@@ -51,7 +53,7 @@ class TrashService:
         return {"rows": self._rows(session), "retention_text": text,
                 "retention_action": open_settings("privacy", t("trash.changeInSettings"))}
 
-    def restore(self, ids: list[str]) -> dict[str, Any]:
+    def restore(self, ids: builtins.list[str]) -> dict[str, Any]:
         session = self._session()
         rows = {r["id"]: r for r in self._rows(session)}
         wanted = [i for i in ids if i in rows]
@@ -64,7 +66,7 @@ class TrashService:
         return {"message": t("trash.restoredItems", count=result.restored),
                 "failed": [{"title": rows[i]["title"], "message": str(exc)} for i, exc in result.failed]}
 
-    def purge(self, ids: list[str]) -> dict[str, Any]:
+    def purge(self, ids: builtins.list[str]) -> dict[str, Any]:
         session = self._session()
         rows = {r["id"]: r for r in self._rows(session)}
         wanted = [i for i in ids if i in rows]
@@ -77,7 +79,7 @@ class TrashService:
         # Take the lease before the dialog: a lock or profile switch while it
         # is open invalidates it, so the delete below cannot hit another vault.
         lease = self._controller.guard.lease()
-        if not self._port.confirm(t("trash.permanentlyDelete"), text):
+        if not confirm_action(self._port, t("trash.permanentlyDelete"), text, confirm_label=t("confirm.deleteForever"), cancel_label=t("confirm.keep")):
             raise ApiError("cancelled", t("error.cancelled"))
         self._controller.require_lease(lease)
         try:

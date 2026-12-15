@@ -134,22 +134,84 @@ function decodeSegment(segment) {
 
 const decodeJson = (segment) => JSON.parse(new TextDecoder().decode(decodeSegment(segment)));
 
+// Google's signing keys, cached per isolate (pentest L-02): honours the JWKS
+// response's Cache-Control max-age, capped at an hour. A token with an unknown
+// kid refetches once, at most every JWKS_MISS_REFETCH_MS, so junk kids cannot
+// turn every unauthenticated push into an outbound fetch.
+const JWKS_MAX_AGE_MS = 3600 * 1000;
+const JWKS_DEFAULT_AGE_MS = 300 * 1000;
+const JWKS_MISS_REFETCH_MS = 60 * 1000;
+const MAX_JWKS_KEYS = 20;
+let jwksCache = null; // { keys, expires, fetchedAt }
+
+// Tests only: forget the cached keys.
+export function resetGoogleJwksCache() {
+  jwksCache = null;
+}
+
+function jwksMaxAgeMs(cacheControl) {
+  const match = /(?:^|[,\s])max-age=(\d{1,10})(?:$|[,\s])/i.exec(cacheControl ?? "");
+  if (!match) return JWKS_DEFAULT_AGE_MS;
+  return Math.min(Number(match[1]) * 1000, JWKS_MAX_AGE_MS);
+}
+
+async function fetchGoogleJwks(fetchImpl, now) {
+  const res = await fetchImpl(GOOGLE_JWKS);
+  if (!res || !res.ok) throw new Error("oidc: jwks unavailable");
+  const body = await res.json();
+  const keys = (Array.isArray(body?.keys) ? body.keys : []).filter((k) => k && k.kty === "RSA" && typeof k.kid === "string").slice(0, MAX_JWKS_KEYS);
+  jwksCache = { keys, expires: now + jwksMaxAgeMs(res.headers?.get?.("Cache-Control")), fetchedAt: now };
+  return keys;
+}
+
+async function googleKeyFor(kid, fetchImpl, now) {
+  let fresh = false;
+  if (jwksCache === null || now >= jwksCache.expires || now < jwksCache.fetchedAt) {
+    await fetchGoogleJwks(fetchImpl, now);
+    fresh = true;
+  }
+  let jwk = jwksCache.keys.find((k) => k.kid === kid);
+  // Google rotates keys: an unknown kid may be a new one. Refetch once, rate-limited.
+  if (!jwk && !fresh && now - jwksCache.fetchedAt >= JWKS_MISS_REFETCH_MS) {
+    jwk = (await fetchGoogleJwks(fetchImpl, now)).find((k) => k.kid === kid);
+  }
+  return jwk ?? null;
+}
+
+const KID = /^[A-Za-z0-9._-]{1,128}$/;
+const MAX_JWT_LENGTH = 4096;
+
 // Verifies the Google-signed OIDC token Pub/Sub puts on a push
 // ("Authorization: Bearer <jwt>"): RS256 with a key from Google's JWKS, issuer
 // accounts.google.com, audience `audience`, not expired, and minted for the
 // push subscription's own service account `account` (verified email). Anyone
 // can get a Google ID token for any audience, so the account check is what ties
 // the push to our subscription. An empty `account` refuses every token.
+// Every check that needs no key runs before the JWKS is fetched (pentest L-02).
 // Returns the claims or throws.
 export async function verifyGoogleOidc(authHeader, audience, account, fetchImpl, now = Date.now()) {
-  const match = /^Bearer ([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(authHeader ?? "");
+  const raw = authHeader ?? "";
+  if (raw.length > MAX_JWT_LENGTH) throw new Error("oidc: bad header");
+  const match = /^Bearer ([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(raw);
   if (!match || typeof audience !== "string" || audience === "") throw new Error("oidc: bad header");
   if (typeof account !== "string" || account.trim() === "") throw new Error("oidc: no push account");
-  const header = decodeJson(match[1]);
-  const claims = decodeJson(match[2]);
-  if (header.alg !== "RS256" || typeof header.kid !== "string") throw new Error("oidc: bad alg");
-  const jwks = await (await fetchImpl(GOOGLE_JWKS)).json();
-  const jwk = (jwks.keys ?? []).find((k) => k.kid === header.kid && k.kty === "RSA");
+  let header;
+  let claims;
+  try {
+    header = decodeJson(match[1]);
+    claims = decodeJson(match[2]);
+  } catch {
+    throw new Error("oidc: malformed");
+  }
+  if (header === null || typeof header !== "object" || claims === null || typeof claims !== "object") throw new Error("oidc: malformed");
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !KID.test(header.kid)) throw new Error("oidc: bad alg");
+  const nowSec = Math.floor(now / 1000);
+  if (!GOOGLE_ISSUERS.has(claims.iss)) throw new Error("oidc: issuer");
+  if (claims.aud !== audience) throw new Error("oidc: audience");
+  if (!Number.isFinite(claims.exp) || claims.exp + CLOCK_SKEW_SECONDS < nowSec) throw new Error("oidc: expired");
+  if (Number.isFinite(claims.iat) && claims.iat - CLOCK_SKEW_SECONDS > nowSec) throw new Error("oidc: future");
+  if (claims.email !== account.trim() || claims.email_verified !== true) throw new Error("oidc: account");
+  const jwk = await googleKeyFor(header.kid, fetchImpl, now);
   if (!jwk) throw new Error("oidc: unknown key");
   const key = await crypto.subtle.importKey(
     "jwk",
@@ -162,12 +224,6 @@ export async function verifyGoogleOidc(authHeader, audience, account, fetchImpl,
   if (!(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, decodeSegment(match[3]), signed))) {
     throw new Error("oidc: bad signature");
   }
-  const nowSec = Math.floor(now / 1000);
-  if (!GOOGLE_ISSUERS.has(claims.iss)) throw new Error("oidc: issuer");
-  if (claims.aud !== audience) throw new Error("oidc: audience");
-  if (!Number.isFinite(claims.exp) || claims.exp + CLOCK_SKEW_SECONDS < nowSec) throw new Error("oidc: expired");
-  if (Number.isFinite(claims.iat) && claims.iat - CLOCK_SKEW_SECONDS > nowSec) throw new Error("oidc: future");
-  if (claims.email !== account.trim() || claims.email_verified !== true) throw new Error("oidc: account");
   return claims;
 }
 

@@ -35,7 +35,7 @@ LABELS = {
     "healthReport.accessLog": "Access log verification",
     "healthReport.breachFilter": "Breach filter age",
     "healthReport.build": "Build",
-    "healthReport.licence": "Licence",
+    "healthReport.licence": "License",
     "healthReport.unknown": "not recorded",
     "healthReport.noSecrets": "This report holds no passwords, item names or other secrets.",
 }

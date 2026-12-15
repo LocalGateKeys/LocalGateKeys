@@ -7,7 +7,18 @@ import sys
 
 cert, key, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-server = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.SimpleHTTPRequestHandler)
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    """login-csp.html is served with a strict policy header (no frames at all), as some sites do."""
+
+    def end_headers(self):
+        if "login-csp" in self.path:
+            self.send_header("Content-Security-Policy", "frame-src 'none'")
+        super().end_headers()
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain(cert, key)
 server.socket = context.wrap_socket(server.socket, server_side=True)

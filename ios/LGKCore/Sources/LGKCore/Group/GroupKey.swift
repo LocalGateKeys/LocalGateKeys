@@ -29,3 +29,9 @@ public struct GroupKey: Equatable, Sendable {
     public var recordKey: [UInt8] { derive(Self.recordInfo) }
     public var fileKey: [UInt8] { derive(Self.fileInfo) }
 }
+
+/// Never the key bytes in text (removal v2 review): an interpolated group key shows only its group and epoch.
+extension GroupKey: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String { "GroupKey(group: \(groupID), epoch: \(epoch), key: <redacted>)" }
+    public var debugDescription: String { description }
+}

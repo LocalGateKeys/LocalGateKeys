@@ -125,11 +125,12 @@
       <Modal title={modal.title} message={modal.message} allowLabel={t('common.ok')} denyLabel=""
         onanswer={() => (modals = modals.filter((m) => m.id !== modal.id))} />
     {:else if modal.kind === 'upgrade'}
-      <Modal title="LocalGateKeys Pro" message={modal.message} allowLabel={t('app.enterLicence')} denyLabel={t('common.notNow')}
+      <Modal title="LocalGateKeys Pro" message={modal.message} allowLabel={t('app.enterLicence')} denyLabel={t('common.notNow')} guardMs={GUARD_MS}
         extraLabel={modal.purchase_url ? t('app.buyPro') : ''} onextra={() => buyPro(modal.id, modal.purchase_url)}
         onanswer={(yes) => upgradeAnswer(modal.id, yes)} />
     {:else}
-      <Modal title={modal.title} message={modal.message} guardMs={GUARD_MS} onanswer={(value) => answer(modal.id, value)} />
+      <Modal title={modal.title} message={modal.message} guardMs={GUARD_MS} allowLabel={modal.confirm_label || undefined}
+        denyLabel={modal.cancel_label || undefined} danger={modal.danger === true} onanswer={(value) => answer(modal.id, value)} />
     {/if}
   {/key}
 {/if}

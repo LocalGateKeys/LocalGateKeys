@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">Gegevens</string>
+    <string name="settings_import_export">Importeren en exporteren</string>
+    <string name="settings_import_header">Importeren</string>
+    <string name="settings_export_header">Exporteren</string>
+    <string name="settings_restore_backup">Herstellen vanuit een back-up</string>
+    <string name="settings_export_encrypted">Versleutelde back-up exporteren</string>
+    <string name="settings_export_csv">Exporteren als CSV</string>
+    <string name="csv_export_confirm">Exporteren als CSV?</string>
+    <string name="csv_export_warning">Dit bestand is niet versleuteld. Iedereen die het in handen krijgt, kan elk wachtwoord erin lezen.</string>
+    <string name="csv_export_spreadsheet_warning">Open dit CSV-bestand niet in een spreadsheetprogramma. Waarden die beginnen met =, +, - of @ kunnen als formules worden geïnterpreteerd. Importeer het bestand rechtstreeks in de wachtwoordmanager waarnaar je wilt overstappen.</string>
+    <string name="csv_export_passkeys">Passkeys kunnen niet in een CSV-bestand. Alleen website-logins worden geëxporteerd.</string>
+    <string name="csv_export_failed">Het CSV-bestand kon niet worden aangemaakt.</string>
+    <string name="csv_export_totp_left_out">2FA-codes zijn vergrendeld, dus de 2FA-geheimen van vergrendelde accounts zijn weggelaten.</string>
+    <string name="csv_export_saved">CSV-bestand opgeslagen. Het is niet versleuteld: verwijder het zodra je het niet meer nodig hebt.</string>
+    <string name="duress_advanced_header">Geavanceerde bescherming</string>
+    <string name="totp_lock_row">2FA-codes vergrendelen met een apart wachtwoord</string>
+</resources>

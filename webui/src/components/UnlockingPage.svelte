@@ -70,7 +70,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('unlockingPage.title')}>
+<div class="sheet glass" role="region" aria-label={t('unlockingPage.title')}>
   <header>
     <h2>{t('unlockingPage.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

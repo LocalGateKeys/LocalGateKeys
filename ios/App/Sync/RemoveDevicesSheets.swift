@@ -1,13 +1,13 @@
 import SwiftUI
 import AppShared
 
-/// "Remove a device…" and "I lost a device…" on the Sync tab's Cloud folder card (Windows `remove_device`,
-/// `lost_device`, `remove_orphans`): choose the devices, enter a NEW sync password twice, then (lost) the checklist.
-/// One rotation removes every chosen device; each gets a signed removal notice (`DeviceRemoval`).
+/// "Remove a device…" on the Sync tab's Cloud folder card (Windows `remove_device`, `remove_orphans`; spec
+/// 2026-11-26): choose the devices, answer "Do you still have it?", then confirm. Plain: no password, a signed removal
+/// record each. Lost: a NEW sync password twice, one rotation, a signed removal notice each, then the checklist
+/// (`DeviceRemoval`).
 struct RemoveDevicesChooser: View {
     struct Candidate: Identifiable, Equatable { let id: String; let name: String; let detail: String }
 
-    let lost: Bool
     let candidates: [Candidate]
     let onContinue: ([String]) -> Void
     let onCancel: () -> Void
@@ -26,10 +26,10 @@ struct RemoveDevicesChooser: View {
                         }
                     }
                 } footer: {
-                    Text(lost ? DeviceRemoval.lostIntro : DeviceRemoval.chooseText)
+                    Text(DeviceRemoval.chooseText)
                 }
             }
-            .navigationTitle(lost ? DeviceRemoval.lostTitle : DeviceRemoval.removeTitle)
+            .navigationTitle(DeviceRemoval.removeTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { onCancel() } }
@@ -40,15 +40,15 @@ struct RemoveDevicesChooser: View {
         }
     }
 
-    /// A lost device is one device: choosing another replaces it. Remove takes several.
     private func binding(_ id: String) -> Binding<Bool> {
         Binding(get: { chosen.contains(id) }, set: { on in
-            if on { chosen = lost ? [id] : chosen + [id] } else { chosen.removeAll { $0 == id } }
+            if on { chosen.append(id) } else { chosen.removeAll { $0 == id } }
         })
     }
 }
 
-/// The new sync password, entered twice, for the chosen removal (Windows rotation form).
+/// The confirmation of the chosen removal. Plain ("Yes, I still have it"): what happens and Remove, no password.
+/// Lost: the new sync password, entered twice (Windows rotation form), and "Remove and change password".
 struct RemoveDevicesPasswordSheet: View {
     let coordinator: SyncCoordinator
     let plan: DeviceRemoval.Plan
@@ -61,49 +61,60 @@ struct RemoveDevicesPasswordSheet: View {
         NavigationStack {
             Form {
                 Section { Text(plan.intro).font(.footnote).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true) }
-                Section {
-                    SecureField("Sync password", text: $password)
-                        .textContentType(VaultInputTraits.secretContentType).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Enter it again", text: $again)
-                        .textContentType(VaultInputTraits.secretContentType).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } footer: {
-                    Text(String(localized: "At least 12 characters, rated Strong or better.") + " " + DeviceRemoval.passwordAdvice)
+                if plan.needsPassword {
+                    Section {
+                        SecureField("Sync password", text: $password)
+                            .textContentType(VaultInputTraits.secretContentType).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Enter it again", text: $again)
+                            .textContentType(VaultInputTraits.secretContentType).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    } footer: {
+                        Text(String(localized: "At least 12 characters, rated Strong or better.") + " " + DeviceRemoval.passwordAdvice)
+                    }
                 }
                 if let e = coordinator.actionError {
                     Section { Text(e).foregroundStyle(Palette.danger).fixedSize(horizontal: false, vertical: true) }
                 }
+                // In the form, not the toolbar: "Remove and change password" is too long for a toolbar button in
+                // German and other languages (iOS moves it into the "…" menu).
+                Section {
+                    Button(role: .destructive) { confirm() } label: {
+                        Text(working ? String(localized: "Working…") : plan.confirmLabel)
+                            .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .disabled(working || (plan.needsPassword && (password.isEmpty || again.isEmpty)))
+                }
             }
-            .navigationTitle(plan.names.count == 1 ? String(localized: "Remove \(plan.names[0])") : DeviceRemoval.removeTitle)
+            .navigationTitle(plan.title)
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(working)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { onDone(false) }.disabled(working) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(working ? String(localized: "Working…") : String(localized: "Continue")) {
-                        let pw = password, pw2 = again
-                        working = true
-                        Task {
-                            let ok = await coordinator.removeMembers(plan, password: pw, again: pw2)
-                            working = false
-                            if ok { password = ""; again = ""; onDone(true) }
-                        }
-                    }
-                    .disabled(working || password.isEmpty || again.isEmpty)
-                }
             }
+        }
+    }
+
+    private func confirm() {
+        let pw = password, pw2 = again
+        working = true
+        Task {
+            let ok = await coordinator.removeMembers(plan, password: pw, again: pw2)
+            working = false
+            if ok { password = ""; again = ""; onDone(true) }
         }
     }
 }
 
-/// After "I lost a device" removed it: what to do next (Windows `lost_device_checklist(folder=True)`).
+/// After a lost device was removed: what to do next (Windows `lost_device_checklist(folder:)`; `folder` false for a
+/// device paired over Wi-Fi only).
 struct LostDeviceChecklist: View {
+    var folder = true
     let onDone: () -> Void
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(Array(DeviceRemoval.lostChecklist.enumerated()), id: \.offset) { _, line in
+                    ForEach(Array(DeviceRemoval.lostChecklist(folder: folder).enumerated()), id: \.offset) { _, line in
                         Label(line, systemImage: "checkmark.circle").foregroundStyle(Palette.text)
                             .fixedSize(horizontal: false, vertical: true)
                     }

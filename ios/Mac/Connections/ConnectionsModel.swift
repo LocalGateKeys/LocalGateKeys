@@ -76,8 +76,12 @@ struct SystemConnectionState: ConnectionStateProviding {
 final class ConnectionsModel {
     nonisolated static let title = String(localized: "Devices & connections")
     nonisolated static let subtitle = String(localized: "See which parts of LocalGateKeys are connected on this Mac.")
-    nonisolated static let footer = String(localized: "Nothing leaves this Mac. Safari and AutoFill talk to the app through the encrypted vault on this Mac only.")
-    nonisolated static let otherBrowsers = String(localized: "Other browsers aren't supported on the Mac yet. Use Safari, or AutoFill in apps that support it.")
+    nonisolated static let footer = String(localized: "Nothing leaves this Mac. Safari, AutoFill and the browser extension talk to the app on this Mac only.")
+    nonisolated static let browserTitle = String(localized: "Browser extension")
+    nonisolated static let browserSubtitle = String(localized: "Fill and save in Chrome, Edge, Firefox, Brave, Vivaldi and Opera with the LocalGateKeys extension.")
+    nonisolated static let browserToggle = String(localized: "Allow browser extensions")
+    nonisolated static let browserRepair = String(localized: "Repair connection")
+    nonisolated static let browserGet = String(localized: "Get the extension")
     nonisolated static let wifiOff = String(localized: "Off")
     nonisolated static let openSync = String(localized: "Open Sync")
     /// "On · 192.168.1.20:47821" while listening, "On" while starting, "Off".
@@ -103,13 +107,77 @@ final class ConnectionsModel {
     private(set) var autoFill = false
     private(set) var loaded = false
     @ObservationIgnored private let provider: any ConnectionStateProviding
+    @ObservationIgnored private let registrar: BrowserManifestRegistrar
+    private(set) var browserStatus: [MacBrowser: BrowserManifestRegistrar.Status] = [:]
 
-    init(provider: any ConnectionStateProviding) { self.provider = provider }
+    init(provider: any ConnectionStateProviding, browsers: BrowserManifestRegistrar = .forRunningApp()) {
+        self.provider = provider
+        self.registrar = browsers
+    }
 
     func refresh() async {
         safari = await provider.safariExtensionEnabled()
         autoFill = await provider.autoFillEnabled()
+        browserStatus = registrar.status()
         loaded = true
+    }
+
+    // MARK: - Browser extension (Chrome, Edge, Firefox)
+
+    struct StoreLink: Identifiable { let id: String; let title: String; let url: URL }
+    nonisolated static let storeLinks: [StoreLink] = [
+        StoreLink(id: "chrome", title: String(localized: "Chrome Web Store"),
+                  url: URL(string: "https://chromewebstore.google.com/detail/fcilinmkccknaoeobcdnploacggajbdg")!),
+        StoreLink(id: "edge", title: String(localized: "Edge Add-ons"),
+                  url: URL(string: "https://microsoftedge.microsoft.com/addons/detail/oclkjglnfefdmhddgicmbadaoehakbjj")!),
+        StoreLink(id: "firefox", title: String(localized: "Firefox Add-ons"),
+                  url: URL(string: "https://addons.mozilla.org/firefox/addon/localgatekeys/")!)]
+
+    /// The setting; MacRootView writes or removes the manifests when it changes.
+    var browsersEnabled: Bool {
+        get { access(keyPath: \.browsersEnabled); return BrowserManifestRegistrar.isEnabled }
+        set {
+            withMutation(keyPath: \.browsersEnabled) { BrowserManifestRegistrar.isEnabled = newValue }
+            // MacRootView does the same on the defaults change; both are idempotent.
+            if newValue { repairBrowsers() } else { registrar.remove(); browserStatus = registrar.status() }
+        }
+    }
+
+    /// Rewrites the manifests (after the app moved, or a browser was installed).
+    func repairBrowsers() {
+        // install() reports failures that status() cannot see; skipped browsers keep their read state.
+        browserStatus = registrar.status().merging(registrar.install()) { _, installed in installed }
+    }
+
+    nonisolated static func browserName(_ browser: MacBrowser) -> String {
+        switch browser {
+        case .chrome: String(localized: "Google Chrome")
+        case .chromeBeta: String(localized: "Chrome Beta")
+        case .edge: String(localized: "Microsoft Edge")
+        case .firefox: String(localized: "Firefox")
+        case .brave: String(localized: "Brave")
+        case .vivaldi: String(localized: "Vivaldi")
+        case .opera: String(localized: "Opera")
+        }
+    }
+
+    nonisolated static func browserState(_ status: BrowserManifestRegistrar.Status) -> (text: String, ok: Bool?) {
+        switch status {
+        case .notInstalled: (String(localized: "Not installed"), nil)
+        case .registered: (String(localized: "Connected"), true)
+        case .stale: (String(localized: "Needs repair"), false)
+        case .missing: (String(localized: "Not set up"), false)
+        case .failed(let reason): (String(localized: "Couldn't connect: \(reason)"), false)
+        }
+    }
+
+    var browserRows: [Row] {
+        let enabled = browsersEnabled
+        return MacBrowser.allCases.map { browser in
+            let status = browserStatus[browser] ?? .notInstalled
+            let state = !enabled && status != .notInstalled ? (text: Self.wifiOff, ok: nil) : Self.browserState(status)
+            return Row(id: browser.rawValue, title: Self.browserName(browser), state: state.text, ok: state.ok, action: nil)
+        }
     }
 
     nonisolated static let safariFallback = String(localized: "Open Safari › Settings › Extensions to turn on LocalGateKeys.")
@@ -151,7 +219,6 @@ final class ConnectionsModel {
              action: String(localized: "Open Safari settings")),
          Row(id: "autofill", title: String(localized: "AutoFill"), state: autoFill ? String(localized: "Enabled") : String(localized: "Disabled"), ok: autoFill,
              action: String(localized: "Open AutoFill settings")),
-         Row(id: "others", title: String(localized: "Other browsers"), state: Self.otherBrowsers, ok: nil, action: nil),
          Row(id: "wifi", title: String(localized: "Wi-Fi sync"), state: wifiState().text, ok: wifiState().ok, action: Self.openSync)]
     }
 }

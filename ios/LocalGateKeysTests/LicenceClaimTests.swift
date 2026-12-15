@@ -2,13 +2,20 @@ import XCTest
 import AppShared
 @testable import LocalGateKeys
 
+/// A vector (or fixture) that is missing or has another shape: the test fails, never skips, so a renamed field or a
+/// parser regression cannot leave the check silently green (as `BackupKeyTests.VectorShapeError`).
+private struct VectorShapeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ description: String) { self.description = description }
+}
+
 /// The App Store purchase claimed as a desktop licence (plan 2026-10-29-appstore-licence Task 7), on the
 /// TEST-ONLY licence vector (`LicenseVector`, never valid with production keys).
 @MainActor
 final class LicenceClaimTests: XCTestCase {
     private func vector() throws -> (keys: [String: [UInt8]], id: String, wrapper: JSONValue, text: String) {
         let v = try LicenseVector.load()
-        guard case .object(let w) = v.wrapper, let bundle = w["record"] else { throw XCTSkip("licence vector shape") }
+        guard case .object(let w) = v.wrapper, let bundle = w["record"] else { throw VectorShapeError("licence vector shape") }
         return (v.keys, v.id, v.wrapper, try LicenceText.encodePaste(bundle))
     }
 

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">新機能</string>
+    <string name="settings_rate">LocalGateKeysを評価</string>
+    <string name="whats_new_title">LocalGateKeys %1$sの新機能</string>
+    <string name="whats_new_master_password_title">マスターパスワード</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys は、あなたが決めたマスターパスワードで開くようになりました。24 語のリカバリーフレーズで保護され、指紋認証や顔認証はショートカットとして使えます。</string>
+    <string name="whats_new_select_title">複数の項目を選択</string>
+    <string name="whats_new_select_detail">保管庫の「選択」で、複数の項目をまとめて削除、コレクションへ移動、お気に入り、書き出しできます。</string>
+    <string name="whats_new_history_title">項目の履歴</string>
+    <string name="whats_new_history_detail">項目の以前のバージョンを確認して復元できます。</string>
+    <string name="whats_new_rules_title">アクセスルール</string>
+    <string name="whats_new_rules_detail">ログインごとに、表示やコピーの前に本人確認、コピーは 1 回のみ、または表示のみを選べます。</string>
+    <string name="whats_new_travel_title">トラベルモード</string>
+    <string name="whats_new_travel_detail">オフにするまで、選んだコレクションとタグをこのスマートフォンで非表示にします。</string>
+    <string name="whats_new_cleanup_title">クリーンアップ</string>
+    <string name="whats_new_cleanup_detail">重複したログインを見つけて統合したり、まとめて削除したりできます。</string>
+    <string name="whats_new_codes_title">入力時の 2FA コード</string>
+    <string name="whats_new_codes_detail">自動入力でログインを入力すると、その 2FA コードがコピーされ、次の画面に貼り付けられます。</string>
+    <string name="whats_new_import_title">読み込みの強化</string>
+    <string name="whats_new_import_detail">NordPass、Keeper、Enpass、RoboForm に対応し、1 つのログインに異なるパスワードがあれば選べて、「この読み込みを取り消す」もできます。最大 20,000 件、ずっと高速です。</string>
+    <string name="whats_new_sync_title">名前で同期</string>
+    <string name="whats_new_sync_detail">デバイスが名前で表示され、再参加しても同じ扱いになり、「自動で同期」をオフにできます。すべてのデバイスで LocalGateKeys をアップデートしてください。</string>
+    <string name="autofill_setup_title">自動入力を設定</string>
+    <string name="autofill_setup_on">自動入力がオンです</string>
+    <string name="autofill_setup_checking">自動入力を確認中</string>
+    <string name="autofill_setup_step_open">下の「自動入力の設定を開く」をタップします。</string>
+    <string name="autofill_setup_step_choose">自動入力サービスとして LocalGateKeys を選びます。新しいスマートフォンでは「パスワード、パスキー、アカウント」の優先サービスです。</string>
+    <string name="autofill_setup_step_return">ここに戻ります。オンになるとチェックマークが表示されます。</string>
+    <string name="autofill_setup_done">サインイン欄をタップすると、LocalGateKeysがログイン情報とパスキーを提案するようになりました。</string>
+    <string name="autofill_setup_chrome_title">Chrome で入力する</string>
+    <string name="autofill_setup_chrome_step1">Chrome で [設定] › [自動入力サービス] を開きます。</string>
+    <string name="autofill_setup_chrome_step2">[別のサービスを使用して自動入力] を選び、求められたら Chrome を再起動します。</string>
+</resources>

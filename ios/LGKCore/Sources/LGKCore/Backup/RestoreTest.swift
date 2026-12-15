@@ -157,19 +157,22 @@ public enum RestoreTest {
 
     /// A computer's full backup (`.lgk`/`.lgkfull`, version 2 or 3) tested on a phone: opened with the backup password,
     /// then its vault with the computer's master password (the phone has no stored key for it); the item count comes
-    /// from the opened vault. Nothing is kept. A wrong password of either kind is `old_password`.
+    /// from the opened vault. Nothing is kept or written. A wrong password of either kind is `old_password`. The file is
+    /// mapped rather than read whole when the volume allows it, and the members are checked one at a time without
+    /// keeping the attachment sidecars (`FullBackup.verify`), so a large backup does not have to fit in memory.
     public static func computerBackup(password: String, masterPassword: String) -> Restorer {
         { backup, _ in
             let data: Data
-            do { data = try Data(contentsOf: backup) } catch { throw Failure(.unreadable) }
-            let contents: FullBackupContents
-            do { contents = try FullBackup.open(data, password: password) }
+            do { data = try Data(contentsOf: backup, options: .mappedIfSafe) } catch { throw Failure(.unreadable) }
+            let contents: FullBackupSummary
+            do { contents = try FullBackup.verify(data, password: password) }
             catch FullBackupError.wrongPasswordOrModified { throw Failure(.oldPassword) }
             catch is BackupKeyError { throw Failure(.oldPassword) }
             catch { throw Failure(.unreadable) }
             let items: [JSONValue]
             do { items = try DesktopVaultFile.open(contents.vault, password: masterPassword).items }
-            catch { throw Failure(.oldPassword) }
+            catch let e as DesktopVaultError where e == .wrongPassword { throw Failure(.oldPassword) }
+            catch { throw Failure(.unreadable) }   // a key-file/YubiKey vault (FactorError) or a damaged one
             return Restored(items: items.count, exportedAt: contents.createdAt ?? 0)
         }
     }
@@ -193,13 +196,14 @@ public enum RestoreTest {
 
     /// A full backup (`.lgk`, version 2 or 3): opened with the backup password, its `vault.json` written into the
     /// scratch folder and unlocked there with the vault's stored password key (no master password is typed). A wrong
-    /// backup password, or a vault sealed under an older master password, is `old_password`.
+    /// backup password, or a vault sealed under an older master password, is `old_password`. The whole backup is
+    /// authenticated (`FullBackup.verify`, attachment sidecars checked and dropped) before `vault.json` is written.
     public static func fullBackup(password: String, passwordKey: DesktopVaultFile.PasswordKey) -> Restorer {
         { backup, scratch in
             let data: Data
             do { data = try Data(contentsOf: backup, options: .alwaysMapped) } catch { throw Failure(.unreadable) }
-            let contents: FullBackupContents
-            do { contents = try FullBackup.open(data, password: password) }
+            let contents: FullBackupSummary
+            do { contents = try FullBackup.verify(data, password: password) }
             catch FullBackupError.wrongPasswordOrModified { throw Failure(.oldPassword) }
             catch is BackupKeyError { throw Failure(.oldPassword) }
             catch { throw Failure(.unreadable) }
@@ -211,7 +215,8 @@ public enum RestoreTest {
             } catch { throw Failure(.unreadable) }
             let payload: [String: JSONValue]
             do { payload = try DesktopVaultFile.openPayload(vault, passwordKey: passwordKey).payload }
-            catch { throw Failure(.oldPassword) }
+            catch let e as DesktopVaultError where e == .wrongPassword { throw Failure(.oldPassword) }
+            catch { throw Failure(.unreadable) }   // a key-file/YubiKey vault (FactorError) or a damaged one
             var items = 0
             for key in ["entries", "items"] { if case .array(let rows)? = payload[key] { items += rows.count } }
             return Restored(items: items, exportedAt: contents.createdAt ?? 0)

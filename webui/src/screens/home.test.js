@@ -124,6 +124,18 @@ describe('Home list and sidebar', () => {
     expect(screen.getByText('Clipboard clears in 9s')).toBeInTheDocument();
   });
 
+  it('fetches the sidebar and status line again when the language changes', async () => {
+    render(Home, { vault: UNLOCKED });
+    await screen.findByRole('option', { name: /Alpha/ });
+    const nav = await api.nav_get();
+    nav.groups[0].entries[0] = { ...nav.groups[0].entries[0], label: 'Alle Einträge' };
+    api.nav_get.mockResolvedValue(nav);
+    api.status_get.mockResolvedValue({ ok: true, autolock: 'Automatische Sperre in 1:00', clipboard: '', encrypted: 'Lokal · Verschlüsselt', hint: '' });
+    emit('language_changed', { lang: 'de' });
+    expect(await screen.findByRole('button', { name: /Alle Einträge/ })).toBeInTheDocument();
+    expect(await screen.findByText('Automatische Sperre in 1:00')).toBeInTheDocument();
+  });
+
   it('changes the sort and hides it while searching', async () => {
     render(Home, { vault: UNLOCKED });
     await screen.findByRole('option', { name: /Alpha/ });
@@ -289,21 +301,43 @@ describe('LoginEditor', () => {
     await waitFor(() => expect(onclose).toHaveBeenCalledWith({ source: 'credential', id: 'a2', kind: 'web' }));
   });
 
-  it('ignores an older login_update reply that arrives late', async () => {
+  it('sends login_update calls one at a time and only the newest reply replaces the view', async () => {
     const resolvers = [];
     const view = (username) => ({ ok: true, draft_id: 'd1', kind: 'web', is_new: true, label: '', label_hint: 'x',
       urls: [{ url: '', match: 'exact_origin' }], username, password_set: true, favorite: false, tags: [], notes: '',
       totp_configured: false, policy: {}, errors: [], strength: null, dirty: true });
-    fakeApi({ login_update: vi.fn((id, changes) => new Promise((resolve) => resolvers.push(() => resolve(view(changes.username))))) });
+    const api = fakeApi({ login_update: vi.fn((id, changes) => new Promise((resolve) => resolvers.push(() => resolve(view(changes.username))))) });
     render(LoginEditor, { ref: null, onclose: vi.fn() });
     const user = await screen.findByLabelText('Username');
     await fireEvent.input(user, { target: { value: 'an' } });
     await fireEvent.input(user, { target: { value: 'ann' } });
-    resolvers[1]();
-    await waitFor(() => expect(user).toHaveValue('ann'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.login_update).toHaveBeenCalledTimes(1); // the second waits for the first, so it can never land first
     resolvers[0]();
+    await waitFor(() => expect(api.login_update).toHaveBeenCalledTimes(2));
+    expect(user).toHaveValue('ann');
+    resolvers[1]();
     await new Promise((r) => setTimeout(r, 20));
     expect(user).toHaveValue('ann');
+  });
+
+  it('save waits for a pending login_update, so the last typed characters are saved', async () => {
+    let finish;
+    const order = [];
+    const api = fakeApi({
+      login_update: vi.fn((id, changes) => new Promise((resolve) => { finish = () => { order.push('update'); resolve({ ok: true, draft_id: id,
+        kind: 'web', is_new: true, label: '', label_hint: 'x', urls: [{ url: '', match: 'exact_origin' }], username: changes.username,
+        password_set: true, favorite: false, tags: [], notes: '', totp_configured: false, policy: {}, errors: [], strength: null, dirty: true }); }; })),
+      login_save: vi.fn(async () => { order.push('save'); return { ok: true, ref: { source: 'credential', id: 'a2', kind: 'web' } }; }),
+    });
+    render(LoginEditor, { ref: null, onclose: vi.fn() });
+    await fireEvent.input(await screen.findByLabelText('Username'), { target: { value: 'ann' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.login_save).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(api.login_save).toHaveBeenCalledWith('d1'));
+    expect(order).toEqual(['update', 'save']);
   });
 
   it('shows field errors from an invalid save', async () => {
@@ -472,7 +506,7 @@ describe('CodesCard', () => {
       code('b1', 'Bank', { hidden: true }),
     ] }) });
     render(Home, { vault: UNLOCKED });
-    expect(await screen.findByRole('region', { name: 'One-time codes' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '2FA codes' })).toBeInTheDocument();
     expect(screen.getByText('123 456')).toBeInTheDocument();
     expect(screen.getByText('Hidden · click to copy')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Copy 2FA code for Alpha' }));
@@ -483,7 +517,7 @@ describe('CodesCard', () => {
     const api = fakeApi();
     render(CodesCard);
     await waitFor(() => expect(api.codes_list).toHaveBeenCalled());
-    expect(screen.queryByRole('region', { name: 'One-time codes' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '2FA codes' })).toBeNull();
   });
 
   it('collapses long lists behind Show all', async () => {
@@ -505,22 +539,22 @@ describe('CodesCard collapse', () => {
     const api = fakeApi({ codes_list: vi.fn().mockResolvedValue({ ok: true, codes, collapsed: false }) });
     const { container } = render(CodesCard);
     expect(await screen.findByText('001 000')).toBeInTheDocument();
-    const toggle = screen.getByRole('button', { name: 'Collapse one-time codes' });
+    const toggle = screen.getByRole('button', { name: 'Collapse 2FA codes' });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await fireEvent.click(toggle);
     expect(api.codes_collapsed_set).toHaveBeenCalledWith(true);
-    expect(screen.getByRole('button', { name: 'Expand one-time codes' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Expand 2FA codes' })).toHaveAttribute('aria-expanded', 'false');
     expect(container.textContent).not.toMatch(/00\d 000/);
     expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull();
-    expect(screen.getByRole('region', { name: 'One-time codes' })).toHaveTextContent('One-time codes · 7');
+    expect(screen.getByRole('region', { name: '2FA codes' })).toHaveTextContent('2FA codes · 7');
   });
 
   it('starts collapsed when the saved choice says so', async () => {
     fakeApi({ codes_list: vi.fn().mockResolvedValue({ ok: true, codes, collapsed: true }) });
     const { container } = render(CodesCard);
-    expect(await screen.findByRole('button', { name: 'Expand one-time codes' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Expand 2FA codes' })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/00\d 000/);
-    await fireEvent.click(screen.getByRole('button', { name: 'Expand one-time codes' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Expand 2FA codes' }));
     expect(screen.getByText('004 000')).toBeInTheDocument();
   });
 });
@@ -569,7 +603,7 @@ describe('Home refresh (section 1)', () => {
     expect(api.item_copy).toHaveBeenCalledWith(ALPHA.ref, 'password');
   });
 
-  it('detail pane: one Open website, a Copy per field, Share and Move to trash under More', async () => {
+  it('detail pane: one Open website, a Copy per field, Share and Delete under More', async () => {
     const api = fakeApi();
     const onshare = vi.fn();
     render(DetailPane, { selected: ALPHA.ref, onedit: vi.fn(), onshare });
@@ -578,12 +612,184 @@ describe('Home refresh (section 1)', () => {
     expect(screen.getByRole('button', { name: 'Copy username' })).toHaveTextContent('Copy');
     expect(screen.getByRole('button', { name: 'Copy 2FA code' })).toHaveTextContent('Copy');
     expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Move to trash' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }));
     expect(onshare).toHaveBeenCalledWith(ALPHA.ref);
     await fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    await fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await waitFor(() => expect(api.item_trash).toHaveBeenCalledWith(ALPHA.ref));
+  });
+});
+
+describe('Home editors belong to one item', () => {
+  const NOTE2 = { ...NOTE, ref: { source: 'typed', id: 'n2', kind: 'note' }, title: 'Wifi', favorite: false };
+  const BETA = { ...ALPHA, ref: { source: 'credential', id: 'a3', kind: 'web' }, title: 'Beta', username: 'bob' };
+  const list = (items) => vi.fn().mockResolvedValue({ ok: true, items, count: items.length, chips: { attention: 0, no2fa: 0, expiring: 0 },
+    context: { title: 'All items', text: '' }, empty: null });
+  const loginView = (ref) => ({ ok: true, draft_id: `d-${ref.id}`, kind: 'web', is_new: false, label: ref.id === 'a1' ? 'Alpha' : 'Beta',
+    label_hint: '', urls: [{ url: '', match: 'exact_origin' }], username: ref.id === 'a1' ? 'ann' : 'bob', password_set: false,
+    favorite: false, tags: [], notes: '', totp_configured: false, policy: {}, errors: [], strength: null, dirty: false });
+  afterEach(() => vi.restoreAllMocks());
+  // The in-app "Discard your changes?" dialog (never the browser's window.confirm).
+  const discardDialog = () => screen.findByRole('dialog', { name: 'Discard your changes?' });
+  async function answerDiscard(label) {
+    await discardDialog();
+    await fireEvent.click(screen.getByRole('button', { name: label }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull());
+  }
+
+  it('opening another typed item asks first, and the save goes to the item whose form is shown', async () => {
+    const api = fakeApi({
+      items_list: list([NOTE, NOTE2]),
+      typed_open: vi.fn(async (ref) => ({ ok: true, kind: 'note', title: ref.id === 'n1' ? 'Router' : 'Wifi', tags: [], favorite: false,
+        collection_ids: [], revision: 1, values: { body: `body ${ref.id}` }, protected_present: {} })),
+      typed_save: vi.fn().mockResolvedValue({ ok: true, ref: NOTE2.ref }),
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Router/ }));
+    await fireEvent.input(await screen.findByDisplayValue('Router'), { target: { value: 'Router (edited)' } });
+    await fireEvent.dblClick(screen.getByRole('option', { name: /Router/ })); // the open item again: kept as is
+    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
+    await fireEvent.dblClick(screen.getByRole('option', { name: /Wifi/ }));
+    await discardDialog();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep editing' }))); // the safe answer
+    await answerDiscard('Keep editing');
+    expect(screen.getByDisplayValue('Router (edited)')).toBeInTheDocument(); // kept: the person said no
+    expect(api.typed_open).toHaveBeenCalledTimes(1);
+    await fireEvent.dblClick(screen.getByRole('option', { name: /Wifi/ }));
+    await answerDiscard('Discard');
+    expect(await screen.findByDisplayValue('Wifi')).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByDisplayValue('Router (edited)')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.typed_save).toHaveBeenCalled());
+    const [ref, kind, data] = api.typed_save.mock.calls[0];
+    expect(ref).toEqual(NOTE2.ref);
+    expect(kind).toBe('note');
+    expect(data.title).toBe('Wifi');
+    expect(data.values).toEqual({ body: 'body n2' });
+  });
+
+  it('an unchanged typed editor gives way to another item without asking', async () => {
+    const api = fakeApi({
+      items_list: list([NOTE, NOTE2]),
+      typed_open: vi.fn(async (ref) => ({ ok: true, kind: 'note', title: ref.id === 'n1' ? 'Router' : 'Wifi', tags: [], favorite: false,
+        collection_ids: [], revision: 1, values: { body: '' }, protected_present: {} })),
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Router/ }));
+    await screen.findByDisplayValue('Router');
+    await fireEvent.dblClick(screen.getByRole('option', { name: /Wifi/ }));
+    expect(await screen.findByDisplayValue('Wifi')).toBeInTheDocument();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.typed_open).toHaveBeenCalledWith(NOTE2.ref);
+  });
+
+  it('opening another login asks about a typed new password, closes the old draft and starts clean', async () => {
+    const api = fakeApi({ items_list: list([ALPHA, BETA]), login_open: vi.fn(async (ref) => loginView(ref)) });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Alpha/ }));
+    await screen.findByDisplayValue('ann');
+    await fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await fireEvent.input(screen.getByLabelText('New password'), { target: { value: 'secret-for-alpha' } });
+    await fireEvent.dblClick(screen.getByRole('option', { name: /Beta/ }));
+    await answerDiscard('Discard');
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.login_close).toHaveBeenCalledWith('d-a1'));
+    expect(await screen.findByDisplayValue('bob')).toBeInTheDocument();
+    expect(screen.queryByLabelText('New password')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.login_save).toHaveBeenCalledWith('d-a3'));
+    expect(api.login_update).not.toHaveBeenCalledWith(expect.anything(), { password: 'secret-for-alpha' });
+  });
+
+  it('a login with unsaved edits stays open when the person keeps them', async () => {
+    const api = fakeApi({ items_list: list([ALPHA, BETA]), login_open: vi.fn(async (ref) => loginView(ref)) });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Alpha/ }));
+    await fireEvent.input(await screen.findByDisplayValue('ann'), { target: { value: 'anne' } });
+    await fireEvent.dblClick(screen.getByRole('option', { name: /Beta/ }));
+    await discardDialog();
+    // A second close request while the question is open does not stack another dialog.
+    await fireEvent.dblClick(screen.getByRole('option', { name: /Beta/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getAllByRole('dialog', { name: 'Discard your changes?' })).toHaveLength(1);
+    // Escape answers the open question with the safe "Keep editing".
+    await fireEvent.keyDown(screen.getByRole('button', { name: 'Keep editing' }), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.login_close).not.toHaveBeenCalled();
+    expect(api.login_open).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('anne')).toBeInTheDocument();
+  });
+
+  it('Escape and Cancel on an edited login ask in the app dialog: Keep editing stays, Discard closes', async () => {
+    const api = fakeApi({ items_list: list([ALPHA, BETA]), login_open: vi.fn(async (ref) => loginView(ref)) });
+    const confirm = vi.spyOn(window, 'confirm');
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Alpha/ }));
+    await fireEvent.input(await screen.findByDisplayValue('ann'), { target: { value: 'anne' } });
+    await fireEvent.keyDown(screen.getByDisplayValue('anne'), { key: 'Escape' });
+    await answerDiscard('Keep editing');
+    expect(screen.getByDisplayValue('anne')).toBeInTheDocument();
+    expect(api.login_close).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await answerDiscard('Discard');
+    await waitFor(() => expect(api.login_close).toHaveBeenCalledWith('d-a1'));
+    await waitFor(() => expect(screen.queryByDisplayValue('anne')).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('Escape and Cancel on an edited typed item ask in the app dialog: Keep editing stays, Discard closes', async () => {
+    fakeApi({
+      items_list: list([NOTE, NOTE2]),
+      typed_open: vi.fn(async () => ({ ok: true, kind: 'note', title: 'Router', tags: [], favorite: false,
+        collection_ids: [], revision: 1, values: { body: '' }, protected_present: {} })),
+    });
+    const confirm = vi.spyOn(window, 'confirm');
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Router/ }));
+    await fireEvent.input(await screen.findByDisplayValue('Router'), { target: { value: 'Router 2' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await answerDiscard('Keep editing');
+    expect(screen.getByDisplayValue('Router 2')).toBeInTheDocument();
+    await fireEvent.keyDown(screen.getByDisplayValue('Router 2'), { key: 'Escape' });
+    await answerDiscard('Discard');
+    await waitFor(() => expect(screen.queryByDisplayValue('Router 2')).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('an unchanged editor closes on Escape without asking', async () => {
+    fakeApi({ items_list: list([ALPHA, BETA]), login_open: vi.fn(async (ref) => loginView(ref)) });
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Alpha/ }));
+    await fireEvent.keyDown(await screen.findByDisplayValue('ann'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByDisplayValue('ann')).toBeNull());
+    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
+  });
+
+  it('the sidebar password generator asks before replacing an edited login and closes its draft', async () => {
+    const api = fakeApi({ items_list: list([ALPHA, BETA]), login_open: vi.fn(async (ref) => loginView(ref)) });
+    const nav = await api.nav_get();
+    nav.groups[2].entries.push({ label: 'Password generator', icon: 'nav.generator', token: null, count: null, action: 'password_generator_clicked' });
+    api.nav_get.mockResolvedValue(nav);
+    render(Home, { vault: UNLOCKED });
+    await fireEvent.dblClick(await screen.findByRole('option', { name: /Alpha/ }));
+    await fireEvent.input(await screen.findByDisplayValue('ann'), { target: { value: 'anne' } });
+    await fireEvent.click(await screen.findByRole('button', { name: /Password generator/ }));
+    await answerDiscard('Keep editing');
+    expect(screen.getByDisplayValue('anne')).toBeInTheDocument(); // kept: the person said no
+    expect(screen.queryByRole('dialog', { name: /generator/i })).toBeNull();
+    expect(api.login_close).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: /Password generator/ }));
+    await answerDiscard('Discard');
+    expect(await screen.findByRole('dialog', { name: /generator/i })).toBeInTheDocument();
+    await waitFor(() => expect(api.login_close).toHaveBeenCalledWith('d-a1'));
+    expect(screen.queryByDisplayValue('anne')).toBeNull();
   });
 });

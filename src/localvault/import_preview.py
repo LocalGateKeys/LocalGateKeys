@@ -14,12 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .i18n import t
 from .import_workflow import canonical_origin_for, normalise_records, plan_records
 from .importers import ImportedRecord, cap_diagnostics
 from .importers import ImporterError as ImportError  # noqa: A001 - historic public name
 from .importers.detect import load_records
 from .vault import ItemLimitReached
-from .i18n import t
 
 __all__ = ["ImportError", "ImportRow", "apply_import", "classify", "load_import"]
 

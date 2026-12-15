@@ -119,6 +119,7 @@ def test_no_announcement_without_an_adapter_index():
     assert api.live == {} and api.calls == []
 
 
+@pytest.mark.integration
 @pytest.mark.skipif("sys.platform != 'win32'")
 def test_real_profile_lookup_names_this_pcs_adapter():
     from localvault.sync.announce import _network_profile

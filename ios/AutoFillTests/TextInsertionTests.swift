@@ -70,19 +70,47 @@ final class TextInsertionTests: XCTestCase {
         return (d, sink, auth)
     }
 
-    func test_unlock_then_pick_inserts_once_and_forgets_the_vault() async {
+    func test_unlock_then_pick_inserts_once_and_forgets_the_vault() async throws {
         let (d, sink, auth) = driver()
         d.beginTextInsertion()
         await d.task?.value
         XCTAssertEqual(auth.calls, 1, "Face ID before the list")
         XCTAssertEqual(auth.reasons, [CredentialRequestDriver.textReason])
-        let fields = try! XCTUnwrap(sink.textLists.first)
-        let cvv = try! XCTUnwrap(fields.first { $0.kind == .cardSecurityCode })
+        let fields = try XCTUnwrap(sink.textLists.first)
+        let cvv = try XCTUnwrap(fields.first { $0.kind == .cardSecurityCode })
         d.selectText(cvv)
         XCTAssertEqual(sink.texts, ["123"])
         XCTAssertNil(d.flow.snapshot)
         d.selectText(fields[0])   // a second tap inserts nothing
         XCTAssertEqual(sink.texts, ["123"])
+    }
+
+    /// Travel mode hiding the Visa card (tag "Trip"): its fields are neither listed nor inserted (scan 2026-11-19).
+    func test_travel_mode_hides_a_card_from_the_list_and_from_selectText() async throws {
+        var s = Self.snapshot()
+        if case .object(var w)? = s.records["c1"], case .object(var r)? = w["record"] {
+            r["tags"] = .array([.string("Trip")]); w["record"] = .object(r); s.records["c1"] = .object(w)
+        }
+        let auth = FakeAuth(vault: InMemoryKeychainVault())
+        let settings = AppSettings(defaults: UserDefaults(suiteName: "ti-\(UUID().uuidString)")!)
+        let flow = CredentialFlow(auth: auth, opener: FakeOpener(RecordingStore(s)),
+                                  matcher: .bundled(Bundle(for: TextInsertionTests.self)),
+                                  clipboard: FakeClipboard(), clock: FixedClock(59), settings: settings)
+        flow.travel = { _ in TravelMode(on: true, tags: ["trip"]) }
+        let d = CredentialRequestDriver(flow: flow), sink = RecordingSink()
+        d.sink = sink
+        d.beginTextInsertion()
+        await d.task?.value
+        let fields = try XCTUnwrap(sink.textLists.first)
+        XCTAssertFalse(fields.contains { $0.recordID == "c1" }, "a travel-hidden card is not listed")
+        XCTAssertEqual(Set(fields.map(\.recordID)), ["c2", "i1"])
+        // A field of the hidden card (built outside the list) is refused; the request stays open.
+        let hidden = try XCTUnwrap(TextInsertionCatalog.fields(s).first { $0.recordID == "c1" && $0.kind == .cardNumber })
+        d.selectText(hidden)
+        XCTAssertTrue(sink.texts.isEmpty, "a travel-hidden card number is never inserted")
+        XCTAssertFalse(d.finished)
+        d.selectText(fields[0])
+        XCTAssertEqual(sink.texts, [fields[0].value])
     }
 
     func test_failed_unlock_cancels_and_lists_nothing() async {

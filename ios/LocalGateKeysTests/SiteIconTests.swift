@@ -1,7 +1,13 @@
 import XCTest
-import UIKit
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+#if os(macOS)
+@testable import AppSharedMac   // SiteIcons.swift is compiled into the Mac test target (MacAppSources)
+#else
 import AppShared
 @testable import LocalGateKeys
+#endif
 
 @MainActor
 final class SiteIconTests: XCTestCase {
@@ -10,24 +16,32 @@ final class SiteIconTests: XCTestCase {
 
     override func setUp() {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("icons-\(UUID().uuidString)")
-        let defaults = UserDefaults(suiteName: "icons-\(UUID().uuidString)")!
+        let defaults = scratchDefaults("icons")
         settings = AppSettings(defaults: defaults)
+        settings.strictOfflineMode = false   // on by default; it blocks downloads (test_strict_offline_blocks_new_downloads)
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }
 
     static func png(side: Int) -> Data {
-        UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: {
-            let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
-        }()).pngData { ctx in UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: side, height: side)) }
+        let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 0, green: 0.48, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+        CGImageDestinationFinalize(dest)
+        return out as Data
     }
 
     func store(fetch: @escaping @Sendable (URL) async throws -> Data) -> SiteIconStore {
         SiteIconStore(directory: dir, settings: settings, fetch: fetch)
     }
 
-    func waitIdle(_ s: SiteIconStore) async {
-        for _ in 0..<200 where !s.isIdle { try? await Task.sleep(for: .milliseconds(10)) }
+    func waitIdle(_ s: SiteIconStore, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<500 where !s.isIdle { try? await Task.sleep(for: .milliseconds(10)) }
+        if !s.isIdle { XCTFail("the icon store never went idle", file: file, line: line) }
     }
 
     func test_icons_are_off_by_default() {
@@ -45,8 +59,9 @@ final class SiteIconTests: XCTestCase {
 
     func test_normalized_reencodes_and_refuses_bad_input() throws {
         let out = try XCTUnwrap(SiteIconStore.normalized(Self.png(side: 180)))
-        let image = try XCTUnwrap(UIImage(data: out))
-        XCTAssertLessThanOrEqual(max(image.size.width, image.size.height) * image.scale, CGFloat(SiteIconStore.pixelSize))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(out as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertLessThanOrEqual(max(image.width, image.height), SiteIconStore.pixelSize)
         XCTAssertNil(SiteIconStore.normalized(Data()))
         XCTAssertNil(SiteIconStore.normalized(Data("<html>not an icon</html>".utf8)))
         XCTAssertNil(SiteIconStore.normalized(Self.png(side: 1)), "a tracking pixel")
@@ -86,10 +101,13 @@ final class SiteIconTests: XCTestCase {
 
     func test_nothing_is_fetched_when_switched_off_and_switching_off_clears() async {
         settings.showWebsiteIcons = false
-        let s = store { _ in XCTFail("no download while off"); return Data() }
+        let off = Counter()
+        let s = store { url in await off.add(url); return Data() }
         s.request("github.com")
         await waitIdle(s)
         XCTAssertNil(s.image(for: "github.com"))
+        let offURLs = await off.urls
+        XCTAssertEqual(offURLs, [], "no download while off")
         settings.showWebsiteIcons = true
         let png = Self.png(side: 64)
         let on = store { _ in png }
@@ -100,10 +118,34 @@ final class SiteIconTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
 
+    func test_strict_offline_blocks_new_downloads_but_keeps_saved_logos() async {
+        settings.showWebsiteIcons = true
+        let png = Self.png(side: 64)
+        let online = store { _ in png }
+        online.request("github.com"); await waitIdle(online)
+        XCTAssertNotNil(online.image(for: "github.com"))
+        settings.strictOfflineMode = true
+        let offlineCalls = Counter()
+        let offline = store { url in await offlineCalls.add(url); return Data() }
+        offline.request("github.com"); offline.request("gitlab.com")
+        await waitIdle(offline)
+        let offlineURLs = await offlineCalls.urls
+        XCTAssertEqual(offlineURLs, [], "no download in strict offline mode")
+        XCTAssertNotNil(offline.image(for: "github.com"), "a logo saved earlier still shows")
+        XCTAssertNil(offline.image(for: "gitlab.com"))
+    }
+
     func test_ineligible_hosts_are_never_requested() async {
-        let s = store { _ in XCTFail("no download"); return Data() }
+        settings.showWebsiteIcons = true   // with icons off nothing is fetched anyway, so the check would prove nothing
+        let calls = Counter()
+        let png = Self.png(side: 64)
+        let s = store { url in await calls.add(url); return png }
         s.request("192.168.0.10"); s.request("router.local")
         await waitIdle(s)
+        let urls = await calls.urls
+        XCTAssertEqual(urls, [], "no download for a LAN address or a .local name")
+        XCTAssertNil(s.image(for: "192.168.0.10"))
+        XCTAssertNil(s.image(for: "router.local"))
     }
 
     /// Audit 2026-10-24 L-8: a public name that resolves to the LAN, loopback or link-local is refused.
@@ -130,6 +172,7 @@ final class SiteIconTests: XCTestCase {
         XCTAssertFalse(SiteIconAddress.resolvesToPublicOnly("localhost"))
     }
 
+#if !os(macOS)   // the iPhone test helpers (VaultSearchTests) are not in the Mac test target
     func test_icon_host_is_the_login_site_and_none_for_cards() throws {
         XCTAssertEqual(try XCTUnwrap(VaultItem.items(from: snapshot([webLogin])).first).iconHost, "accounts.example.com")
         XCTAssertNil(try XCTUnwrap(VaultItem.items(from: snapshot([validCard])).first).iconHost)
@@ -142,9 +185,19 @@ final class SiteIconTests: XCTestCase {
         XCTAssertEqual(GeneratorStrength.estimate(password: "Tr0ub4dor&3xQ!"), .strong)
         XCTAssertEqual(GeneratorStrength.estimate(password: "k#9Vq!2mZ@x7Lp$4Rt8&wN"), .veryStrong)
     }
+#endif
 }
 
 actor Counter {
     private(set) var urls: [URL] = []
     func add(_ url: URL) { urls.append(url) }
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
 }

@@ -12,7 +12,6 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from localvault.i18n import t
 from localvault import distribution, licensing, open_copy_watch, updates
 from localvault.api.result import ApiError
 from localvault.app.controller import WebController
@@ -25,6 +24,7 @@ from localvault.attachments import (
     can_open_externally,
     mark_of_the_web,
 )
+from localvault.i18n import t
 from localvault.profiles import ProfileManager
 from localvault.settings import AppSettings
 from localvault.vault import create_vault
@@ -41,6 +41,7 @@ BLOCKED = [
     "scrap.shb", "scrap.shs", "archive.zip", "archive.rar", "image.svg", "page.html", "page.htm",
     "run.exe", "script.ps1", "link.lnk", "shortcut.url", "help.chm", "setup.msi", "query.search-ms",
     "report.pdf.exe", "no-extension", "", "trailing.rdp. ", "UPPER.RDP",
+    "letter.doc", "sheet.xls", "deck.ppt", "LETTER.DOC",
 ]
 ALLOWED = [
     "scan.pdf", "SCAN.PDF", "photo.png", "photo.jpg", "photo.jpeg", "anim.gif", "pic.webp", "pic.bmp",
@@ -48,7 +49,7 @@ ALLOWED = [
     "app.log", "letter.docx", "sheet.xlsx", "deck.pptx", "letter.odt", "sheet.ods", "deck.odp",
     "letter.rtf", "song.mp3", "clip.mp4", "voice.m4a", "sound.wav", "clip.mov", "trailing.pdf. ",
     "photo.heif", "clip.webm", "film.mkv", "old.avi", "clip.m4v", "song.flac", "song.ogg",
-    "voice.aac", "book.epub", "letter.doc", "sheet.xls", "deck.ppt",
+    "voice.aac", "book.epub",
 ]
 
 
@@ -76,7 +77,7 @@ def _document(session, tmp_path, name, data=b"synthetic document bytes"):
     return session.documents.create(source, title="Doc")
 
 
-@pytest.mark.parametrize("name", ["connect.rdp", "macro.docm", "disk.vhdx"])
+@pytest.mark.parametrize("name", ["connect.rdp", "macro.docm", "disk.vhdx", "letter.doc", "sheet.xls", "deck.ppt"])
 def test_blocked_type_is_refused_before_decrypting(vault, tmp_path, name):
     item_id = _document(vault, tmp_path, name)
     launched = []
@@ -245,6 +246,7 @@ def test_built_in_revocation_list_applies_without_any_cache(setup, monkeypatch):
 
 def test_built_in_revocation_list_ships_empty_and_well_formed():
     assert isinstance(licensing.REVOKED_LICENSE_IDS, frozenset)
+    assert licensing.REVOKED_LICENSE_IDS == frozenset()
     assert all(updates._LICENSE_ID_PATTERN.fullmatch(i) for i in licensing.REVOKED_LICENSE_IDS)
 
 

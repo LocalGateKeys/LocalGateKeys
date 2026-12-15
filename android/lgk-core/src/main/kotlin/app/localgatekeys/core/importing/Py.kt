@@ -138,6 +138,19 @@ internal sealed class PyJson {
     val list: List<PyJson> get() = (this as? Arr)?.items ?: emptyList()
     val isTrue: Boolean get() = this == Bool(true)
 
+    /** `dict.values()`: each key once, at its first position, holding its last value. */
+    val objectValues: List<PyJson>
+        get() {
+            val pairs = (this as? Obj)?.pairs ?: return emptyList()
+            val seen = HashMap<String, kotlin.Int>()
+            val out = ArrayList<PyJson>()
+            for ((k, v) in pairs) {
+                val i = seen[k]
+                if (i != null) out[i] = v else { seen[k] = out.size; out.add(v) }
+            }
+            return out
+        }
+
     val truthy: Boolean
         get() = when (this) {
             Null -> false

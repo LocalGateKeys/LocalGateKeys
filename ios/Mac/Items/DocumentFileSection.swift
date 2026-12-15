@@ -48,6 +48,8 @@ struct DocumentFileSection: View {
             .padding(.vertical, 6)
             .quickLookPreview($preview)
             .onChange(of: preview) { old, new in if new == nil { DocumentFiles.removeTemporaryCopy(old) } }
+            // Torn down with the preview still open (the vault locked, another item chosen): the copy goes too.
+            .onDisappear { DocumentFiles.removeTemporaryCopy(preview); preview = nil }
             .alert("Rename", isPresented: $renaming) {
                 TextField("Title", text: $newTitle)
                 Button("Cancel", role: .cancel) {}

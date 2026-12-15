@@ -71,7 +71,7 @@ class RemovalVectorsTest {
 
     @Test fun writer_is_byte_identical() {
         val w = doc("writer.json")
-        for (c in arr(w["cases"]).map { obj(it) }) {
+        for (c in Vectors.nonEmpty("writer cases", arr(w["cases"])).map { obj(it) }) {
             val i = obj(c["inputs"])
             val seed = b64(i["signing_private_seed_b64"])
             val raw = Removal.makeNotice(str(i["group_id"])!!, str(i["device_id"])!!, long(i["epoch"]), str(i["signer"])!!, long(i["issued_at"])) {
@@ -84,7 +84,7 @@ class RemovalVectorsTest {
             assertEquals(str(c["signed_message_hex"]), Vectors.hexString(message))
             assertEquals(str(c["sig_b64"]), Base64Std.encode(sig))
         }
-        for (r in arr(w["refusals"]).map { obj(it) }) {
+        for (r in Vectors.nonEmpty("writer refusals", arr(w["refusals"])).map { obj(it) }) {
             val i = obj(r["inputs"])
             val e = assertFailsWith<RemovalException> {
                 Removal.makeNotice(str(i["group_id"])!!, str(i["device_id"])!!, long(i["epoch"]), str(i["signer"])!!, long(i["issued_at"])) { ByteArray(64) }
@@ -100,7 +100,7 @@ class RemovalVectorsTest {
         assertEquals(str(c["watch_suffix"]), Removal.WATCH_SUFFIX)
         assertEquals(long(c["max_watch_bytes"]), Removal.MAX_WATCH_BYTES.toLong())
         assertEquals(long(c["watch_version"]), Removal.WATCH_VERSION)
-        for (p in arr(watch["paths"]).map { obj(it) }) assertEquals(str(p["watch"]), Removal.watchFileName(str(p["vault"])!!))
+        for (p in Vectors.nonEmpty("watch paths", arr(watch["paths"])).map { obj(it) }) assertEquals(str(p["watch"]), Removal.watchFileName(str(p["vault"])!!))
         val ex = obj(watch["example"])
         val parsed = watchOf(ex["parsed"])
         assertEquals(str(ex["watch_text"]), parsed.encode().toString(Charsets.UTF_8))
@@ -108,7 +108,7 @@ class RemovalVectorsTest {
     }
 
     @Test fun watch_derive() {
-        for (d in arr(watch["derive"]).map { obj(it) }) {
+        for (d in Vectors.nonEmpty("watch derive", arr(watch["derive"])).map { obj(it) }) {
             val s = obj(d["state"])
             val base = SyncGroupState(
                 groupId = str(s["group_id"])!!, epoch = long(s["epoch"]), key = ByteArray(32),
@@ -124,7 +124,7 @@ class RemovalVectorsTest {
     }
 
     @Test fun watch_parse() {
-        for (p in arr(watch["parse"]).map { obj(it) }) {
+        for (p in Vectors.nonEmpty("watch parse", arr(watch["parse"])).map { obj(it) }) {
             val got = Removal.parseWatch(b64(p["b64"]))
             val exp = p["expected"]
             if (exp == null || exp == JsonValue.Null) assertNull(got, str(p["name"])) else assertEquals(watchOf(exp), got, str(p["name"]))
@@ -132,7 +132,7 @@ class RemovalVectorsTest {
     }
 
     @Test fun watch_pinned() {
-        for (p in arr(watch["pinned"]).map { obj(it) }) {
+        for (p in Vectors.nonEmpty("watch pinned", arr(watch["pinned"])).map { obj(it) }) {
             val old = p["old"].let { if (it == null || it == JsonValue.Null) null else watchOf(it) }
             assertEquals(watchOf(p["expected"]), Removal.pinned(watchOf(p["fresh"]), old), str(p["name"]))
         }

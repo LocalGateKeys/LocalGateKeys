@@ -144,11 +144,14 @@ internal sealed class FakeWebAuthnApi : IWebAuthnApi, IDisposable
     public int AddCredentialsHr { get; set; } = HResults.SOk;
     public IReadOnlyList<CredentialDetail>? AddedCredentials { get; private set; }
 
+    /// <summary>When set, decides each AddCredentials result from the batch (overrides AddCredentialsHr).</summary>
+    public Func<IReadOnlyList<CredentialDetail>, int>? AddCredentialsBy { get; set; }
+
     public int AddCredentials(Guid clsid, IReadOnlyList<CredentialDetail> credentials)
     {
         Record("add_credentials");
         AddedCredentials = credentials;
-        return AddCredentialsHr;
+        return AddCredentialsBy?.Invoke(credentials) ?? AddCredentialsHr;
     }
 
     public void Dispose() => SigningKey.Dispose();

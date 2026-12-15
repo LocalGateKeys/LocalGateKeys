@@ -6,7 +6,10 @@ import AppShared
 final class FakeWatchLink: WatchSending {
     var isAvailable = true
     var sent: [WatchMessage] = []
+    private var refreshHandler: (@MainActor () -> Void)?
     func send(_ message: WatchMessage) { sent.append(message) }
+    func setRefreshHandler(_ handler: (@MainActor () -> Void)?) { refreshHandler = handler }
+    func requestRefresh() { refreshHandler?() }
 }
 
 /// An in-memory Keychain for the pinned-code store (tests never touch the real Keychain or app group).
@@ -57,6 +60,14 @@ final class WatchCodesModelTests: XCTestCase {
             records[id] = Wrapper.make(ns: .entry, record: .object(r))
         }
         return StoreSnapshot(records: records, meta: [:], revision: revision)
+    }
+
+    func sealedVault(revision: Int64 = 2) throws -> StoreSnapshot {
+        let totp = try TwoFactorLockAppTests.sealedTOTP()
+        let record = Wrapper.make(ns: .entry, record: .object([
+            "id": .string("a"), "kind": .string("web"), "title": .string("a"), "totp": .object(totp)
+        ]))
+        return StoreSnapshot(records: ["a": record], meta: [:], revision: revision)
     }
 
     func make(legacyPins: [String]? = nil, pinStore: PinnedCodeStore? = nil, keychain: MemoryPinKeychain? = nil,
@@ -117,16 +128,22 @@ final class WatchCodesModelTests: XCTestCase {
         XCTAssertEqual(link.sent.last, .forget)
     }
 
-    func test_unlock_writes_the_secrets_again_without_touching_the_watch() {
+    func test_unlock_republishes_the_current_codes_to_the_watch() {
         let (m, link, store, _) = make()
         m.toggle("a", snapshot: snapshot(), isPro: true)
         m.forgetOnLock = true
         m.vaultLocked()
         let sent = link.sent.count
         let vault = MemoryItemStore(snapshot())
-        m.vaultUnlocked(store: vault)
+        m.vaultUnlocked(store: vault, isPro: true)
         XCTAssertEqual(store.codes(at: t59).map { $0.code }, ["287082"])
-        XCTAssertEqual(link.sent.count, sent)
+        XCTAssertEqual(link.sent.count, sent + 1)
+        guard case .replace(let codes)? = link.sent.last else { return XCTFail("unlock sends the complete allowed set") }
+        XCTAssertEqual(codes.map(\.id), ["a"])
+        let reloadsAfterUnlock = reloads
+        m.refresh(snapshot: snapshot(), from: vault, isPro: true)
+        XCTAssertEqual(reloads, reloadsAfterUnlock + 1, "same-revision travel refresh republishes widget state")
+        XCTAssertEqual(link.sent.count, sent + 2, "same-revision refresh republishes the current watch set")
     }
 
     func test_launch_in_the_locked_state_forgets_with_the_setting_on() {
@@ -174,10 +191,110 @@ final class WatchCodesModelTests: XCTestCase {
         XCTAssertTrue(keychain.isEmpty)
     }
 
+    func test_real_unlock_clears_watch_even_when_local_pins_are_empty() {
+        let (m, link, _, _) = make()
+        let source = MemoryItemStore(vault(["a": secret], revision: 1))
+        m.vaultUnlocked(store: source, isPro: true)
+        m.toggle("a", snapshot: vault(["a": secret], revision: 1), isPro: true)
+        let beforeErase = link.sent.count
+        m.refresh(snapshot: vault([:], revision: 2), from: source)
+        XCTAssertTrue(m.pins.isEmpty, "the deleted item has already pruned the local pin")
+        XCTAssertEqual(link.sent.last, .forget, "deleting the last pinned code revokes it")
+        let afterPrune = link.sent.count
+        XCTAssertGreaterThan(afterPrune, beforeErase)
+
+        m.vaultErased()
+        XCTAssertEqual(link.sent.count, afterPrune + 1, "real-vault erase sends forget even after pruning left no pins")
+        XCTAssertEqual(link.sent.last, .forget)
+    }
+
+    func test_real_unlock_forgets_preexisting_watch_codes_when_local_pin_list_is_empty() {
+        let (oldModel, link, pinStore, keychain) = make()
+        oldModel.toggle("a", snapshot: snapshot(), isPro: true)
+        guard case .replace(_)? = link.sent.last else { return XCTFail("setup leaves a code on the watch") }
+        let sent = link.sent.count
+        pinStore.pinnedIDs = [] // models a pin list already pruned by a prior version; the watch still has its copy
+        let model = WatchCodesModel(link: link, defaults: suite("empty-pin-list"), pinStore: pinStore,
+                                    reloadWidgets: { [weak self] in self?.reloads += 1 })
+        model.vaultUnlocked(store: MemoryItemStore(vault([:], revision: 10)), isPro: true)
+        XCTAssertEqual(link.sent.count, sent + 1)
+        XCTAssertEqual(link.sent.last, .forget, "an empty real-vault unlock clears unknown stale watch contents")
+        XCTAssertTrue(keychain.isEmpty, "an empty unlock also removes a stale phone widget secret")
+    }
+
+    func test_two_factor_refresh_never_exports_a_sealed_seed_and_ignores_stale_revision() throws {
+        let (m, link, store, keychain) = make()
+        let initial = vault(["a": secret], revision: 5)
+        let source = MemoryItemStore(initial)
+        m.vaultUnlocked(store: source, isPro: true)
+        m.toggle("a", snapshot: initial, isPro: true)
+        let sentBeforeSeal = link.sent.count
+
+        let sealed = try sealedVault(revision: 6)
+        m.twoFactorStateChanged(snapshot: sealed, from: source)
+        XCTAssertEqual(m.pins, ["a"], "the sealed item remains a valid pin")
+        XCTAssertEqual(link.sent.last, .forget, "the allowed set is empty while its seed is sealed")
+        XCTAssertTrue(store.codes(at: t59).isEmpty)
+        XCTAssertTrue(keychain.isEmpty)
+        XCTAssertEqual(link.sent.count, sentBeforeSeal + 1)
+
+        m.twoFactorStateChanged(snapshot: vault([:], revision: 4), from: source)
+        XCTAssertEqual(link.sent.count, sentBeforeSeal + 1, "a stale 2FA snapshot cannot revoke using old data")
+        XCTAssertEqual(m.pins, ["a"])
+        XCTAssertFalse(link.sent.contains { message in
+            guard case .replace(let codes) = message else { return false }
+            return codes.contains { $0.secret == "JBSWY3DPEHPK3PXP" }
+        }, "a sealed seed is never exported to the watch")
+    }
+
+    func test_commits_from_a_superseded_vault_cannot_replace_current_watch_codes() {
+        let (m, link, store, _) = make()
+        let oldSnapshot = vault(["a": secret], revision: 5)
+        let oldVault = MemoryItemStore(oldSnapshot)
+        m.vaultUnlocked(store: oldVault, isPro: true)
+        m.toggle("a", snapshot: oldSnapshot, isPro: true)
+
+        let newSnapshot = vault(["a": other], revision: 6)
+        let newVault = MemoryItemStore(newSnapshot)
+        m.vaultUnlocked(store: newVault, isPro: true)
+        m.refresh(snapshot: vault(["a": secret], revision: 99), from: oldVault)
+
+        XCTAssertEqual(store.codes(at: t59).map { $0.0.secret }, [other])
+        guard case .replace(let codes)? = link.sent.last else { return XCTFail("the new vault remains published") }
+        XCTAssertEqual(codes.map(\.secret), [other])
+    }
+
+    func test_watch_storage_recovery_reloads_current_permissions_and_respects_lock_deadline() {
+        let (m, link, _, _) = make()
+        let currentVault = SwitchableItemStore(vault(["a": secret], revision: 1))
+        m.vaultUnlocked(store: currentVault, isPro: true)
+        m.toggle("a", snapshot: currentVault.snapshot, isPro: true)
+        guard case .replace(let initial)? = link.sent.last else { return XCTFail("setup publishes the pin") }
+        XCTAssertEqual(initial.map(\.secret), [secret])
+
+        m.hidden = { _ in ["a"] }
+        link.requestRefresh()
+        XCTAssertEqual(link.sent.last, .forget, "recovery recomputes current visibility instead of replaying old codes")
+        XCTAssertEqual(m.pins, ["a"], "hidden codes remain pinned for a later policy change")
+
+        m.hidden = { _ in [] }
+        currentVault.snapshot = vault(["a": other], revision: 2)
+        link.requestRefresh()
+        guard case .replace(let refreshed)? = link.sent.last else { return XCTFail("the live snapshot is republished") }
+        XCTAssertEqual(refreshed.map(\.secret), [other], "recovery reads current vault contents")
+
+        let sentBeforeExpiry = link.sent.count
+        let readsBeforeExpiry = currentVault.loadCount
+        m.didEnterBackground(lockDeadline: Int64(Date().addingTimeInterval(-1).timeIntervalSince1970))
+        link.requestRefresh()
+        XCTAssertEqual(link.sent.count, sentBeforeExpiry, "a request past the lock deadline sends no secret")
+        XCTAssertEqual(currentVault.loadCount, readsBeforeExpiry, "expired refresh does not read the vault")
+    }
+
     func test_refresh_ignores_older_snapshots_and_commits_after_the_lock() {
         let (m, _, store, _) = make()
         m.vaultUnlocked(store: MemoryItemStore(vault(["a": secret], revision: 5)))
-        m.toggle("a", snapshot: snapshot(), isPro: true)
+        m.toggle("a", snapshot: vault(["a": secret], revision: 5), isPro: true)
         m.refresh(snapshot: vault([:], revision: 4))
         XCTAssertEqual(m.pins, ["a"], "an older snapshot arriving late is ignored")
         m.vaultLocked()
@@ -219,7 +336,7 @@ final class WatchCodesModelTests: XCTestCase {
         m.toggle("a", snapshot: snapshot(), isPro: true)
         XCTAssertEqual(reloads, 3, "unpin: the widget shows the empty state")
         m.refresh(snapshot: vault(["a": secret], revision: 2))
-        XCTAssertEqual(reloads, 4, "commit or sync")
+        XCTAssertEqual(reloads, 4, "commit or sync refreshes the widget store")
         m.didEnterBackground(lockDeadline: 100)
         XCTAssertEqual(reloads, 5, "auto-lock deadline")
         m.foregroundedUnlocked()
@@ -254,8 +371,13 @@ final class WatchCodesModelTests: XCTestCase {
 
     func test_pinned_codes_stay_visible_without_pro() {
         let (m, link, store, _) = make()
+        let currentVault = SwitchableItemStore(snapshot())
+        m.vaultUnlocked(store: currentVault, isPro: true)
         m.toggle("a", snapshot: snapshot(), isPro: true)
-        m.send(snapshot: snapshot(), isPro: false)
+        currentVault.failLoads = true
+        let loadCount = currentVault.loadCount
+        m.planChanged(isPro: false, store: currentVault)
+        XCTAssertEqual(currentVault.loadCount, loadCount, "a downgrade revokes without reading the vault")
         XCTAssertEqual(link.sent.last, .forget, "the watch gets no secret without Pro (unchanged)")
         XCTAssertEqual(store.codes(at: t59).count, 1, "showing an already pinned code is not re-gated")
     }
@@ -266,6 +388,21 @@ final class MemoryItemStore: ItemStore, @unchecked Sendable {
     let snapshot: StoreSnapshot
     init(_ snapshot: StoreSnapshot) { self.snapshot = snapshot }
     func load() throws -> StoreSnapshot { snapshot }
+    func commit(_ change: StoreChange) throws {}
+}
+
+/// A readable store that can simulate an I/O failure after unlock for plan-transition coverage.
+final class SwitchableItemStore: ItemStore, @unchecked Sendable {
+    struct Unreadable: Error {}
+    var snapshot: StoreSnapshot
+    var failLoads = false
+    private(set) var loadCount = 0
+    init(_ snapshot: StoreSnapshot) { self.snapshot = snapshot }
+    func load() throws -> StoreSnapshot {
+        loadCount += 1
+        if failLoads { throw Unreadable() }
+        return snapshot
+    }
     func commit(_ change: StoreChange) throws {}
 }
 

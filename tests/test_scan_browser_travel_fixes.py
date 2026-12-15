@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 
 import pytest
+from test_broker_item_limit import KDF, ORIGIN, _Broker
+from test_phase2c_identity_broker import _Broker as _CardBroker
 
 from localvault import travel
 from localvault.app.agent_gate_service import _LockedSession
 from localvault.vault import create_vault
-from test_broker_item_limit import KDF, ORIGIN, _Broker
-from test_phase2c_identity_broker import _Broker as _CardBroker
 
 RFC_B32 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 

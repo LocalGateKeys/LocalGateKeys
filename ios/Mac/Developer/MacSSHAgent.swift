@@ -60,9 +60,12 @@ final class MacSSHAgent {
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private let store: () -> (any ItemStore)?
     @ObservationIgnored private var server: AgentSocketServer?
+    /// Items travel mode hides on this Mac (feature pack §2): never listed, offered or used to sign.
+    @ObservationIgnored private let hidden: @MainActor (StoreSnapshot) -> Set<String>
 
-    init(defaults: UserDefaults, store: @escaping () -> (any ItemStore)?, socketPath: String? = AgentSocketPath.defaultURL()?.path) {
-        self.defaults = defaults; self.store = store; self.socketPath = socketPath
+    init(defaults: UserDefaults, store: @escaping () -> (any ItemStore)?, socketPath: String? = AgentSocketPath.defaultURL()?.path,
+         hidden: @escaping @MainActor (StoreSnapshot) -> Set<String> = { MacAccess.leftOutOfUse($0) }) {
+        self.defaults = defaults; self.store = store; self.socketPath = socketPath; self.hidden = hidden
     }
 
     var enabled: Bool { DeveloperSettings.agentOn(defaults) }
@@ -96,11 +99,12 @@ final class MacSSHAgent {
     /// The open store while unlocked.
     func unlockedStore() -> (any ItemStore)? { store() }
 
-    /// The vault's SSH key items, by id (none while locked).
+    /// The vault's SSH key items, by id (none while locked); travel-hidden ones are left out.
     func sshItems() -> [String: VaultItem] {
         guard let store = self.store(), let snapshot = try? store.load() else { return [:] }
+        let hiddenIDs = hidden(snapshot)
         var items: [String: VaultItem] = [:]
-        for item in VaultItem.items(from: snapshot) where item.kind == "ssh_key" { items[item.id] = item }
+        for item in VaultItem.items(from: snapshot) where item.kind == "ssh_key" && !hiddenIDs.contains(item.id) { items[item.id] = item }
         return items
     }
 

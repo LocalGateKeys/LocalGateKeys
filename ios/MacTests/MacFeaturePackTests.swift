@@ -112,7 +112,7 @@ final class MacFeaturePackTests: XCTestCase {
         gate.releaseCopy(login, action: "Copy password") { limits.append($0) }
         XCTAssertEqual(limits, [StrictItemGate.copyOnceClearSeconds], "the first copy passes, cleared after 10 s")
         XCTAssertNil(gate.pending)
-        gate.releaseCopy(login, action: "Copy one-time code") { limits.append($0) }
+        gate.releaseCopy(login, action: "Copy 2FA code") { limits.append($0) }
         XCTAssertEqual(gate.pending?.level, .strict, "a further copy in the session asks for the master password")
         XCTAssertEqual(limits.count, 1)
         await gate.submit("correct horse")
@@ -187,6 +187,36 @@ final class MacFeaturePackTests: XCTestCase {
         XCTAssertFalse(omitted.contains(phones)); XCTAssertFalse(omitted.contains(plain))
         XCTAssertTrue(AutoFillGate.omitted(snap, travel: travel, today: "2026-11-15").contains(phones),
                       "a phone leaves view-only logins out")
+    }
+
+    func testAgentsLeaveOutWhatMacAutoFillOmits() throws {
+        let store = PackMemoryStore()
+        let trip = try seed(store, record(tags: ["Work"]))
+        let never = try seed(store, record(policy: .object(["fill": .string("never")])))
+        let plain = try seed(store, record())
+        let snap = try store.load()
+        let saved = TravelModeBox.shared.current
+        defer { TravelModeBox.shared.current = saved }
+        TravelModeBox.shared.current = TravelMode(on: true, tags: ["work"])
+        let hidden = MacAgentVault.hidden(in: snap)
+        XCTAssertTrue(hidden.contains(trip)); XCTAssertTrue(hidden.contains(never)); XCTAssertFalse(hidden.contains(plain))
+        XCTAssertEqual(MacAgentVault(items: VaultItem.items(from: snap), hidden: hidden).logins().map(\.id), [plain])
+    }
+
+    func testScanSheetNeverOffersTravelHiddenLogins() {
+        func match(_ id: String) -> ScanLoginMatch {
+            ScanLoginMatch(id: id, title: id, username: "alex", site: "bank.example", hasKey: false, strong: true)
+        }
+        let rows = [
+            TwoFactorScanModel.ExportRow(target: .existing("hidden"), website: "", suggestion: nil, matches: [match("hidden"), match("open")]),
+            TwoFactorScanModel.ExportRow(target: .existing("open"), website: "", suggestion: "bank.example", matches: [match("open")]),
+        ]
+        let shown = MacScanSheet.withoutHidden(rows, hidden: ["hidden"])
+        XCTAssertEqual(shown[0].target, .newLogin, "a row aimed at a hidden login goes to a new login")
+        XCTAssertEqual(shown[0].matches.map(\.id), ["open"])
+        XCTAssertEqual(shown[1].target, .existing("open"))
+        XCTAssertEqual(shown[1].suggestion, "bank.example")
+        XCTAssertEqual(MacScanSheet.withoutHidden(rows, hidden: []), rows)
     }
 
     func testExtensionReadsTheMacLocalData() throws {

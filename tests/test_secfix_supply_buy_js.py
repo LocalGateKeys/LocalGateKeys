@@ -9,6 +9,7 @@ checkout opens by itself, and ``checkout.completed`` for a transaction whose
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -28,7 +29,12 @@ const nodes = {
   buy: el({ dataset: { paddleToken: "test_tok", priceId: "pri_1", licenceBase: "https://licenses.example/license/" } }),
   "open-checkout": el(), "checkout-status": el(), "after-purchase": el(), "licence-link": el(),
 };
-const out = { initUrl: null, opens: [], replaced: null };
+// A sale: the page carries the Paddle discount, the sale's last day and a visible sale line.
+if (process.env.LGK_SALE_ID) {
+  Object.assign(nodes.buy.dataset, { discountId: process.env.LGK_SALE_ID, saleEnds: process.env.LGK_SALE_ENDS });
+  nodes["sale-note"] = el({ hidden: false });
+}
+const out = { initUrl: null, opens: [], discounts: [], replaced: null };
 const location = { href, search: new URL(href).search, replace(u) { out.replaced = u; } };
 const store = new Map();
 let callback = null;
@@ -37,7 +43,7 @@ const window = {
   history: { state: null, replaceState(_s, _t, u) { out.replaced = u; const n = new URL(u, href); location.href = n.href; location.search = n.search; } },
   Paddle: {
     Initialize(opts) { out.initUrl = location.href; callback = opts.eventCallback; },
-    Checkout: { open(opts) { out.opens.push(opts.customData.lgk_claim); } },
+    Checkout: { open(opts) { out.opens.push(opts.customData.lgk_claim); out.discounts.push(opts.discountId ?? null); } },
   },
 };
 const ctx = vm.createContext({
@@ -65,17 +71,22 @@ out.linkShown = !nodes["after-purchase"].hidden;
 out.link = nodes["licence-link"].href;
 out.status = nodes["checkout-status"].textContent;
 out.claimKept = store.has("lgk_claim");
+out.saleNoteHidden = nodes["sale-note"] ? nodes["sale-note"].hidden : null;
 console.log(JSON.stringify(out));
 """
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 
-def run(tmp_path: Path, href: str, event_claim: str, mode: str = "") -> dict:
+def run(tmp_path: Path, href: str, event_claim: str, mode: str = "", sale: "tuple[str, str] | None" = None) -> dict:
     harness = tmp_path / "harness.cjs"
     harness.write_text(HARNESS, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LGK_SALE_")}
+    if sale:
+        env["LGK_SALE_ID"], env["LGK_SALE_ENDS"] = sale
     result = subprocess.run(
         ["node", str(harness), str(BUY_JS), href, event_claim, mode],
+        env=env,
         capture_output=True,
         text=True,
         timeout=30,
@@ -124,3 +135,21 @@ def test_second_purchase_from_the_same_tab_gets_its_own_claim(tmp_path: Path) ->
     assert out["link"] == "https://licenses.example/license/" + second
     assert out["linkShown"] is True
     assert out["claimKept"] is False
+
+
+def test_checkout_has_no_discount_without_a_sale(tmp_path: Path) -> None:
+    out = run(tmp_path, "https://localgatekeys.app/buy", "own")
+    assert out["discounts"] == [None]
+    assert out["saleNoteHidden"] is None
+
+
+def test_sale_discount_is_passed_until_the_sale_ends(tmp_path: Path) -> None:
+    """During a sale the checkout opens with the page's Paddle discount; after its last day it does not."""
+    out = run(tmp_path, "https://localgatekeys.app/buy", "own", sale=("dsc_test1", "2999-01-12"))
+    assert out["discounts"] == ["dsc_test1"]
+    assert out["saleNoteHidden"] is False
+    ended = run(tmp_path, "https://localgatekeys.app/buy", "own", sale=("dsc_test1", "2020-01-12"))
+    assert ended["discounts"] == [None]
+    assert ended["saleNoteHidden"] is True
+    bad_date = run(tmp_path, "https://localgatekeys.app/buy", "own", sale=("dsc_test1", "soon"))
+    assert bad_date["discounts"] == [None]

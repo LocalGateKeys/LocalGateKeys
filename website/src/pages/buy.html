@@ -10,9 +10,12 @@ referrer: strict-origin-when-cross-origin
 
 <div class="wrap page-body prose" id="buy"
      data-paddle-token="{{PADDLE_CLIENT_TOKEN}}"
-     data-price-id="{{PADDLE_PRICE_ID}}"
+     data-price-id="{{PADDLE_PRICE_ID}}"<!-- if:SALE_ACTIVE -->
+     data-discount-id="{{PADDLE_DISCOUNT_ID}}"
+     data-sale-ends="{{SALE_ENDS}}"<!-- /if -->
      data-licence-base="https://{{LICENCE_HOST}}/license/">
-  <div class="actions">
+  <!-- if:SALE_ACTIVE --><p class="sale-note" id="sale-note">[[t:sale.buy]]</p>
+  <!-- /if --><div class="actions">
     <button type="button" class="button primary" id="open-checkout" disabled>[[t:buy.buy-localgatekeys-pro.3]]</button>
   </div>
   <p id="checkout-status" class="quiet" role="status">[[t:buy.buy-localgatekeys-pro.4]]</p>

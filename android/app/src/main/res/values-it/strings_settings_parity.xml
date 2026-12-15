@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Novità</string>
+    <string name="settings_rate">Valuta LocalGateKeys</string>
+    <string name="whats_new_title">Novità di LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Password principale</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys ora si apre con una password principale scelta da te, protetta da una frase di recupero di 24 parole. Lo sblocco con impronta o con il volto resta come scorciatoia.</string>
+    <string name="whats_new_select_title">Seleziona più elementi</string>
+    <string name="whats_new_select_detail">Elimina, sposta in una raccolta, aggiungi ai preferiti o esporta molti elementi insieme: Seleziona nella cassaforte.</string>
+    <string name="whats_new_history_title">Cronologia elemento</string>
+    <string name="whats_new_history_detail">Vedi e ripristina le versioni precedenti di un elemento.</string>
+    <string name="whats_new_rules_title">Regole di accesso</string>
+    <string name="whats_new_rules_detail">Per ogni accesso: conferma che sei tu prima di mostrare o copiare, copia una sola volta o sola lettura.</string>
+    <string name="whats_new_travel_title">Modalità viaggio</string>
+    <string name="whats_new_travel_detail">Nasconde su questo telefono le raccolte e i tag che scegli finché non la disattivi.</string>
+    <string name="whats_new_cleanup_title">Pulizia</string>
+    <string name="whats_new_cleanup_detail">Trova gli accessi duplicati e uniscili, o eliminane molti insieme.</string>
+    <string name="whats_new_codes_title">Codici 2FA durante la compilazione</string>
+    <string name="whats_new_codes_detail">Dopo che la compilazione automatica ha inserito un accesso, il suo codice 2FA viene copiato così puoi incollarlo nella schermata successiva.</string>
+    <string name="whats_new_import_title">Importazioni migliori</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass e RoboForm, una scelta quando un accesso ha password diverse e Annulla questa importazione. Fino a 20.000 elementi, molto più veloce.</string>
+    <string name="whats_new_sync_title">Sincronizzazione per nome</string>
+    <string name="whats_new_sync_detail">I dispositivi appaiono con il loro nome, un dispositivo mantiene il suo posto quando rientra e Sincronizza automaticamente si può disattivare. Aggiorna LocalGateKeys su tutti i dispositivi.</string>
+    <string name="autofill_setup_title">Configura la compilazione automatica</string>
+    <string name="autofill_setup_on">La compilazione automatica è attiva</string>
+    <string name="autofill_setup_checking">Controllo della compilazione automatica</string>
+    <string name="autofill_setup_step_open">Tocca «Apri le impostazioni di compilazione automatica» qui sotto.</string>
+    <string name="autofill_setup_step_choose">Scegli LocalGateKeys come servizio di compilazione automatica. Sui telefoni più recenti è il servizio preferito in «Password, passkey e account».</string>
+    <string name="autofill_setup_step_return">Torna qui. Quando è attiva compare un segno di spunta.</string>
+    <string name="autofill_setup_done">Ora LocalGateKeys ti propone i tuoi login e le passkey quando tocchi un campo di accesso.</string>
+    <string name="autofill_setup_chrome_title">Compilare in Chrome</string>
+    <string name="autofill_setup_chrome_step1">In Chrome, apri Impostazioni › Servizi di compilazione automatica.</string>
+    <string name="autofill_setup_chrome_step2">Scegli «Compilazione automatica con un altro servizio», poi riavvia Chrome quando te lo chiede.</string>
+</resources>

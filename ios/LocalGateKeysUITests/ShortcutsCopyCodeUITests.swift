@@ -50,6 +50,11 @@ final class ShortcutsCopyCodeUITests: XCTestCase {
         let choice = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'github.com'")).firstMatch
         XCTAssertTrue(choice.waitForExistence(timeout: 10), "the pinned github.com code is offered")
         shot("picker")
+        // The demo's other 2FA logins are not pinned, so they must not be offered.
+        for other in ["proton.me", "google.com"] {
+            XCTAssertFalse(springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", other))
+                .firstMatch.exists, "\(other) is not pinned and must not be offered")
+        }
         choice.tap()
         sleep(3)
         shot("after-copy")

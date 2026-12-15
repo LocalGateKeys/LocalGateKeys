@@ -49,8 +49,8 @@ final class FeaturePackChecksUITests: XCTestCase {
             if alert.exists, alert.staticTexts["Sign in to Apple Account"].exists || alert.label.contains("Apple Account") {
                 alert.buttons["Cancel"].tap(); sleep(2)
             }
-            if app.buttons["Use Face ID"].exists { app.buttons["Use Face ID"].tap() }
-            else if app.buttons["Unlock"].exists && !app.secureTextFields["App password"].exists { app.buttons["Unlock"].tap() }
+            if app.buttons["Unlock with Face ID"].exists { app.buttons["Unlock with Face ID"].tap() }
+            else if app.buttons["Unlock"].exists && !app.secureTextFields["Master password"].exists { app.buttons["Unlock"].tap() }
         }
         XCTAssertTrue(app.tabBars.buttons["Vault"].waitForExistence(timeout: 90), "vault open")
         return app
@@ -134,10 +134,16 @@ final class FeaturePackChecksUITests: XCTestCase {
     }
 
     /// The system Face ID / passcode sheet's Cancel (SpringBoard's or the app's).
-    @MainActor private func cancelSystemSheet(_ app: XCUIApplication) {
+    /// Cancels the Face ID sheet. With `andPrompt`, also cancels the app's "Use Master Password / Cancel" prompt
+    /// that follows on iOS 27 (callers that want to use the master password leave it open).
+    @MainActor private func cancelSystemSheet(_ app: XCUIApplication, andPrompt: Bool = false) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for host in [springboard, app] where host.buttons["Cancel"].firstMatch.exists {
-            host.buttons["Cancel"].firstMatch.tap(); sleep(2); return
+            host.buttons["Cancel"].firstMatch.tap(); sleep(2); break
+        }
+        guard andPrompt else { return }
+        if app.buttons["Use Master Password"].waitForExistence(timeout: 3) {
+            app.buttons["Cancel"].firstMatch.tap(); sleep(2)
         }
     }
 
@@ -208,12 +214,12 @@ final class FeaturePackChecksUITests: XCTestCase {
         faceID(match: false); sleep(3)
         app.buttons.matching(NSPredicate(format: "label == 'Reveal'")).firstMatch.tap()
         sleep(8); shot("ask-reveal-nomatch")
-        cancelSystemSheet(app)
+        cancelSystemSheet(app, andPrompt: true)
         sleep(2); shot("ask-reveal-declined")
         XCTAssertFalse(sixDigits(app), "declined: code stays masked")
         // Declined copy: nothing copied.
         tap(app, "Copy Password", in: .button, wait: 0); sleep(8); shot("ask-copy-nomatch")
-        cancelSystemSheet(app)
+        cancelSystemSheet(app, andPrompt: true)
         XCTAssertFalse(pasteboardBecomes("demo-Pass-1-orbit", timeout: 8), "declined copy copies nothing")
         // Face ID matched: revealed and copied.
         faceID(match: true); sleep(3)
@@ -286,12 +292,21 @@ final class FeaturePackChecksUITests: XCTestCase {
         toggle(app, "Access expires", on: true)
         toggle(app, "Offer in AutoFill", on: false)
         sleep(1); shot("exp-picker"); dump(app, "exp-picker")
-        // The compact date picker: open it and pick the 1st of the shown month (before today, the 16th).
+        // The compact date picker: open it and pick the 1st of the shown month (before today unless today is the 1st).
         let picker = app.datePickers.firstMatch
         if picker.exists { picker.buttons.firstMatch.tap() } else { any(app, "Expires on").tap() }
         sleep(2); shot("exp-calendar"); dump(app, "exp-calendar")
-        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'November 1' OR label CONTAINS '1 November'")).firstMatch
-        if first.exists { first.tap() } else { XCTFail("no 1 November in the calendar") }
+        // Day 1 of the previous month: always in the past, also on the 1st of a month. The calendar opens on the
+        // current month; its "Previous Month" button goes back one. Month names in English, as the app runs here.
+        let previousMonth = app.buttons["Previous Month"].firstMatch
+        XCTAssertTrue(previousMonth.waitForExistence(timeout: 3), "the calendar's Previous Month button")
+        previousMonth.tap(); sleep(1)
+        let english = DateFormatter()
+        english.locale = Locale(identifier: "en_US_POSIX")
+        let lastMonth = Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date()
+        let month = english.monthSymbols[Calendar.current.component(.month, from: lastMonth) - 1]
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "\(month) 1,", "1 \(month)")).firstMatch
+        if first.exists { first.tap() } else { XCTFail("no 1 \(month) in the calendar") }
         sleep(1)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap(); sleep(1)   // close the popover
         shot("exp-picked")
@@ -358,6 +373,8 @@ final class FeaturePackChecksUITests: XCTestCase {
     }
 
     @MainActor private func settingsPage(_ app: XCUIApplication, _ category: String) {
+        // The Vault tab's search screen (left open by `searchFinds`) keeps the keyboard up: close it first.
+        if app.navigationBars["Search"].buttons["Close"].exists || app.keyboards.firstMatch.exists { vaultRoot(app) }
         app.tabBars.buttons["Settings"].tap(); sleep(1)
         for _ in 0..<4 where app.navigationBars.buttons["BackButton"].exists {
             app.navigationBars.buttons["BackButton"].tap(); sleep(1)
@@ -407,7 +424,7 @@ final class FeaturePackChecksUITests: XCTestCase {
         toggle(app, "Family", on: true)
         toggle(app, "Travel mode", on: true)
         sleep(2); shot("travel-on"); dump(app, "travel-on")
-        XCTAssertTrue(contains(app, "items are hidden on this device"), "travel on")
+        XCTAssertTrue(contains(app, "hidden on this device."), "travel on")
         vaultRoot(app); shot("travel-list")
         XCTAssertFalse(app.staticTexts["Door code"].exists, "hidden in the list")
         XCTAssertFalse(searchFinds(app, "Door code"), "hidden in search")
@@ -429,11 +446,15 @@ final class FeaturePackChecksUITests: XCTestCase {
         sleep(6); shot("travel-off-nomatch")
         cancelSystemSheet(app); sleep(2)
         shot("travel-off-declined")
-        XCTAssertTrue(contains(app, "items are hidden on this device"), "declined: still on")
+        XCTAssertTrue(contains(app, "hidden on this device."), "declined: still on")
         faceID(match: true); sleep(3)
-        toggle(app, "Travel mode", on: false, retry: false)
-        sleep(6); shot("travel-off")
-        XCTAssertFalse(contains(app, "items are hidden on this device", 1), "off after Face ID")
+        // The first tap after a declined check can be lost, and the match through the loop is slow: try twice.
+        for _ in 0..<2 where contains(app, "hidden on this device.", 1) {
+            toggle(app, "Travel mode", on: false, retry: false)
+            awaitFaceID(); sleep(3)
+        }
+        shot("travel-off")
+        XCTAssertFalse(contains(app, "hidden on this device.", 1), "off after Face ID")
         vaultRoot(app)
         XCTAssertTrue(searchFinds(app, "Door code"), "shown again")
         // Delete Family: the note stays.
@@ -491,12 +512,61 @@ final class FeaturePackChecksUITests: XCTestCase {
         app.navigationBars["Review import"].buttons["Import"].tap(); sleep(5)
         if app.buttons["Done"].waitForExistence(timeout: 5) { app.buttons["Done"].tap(); sleep(1) }
         XCTAssertTrue(searchFinds(app, "Imported site"), "imported")
-        // Clean-up.
+        // Clean-up (close the search screen and its keyboard first).
+        vaultRoot(app)
         app.tabBars.buttons["Security"].tap(); sleep(2)
+        shot("clean-security"); dump(app, "clean-security")
         tap(app, "Clean-up", in: .button, wait: 2)
         shot("clean-1"); dump(app, "clean-1")
         for i in 2...4 { app.swipeUp(); shot("clean-\(i)") }
         dump(app, "clean-end")
+    }
+
+    /// PENDING section 11 (B): a 20,001-row CSV is refused with "At most 20,000 records per import"; 20,000 rows import.
+    /// The runner stages `lgk-rows-20001.csv` and `lgk-rows-20000.csv` in On My iPhone.
+    @MainActor
+    func testCSVRowLimit() throws {
+        let app = launch()
+        importFile(app, "lgk-rows-20001")
+        sleep(10); shot("rows-20001"); dump(app, "rows-20001")
+        XCTAssertTrue(contains(app, "At most 20,000 records per import", 30), "20,001 rows refused")
+        for b in ["OK", "Done", "Cancel"] where app.buttons[b].exists { app.buttons[b].firstMatch.tap(); sleep(1); break }
+        importFile(app, "lgk-rows-20000")
+        let review = app.navigationBars["Review import"]
+        XCTAssertTrue(review.waitForExistence(timeout: 120), "20,000 rows reach the review")
+        shot("rows-20000-review"); dump(app, "rows-20000-review")
+        review.buttons["Import"].tap()
+        let done = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Import finished'")).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 600), "20,000 rows imported")
+        shot("rows-20000-done"); dump(app, "rows-20000-done")
+        print("ROWS result=\(done.exists ? done.label : "-")")
+    }
+
+    /// Clean-up > Select: the bulk buttons sit above the tab bar and can be tapped (they were drawn under the floating
+    /// tab bar, where a tap changed the tab). Needs a vault with duplicate findings.
+    @MainActor
+    func testCleanUpSelectButtonsAreAboveTheTabBar() throws {
+        let app = launch()
+        app.tabBars.buttons["Security"].tap(); sleep(2)
+        tap(app, "Clean-up", in: .button, wait: 2)
+        let select = app.buttons["Select"].firstMatch
+        try XCTSkipUnless(select.waitForExistence(timeout: 5), "no clean-up findings in this vault")
+        select.tap(); sleep(1)
+        shot("clean-select"); dump(app, "clean-select")
+        let delete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete ' AND label ENDSWITH 'items'")).firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "Delete N items shows")
+        let tabBar = app.tabBars.firstMatch.frame
+        print("LGK-CLEANUP delete=\(delete.frame) tabBar=\(tabBar) hittable=\(delete.isHittable)")
+        XCTAssertLessThanOrEqual(delete.frame.maxY, tabBar.minY + 1, "the bulk bar is above the tab bar")
+        let merge = app.buttons["Merge all same logins"].firstMatch
+        if merge.exists {
+            XCTAssertLessThanOrEqual(merge.frame.maxY, tabBar.minY + 1, "Merge all is above the tab bar")
+            XCTAssertTrue(merge.isHittable, "Merge all can be tapped")
+        }
+        // Still on the Clean-up screen after a tap in the bar (the old bar's tap switched to the Vault tab).
+        (merge.exists ? merge : delete).tap(); sleep(2)
+        shot("clean-select-tapped")
+        XCTAssertTrue(app.navigationBars["Clean-up"].exists, "a tap in the bar stays on Clean-up")
     }
 
     // MARK: - Power-user pack
@@ -525,10 +595,10 @@ final class FeaturePackChecksUITests: XCTestCase {
         // Restore test and health report.
         settingsPage(app, "Lock & security")
         shot("pu-lock-1"); dump(app, "pu-lock-1")
-        let testNow = app.buttons["Test now"].firstMatch
+        let testNow = app.buttons["Test backup restore now"].firstMatch
         for _ in 0..<6 where !testNow.isHittable { app.swipeUp(velocity: .slow) }
         shot("pu-restore-test"); dump(app, "pu-restore-test")
-        XCTAssertTrue(testNow.exists, "Test now")
+        XCTAssertTrue(testNow.exists, "Test backup restore now")
         XCTAssertTrue(contains(app, "Last backup restore test") || contains(app, "restore test"), "Restore test row")
         tap(app, "Print vault health report", in: .button, wait: 4)
         shot("pu-print"); dump(app, "pu-print")
@@ -669,14 +739,15 @@ final class FeaturePackChecksUITests: XCTestCase {
 
     @MainActor private func turnOnAppPassword(_ app: XCUIApplication) {
         settingsPage(app, "Lock & security")
-        let sw = app.switches["Use an app password"]
-        XCTAssertTrue(sw.waitForExistence(timeout: 5), "app password switch")
-        if sw.value as? String == "1" { return }
-        toggle(app, "Use an app password", on: true, retry: false)
-        let field = app.secureTextFields["App password"]
+        // UX 2026-11: no switch; DEBUG launches with demo data skip the one-time screen, so Settings offers the setup.
+        if app.buttons["Change master password"].waitForExistence(timeout: 5) { return }
+        let setUp = app.buttons["Set up master password"]
+        XCTAssertTrue(setUp.waitForExistence(timeout: 5), "master password setup button")
+        setUp.tap()
+        let field = app.secureTextFields["Master password"]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "setup sheet")
         field.tap(); field.typeText(Self.appPassword)
-        app.secureTextFields["Confirm app password"].tap(); app.secureTextFields["Confirm app password"].typeText(Self.appPassword)
+        app.secureTextFields["Confirm master password"].tap(); app.secureTextFields["Confirm master password"].typeText(Self.appPassword)
         app.buttons["Continue"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1. '")).firstMatch
                         .waitForExistence(timeout: 90), "phrase shown")
@@ -698,14 +769,21 @@ final class FeaturePackChecksUITests: XCTestCase {
             guard let n = Int(name.dropFirst(5)), let w = words[n] else { XCTFail("word \(name)"); continue }
             f.tap(); f.typeText(w)
         }
-        app.buttons["Turn on app password"].tap()
         sleep(15); shot("ap-on"); dump(app, "ap-on")
-        XCTAssertEqual(app.switches["Use an app password"].value as? String, "1", "app password on")
+        // The app locks once it is set: unlock with the new password, then back to Lock & security.
+        let unlockField = app.secureTextFields["Master password"]
+        if unlockField.waitForExistence(timeout: 20) {
+            unlockField.tap(); unlockField.typeText(Self.appPassword); app.buttons["Unlock"].tap(); sleep(12)
+        }
+        settingsPage(app, "Lock & security")
+        XCTAssertTrue(app.buttons["Change master password"].waitForExistence(timeout: 10), "master password set")
     }
 
     @MainActor private func shareSheetShown(_ app: XCUIApplication) -> Bool {
+        // UX pass: the share sheet's actions are not always buttons (any element labelled "Save to Files").
         app.otherElements["ActivityListView"].waitForExistence(timeout: 4) || app.buttons["Save to Files"].exists
             || app.cells["Save to Files"].exists || app.buttons["Copy"].exists
+            || any(app, "Save to Files", exact: true).waitForExistence(timeout: 2)
     }
 
     @MainActor private func closeShareSheet(_ app: XCUIApplication) {
@@ -719,7 +797,10 @@ final class FeaturePackChecksUITests: XCTestCase {
         tap(app, "Import & Export", in: .button)
         tap(app, "Export as CSV", in: .button)
         shot("csv-export-dialog")
-        app.buttons.matching(NSPredicate(format: "label == 'Export'")).firstMatch.tap()
+        let warning = app.alerts["Export as CSV?"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5), "CSV export requires confirmation")
+        XCTAssertTrue(contains(app, "Do not open this CSV in a spreadsheet"), "CSV export warns about spreadsheets")
+        warning.buttons["Export"].tap()
     }
 
     /// PENDING audit 2026-11-10 with the app password on, on CSV and CXF export: Face ID passes, Cancel refuses, the
@@ -740,13 +821,22 @@ final class FeaturePackChecksUITests: XCTestCase {
         XCTAssertFalse(springboard.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Passcode'")).firstMatch.exists
                        || app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Passcode'")).firstMatch.exists,
                        "the device passcode is never offered")
-        cancelSystemSheet(app); sleep(3); shot("ap-csv-cancelled")
+        cancelSystemSheet(app); sleep(3)
+        // The app then offers "Use Master Password" or Cancel (iOS 27's sheet has no fallback button): Cancel.
+        if app.alerts.buttons["Cancel"].waitForExistence(timeout: 4) { app.alerts.buttons["Cancel"].tap(); sleep(2) }
+        shot("ap-csv-cancelled")
         XCTAssertFalse(shareSheetShown(app), "Cancel refuses")
         if app.alerts.firstMatch.exists { dump(app, "ap-csv-cancel-alert"); app.alerts.buttons.firstMatch.tap() }
         // Use App Password, wrong twice: the message, then the delay.
         startCSVExport(app); sleep(8)
-        let fallback = [springboard, app].lazy.map { $0.buttons["Use App Password"].firstMatch }.first { $0.exists }
-        if let fallback { fallback.tap() } else { XCTFail("no Use App Password on the failed Face ID sheet") }
+        var fallback = [springboard, app].lazy.map { $0.buttons["Use Master Password"].firstMatch }.first { $0.exists }
+        if fallback == nil {
+            // iOS 27: the sheet offers only Try Again and Cancel; after Cancel the app offers the master password.
+            cancelSystemSheet(app); sleep(2)
+            let offered = app.alerts.buttons["Use Master Password"]
+            if offered.waitForExistence(timeout: 5) { fallback = offered }
+        }
+        if let fallback { fallback.tap() } else { XCTFail("no Use Master Password after a failed Face ID") }
         sleep(3); shot("ap-password-alert"); dump(app, "ap-password-alert")
         for i in 1...3 {
             let f = app.alerts.secureTextFields.firstMatch
@@ -754,22 +844,42 @@ final class FeaturePackChecksUITests: XCTestCase {
             f.tap(); f.typeText("wrong-password-\(i)")
             app.alerts.buttons["Confirm"].tap(); sleep(3)
             shot("ap-wrong-\(i)"); dump(app, "ap-wrong-\(i)")
-            if i == 1 { XCTAssertTrue(contains(app, "That app password is not right."), "wrong password message") }
+            if i == 1 { XCTAssertTrue(contains(app, "That master password is not right."), "wrong password message") }
         }
         print("AP-delay=\(contains(app, "Too many wrong tries", 1))")
         if app.alerts.buttons["Cancel"].exists { app.alerts.buttons["Cancel"].tap(); sleep(2) }
         XCTAssertFalse(shareSheetShown(app), "no export after wrong passwords")
         faceID(match: true); sleep(3)
         // CXF export with Face ID matched.
-        app.navigationBars.buttons["BackButton"].firstMatch.tap(); sleep(1)
-        tap(app, "Import & Export", in: .button)
-        tap(app, "Export to a CXF file", in: .button, wait: 2)
+        cancelSystemSheet(app)
+        settingsPage(app, "Sync & data")
+        // Its own section on Sync & data now (as on Android), not inside Import & Export.
+        tap(app, "Export for another password manager", in: .button, wait: 2)
         let all = app.buttons.matching(NSPredicate(format: "label IN %@", ["Select all", "Select All"])).firstMatch
-        if all.exists { all.tap() }
-        app.buttons.matching(NSPredicate(format: "label == 'Export'")).firstMatch.tap(); sleep(10)
+        if all.waitForExistence(timeout: 5) { all.tap() }
+        shot("ap-cxf-sheet"); dump(app, "ap-cxf-sheet")
+        let export = app.buttons.matching(NSPredicate(format: "label == 'Export'")).firstMatch
+        XCTAssertTrue(export.waitForExistence(timeout: 5), "Export button on the sheet")
+        export.tap(); sleep(10)
         shot("ap-cxf-match")
         XCTAssertTrue(shareSheetShown(app), "CXF share sheet after Face ID")
         closeShareSheet(app)
+        // Declined (Face ID not recognised, Cancel, then Cancel on "Use Master Password"): the refusal names the
+        // master password, not "Face ID, Touch ID or passcode" (pending check 2026-11-20).
+        faceID(match: false); sleep(3)
+        if !app.buttons.matching(NSPredicate(format: "label == 'Export'")).firstMatch.exists {
+            settingsPage(app, "Sync & data")
+            tap(app, "Export for another password manager", in: .button, wait: 2)
+        }
+        let all2 = app.buttons.matching(NSPredicate(format: "label IN %@", ["Select all", "Select All"])).firstMatch
+        if all2.exists { all2.tap() }
+        app.buttons.matching(NSPredicate(format: "label == 'Export'")).firstMatch.tap(); sleep(8)
+        cancelSystemSheet(app); sleep(2)
+        if app.alerts.buttons["Cancel"].waitForExistence(timeout: 5) { app.alerts.buttons["Cancel"].tap(); sleep(2) }
+        shot("ap-cxf-declined"); dump(app, "ap-cxf-declined")
+        XCTAssertTrue(contains(app, "Your master password was not confirmed", 5), "CXF refusal names the master password")
+        XCTAssertFalse(contains(app, "Touch ID or passcode", 1), "no passcode wording while the master password is on")
+        faceID(match: true)
     }
 
     // MARK: - Duress password
@@ -782,7 +892,11 @@ final class FeaturePackChecksUITests: XCTestCase {
         settingsPage(app, "Lock & security")
         tap(app, "Lock now", in: .button, wait: 3)
         sleep(6); cancelSystemSheet(app)
-        let field = app.secureTextFields["App password"]
+        let field = app.secureTextFields["Master password"]
+        // UX pass: the lock screen first shows only "Unlock" (Face ID); a declined Face ID shows the password field.
+        for _ in 0..<3 where !field.waitForExistence(timeout: 5) {
+            if app.buttons["Unlock"].exists { app.buttons["Unlock"].tap(); sleep(6); cancelSystemSheet(app) }
+        }
         XCTAssertTrue(field.waitForExistence(timeout: 20), "unlock screen")
         shot("\(tag)-locked")
         field.tap(); field.typeText(password)
@@ -794,20 +908,41 @@ final class FeaturePackChecksUITests: XCTestCase {
     /// real password are refused until the hour ends", and the audit's "repeat in a duress session" for CSV export.
     /// Run after `testAppPasswordOwnerChecks` (the app password is on). Leaves the real vault held for an hour.
     @MainActor
-    func testDuressSession() throws {
+    // Runs last in this class (the Z prefix): it leaves the vault in its 1-hour duress hold, which refuses Face ID
+    // and the master password, so any test after it could not open the vault.
+    func testZDuressSession() throws {
         let app = launch()
+        // Its own setup: the master password this test types as the current one (a no-op when already set).
+        turnOnAppPassword(app)
         settingsPage(app, "Lock & security")
-        let setUp = app.buttons.matching(NSPredicate(format: "label == 'Set up'")).firstMatch
-        for _ in 0..<6 where !setUp.isHittable { app.swipeUp(velocity: .slow) }
-        setUp.tap(); sleep(2)
-        app.secureTextFields["Current app password"].tap(); app.secureTextFields["Current app password"].typeText(Self.appPassword)
+        // UX pass: other rows on Lock & security also read "Set up"; the duress one is last on the page.
+        for _ in 0..<8 where !app.staticTexts["Advanced protection"].exists && !app.staticTexts["ADVANCED PROTECTION"].exists {
+            app.swipeUp(velocity: .slow)
+        }
+        app.swipeUp(velocity: .slow); sleep(1)
+        let setUps = app.buttons.matching(NSPredicate(format: "label == 'Set up'"))
+        shot("duress-page"); dump(app, "duress-page")
+        let duressSetUp = setUps.element(boundBy: max(setUps.count - 1, 0))
+        duressSetUp.tap(); awaitFaceID(timeout: 20)
+        if !app.secureTextFields["Current master password"].waitForExistence(timeout: 5) {
+            duressSetUp.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap(); awaitFaceID(timeout: 20)
+        }
+        shot("duress-after-setup-tap"); dump(app, "duress-after-setup-tap")
+        XCTAssertTrue(app.secureTextFields["Current master password"].waitForExistence(timeout: 10), "duress setup sheet")
+        app.secureTextFields["Current master password"].tap(); app.secureTextFields["Current master password"].typeText(Self.appPassword)
         app.secureTextFields["Duress password"].tap(); app.secureTextFields["Duress password"].typeText(Self.duressPassword)
         app.secureTextFields["Repeat duress password"].tap(); app.secureTextFields["Repeat duress password"].typeText(Self.duressPassword)
-        tap(app, "Hours to refuse the app password", wait: 2)
+        tap(app, "Keep the vault closed for", wait: 2)   // UX pass wording (was "Hours to refuse the master password")
         shot("duress-hours"); dump(app, "duress-hours")
-        app.buttons.matching(NSPredicate(format: "label == '1'")).firstMatch.tap(); sleep(1)
+        // UX audit #20: the choices read "1 hour" … "1 week".
+        app.buttons.matching(NSPredicate(format: "label == '1 hour'")).firstMatch.tap(); sleep(1)
         shot("duress-form")
         app.buttons.matching(NSPredicate(format: "label == 'Set up'")).element(boundBy: app.buttons.matching(NSPredicate(format: "label == 'Set up'")).count - 1).tap()
+        // The last check before saving says what the password does.
+        let confirmAlert = app.alerts["Set up the duress password?"]
+        XCTAssertTrue(confirmAlert.waitForExistence(timeout: 5), "duress confirmation")
+        XCTAssertTrue(contains(app, "stays closed for 1 hour"), "the confirmation names the time")
+        confirmAlert.buttons["Set up"].tap()
         sleep(20); shot("duress-set-up"); dump(app, "duress-set-up")
         XCTAssertTrue(contains(app, "Remove duress password", 5), "duress on")
         // The duress password opens the sample vault.
@@ -825,23 +960,26 @@ final class FeaturePackChecksUITests: XCTestCase {
         if f.waitForExistence(timeout: 5) {
             f.tap(); f.typeText("wrong-password-9"); app.alerts.buttons["Confirm"].tap(); sleep(3)
             shot("duress-csv-wrong"); dump(app, "duress-csv-wrong")
-            XCTAssertTrue(contains(app, "That app password is not right."), "duress: wrong password message")
+            XCTAssertTrue(contains(app, "That master password is not right."), "duress: wrong password message")
             let g = app.alerts.secureTextFields.firstMatch
             if g.exists { g.tap(); g.typeText(Self.duressPassword); app.alerts.buttons["Confirm"].tap(); sleep(8) }
             shot("duress-csv-ok")
             XCTAssertTrue(shareSheetShown(app), "duress: export with the duress password")
             closeShareSheet(app)
         } else {
-            print("DURESS-csv no password alert; share=\(shareSheetShown(app))")
+            let shared = shareSheetShown(app)
+            print("DURESS-csv no password alert; share=\(shared)")
+            XCTFail("duress: CSV export did not ask the app password")
+            XCTAssertFalse(shared, "duress: no export without the password")
             closeShareSheet(app)
         }
         // Face ID and the real password are refused during the hold.
         lockAndUnlock(app, with: Self.appPassword, tag: "held-real")
-        XCTAssertTrue(app.secureTextFields["App password"].exists, "real password refused during the hold")
+        XCTAssertTrue(app.secureTextFields["Master password"].exists, "real password refused during the hold")
         faceID(match: true); sleep(2)
-        if app.buttons["Use Face ID"].exists { app.buttons["Use Face ID"].tap() }
+        if app.buttons["Unlock with Face ID"].exists { app.buttons["Unlock with Face ID"].tap() }
         sleep(12); shot("held-faceid"); dump(app, "held-faceid")
-        XCTAssertTrue(app.secureTextFields["App password"].exists, "Face ID refused during the hold")
+        XCTAssertTrue(app.secureTextFields["Master password"].exists, "Face ID refused during the hold")
     }
 
     /// The health report on a US-region phone prints on Letter (A4 elsewhere, `testPowerUserPack`).
@@ -890,5 +1028,356 @@ final class FeaturePackChecksUITests: XCTestCase {
         app.tabBars.buttons["Vault"].tap(); sleep(1)
         any(app, "More", exact: true).tap(); sleep(1)
         shot("x-more"); dump(app, "x-more")
+    }
+
+    // MARK: - Code scan 2026-11-19 hand checks
+
+    /// Relaunches with `-LGKScanLink` (DEBUG: the scan flow as if the camera read `link`) and waits for the chooser.
+    @MainActor private func launchScanning(_ link: String) -> XCUIApplication {
+        XCUIApplication().terminate()
+        let app = launch(["-LGKScanLink", link])
+        let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Matching logins'")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 20), "the scan sheet's chooser")
+        shot("scanlink-chooser"); dump(app, "scanlink-chooser")
+        return app
+    }
+
+    /// PENDING code-scan iPhone: a 2FA key scanned onto a login that requires the master password ("Confirm it's me"):
+    /// the owner check comes first, declined writes nothing, a match adds the key.
+    @MainActor
+    func testScanLinkOntoProtectedLogin() throws {
+        var app = launch()
+        openLogin(app, "github.com", "alex@example.com")
+        setRules(app, on: ["Confirm it's me"])
+        app = launchScanning("otpauth://totp/GitHub:alex@example.com?secret=NBSWY3DPEB3W64TMMQQQ&issuer=GitHub")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'github.com' AND label CONTAINS 'alex@example.com'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "chooser lists the GitHub login")
+        faceID(match: false); sleep(3)
+        row.tap(); sleep(6)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        shot("scanlink-owner-check"); dump(springboard, "scanlink-owner-sb")
+        let askedFirst = springboard.staticTexts["Face Not Recognized"].exists || springboard.otherElements["Face ID"].exists
+            || springboard.buttons["Cancel"].exists
+        print("SCANLINK owner-check-first=\(askedFirst)")
+        XCTAssertTrue(askedFirst, "the owner check comes first")
+        // Only the system sheet's Cancel: the scan sheet's own Cancel would close the flow.
+        if springboard.buttons["Cancel"].exists { springboard.buttons["Cancel"].firstMatch.tap() }
+        sleep(3); shot("scanlink-declined"); dump(app, "scanlink-declined")
+        print("SCANLINK chooser-after-decline=\(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Matching logins'")).firstMatch.exists)")
+        XCTAssertFalse(contains(app, "2FA key added", 2), "declined: nothing written")
+        XCTAssertFalse(app.alerts["Replace the 2FA code?"].exists, "declined: no replace question")
+        faceID(match: true); sleep(3)
+        // The declined check closes the scan sheet (the privacy cover while Face ID is up): scan again, then match.
+        if !app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Matching logins'")).firstMatch.exists {
+            app = launchScanning("otpauth://totp/GitHub:alex@example.com?secret=NBSWY3DPEB3W64TMMQQQ&issuer=GitHub")
+        }
+        let again = app.buttons.matching(NSPredicate(format: "label CONTAINS 'github.com' AND label CONTAINS 'alex@example.com'")).firstMatch
+        again.tap(); awaitFaceID(); sleep(2); shot("scanlink-matched"); dump(app, "scanlink-matched")
+        if app.alerts["Replace the 2FA code?"].exists { app.alerts.buttons["Replace"].tap(); sleep(2) }
+        XCTAssertTrue(contains(app, "2FA key added", 8), "match: key added")
+        if any(app, "Done", exact: true).exists { any(app, "Done", exact: true).tap(); sleep(2) }
+        openLogin(app, "github.com", "alex@example.com")
+        setRules(app, off: ["Confirm it's me"])
+    }
+
+    /// PENDING code-scan iPhone: a login that is view only on phones is refused with the toast; nothing is written.
+    @MainActor
+    func testScanLinkViewOnlyRefused() throws {
+        var app = launch()
+        openLogin(app, "google.com", "alex.demo@example.com")
+        setRules(app, on: ["View only on phones"])
+        app = launchScanning("otpauth://totp/Google:alex.demo@example.com?secret=JBSWY3DPEHPK3PXQ&issuer=Google")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'google.com' AND label CONTAINS 'alex.demo@example.com'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "chooser lists the Google login")
+        row.tap(); sleep(1); shot("scanlink-vo-toast"); dump(app, "scanlink-vo-toast")
+        // The toast is hidden from accessibility (it is announced): the screenshot shows it.
+        print("SCANLINK vo-toast-in-tree=\(contains(app, "view only on phones", 1))")
+        XCTAssertTrue(row.exists, "view only: still on the chooser")
+        XCTAssertFalse(contains(app, "2FA key added", 1), "view only: nothing written")
+        if any(app, "Cancel", exact: true).exists { any(app, "Cancel", exact: true).tap(); sleep(2) }
+        openLogin(app, "google.com", "alex.demo@example.com")
+        setRules(app, off: ["View only on phones"])
+    }
+
+    /// iOS Settings › General › AutoFill & Passwords on the simulator: dumps the switches (`LGK_AUTOFILL_ON=1` turns the
+    /// main AutoFill switch and LocalGateKeys on), then the app's AutoFill page.
+    @MainActor
+    func testSimSettingsAutoFill() throws {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.terminate(); settings.activate(); sleep(3)
+        for name in ["General", "AutoFill & Passwords"] {
+            let cell = settings.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+            var n = 0
+            while !cell.exists && n < 8 { settings.swipeUp(velocity: .slow); n += 1 }
+            if cell.exists { cell.tap(); sleep(2) } else { dump(settings, "sim-settings-missing"); XCTFail("no \(name)") }
+        }
+        shot("sim-autofill-settings"); dump(settings, "sim-autofill-settings")
+        for sw in settings.switches.allElementsBoundByIndex {
+            print("SIMSETTINGS switch '\(sw.label)' value=\(sw.value ?? "-")")
+        }
+        if ProcessInfo.processInfo.environment["LGK_AUTOFILL_ON"] == "1" {
+            for sw in settings.switches.allElementsBoundByIndex where (sw.value as? String) == "0"
+                && (sw.label.contains("AutoFill") || sw.label.contains("LocalGateKeys")) {
+                sw.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); sleep(3)
+                for b in ["Allow", "Turn On", "Use LocalGateKeys"] where settings.buttons[b].exists { settings.buttons[b].tap(); sleep(2) }
+            }
+            shot("sim-autofill-settings-after"); dump(settings, "sim-autofill-settings-after")
+            for sw in settings.switches.allElementsBoundByIndex { print("SIMSETTINGS after '\(sw.label)' value=\(sw.value ?? "-")") }
+        }
+        let app = launch()
+        settingsPage(app, "AutoFill"); sleep(3); shot("autofill-page-after"); dump(app, "autofill-page-after")
+        print("AUTOFILL on=\(app.staticTexts["On"].exists) off=\(app.staticTexts["Off"].exists)")
+    }
+
+    /// AutoFill status on the simulator after `pluginkit -e use -i app.localgatekeys.app.autofill`.
+    @MainActor
+    func testAutoFillPageStatus() throws {
+        let app = launch()
+        settingsPage(app, "AutoFill")
+        sleep(3); shot("autofill-page"); dump(app, "autofill-page")
+        print("AUTOFILL on=\(app.staticTexts["On"].exists) off=\(app.staticTexts["Off"].exists)")
+    }
+
+
+    /// View only on phones: no Edit button and no Share on the detail.
+    @MainActor
+    func testScanViewOnlyHasNoEdit() throws {
+        let app = launch()
+        openLogin(app, "google.com", "alex.demo@example.com")
+        XCTAssertTrue(app.buttons["Edit"].exists, "Edit before the rule")
+        setRules(app, on: ["View only on phones"])
+        scrollTop(app); shot("scan-viewonly")
+        XCTAssertFalse(app.buttons["Edit"].exists, "no Edit on a view-only login")
+        XCTAssertFalse(app.buttons["Share"].exists, "no Share on a view-only login")
+        setRules(app, off: ["View only on phones"])
+    }
+
+    /// Confirm it's me: Edit asks the owner; a declined check leaves the editor closed, a match opens it.
+    @MainActor
+    func testScanReauthEditAsksOwner() throws {
+        let app = launch()
+        openLogin(app, "github.com", "alex@example.com")
+        setRules(app, on: ["Confirm it's me"])
+        faceID(match: false); sleep(3)
+        app.buttons["Edit"].tap(); sleep(8); cancelSystemSheet(app); sleep(2); shot("scan-edit-nomatch")
+        XCTAssertFalse(app.navigationBars.buttons["Save"].exists, "editor stays closed after a declined check")
+        faceID(match: true); sleep(2)
+        app.buttons["Edit"].tap(); awaitFaceID(); shot("scan-edit-match")
+        XCTAssertTrue(app.navigationBars.buttons["Save"].waitForExistence(timeout: 10), "editor opens after a match")
+        app.navigationBars.buttons["Cancel"].firstMatch.tap(); sleep(2)
+        setRules(app, off: ["Confirm it's me"])
+    }
+
+    /// Settings > Export encrypted backup: a declined owner check exports nothing.
+    @MainActor
+    func testScanBackupExportAsksOwner() throws {
+        let app = launch()
+        app.tabBars.buttons["Settings"].tap(); sleep(1)
+        tap(app, "Sync & data"); tap(app, "Import & Export", scrolls: 10)
+        tap(app, "Export encrypted backup", in: .button)
+        let pw = app.secureTextFields["Backup password"]
+        XCTAssertTrue(pw.waitForExistence(timeout: 5), "password sheet")
+        pw.tap(); pw.typeText("orbit-Lantern-42-moss")
+        let rep = app.secureTextFields["Repeat password"]; rep.tap(); rep.typeText("orbit-Lantern-42-moss")
+        faceID(match: false); sleep(3)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Export'")).allElementsBoundByIndex
+            .last(where: { $0.isHittable })?.tap()
+        sleep(8); cancelSystemSheet(app); sleep(2); shot("scan-backup-nomatch"); dump(app, "scan-backup-nomatch")
+        XCTAssertFalse(app.otherElements["ActivityListView"].exists, "no share sheet")
+        XCTAssertTrue(contains(app, "nothing was exported"), "declined message")
+    }
+
+    /// Security > Reused > Change password on a view-only login shows the toast, not the editor.
+    @MainActor
+    func testScanViewOnlyChangePasswordToast() throws {
+        let app = launch()
+        openLogin(app, "amazon.com", "alex@example.com")
+        setRules(app, on: ["View only on phones"])
+        app.tabBars.buttons["Security"].tap(); sleep(2)
+        tap(app, "Reused"); sleep(1)
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'amazon.com'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "amazon in Reused")
+        row.swipeLeft(); sleep(1); shot("scan-change-swiped")
+        app.buttons["Change password"].firstMatch.tap()
+        // The toast is hidden from accessibility (announced instead) and shows 1.6 s: check the screenshot.
+        usleep(500_000); shot("scan-change-toast")
+        XCTAssertFalse(app.navigationBars.buttons["Save"].exists, "no editor")
+        openLogin(app, "amazon.com", "alex@example.com")
+        setRules(app, off: ["View only on phones"])
+    }
+
+    /// The Codes row masks a login that asks the owner for every reveal.
+    @MainActor
+    func testScanCodesRowMasksConfirmLogin() throws {
+        let app = launch()
+        openLogin(app, "proton.me", "alex.demo")
+        setRules(app, on: ["Confirm it's me"])
+        app.tabBars.buttons["Vault"].tap(); sleep(1)
+        let cancel = app.buttons["Cancel"].firstMatch; if cancel.exists { cancel.tap(); sleep(1) }
+        scrollTop(app); shot("scan-codes-mask"); dump(app, "scan-codes-mask")
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'proton.me' AND label MATCHES '.*[0-9]{3} ?[0-9]{3}.*'")).firstMatch
+        XCTAssertFalse(card.exists, "proton code masked on the Codes row")
+        openLogin(app, "proton.me", "alex.demo")
+        setRules(app, off: ["Confirm it's me"])
+    }
+
+    /// The Codes row: a tap on a masked code asks the owner before copying; a declined check copies nothing.
+    @MainActor
+    func testScanCodesRowTapAsksBeforeCopy() throws {
+        let app = launch()
+        openLogin(app, "proton.me", "alex.demo")
+        setRules(app, on: ["Confirm it's me"])
+        app.tabBars.buttons["Vault"].tap(); sleep(1)
+        let cancel = app.buttons["Cancel"].firstMatch; if cancel.exists { cancel.tap(); sleep(1) }
+        scrollTop(app)
+        // The masked tile (third on the Codes row): swipe the row until it is on screen.
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'proton.me' AND label CONTAINS '••'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "proton tile")
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'github.com, ' AND NOT label CONTAINS 'alex'")).firstMatch
+        for _ in 0..<3 where !tile.isHittable || tile.frame.maxX > app.frame.maxX { first.swipeLeft(); sleep(1) }
+        let before = pasteboardText()
+        faceID(match: false); sleep(3)
+        tile.tap(); sleep(8); cancelSystemSheet(app); sleep(4); shot("scan-tile-nomatch")
+        XCTAssertEqual(pasteboardText(), before, "a declined check copies nothing")
+        faceID(match: true); sleep(2)
+        tile.tap(); awaitFaceID(); sleep(3); shot("scan-tile-match")
+        let start = Date(); var copied = false
+        while Date().timeIntervalSince(start) < 15, !copied {
+            copied = (pasteboardText() ?? "").range(of: "^[0-9]{6}$", options: .regularExpression) != nil
+            usleep(500_000)
+        }
+        XCTAssertTrue(copied, "a match copies the code")
+        openLogin(app, "proton.me", "alex.demo")
+        setRules(app, off: ["Confirm it's me"])
+    }
+
+    /// Share › Make the code: "Confirm it's me" asks the owner (declined: no code; match: the code), "Copy once per
+    /// unlock" counts the share as the one copy (a later copy asks).
+    @MainActor
+    func testScanShareAsksOwner() throws {
+        let app = launch()
+        openLogin(app, "github.com", "alex@example.com")
+        setRules(app, on: ["Confirm it's me"])
+        app.buttons["Share"].tap(); sleep(2)
+        faceID(match: false); sleep(3)
+        tap(app, "Make the code", in: .button)
+        sleep(8); cancelSystemSheet(app); sleep(3); shot("scan-share-nomatch")
+        XCTAssertFalse(app.images["Shared item QR"].exists, "no code after a declined check")
+        faceID(match: true); sleep(2)
+        tap(app, "Make the code", in: .button); awaitFaceID(); sleep(4); shot("scan-share-match")
+        XCTAssertTrue(app.images["Shared item QR"].waitForExistence(timeout: 20), "code after a match")
+        app.buttons["Done"].firstMatch.tap(); sleep(2)
+        setRules(app, off: ["Confirm it's me"])
+
+        openLogin(app, "dropbox.com", "alex@example.com")
+        setRules(app, on: ["Copy once per unlock"])
+        app.buttons["Share"].tap(); sleep(2)
+        tap(app, "Make the code", in: .button); sleep(6); shot("scan-share-once")
+        XCTAssertTrue(app.images["Shared item QR"].waitForExistence(timeout: 20), "the first share needs no check")
+        app.buttons["Done"].firstMatch.tap(); sleep(2)
+        faceID(match: false); sleep(3)
+        app.buttons["Share"].tap(); sleep(2)
+        tap(app, "Make the code", in: .button); sleep(8); cancelSystemSheet(app); sleep(3); shot("scan-share-once-2")
+        XCTAssertFalse(app.images["Shared item QR"].exists, "the second share asks (the share was the one copy)")
+        faceID(match: true)
+        app.buttons["Done"].firstMatch.tap(); sleep(2)
+        setRules(app, off: ["Copy once per unlock"])
+    }
+
+    /// Security › Clean-up › Select › Merge all same logins asks first with the count of copies; Cancel changes nothing.
+    /// The demo vault has no same-login pair: a copy of dropbox.com (same site, user and password) is made first.
+    @MainActor
+    func testScanMergeAllAsksFirst() throws {
+        let app = launch()
+        app.buttons["New item"].firstMatch.tap(); sleep(2)
+        dump(app, "merge-new-item"); shot("merge-new-item")
+        let login = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Login' OR label CONTAINS 'login'")).firstMatch
+        XCTAssertTrue(login.waitForExistence(timeout: 5), "New item › Login"); login.tap(); sleep(2)
+        dump(app, "merge-editor")
+        func fill(_ label: String, _ text: String, secure: Bool = false) {
+            let f = secure ? app.secureTextFields[label].firstMatch : app.textFields[label].firstMatch
+            XCTAssertTrue(f.waitForExistence(timeout: 5), "field \(label)")
+            f.tap(); f.typeText(text)
+        }
+        fill("Title", "dropbox copy")
+        fill("Website", "https://dropbox.com")
+        fill("Username", "alex@example.com")
+        fill("Password", "demo-Shared-orbit-77", secure: true)
+        app.navigationBars.buttons["Save"].firstMatch.tap(); sleep(3)
+        shot("merge-saved"); dump(app, "merge-saved")
+        app.tabBars.buttons["Security"].tap(); sleep(2)
+        tap(app, "Clean-up"); sleep(2)
+        tap(app, "Select", in: .button); sleep(1)
+        dump(app, "merge-select")
+        tap(app, "Merge all same logins", in: .button); sleep(2)
+        shot("merge-confirm"); dump(app, "merge-confirm")
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES '^[0-9]+ cop(y is|ies are) merged.*'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 3), "the confirmation names the count")
+        print("LGK-MERGE-ALL \(line.label)")
+        let cancel = app.alerts.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.exists, "the confirmation offers Cancel"); cancel.tap(); sleep(2)
+        shot("merge-cancelled"); dump(app, "merge-cancelled")
+        XCTAssertFalse(contains(app, "Clean-up undone") || contains(app, "Undo last clean-up"), "nothing was merged")
+        XCTAssertTrue(contains(app, "dropbox copy"), "Cancel changes nothing (the copy is still listed)")
+    }
+
+    /// API key website: a bad address is refused, a good one is saved and shown in the details.
+    @MainActor
+    func testAPIKeyWebsiteIsSavedAndShown() throws {
+        let app = launch()
+        app.buttons["New item"].firstMatch.tap(); sleep(2)
+        let entry = app.buttons.matching(NSPredicate(format: "label == 'API key'")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "New item › API key"); entry.tap(); sleep(2)
+        let title = app.textFields["Title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5)); title.tap(); title.typeText("Cloud token")
+        let site = app.textFields["Website"].firstMatch
+        XCTAssertTrue(site.waitForExistence(timeout: 5), "the Website field"); site.tap(); site.typeText("console.example.com")
+        app.navigationBars.buttons["Save"].firstMatch.tap(); sleep(2)
+        XCTAssertTrue(app.navigationBars["New API key"].exists, "the editor stays open")
+        app.swipeUp(); sleep(1)
+        shot("apikey-bad-website"); dump(app, "apikey-bad-website")
+        XCTAssertTrue(contains(app, "http"), "an address without http(s) is refused")
+        app.swipeDown(); sleep(1)
+        site.tap(); site.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 25))
+        site.typeText("https://console.example.com/keys")
+        app.navigationBars.buttons["Save"].firstMatch.tap(); sleep(3)
+        if !contains(app, "console.example.com/keys", 2) {
+            app.buttons["API key"].firstMatch.tap(); sleep(2)
+            let row = any(app, "Cloud token"); if row.waitForExistence(timeout: 5) { row.tap(); sleep(2) }
+        }
+        shot("apikey-saved"); dump(app, "apikey-saved")
+        XCTAssertTrue(contains(app, "https://console.example.com/keys", 5), "the website shows in the details")
+    }
+
+    /// UX pass 9a: new-item titles ("New Wi-Fi network", "New API key", "New SSH key", "New license"), the search
+    /// prompt has no "> for actions", and the delete alert names Recently deleted with the Settings days (30).
+    @MainActor
+    func testUXNewItemTitlesSearchAndDeleteAlert() throws {
+        let app = launch()
+        let search = app.searchFields.firstMatch.exists ? app.searchFields.firstMatch : app.buttons["Search your vault"].firstMatch
+        XCTAssertTrue(search.exists, "the search field")
+        XCTAssertFalse(contains(app, "for actions", 1), "no \"> for actions\" in the search prompt")
+        for (kind, title) in [("Wi-Fi network", "New Wi-Fi network"), ("API key", "New API key"),
+                              ("SSH key", "New SSH key"), ("License", "New license")] {
+            app.buttons["New item"].firstMatch.tap(); sleep(2)
+            let entry = app.buttons.matching(NSPredicate(format: "label == %@", kind)).firstMatch
+            guard entry.waitForExistence(timeout: 3) else {
+                dump(app, "ux-newitem-\(kind)"); XCTFail("New item › \(kind)")
+                app.swipeDown(); sleep(1); continue
+            }
+            entry.tap(); sleep(2)
+            shot("ux-new-\(kind)")
+            XCTAssertTrue(app.navigationBars[title].exists || app.staticTexts[title].exists, "editor title \(title)")
+            app.navigationBars.buttons["Cancel"].firstMatch.tap(); sleep(1)
+            let discard = app.buttons["Discard changes"].firstMatch; if discard.exists { discard.tap(); sleep(1) }
+        }
+        openLogin(app, "netflix.com", "family@example.com")
+        app.buttons["Edit"].tap(); sleep(2)
+        tap(app, "Delete", in: .button, scrolls: 10); sleep(2)
+        shot("ux-delete-alert"); dump(app, "ux-delete-alert")
+        XCTAssertTrue(contains(app, "Recently deleted") && contains(app, "30 days"), "the delete alert names Recently deleted and 30 days")
+        let cancel = app.alerts.buttons["Cancel"].firstMatch.exists ? app.alerts.buttons["Cancel"].firstMatch
+            : app.buttons.matching(NSPredicate(format: "label == 'Cancel'")).allElementsBoundByIndex.last(where: { $0.isHittable })
+        cancel?.tap(); sleep(1)
     }
 }

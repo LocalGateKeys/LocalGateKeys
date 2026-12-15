@@ -197,13 +197,13 @@ final class CollectionCatalogTests: XCTestCase {
 
     // MARK: memberships
 
-    func test_memberships_refuse_logins_documents_unknown_ids_a_21st_and_read_only_moves() throws {
+    func test_memberships_refuse_unknown_ids_a_21st_and_read_only_moves() throws {
         var snap = Self.base()
         let gen = CatalogTestIDs()
         var ids: [String] = []
         for i in 0..<21 { ids.append(try Self.make(&snap, "C\(i)", gen)) }
-        expect(.notMember) { try CollectionCatalog.setMemberships(itemID: Self.login, kind: "web", to: [ids[0]], in: snap) }
-        expect(.notMember) { try CollectionCatalog.setMemberships(itemID: Self.document, kind: "document", to: [ids[0]], in: snap) }
+        expect(.tooMany) { try CollectionCatalog.setMemberships(itemID: Self.login, kind: "web", to: ids, in: snap) }
+        expect(.unknownCollection) { try CollectionCatalog.setMemberships(itemID: Self.login, kind: "web", to: [Self.unknown], in: snap) }
         expect(.unknownCollection) { try CollectionCatalog.setMemberships(itemID: Self.note, kind: "note", to: [Self.unknown], in: snap) }
         expect(.tooMany) { try CollectionCatalog.setMemberships(itemID: Self.note, kind: "note", to: ids, in: snap) }
         expect(.notFound) { try CollectionCatalog.setMemberships(itemID: Self.gone, kind: "note", to: [ids[0]], in: snap) }
@@ -234,17 +234,59 @@ final class CollectionCatalogTests: XCTestCase {
             CollectionStates.wrapper(CollectionStates.link(collectionID: ids[18], mode: "edit", role: "member"))
         XCTAssertEqual(CollectionCatalog.linkedReadOnlyIDs(in: snap), [ids[20]])
 
-        // An old membership of a document (kept by the Mac migration) can be left, never grown.
+        // A membership with an id from another device keeps it while the known ones change.
         snap.records[CollectionStates.membershipPrefix + Self.document] =
             CollectionStates.wrapper(CollectionStates.membership(itemID: Self.document, collectionIDs: [ids[0], Self.unknown]))
-        expect(.notMember) {
-            try CollectionCatalog.setMemberships(itemID: Self.document, kind: "document", to: [ids[0], ids[1], Self.unknown], in: snap)
-        }
+        let grown = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: Self.document, kind: "document",
+                                                                   to: [ids[0], ids[1], Self.unknown], in: snap))
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.document, in: StoreSnapshot(records: grown.records)),
+                       ShareKeyring.sortedIDs([ids[0], ids[1], Self.unknown]))
         let left = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: Self.document, kind: "document", to: [Self.unknown], in: snap))
         XCTAssertEqual(CollectionCatalog.memberships(of: Self.document, in: StoreSnapshot(records: left.records)), [Self.unknown],
                        "an id from another device is kept")
         let none = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: Self.document, kind: "document", to: [], in: snap))
         XCTAssertNil(none.records[CollectionStates.membershipPrefix + Self.document])
+    }
+
+    func test_a_login_and_a_document_are_added_to_and_removed_from_collections() throws {
+        var snap = Self.base()
+        let gen = CatalogTestIDs()
+        let family = try Self.make(&snap, "Family", gen)
+        let work = try Self.make(&snap, "Work", gen)
+        for (id, kind) in [(Self.login, "web"), (Self.document, "document")] {
+            let added = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: id, kind: kind, to: [work, family], in: snap))
+            XCTAssertEqual(added.records[id], snap.records[id], "\(kind): the record keeps its shape")
+            let both = ShareKeyring.sortedIDs([family, work])
+            XCTAssertEqual(added.records[CollectionStates.membershipPrefix + id],
+                           CollectionStates.wrapper(CollectionStates.membership(itemID: id, collectionIDs: both)))
+            snap.records = added.records
+            XCTAssertTrue(CollectionCatalog.items(in: family, snapshot: snap).contains(id), kind)
+            let removed = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: id, kind: kind, to: [work], in: snap))
+            snap.records = removed.records
+            XCTAssertEqual(CollectionCatalog.memberships(of: id, in: snap), [work], kind)
+            snap.records = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: id, kind: kind, to: [], in: snap)).records
+            XCTAssertNil(snap.records[CollectionStates.membershipPrefix + id], kind)
+        }
+        // A view-only collection still refuses a login, as any item.
+        XCTAssertThrowsError(try CollectionCatalog.setMemberships(itemID: Self.login, kind: "web", to: [family], in: snap,
+                                                                  readOnly: [family])) { XCTAssertTrue($0 is ReadOnlyCollectionError) }
+    }
+
+    func test_a_login_keeps_its_collections_through_recently_deleted() throws {
+        var snap = Self.base()
+        let gen = CatalogTestIDs()
+        let family = try Self.make(&snap, "Family", gen)
+        snap.records = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: Self.login, kind: "web", to: [family],
+                                                                      in: snap)).records
+        let record = o(snap.records[Self.login])["record"]!
+        let trashed = CollectionCatalog.trashRecord(record, itemID: Self.login, in: snap)
+        XCTAssertEqual(o(trashed)["collection_ids"], .array([.string(family)]))
+        var gone = snap
+        gone.records[Self.login] = nil
+        gone.records = CollectionCatalog.withoutMembership(Self.login, records: gone.records)
+        let back = CollectionCatalog.restored(o(trashed), itemID: Self.login, records: gone.records)
+        XCTAssertEqual(.object(back.record), record, "the stored record has no collection_ids")
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.login, in: StoreSnapshot(records: back.records)), [family])
     }
 
     func test_trash_keeps_the_memberships_and_a_restore_brings_back_the_ones_that_still_exist() throws {
@@ -358,17 +400,15 @@ final class CollectionCatalogTests: XCTestCase {
         // The deleted note keeps its collection in its Recently deleted row.
         XCTAssertEqual(o(try m.local.trash[0].record())["collection_ids"], .array([.string(Self.family)]))
         XCTAssertEqual(m.local.trash[0].deletedAt, 9)
-        // A login never had collections and an item that is nowhere has nothing to keep.
-        XCTAssertNil(records[CollectionStates.membershipPrefix + Self.login])
+        // A login keeps its collections like any item; an item that is nowhere has nothing to keep.
+        XCTAssertEqual(CollectionCatalog.memberships(of: Self.login, in: StoreSnapshot(records: records)), [Self.family])
         XCTAssertNil(records[CollectionStates.membershipPrefix + Self.unknown])
-        // A deleted login's row never gets collections, and a restore of such a row makes no membership.
-        XCTAssertNil(o(try m.local.trash[1].record())["collection_ids"])
-        let loginBack = CollectionCatalog.restored(["id": .string(goneLogin), "kind": .string("web"),
-                                                    "collection_ids": .array([.string(Self.family)])],
-                                                   itemID: goneLogin, records: records)
-        XCTAssertNil(loginBack.records[CollectionStates.membershipPrefix + goneLogin])
+        // A deleted login's row keeps them too, and a restore of that row brings the membership back.
+        XCTAssertEqual(o(try m.local.trash[1].record())["collection_ids"], .array([.string(Self.family)]))
+        let loginBack = CollectionCatalog.restored(o(try m.local.trash[1].record()), itemID: goneLogin, records: records)
+        XCTAssertEqual(CollectionCatalog.memberships(of: goneLogin, in: StoreSnapshot(records: loginBack.records)), [Self.family])
         XCTAssertNil(loginBack.record["collection_ids"])
-        XCTAssertEqual([m.memberships, m.trashMemberships, m.dropped], [2, 1, 3])
+        XCTAssertEqual([m.memberships, m.trashMemberships, m.dropped], [3, 2, 1])
     }
 
     func test_migration_runs_once_and_survives_a_failure_midway() throws {

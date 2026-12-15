@@ -59,6 +59,7 @@ public final class AgentGate: @unchecked Sendable {
     private var asked: [(at: Double, who: String)] = []
     private var asking = false
     private var listingOK: Set<String> = []
+    private var revision: UInt64 = 0
 
     /// - Parameters:
     ///   - session: the open vault, nil while locked.
@@ -94,6 +95,26 @@ public final class AgentGate: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return body()
+    }
+
+    private func currentRevision() -> UInt64 { locked { revision } }
+
+    /// Drops approvals and armed grants when the app locks or agent access is disabled. The revision also prevents
+    /// an approval already in flight from inserting a grant after this revocation.
+    public func invalidateAll() {
+        let revoked = locked { () -> [AgentGrant] in
+            revision &+= 1
+            listingOK.removeAll()
+            let current = grants.map(\.grant)
+            grants.removeAll()
+            for grant in current {
+                grant.used = true
+                grant.armedUntil = 0
+                grant.outcome = "revoked"
+            }
+            return current
+        }
+        revoked.forEach { $0.signal.set() }
     }
 
     // MARK: checks
@@ -175,6 +196,7 @@ public final class AgentGate: @unchecked Sendable {
 
     /// `list_sites`: titles and registrable domains, after the user allowed listing once for this agent session.
     public func listSites(_ client: AgentClient, query: String = "") -> Result<[AgentSite], AgentRefusal> {
+        let expectedRevision = currentRevision()
         let vault: any AgentVault
         switch ready("agent.search") {
         case .failure(let refused): return .failure(refused)
@@ -189,11 +211,23 @@ public final class AgentGate: @unchecked Sendable {
             defer { locked { asking = false } }
             let request = AgentApprovalRequest(action: .list, agent: Self.agentName(client), process: AgentText.clean(client.process, limit: 80),
                                                site: "", purpose: "", hello: settings().requireHello)
+            guard currentRevision() == expectedRevision else {
+                log("agent.search", "locked")
+                return .failure(.locked)
+            }
             guard approved(request) else {
                 log("agent.search", "denied")
                 return .failure(.denied)
             }
-            locked { _ = listingOK.insert(client.clientID) }
+            let recorded = locked { () -> Bool in
+                guard expectedRevision == self.revision else { return false }
+                listingOK.insert(client.clientID)
+                return true
+            }
+            guard recorded else {
+                log("agent.search", "locked")
+                return .failure(.locked)
+            }
         }
         let needle = Casefold.fold(AgentText.clean(query, limit: 100))
         var seen: Set<String> = []
@@ -208,6 +242,10 @@ public final class AgentGate: @unchecked Sendable {
             out.append(AgentSite(title: row.title, domain: row.domain))
             if out.count >= Self.maxListed { break }
         }
+        guard currentRevision() == expectedRevision else {
+            log("agent.search", "locked")
+            return .failure(.locked)
+        }
         log("agent.search", "ok")
         return .success(out)
     }
@@ -218,6 +256,7 @@ public final class AgentGate: @unchecked Sendable {
             log("agent.request", "failed")
             return .failure(.invalid)
         }
+        let expectedRevision = currentRevision()
         let vault: any AgentVault
         switch ready("agent.request") {
         case .failure(let refused): return .failure(refused)
@@ -244,13 +283,17 @@ public final class AgentGate: @unchecked Sendable {
             ids.formUnion(AgentText.sitePasskeys(username: row.username, hosts: Array(hosts), domain: domain,
                                                  passkeys: passkeys, matcher: matcher))
         }
+        guard currentRevision() == expectedRevision else {
+            log("agent.request", "locked")
+            return .failure(.locked)
+        }
         guard takeTurn(client) else {
             log("agent.request", "denied")
             return .failure(.rateLimited)
         }
         defer { locked { asking = false } }
         return askAndGrant(client, domain: domain, purpose: purpose, hosts: hosts,
-                           entryIDs: Set(matches.map(\.id)), passkeyIDs: passkeyIDs)
+                           entryIDs: Set(matches.map(\.id)), passkeyIDs: passkeyIDs, revision: expectedRevision)
     }
 
     /// One approval on screen at a time, and at most a few per minute: an agent cannot flood the user.
@@ -272,7 +315,7 @@ public final class AgentGate: @unchecked Sendable {
     }
 
     private func askAndGrant(_ client: AgentClient, domain: String, purpose: String?, hosts: Set<String>,
-                             entryIDs: Set<String>, passkeyIDs: Set<String>) -> Result<AgentGrant, AgentRefusal> {
+                             entryIDs: Set<String>, passkeyIDs: Set<String>, revision: UInt64) -> Result<AgentGrant, AgentRefusal> {
         var shown = hosts.sorted(by: Self.pyLess).joined(separator: ", ")
         if Normalise.len(shown) > AgentText.maxSite {
             shown = AgentText.prefix(shown, AgentText.maxSite - 1) + "\u{2026}"
@@ -282,6 +325,10 @@ public final class AgentGate: @unchecked Sendable {
                                            purpose: AgentText.clean(purpose, limit: Self.maxPurpose),
                                            hello: settings().requireHello,
                                            method: passkeyIDs.isEmpty ? .password : .passkey)
+        guard currentRevision() == revision else {
+            log("agent.request", "locked")
+            return .failure(.locked)
+        }
         guard approved(request) else {
             log("agent.request", "denied")
             return .failure(.denied)
@@ -294,10 +341,16 @@ public final class AgentGate: @unchecked Sendable {
             // owner's passkey dialog and verification still decide.
             grant.armedUntil = expires
         }
-        locked {
+        let inserted = locked { () -> Bool in
+            guard revision == self.revision else { return false }
             expire()
             grants.append((grant.id, grant))
             while grants.count > Self.maxGrants { grants.removeFirst() }
+            return true
+        }
+        guard inserted else {
+            log("agent.request", "locked")
+            return .failure(.locked)
         }
         log("agent.request", "ok")
         return .success(grant)
@@ -348,6 +401,11 @@ public final class AgentGate: @unchecked Sendable {
         }
         if !grant.passkeyIDs.isEmpty {
             if !passkeyOutcomes {
+                let revoked = locked { grant.outcome == "revoked" }
+                if revoked {
+                    log("agent.fill", "locked")
+                    return .failure(.locked)
+                }
                 log("agent.fill", "open")
                 return .success(AgentFillResult(filled: false, site: grant.domain, method: .passkey, note: Self.passkeyUnseenNote))
             }
@@ -355,7 +413,12 @@ public final class AgentGate: @unchecked Sendable {
                 log("agent.fill", "skipped")
                 return .failure(.noPasskey)
             }
-            let signed = locked { grant.outcome == "passkey" }
+            let state = locked { (grant.outcome == "revoked", grant.outcome == "passkey") }
+            if state.0 {
+                log("agent.fill", "locked")
+                return .failure(.locked)
+            }
+            let signed = state.1
             log("agent.fill", signed ? "ok" : "open")
             return .success(AgentFillResult(filled: signed, site: grant.domain, method: .passkey,
                                             note: signed ? nil : "The passkey sign-in did not complete. Ask again with request_login."))
@@ -371,7 +434,12 @@ public final class AgentGate: @unchecked Sendable {
                 return .failure(.noTab)
             }
         }
-        let filled = locked { grant.outcome == "filled" }
+        let state = locked { (grant.outcome == "revoked", grant.outcome == "filled") }
+        if state.0 {
+            log("agent.fill", "locked")
+            return .failure(.locked)
+        }
+        let filled = state.1
         log("agent.fill", filled ? "ok" : "open")
         return .success(AgentFillResult(filled: filled, site: grant.domain, method: .password,
                                         note: filled ? nil : "The user picks the login on the page."))
@@ -433,7 +501,10 @@ public final class AgentGate: @unchecked Sendable {
     /// `filled` (one login, filled at once), `picker` (the user chooses on the page), `passkey` (the page received a
     /// passkey assertion) or `none` (nothing was offered or signed).
     public func finish(_ grant: AgentGrant, outcome: String) {
-        locked { grant.outcome = outcome }
+        locked {
+            guard grant.outcome != "revoked" else { return }
+            grant.outcome = outcome
+        }
         grant.signal.set()
     }
 }

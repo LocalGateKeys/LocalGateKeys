@@ -26,20 +26,19 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, x25519
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 
 from localvault import licensing, passkeys
 from localvault.item_schema import ItemSchemaError, validate_passkey_fields
 from localvault.origin import OriginError
-from localvault.sync import keyring as kr
-from localvault.sync import discovery
+from localvault.sync import discovery, lan_sync
 from localvault.sync import engine as sync_engine
+from localvault.sync import keyring as kr
+from localvault.sync import removal_records as rr
+from localvault.sync import rotation_note as rn
 from localvault.sync.engine import EngineError, ItemState, conflict_copy_id, implausible_vv, merge
 from localvault.sync.folder_transport import MAX_COUNTER_JUMP, MAX_FILE_COUNTER, counter_verdict
 from localvault.sync.group import (
@@ -85,7 +84,18 @@ from localvault.sync.transport import (
     seal_responder_hello,
     version_refusal,
 )
-from localvault.sync.vault_bridge import CONFLICT_SUFFIX, _license_wrapper, _wrapper, normal_form
+from localvault.sync.vault_bridge import (
+    CATALOG_ID_PREFIX,
+    CONFLICT_SUFFIX,
+    _catalog_record,
+    _check_collection_record,
+    _collection_wrapper,
+    _license_wrapper,
+    _wrapper,
+    normal_form,
+    wrapper_digest,
+    wrapper_schema,
+)
 from localvault.totp import TotpError
 from localvault.updates import canonical_json
 from localvault.vault import VaultError
@@ -123,6 +133,7 @@ VIEW_HEADERS = {"A": (7, 900), "B": (4, 880), "C": (3, 860)}
 
 GENERATED_FILES = tuple(sorted((
     "README.md",
+    "attachments/capability_v2.json",
     "canonical_json.json",
     "devices/A.lgksync",
     "devices/B.lgksync",
@@ -133,6 +144,7 @@ GENERATED_FILES = tuple(sorted((
     "hardening_cases.json",
     "identities.json",
     "keyring_attach.json",
+    "keyring_drop.json",
     "keyring_epoch1.json",
     "keyring_epoch1_ab.json",
     "keyring_epoch2.json",
@@ -156,6 +168,10 @@ GENERATED_FILES = tuple(sorted((
     "lan/messages/02_response_view_0.bin",
     "lan/messages/03_request_next_1.bin",
     "lan/messages/03_response_view_1.bin",
+    "lan/messages/04_request_removals.bin",
+    "lan/messages/04_response_removals.bin",
+    "lan/messages/05_request_key-update.bin",
+    "lan/messages/05_response_key-ok.bin",
     "lan/qr_payload.txt",
     "lan/session.json",
     "lan/v3/enroll.json",
@@ -164,6 +180,7 @@ GENERATED_FILES = tuple(sorted((
     "lan/v3/enroll_reveal.bin",
     "lan/v3/frame_initiator.bin",
     "lan/v3/frame_responder.bin",
+    "lan/v3/names.json",
     "lan/v3/qr_payload.txt",
     "lan/v3/sealed_hello_initiator.bin",
     "lan/v3/sealed_hello_responder.bin",
@@ -174,6 +191,8 @@ GENERATED_FILES = tuple(sorted((
     "passkeys/assertion.json",
     "passkeys/records.json",
     "passkeys/registration.json",
+    "removal/records.json",
+    "removal/rotation_notes.json",
     "schema_cases.json",
     "signatures/A.lgksig",
     "witness/cases.json",
@@ -183,6 +202,7 @@ GENERATED_FILES = tuple(sorted((
     "witness/lan_witness_A.bin",
     "witness/sidecar/A.lgksig",
     "witness/sidecar/A.lgksync",
+    "wrapper_schema.json",
 )))
 
 
@@ -258,9 +278,9 @@ def build_keyrings(identities: dict[str, DeviceIdentity]) -> dict[str, Any]:
     recorded: dict[tuple[str, str], bytes] = {}
     real = kr._argon2
 
-    def recording(password: str, salt: bytes, profile: tuple[int, int, int]) -> bytes:
+    def recording(password: str, salt: bytes, profile: tuple[int, int, int]) -> bytearray:
         key = real(password, salt, profile)
-        recorded[(password, salt.hex())] = key
+        recorded[(password, salt.hex())] = bytes(key)  # own copy: the keyring wipes *key* after the wrap
         return key
 
     kr._argon2 = recording
@@ -1209,7 +1229,8 @@ def prefixed(payload: bytes) -> bytes:
 INLINE_LIMIT = 4096
 
 
-def lan_session_files(identities: dict[str, DeviceIdentity], gk1: GroupKey) -> tuple[dict[str, bytes], dict[str, Any]]:
+def lan_session_files(identities: dict[str, DeviceIdentity], gk1: GroupKey,
+                      removal_v2: dict[str, Any]) -> tuple[dict[str, bytes], dict[str, Any]]:
     files: dict[str, bytes] = {}
 
     # session.json: three connections whose transcript order differs (see README). Each has the one
@@ -1314,6 +1335,7 @@ def lan_session_files(identities: dict[str, DeviceIdentity], gk1: GroupKey) -> t
         },
         "connections": connections,
         "errors": errors,
+        "removal_v2": removal_v2_lan(identities, files, **removal_v2),
     })
 
     cases = LAN_RANGE_CASES
@@ -1330,6 +1352,515 @@ def lan_session_files(identities: dict[str, DeviceIdentity], gk1: GroupKey) -> t
              "chunk_1_b": info_b["size"] - CHUNK_BYTES, "last_a": info_a["notes_characters_last_item"],
              "last_b": info_b["notes_characters_last_item"]}
     return files, facts
+
+
+# --- removal v2: records, same-epoch keyring drop, Wi-Fi messages (docs/formats/REMOVAL_RECORDS_V2.md) --
+
+#: issued_at of every removal record below.
+RECORD_ISSUED_AT = T0 + 600
+#: A device id that is in no keyring (a Wi-Fi-only device).
+LAN_ONLY_ID = "e5555555-0000-4000-8000-00000000000e"
+
+
+def _record_body(**over: Any) -> dict[str, Any]:
+    body = {"format": rr.RECORD_FORMAT, "kind": "lost", "group_id": GROUP_ID, "device_id": DEVICE_IDS["C"],
+            "epoch": 2, "signer": DEVICE_IDS["A"], "issued_at": RECORD_ISSUED_AT}
+    body.update(over)
+    return body
+
+
+def _signed_record(identity: DeviceIdentity, body: dict[str, Any]) -> bytes:
+    """*body* signed by *identity*, also where ``make_record`` would refuse it (the rejection cases)."""
+    sig = identity.signing_key.sign(rr.RECORD_LABEL + canonical_json(body))
+    return canonical_json({**body, "sig": b64(sig)})
+
+
+def _record_result(raw: bytes, signers: dict[str, bytes]) -> dict[str, Any]:
+    try:
+        rec = rr.verify_record(raw, group_id=GROUP_ID, signers=signers)
+    except rr.RecordError as exc:
+        return {"accept": False, "code": exc.code, "record": None}
+    return {"accept": True, "code": None, "record": {
+        "kind": rec.kind, "group_id": rec.group_id, "device_id": rec.device_id, "epoch": rec.epoch,
+        "signer": rec.signer, "issued_at": rec.issued_at}}
+
+
+def _utf8_or_none(raw: bytes) -> str | None:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def removal_records_file(identities: dict[str, DeviceIdentity]) -> tuple[bytes, dict[str, bytes]]:
+    """``removal/records.json`` and the record the Wi-Fi vectors carry (A's lost removal of C)."""
+    a, b, c = identities["A"], identities["B"], identities["C"]
+    signers = {d.device_id: d.signing_public_key for d in (a, b)}
+
+    def make(who: DeviceIdentity, kind: str, device: str, epoch: int) -> bytes:
+        return rr.make_record(who.signing_key, kind=kind, group_id=GROUP_ID, device_id=device, epoch=epoch,
+                              signer=who.device_id, now=RECORD_ISSUED_AT)
+
+    lost = make(a, "lost", c.device_id, 2)
+    drop = make(a, "drop", c.device_id, 1)
+    writer = []
+    for name, raw in (("drop", drop), ("lost", lost)):
+        body = {k: v for k, v in json.loads(raw).items() if k != "sig"}
+        writer.append({"name": name, "signer": "A", "body": body,
+                       "signed_message_hex": (rr.RECORD_LABEL + canonical_json(body)).hex(),
+                       "record_text": raw.decode("ascii")})
+    flipped = bytearray(base64.b64decode(json.loads(lost)["sig"]))
+    flipped[0] ^= 1
+    oversize = lost[:-1] + b" " * (rr.MAX_RECORD_BYTES + 1 - len(lost)) + b"}"
+    only_b = {b.device_id: b.signing_public_key}
+    cases = [
+        ("valid-lost", "A removed C with the rotation to epoch 2.", lost, signers, None),
+        ("valid-drop", "A removed C at epoch 1, no key change.", drop, signers, None),
+        ("valid-lan-only-device", "A removed a device that is in no keyring.",
+         make(a, "drop", LAN_ONLY_ID, 1), signers, None),
+        ("oversize", "4097 bytes (the valid record padded with spaces).", oversize, signers, "malformed"),
+        ("not-canonical", "The valid record plus a trailing LF.", lost + b"\n", signers, "malformed"),
+        ("format-1", "format 1.", _signed_record(a, _record_body(format=1)), signers, "malformed"),
+        ("unknown-kind", 'kind "gone".', _signed_record(a, _record_body(kind="gone")), signers, "malformed"),
+        ("epoch-0", "epoch 0.", _signed_record(a, _record_body(epoch=0)), signers, "malformed"),
+        ("extra-field", "An extra field.", canonical_json({**json.loads(lost), "note": "x"}), signers, "malformed"),
+        ("not-json", "Not JSON.", b"removed", signers, "malformed"),
+        ("wrong-group", "Signed for another group.",
+         _signed_record(a, _record_body(group_id=EXISTING_GROUP_ID)), signers, "wrong-group"),
+        ("self-signed", "A removes A.", _signed_record(a, _record_body(device_id=a.device_id)), signers,
+         "self-signed"),
+        ("unknown-signer", "Signed by A; only B is a known signer.", lost, only_b, "unknown-signer"),
+        ("bad-signature", "The first signature byte flipped.",
+         canonical_json({**json.loads(lost), "sig": b64(bytes(flipped))}), signers, "bad-signature"),
+        ("bad-signature-other-key", "Signed by B but naming A as the signer.",
+         _signed_record(b, _record_body()), signers, "bad-signature"),
+    ]
+    verify = []
+    for name, desc, raw, keys, code in cases:
+        result = _record_result(raw, keys)
+        assert result["code"] == code, (name, result)
+        verify.append({"name": name, "description": desc, "record_b64": b64(raw), "record_text": _utf8_or_none(raw),
+                       "signers": {d: b64(k) for d, k in sorted(keys.items())}, "expected": result})
+
+    a_drops_b = make(a, "drop", b.device_id, 1)
+    b_drops_a = make(b, "drop", a.device_id, 1)
+    b_drops_c = make(b, "drop", c.device_id, 1)
+    a_drops_c = make(a, "drop", c.device_id, 1)
+    c_drops_a = rr.make_record(c.signing_key, kind="drop", group_id=GROUP_ID, device_id=a.device_id, epoch=1,
+                               signer=c.device_id, now=T0)  # backdated: issued before A's record
+    c_drops_b = make(c, "drop", b.device_id, 1)
+    stranger = DeviceIdentity(LAN_ONLY_ID, ed25519.Ed25519PrivateKey.from_private_bytes(seed("removal|D|signing")),
+                              x25519.X25519PrivateKey.from_private_bytes(seed("removal|D|exchange")))
+    d_drops_c = make(stranger, "drop", c.device_id, 1)
+    abc = {d.device_id: d.signing_public_key for d in (a, b, c)}
+    quota = [make(a, "drop", f"device-{i:03d}", 1) for i in range(rr.MAX_PER_SIGNER + 2)]
+    known_quota = [make(a, "drop", f"device-{i:03d}", 1) for i in range(rr.MAX_PER_SIGNER)]
+    over = make(a, "drop", "device-100", 1)
+    # The total cap: MAX_RECORDS // MAX_PER_SIGNER + 1 signers of MAX_PER_SIGNER records each; only the last two
+    # sign incoming records, so only their keys are signers.
+    per = rr.MAX_PER_SIGNER
+    others = rr.MAX_RECORDS // per - 1  # signers of known records; two more sign the incoming ones
+    assert rr.MAX_RECORDS == (others + 1) * per
+    fill = [ed25519.Ed25519PrivateKey.from_private_bytes(seed(f"removal|S{n:02d}|signing"))
+            for n in range(others + 2)]
+
+    def fill_record(n: int, i: int) -> bytes:
+        return rr.make_record(fill[n], kind="drop", group_id=GROUP_ID, device_id=f"dev-{n:02d}-{i:02d}", epoch=1,
+                              signer=f"signer-{n:02d}", now=RECORD_ISSUED_AT)
+
+    full_known = [fill_record(n, i) for n in range(others) for i in range(per)]
+    full_incoming = [fill_record(n, i) for n in (others + 1, others) for i in range(per)]
+    fill_signers = {f"signer-{n:02d}": fill[n].public_key().public_bytes_raw() for n in (others, others + 1)}
+    merges = [
+        ("first-per-device", "Two records for C: the known one wins (the incoming one is not new).", [drop], [lost],
+         abc, [drop], []),
+        ("known-first-per-device", "Two known records for C: the first in the known order is kept.", [lost, drop],
+         [], abc, [lost], []),
+        ("two-incoming-for-one-device", "Two incoming records for C by A: the one first in (device_id, signer, "
+         "raw bytes) order is kept, whatever the input order.", [], [lost, drop], abc, *([min(lost, drop)],) * 2),
+        ("two-incoming-for-one-device-reversed", "The same two records in the other order: the same result.", [],
+         [drop, lost], abc, *([min(lost, drop)],) * 2),
+        ("replay", "A known record arrives again: nothing new.", [lost], [lost], abc, [lost], []),
+        ("removed-signer", "A removed B (known); B's record is refused.", [a_drops_b], [b_drops_c], abc,
+         [a_drops_b], [], {"refused": [b_drops_c]}),
+        ("backdated-retaliation", "A removed C (known); C answers with records issued earlier, removing A and B. "
+         "C's removal of A mirrors A's record: kept, a conflict, both out. C's removal of B is refused. "
+         "issued_at plays no part.", [a_drops_c], [c_drops_b, c_drops_a], abc, [a_drops_c, c_drops_a],
+         [c_drops_a], {"refused": [c_drops_b], "conflicts": [sorted((a.device_id, c.device_id))]}),
+        ("mirror-of-known", "B removed A (known, it arrived first); A's record removing B is B's mirror: kept, "
+         "a conflict, both out (whatever the order the two arrived in).", [b_drops_a], [a_drops_b], abc,
+         [b_drops_a, a_drops_b], [a_drops_b], {"conflicts": [sorted((a.device_id, b.device_id))]}),
+        ("mutual-removal", "Both incoming: A removes B and B removes A. Both are kept (both devices are out) "
+         "and the pair is a conflict.", [], [b_drops_a, a_drops_b], abc, sorted([a_drops_b, b_drops_a],
+         key=lambda r: (json.loads(r)["device_id"], json.loads(r)["signer"], r)), None,
+         {"conflicts": [sorted((a.device_id, b.device_id))]}),
+        ("mutual-removal-backdated", "A removes C and C removes A (issued earlier), both incoming: both kept, "
+         "a conflict.", [], [a_drops_c, c_drops_a], abc, sorted([a_drops_c, c_drops_a],
+         key=lambda r: (json.loads(r)["device_id"], json.loads(r)["signer"], r)), None,
+         {"conflicts": [sorted((a.device_id, c.device_id))]}),
+        ("known-mutual-no-conflict", "Two known records that remove each other: both stay, no conflict (no new "
+         "record).", [a_drops_b, b_drops_a], [], abc, [a_drops_b, b_drops_a], []),
+        ("chain-in-one-batch", "Both incoming: A removes B, B removes C. B's record is refused (another "
+         "incoming record names its signer and is not its mirror image).", [], [b_drops_c, a_drops_b], abc,
+         [a_drops_b], [a_drops_b], {"refused": [b_drops_c]}),
+        ("mirror-and-third", "A removes B, B removes A, C removes B, all incoming: not every record naming B is "
+         "the mirror of B's record, so B's is refused; of the two records for B, A's comes first.", [],
+         [c_drops_b, b_drops_a, a_drops_b], abc, [a_drops_b], [a_drops_b], {"refused": [b_drops_a]}),
+        ("known-removed-signer-stays", "Known records are kept as accepted: B removed A after A removed C; "
+         "both stay although B's record removes A.", [b_drops_a, a_drops_c], [], abc, [b_drops_a, a_drops_c], []),
+        ("known-signer-not-in-signers", "A known record whose signer is no longer a signer (D) stays kept.",
+         [d_drops_c], [], abc, [d_drops_c], []),
+        ("incoming-signer-removed-by-known", "B removed A (known); A's incoming record is refused.",
+         [b_drops_a], [a_drops_c], abc, [b_drops_a], [], {"refused": [a_drops_c]}),
+        ("invalid-skipped", "Invalid records are skipped silently (a known one too: bad shape).", [b"junk"],
+         [_signed_record(a, _record_body(group_id=EXISTING_GROUP_ID)), lost], abc, [lost], [lost]),
+        ("per-signer-quota", f"{per + 2} incoming records of A: {per} kept (device-000.. in order), 2 over the "
+         "quota.", [], list(reversed(quota)), abc, quota[:per], quota[:per], {"full": quota[per:]}),
+        ("known-count-toward-quota", f"A already has {per} known records: its next one is over the quota.",
+         known_quota, [over], abc, known_quota, [], {"full": [over]}),
+        ("cap", f"{len(full_known)} known records ({others} signers) and {len(full_incoming)} incoming (signers "
+         f"{others} and {others + 1}): {rr.MAX_RECORDS} kept; signer {others}'s come first in device_id order, "
+         f"signer {others + 1}'s are over the cap.",
+         full_known, full_incoming, fill_signers, full_known + full_incoming[per:], full_incoming[per:],
+         {"full": full_incoming[:per]}),
+    ]
+    merge_cases = []
+    for name, desc, known, incoming, keys, want_kept, want_new, *extra in merges:
+        want = {"refused": [], "full": [], "conflicts": [], **(extra[0] if extra else {})}
+        result = rr.merge(known, incoming, group_id=GROUP_ID, signers=keys)
+        if want_new is None:
+            want_new = want_kept
+        assert list(result.kept) == want_kept, name
+        assert [r.raw for r in result.new] == want_new, name
+        assert [r.raw for r in result.refused] == want["refused"], name
+        assert [r.raw for r in result.full] == want["full"], name
+        assert [list(p) for p in result.conflicts] == want["conflicts"], name
+        merge_cases.append({"name": name, "description": desc, "known_b64": [b64(r) for r in known],
+                            "incoming_b64": [b64(r) for r in incoming],
+                            "signers": {d: b64(k) for d, k in sorted(keys.items())},
+                            "kept_b64": [b64(r) for r in result.kept], "new_b64": [b64(r.raw) for r in result.new],
+                            "refused_b64": [b64(r.raw) for r in result.refused],
+                            "full_b64": [b64(r.raw) for r in result.full],
+                            "conflicts": [list(p) for p in result.conflicts]})
+    # Rotation note (re-review round 3): void_by_note(known, note_removed, members), then merge(the rest,
+    # incoming, signers, note_removed).
+    notes = [
+        ("note-refuses-the-mirror", "A's lost rotation listed B (A holds A's record removing B): B's record "
+         "removing A mirrors it but is refused, no conflict.", [a_drops_b], [b_drops_a], [b], [a, c],
+         [], [a_drops_b], [], {"refused": [b_drops_a]}),
+        ("note-voids-the-retaliation", "D accepted the lost B's record removing A while offline; A's rotation "
+         "(note: B; key file: A, C) voids it, A's record removing B is kept, B's records are refused.",
+         [b_drops_a], [a_drops_b, b_drops_c], [b], [a, c], [b_drops_a], [a_drops_b], [a_drops_b],
+         {"refused": [b_drops_c]}),
+        ("note-voids-a-mirror-pair", "Both halves of A and B's mutual removal are known; the note lists B and "
+         "the key file keeps A: only B's half is voided.", [a_drops_b, b_drops_a], [], [b], [a, c],
+         [b_drops_a], [a_drops_b], []),
+        ("note-lists-both", "The note lists B and C: C (listed) stays removed by B's record.", [b_drops_c], [],
+         [b, c], [a, c], [], [b_drops_c], []),
+        ("note-device-not-in-key-file", "B's record removing C stays: the key file does not keep C in.",
+         [b_drops_c], [], [b], [a], [], [b_drops_c], []),
+        ("note-other-signer", "C's record removing A stays: C is not in the note.", [c_drops_a], [], [b], [a, c],
+         [], [c_drops_a], []),
+    ]
+    note_cases = []
+    for name, desc, known, incoming, listed, kept_in, want_voided, want_kept, want_new, *extra in notes:
+        want = {"refused": [], "full": [], "conflicts": [], **(extra[0] if extra else {})}
+        note_removed = sorted(d.device_id for d in listed)
+        members = sorted(d.device_id for d in kept_in)
+        rest, voided = rr.void_by_note(known, group_id=GROUP_ID, note_removed=note_removed, members=members)
+        result = rr.merge(rest, incoming, group_id=GROUP_ID, signers=abc, note_removed=note_removed)
+        assert [r.raw for r in voided] == want_voided, name
+        assert list(result.kept) == want_kept, name
+        assert [r.raw for r in result.new] == want_new, name
+        assert [r.raw for r in result.refused] == want["refused"], name
+        assert [list(p) for p in result.conflicts] == want["conflicts"], name
+        note_cases.append({"name": name, "description": desc, "known_b64": [b64(r) for r in known],
+                           "incoming_b64": [b64(r) for r in incoming],
+                           "signers": {d: b64(k) for d, k in sorted(abc.items())},
+                           "note_removed": note_removed, "members": members,
+                           "voided_b64": [b64(r.raw) for r in voided],
+                           "kept_b64": [b64(r) for r in result.kept], "new_b64": [b64(r.raw) for r in result.new],
+                           "refused_b64": [b64(r.raw) for r in result.refused],
+                           "full_b64": [b64(r.raw) for r in result.full],
+                           "conflicts": [list(p) for p in result.conflicts]})
+    # A bound note loses its authority (re-review R5-M1): names_signer(incoming, signers, note_signer).
+    without_a = {d: k for d, k in abc.items() if d != a.device_id}
+    drops = []
+    for name, desc, incoming, keys, note_signer, want_drop in (
+            ("trusted-record-names-the-signer", "A's record removing B, A trusted (also when the note lists A).",
+             [a_drops_b], abc, b, True),
+            ("names-another-device", "C's record removing A: not the signer B.", [c_drops_a], abc, b, False),
+            ("untrusted-record", "A's record removing B, A not a trusted signer.", [a_drops_b], without_a, b,
+             False),
+            ("among-others", "B's record removing C and A's removing B.", [b_drops_c, a_drops_b], abc, b, True)):
+        got = rr.names_signer(incoming, group_id=GROUP_ID, signers=keys, note_signer=note_signer.device_id)
+        assert got is want_drop, name
+        drops.append({"name": name, "description": desc, "incoming_b64": [b64(r) for r in incoming],
+                      "signers": {d: b64(k) for d, k in sorted(keys.items())},
+                      "note_signer": note_signer.device_id, "expected": want_drop})
+    data = dumps({
+        "WARNING": "TEST ONLY. The signing keys are those of identities.json; never use one for a real device.",
+        "description": "Removal records v2 (docs/formats/REMOVAL_RECORDS_V2.md, src/localvault/sync/"
+        "removal_records.py). writer: make_record output for fixed inputs (signer A, issued_at T0 + 600). "
+        "verify: verify_record(record, group_id, signers) -> expected {accept, code, record}; signers maps a "
+        "device id to its raw 32-byte Ed25519 public key (base64 here). merge: merge(known, incoming, signers) "
+        "-> kept, new, refused, full (raw record bytes in order) and conflicts (sorted [a, b] pairs), as in "
+        "REMOVAL_RECORDS_V2.md section 3. Known records are only parsed and group-checked (already accepted); "
+        "incoming ones are verified, refused when a record names their signer (unless every such incoming "
+        "record is their mirror image: mutual removal), and kept one per device within the quotas. note: "
+        "void_by_note(known, note_removed, members) -> voided, then merge(the rest, incoming, signers, "
+        "note_removed): a known record signed by a listed id and naming a key-file member the note does not "
+        "list is voided; an incoming record signed by a listed id is refused (section 3). The note is one "
+        "bound to its epoch (section 6: taken together with that epoch's key, signed by a trusted signer that "
+        "no record removes; never one listing this device); voiding runs only in the call that takes that "
+        "key, on the records known before it. note_drop: names_signer(incoming, signers, note_signer) -> "
+        "expected: true when an incoming record verified against signers names the note's signer; a held "
+        "bound note then loses its authority for good (section 6). The caller passes the trusted signers "
+        "without the ids the note lists that are not members of the note epoch's key file.",
+        "constants": {"format": rr.RECORD_FORMAT, "label": rr.RECORD_LABEL.decode("ascii"),
+                      "suffix": rr.RECORD_SUFFIX, "max_record_bytes": rr.MAX_RECORD_BYTES,
+                      "max_records": rr.MAX_RECORDS, "max_per_signer": rr.MAX_PER_SIGNER,
+                      "feature": rr.FEATURE, "kinds": list(rr.KINDS),
+                      "codes": ["malformed", "wrong-group", "self-signed", "unknown-signer", "removed-signer",
+                                "bad-signature"]},
+        "group_id": GROUP_ID,
+        "devices": {n: {"device_id": d.device_id, "signing_public_b64": b64(d.signing_public_key)}
+                    for n, d in sorted(identities.items())},
+        "writer": writer,
+        "verify": verify,
+        "merge": merge_cases,
+        "note": note_cases,
+        "note_drop": drops,
+    })
+    return data, {"lost": lost}
+
+
+def _note_with_mac(gk: GroupKey, body: dict[str, Any], signer: DeviceIdentity | None = None) -> bytes:
+    """*body* with a valid ``mac`` under *gk* and, with *signer*, a valid ``sig`` by it (whatever
+    ``body["signer"]`` says), also where ``make_note`` would refuse it."""
+    out = {**body, "mac": b64(rn._mac(gk, body))}
+    if signer is not None:
+        out["sig"] = b64(signer.signing_key.sign(rn.SIGN_LABEL + canonical_json(body)))
+    return canonical_json(out)
+
+
+def rotation_notes_file(identities: dict[str, DeviceIdentity], gk2: GroupKey) -> tuple[bytes, bytes]:
+    """``removal/rotation_notes.json`` and the note the Wi-Fi ``key-update`` vector carries (C removed, signed
+    by A)."""
+    a, b = identities["A"], identities["B"]
+    c = identities["C"].device_id
+    makes = []
+    for name, removed in (("empty", []), ("c-and-lan-only", [LAN_ONLY_ID, c, c])):
+        raw = rn.make_note(gk2, removed, a)
+        body = {k: v for k, v in json.loads(raw).items() if k not in ("mac", "sig")}
+        hkdf = HKDF(algorithm=hashes.SHA256(), length=32, salt=GROUP_ID.encode("utf-8"),
+                    info=rn.NOTE_INFO + str(gk2.epoch).encode("ascii")).derive(gk2.key)
+        makes.append({"name": name, "removed_input": removed, "signer": "A", "mac_key_hex": hkdf.hex(),
+                      "body_text": canonical_json(body).decode("ascii"), "note_text": raw.decode("ascii")})
+    valid = rn.make_note(gk2, [c], a)
+    good = {"format": rn.NOTE_FORMAT, "group_id": GROUP_ID, "epoch": gk2.epoch, "removed": [c],
+            "signer": a.device_id}
+    many = sorted(f"device-{i:04d}" for i in range(rn.MAX_NOTE_REMOVED + 1))
+    doc = json.loads(valid)
+    mac, sig = doc["mac"], doc["sig"]
+
+    def signed(body: dict[str, Any]) -> bytes:
+        return _note_with_mac(gk2, body, a)
+
+    cases = [
+        ("valid", "C removed, signed by A.", valid, None),
+        ("valid-empty", "Nothing removed.", rn.make_note(gk2, [], a), None),
+        ("valid-max", f"{rn.MAX_NOTE_REMOVED} ids.", signed({**good, "removed": many[:-1]}), None),
+        ("valid-bad-signature", "B's signature under A's id: verify_note accepts it (the MAC is valid; the "
+         "signature is checked by signed_by).", _note_with_mac(gk2, good, b), None),
+        ("trailing-newline", "The valid note plus LF.", valid + b"\n", "malformed"),
+        ("not-canonical", "The valid note with a space after the first comma.",
+         valid.replace(b",", b", ", 1), "malformed"),
+        ("extra-field", "An extra field (valid mac and sig over the body with it).",
+         signed({**good, "note": "x"}), "malformed"),
+        ("format-1", "format 1 (the unsigned draft).", signed({**good, "format": 1}), "malformed"),
+        ("no-signer", "Without signer and sig (the format 1 shape).",
+         _note_with_mac(gk2, {k: v for k, v in good.items() if k != "signer"}), "malformed"),
+        ("no-sig", "Without sig.", _note_with_mac(gk2, good), "malformed"),
+        ("signer-listed", "The signer is in removed.", signed({**good, "removed": sorted([c, a.device_id])}),
+         "malformed"),
+        ("bad-signer-id", "An invalid signer id.", signed({**good, "signer": "bad id"}), "malformed"),
+        ("epoch-0", "epoch 0.", signed({**good, "epoch": 0}), "malformed"),
+        ("unsorted", "removed not sorted.",
+         signed({**good, "removed": sorted([c, LAN_ONLY_ID], reverse=True)}), "malformed"),
+        ("duplicate", "removed with a duplicate id.", signed({**good, "removed": [c, c]}), "malformed"),
+        ("bad-id", "removed with an invalid id.", signed({**good, "removed": ["bad id"]}), "malformed"),
+        ("too-many", f"{rn.MAX_NOTE_REMOVED + 1} ids.", signed({**good, "removed": many}), "malformed"),
+        ("mac-not-strict", "mac without its padding.",
+         canonical_json({**good, "mac": mac.rstrip("="), "sig": sig}), "malformed"),
+        ("mac-31-bytes", "mac of 31 bytes.",
+         canonical_json({**good, "mac": b64(base64.b64decode(mac)[:31]), "sig": sig}), "malformed"),
+        ("sig-63-bytes", "sig of 63 bytes.",
+         canonical_json({**good, "mac": mac, "sig": b64(base64.b64decode(sig)[:63])}), "malformed"),
+        ("wrong-group", "A note of another group.",
+         rn.make_note(GroupKey(EXISTING_GROUP_ID, gk2.epoch, gk2.key), [c], a), "wrong-group"),
+        ("wrong-epoch", "A note of epoch 3 under the same key.",
+         rn.make_note(GroupKey(GROUP_ID, 3, gk2.key), [c], a), "wrong-epoch"),
+        ("bad-mac", "Made under another key.", rn.make_note(GroupKey(GROUP_ID, gk2.epoch, bytes(32)), [c], a),
+         "bad-mac"),
+    ]
+    verify = []
+    for name, desc, raw, code in cases:
+        try:
+            note = rn.verify_note(raw, gk2)
+        except rn.NoteError as exc:
+            assert exc.code == code, (name, exc.code)
+            expected: dict[str, Any] = {"accept": False, "code": exc.code, "removed": None, "signer": None}
+        else:
+            assert code is None, name
+            expected = {"accept": True, "code": None, "removed": list(note.removed), "signer": note.signer}
+        verify.append({"name": name, "description": desc, "note_b64": b64(raw), "note_text": _utf8_or_none(raw),
+                       "expected": expected})
+    signatures = []
+    for name, case, key_of, want in (("valid-by-a", "valid", "A", True), ("valid-by-b", "valid", "B", False),
+                                     ("forged-by-a", "valid-bad-signature", "A", False)):
+        raw = next(r for n, _d, r, _c in cases if n == case)
+        got = rn.signed_by(rn.verify_note(raw, gk2), identities[key_of].signing_public_key)
+        assert got is want, name
+        signatures.append({"name": name, "note_case": case, "key_of": key_of, "expected": want})
+    refusals = []
+    for name, removed, code in (("bad-id", ["bad id"], "malformed"), ("too-many", many, "too-many"),
+                                ("signer-listed", [a.device_id], "malformed")):
+        try:
+            rn.make_note(gk2, removed, a)
+        except rn.NoteError as exc:
+            assert exc.code == code, name
+        else:
+            raise AssertionError(name)
+        refusals.append({"name": name, "removed_count": len(removed), "removed_first": removed[0], "code": code})
+    data = dumps({
+        "WARNING": "TEST ONLY. The group key is the epoch-2 key of expected.json and the signing keys are those of "
+        "identities.json; never use one for a real group or device.",
+        "description": "Rotation notes, format 2 (docs/formats/REMOVAL_RECORDS_V2.md section 6, src/localvault/sync/"
+        "rotation_note.py), all for the epoch-2 group key G(2) of expected.json (key_hex). make: make_note(G(2), "
+        "removed_input, signer identity) -> note_text (removed sorted, duplicates dropped); body_text = the note "
+        "without mac and sig; mac_key_hex = HKDF-SHA256(G(2), salt = group_id UTF-8, info = label + \"2\", 32 "
+        "bytes); mac = HMAC-SHA256(mac key, body_text); sig = Ed25519 by the signer's record-signing key over "
+        "sign_label + body_text (deterministic). verify: verify_note(note, G(2)) -> expected {accept, code, "
+        "removed, signer}, code one of malformed, wrong-group, wrong-epoch, bad-mac (checked in that order; the "
+        "signature is not checked there). signed_by: signed_by(verified note of note_case, signing public key of "
+        "key_of) -> expected. make_refusals: the NoteError code make_note raises (signer A).",
+        "constants": {"format": rn.NOTE_FORMAT, "label": rn.NOTE_INFO.decode("ascii"),
+                      "sign_label": rn.SIGN_LABEL.decode("ascii"), "suffix": rn.NOTE_SUFFIX,
+                      "file_name_epoch_2": rn.note_name(2), "max_removed": rn.MAX_NOTE_REMOVED,
+                      "max_note_bytes": rn.MAX_NOTE_BYTES,
+                      "codes": ["malformed", "wrong-group", "wrong-epoch", "bad-mac"]},
+        "group_id": GROUP_ID,
+        "epoch": gk2.epoch,
+        "key_hex": gk2.key.hex(),
+        "make": makes,
+        "verify": verify,
+        "signed_by": signatures,
+        "make_refusals": refusals,
+    })
+    return data, valid
+
+
+def keyring_drop_file(identities: dict[str, DeviceIdentity], built: dict[str, Any]) -> bytes:
+    """``keyring_drop.json``: A drops C from the epoch-1 keyring at the same epoch (``keyring.drop_members``)."""
+    ring1, gk1 = built["ring1"], built["gk"][1]
+    a, b, c = identities["A"], identities["B"], identities["C"]
+    dropped = kr.drop_members(ring1, gk1, a, [c.device_id])
+    assert kr.accept_keyring(dropped, gk1, b) == gk1
+    refusals = []
+    for reason, trusted, remove in (
+            ("cannot-remove-self", gk1, [a.device_id]),
+            ("not-member", gk1, [LAN_ONLY_ID]),
+            ("stale-trust", GroupKey(GROUP_ID, 2, gk1.key), [c.device_id]),
+            ("tampered", GroupKey(GROUP_ID, 1, bytes(32)), [c.device_id])):
+        try:
+            kr.drop_members(ring1, trusted, a, remove)
+        except kr.KeyringError as exc:
+            assert exc.reason == reason, (reason, exc.reason)
+        else:
+            raise AssertionError(reason)
+        refusals.append({"reason": reason, "remove": remove, "trusted_epoch": trusted.epoch,
+                         "trusted_key_hex": trusted.key.hex()})
+    output = canonical_json(dropped)
+    return dumps({
+        "description": "Plain removal (no key change): keyring.drop_members(keyring_epoch1.json, trusted = the "
+        "epoch-1 group key, identity A, remove = [C]). The output keeps the epoch, the KDF, the password wrap "
+        "and prev_mac, drops C's member entry and device wrap and recomputes mac under the same group key; "
+        "output_text is the exact keyring.lgkkeys bytes (canonical JSON). B accepts it with accept_keyring at "
+        "trusted epoch 1 (same key). refusals: the KeyringError reason for each input (keyring_epoch1.json, "
+        "identity A).",
+        "input": "keyring_epoch1.json",
+        "input_sha256": hashlib.sha256(canonical_json(ring1)).hexdigest(),
+        "group_key_hex": gk1.key.hex(),
+        "device": "A",
+        "remove": [c.device_id],
+        "output_text": output.decode("utf-8"),
+        "output_sha256": hashlib.sha256(output).hexdigest(),
+        "refusals": refusals,
+    })
+
+
+def removal_v2_lan(identities: dict[str, DeviceIdentity], files: dict[str, bytes], *, gk2: GroupKey,
+                   ring2: dict[str, Any], record: bytes, note: bytes) -> dict[str, Any]:
+    """The ``removals`` / ``key-update`` / ``key-ok`` messages (LAN_SYNC_V3.md section 7): two sealed
+    connections (frames 04 and 05 under lan/messages/), plus valid and invalid plaintexts."""
+    removals = {"type": "removals", "records": [b64(record)]}
+    removals_reply = {"type": "removals", "records": []}
+    key_update = {"type": "key-update", "group_id": GROUP_ID, "epoch": gk2.epoch, "key": b64(gk2.key),
+                  "keyring": b64(canonical_json(ring2)), "records": [b64(record)], "note": b64(note)}
+    key_ok = {"type": "key-ok", "epoch": gk2.epoch}
+    connections = []
+    for number, request, response in ((4, removals, removals_reply), (5, key_update, key_ok)):
+        session = LanSession(f"messages-{number}", identities)
+        plains = (encode_message(request), encode_message(response))
+        for plain, message in zip(plains, (request, response), strict=True):
+            assert parse_message(plain) == message
+        req, req_frame, resp, resp_frame = session.round_trip(*plains)
+        entries = {}
+        for role, desc, frame, message, plain in (
+                ("request", req, req_frame, request, plains[0]), ("response", resp, resp_frame, response, plains[1])):
+            name = f"messages/{number:02d}_{role}_{message['type']}.bin"
+            files[f"lan/{name}"] = frame
+            entry = {"type": message["type"], "file": name, **desc}
+            if len(plain) < INLINE_LIMIT:
+                entry["plaintext"] = plain.decode("ascii")
+            entries[role] = entry
+        connections.append({"connection": number, **session.key_json(), **entries})
+    invalid = [
+        ("removals", "a record that is not strict padded base64",
+         {"type": "removals", "records": [b64(record).rstrip("=")]}),
+        ("removals", f"{rr.MAX_RECORDS + 1} records",
+         {"type": "removals", "records": ["e30="] * (rr.MAX_RECORDS + 1)}),
+        ("key-update", "a 31-byte key", {**key_update, "key": b64(gk2.key[:31]), "keyring": None}),
+        ("key-update", "no note", {k: v for k, v in key_update.items() if k != "note"}),
+        ("key-update", "a null note", {**key_update, "note": None}),
+        ("key-update", "an empty note", {**key_update, "note": ""}),
+        ("key-update", "a note that is not strict padded base64", {**key_update, "note": b64(note)[:-1]}),
+        ("key-ok", "epoch 0", {"type": "key-ok", "epoch": 0}),
+    ]
+    refused = []
+    for kind, why, message in invalid:
+        plain = encode_message(message)
+        try:
+            parse_message(plain)
+        except lan_sync.LanSyncError as exc:
+            assert exc.reason == "bad-message", why
+        else:
+            raise AssertionError(why)
+        refused.append({"type": kind, "why": why, "plaintext": plain.decode("ascii"), "reason": "bad-message"})
+    valid = [{"type": m["type"], "plaintext": encode_message(m).decode("ascii")}
+             for m in (removals, removals_reply, {**key_update, "keyring": None, "records": []}, key_ok)]
+    return {
+        "description": "Removal v2 messages (docs/formats/LAN_SYNC_V3.md section 7, feature \"removal-v2\"). "
+        "connections: two more A -> B connections like the ones above (removals answered by removals; "
+        "key-update answered by key-ok), frames under lan/messages/. key-update carries the epoch-2 group key "
+        "of expected.json, keyring_epoch2.json, A's lost removal of C (removal/records.json valid-lost) and the "
+        "rotation note naming C (removal/rotation_notes.json valid). "
+        "valid: plaintexts parse_message accepts; invalid: plaintexts it refuses with bad-message.",
+        "connections": connections,
+        "valid": valid,
+        "invalid": refused,
+    }
 
 
 # --- LAN protocol version 3: sealed hello, commit-then-reveal enrollment ------------------------
@@ -1448,6 +1979,64 @@ def lan_v3_session_files(identities: dict[str, DeviceIdentity]) -> dict[str, byt
         "sessions": sessions,
     })
     return files
+
+
+def lan_v3_names_files(identities: dict[str, DeviceIdentity]) -> dict[str, bytes]:
+    """The ``name`` message (docs/formats/LAN_SYNC_V3.md section 5): verdicts and stored-name scenarios."""
+    a, b, c = (identities[k].device_id for k in ("A", "B", "C"))
+
+    def canon(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+
+    def verdict(text: str) -> str:
+        try:
+            lan_sync.parse_message(text.encode("utf-8"))
+        except lan_sync.LanSyncError as exc:
+            return exc.reason
+        return "ok"
+
+    texts = [
+        ("own_name", canon({"type": "name", "device_id": a, "name": "Office PC"})),
+        ("non_ascii_name", canon({"type": "name", "device_id": a, "name": "B\u00fcro-PC"})),
+        ("max_64_bytes", canon({"type": "name", "device_id": a, "name": "x" * 64})),
+        ("empty_name", canon({"type": "name", "device_id": a, "name": ""})),
+        ("name_65_bytes", canon({"type": "name", "device_id": a, "name": "x" * 65})),
+        ("control_character", canon({"type": "name", "device_id": a, "name": "a\nb"})),
+        ("delete_character", canon({"type": "name", "device_id": a, "name": "a\u007fb"})),
+        ("name_not_a_string", canon({"type": "name", "device_id": a, "name": 5})),
+        ("no_device_id", canon({"type": "name", "name": "Office PC"})),
+        ("extra_field", canon({"type": "name", "device_id": a, "name": "Office PC", "seq": 0})),
+    ]
+    messages = []
+    for label, text in texts:
+        messages.append({"case": label, "text": text, "verdict": verdict(text)})
+    assert [m["verdict"] for m in messages] == ["ok"] * 3 + ["bad-message"] * 7, messages
+    scenarios = [
+        {"case": "old_pairing_without_name", "responder": b, "stored_before": {a: None},
+         "peer": a, "message": {"type": "name", "device_id": a, "name": "Office PC"},
+         "stored_after": {a: "Office PC"}, "reply": {"type": "name", "device_id": b, "name": "Mac"}},
+        {"case": "renamed_device", "responder": b, "stored_before": {a: "Office PC"},
+         "peer": a, "message": {"type": "name", "device_id": a, "name": "Study PC"},
+         "stored_after": {a: "Study PC"}, "reply": {"type": "name", "device_id": b, "name": "Mac"}},
+        {"case": "name_for_another_device_ignored", "responder": b, "stored_before": {a: None, c: None},
+         "peer": a, "message": {"type": "name", "device_id": c, "name": "Forged"},
+         "stored_after": {a: None, c: None}, "reply": {"type": "name", "device_id": b, "name": "Mac"}},
+        {"case": "older_responder", "responder": b, "stored_before": {a: None},
+         "peer": a, "message": {"type": "name", "device_id": a, "name": "Office PC"}, "older": True,
+         "stored_after": {a: None}, "reply": {"type": "error", "reason": "bad-message"}},
+    ]
+    return {"lan/v3/names.json": dumps({
+        "description": "Device names over Wi-Fi sync (docs/formats/LAN_SYNC_V3.md section 5). After a view "
+        "exchange the initiator sends {type:name, device_id: its own id, name}; the responder stores the name on "
+        "the authenticated peer's lan_peers entry only when device_id is that peer's id (check_device_name rules), "
+        "and answers with its own id and name ('Mac' in the scenarios), which the initiator stores the same way. "
+        "An older build answers bad-message and nothing is stored (older: true). Names in 'text' are ASCII "
+        "canonical JSON. Enrollment is unchanged: the joiner learns the inviter's name on its first sync.",
+        "fields": ["device_id", "name", "type"],
+        "max_name_bytes": 64,
+        "messages": messages,
+        "scenarios": scenarios,
+    })}
 
 
 def lan_v3_enroll_files(identities: dict[str, DeviceIdentity], gk1: GroupKey) -> dict[str, bytes]:
@@ -1800,6 +2389,17 @@ def _norm_cases_items() -> list[tuple[str, dict]]:
     cases.append(("api_key_full", item("api_key", {"service": "Cloud", "key": "k", "secret": "s",
                                                    "expires": "20261231", "notes": "x"})))
     cases.append(("api_key_bad_expiry_rejected", item("api_key", {"expires": "2026-13-01"})))
+    cases.append(("api_key_website", item("api_key", {"service": "Cloud", "website": "  https://console.example.com/keys  "})))
+    cases.append(("api_key_bad_website_rejected", item("api_key", {"website": "javascript:alert(1)"})))
+    cases.append(("app_login_minimal", item("app_login", {})))
+    cases.append(("app_login_full", item("app_login", {"app": "Steam", "username": "u", "password": "p",
+                                                        "android_package": "  com.example.app  ", "notes": "x"})))
+    cases.append(("app_login_bad_package_rejected", item("app_login", {"android_package": "com.ex\u00e4mple.app"})))
+    cases.append(("app_login_totp", item("app_login", {"app": "Steam", "username": "u", "password": "p",
+                                                        "totp": {"secret": "JBSWY3DPEHPK3PXP", "algorithm": "SHA1",
+                                                                 "digits": 6, "period": 30}})))
+    cases.append(("app_login_totp_null_dropped", item("app_login", {"app": "Steam", "totp": None})))
+    cases.append(("app_login_bad_totp_rejected", item("app_login", {"totp": {"secret": 5}})))
     cases.append(("wifi_minimal", item("wifi", {})))
     cases.append(("wifi_full", item("wifi", {"ssid": "Home", "password": "secret", "security": " WPA3 ",
                                              "hidden": True})))
@@ -1810,6 +2410,58 @@ def _norm_cases_items() -> list[tuple[str, dict]]:
     cases.append(("collection_id_not_a_uuid_rejected", item("note", {}, collection_ids=["c1"])))
     cases.append(("unknown_kind_rejected", item("spaceship", {})))
     cases.append(("float_timestamp_rejected", item("note", {}, updated_at=1.5)))
+    cases.extend(_norm_cases_custom_fields(item))
+    return cases
+
+
+# Custom fields on every kind (contract 2026-11-18 F1): the kinds whose payload takes ``fields`` besides ``note``.
+CUSTOM_FIELD_VECTOR_KINDS = ("bookmark", "license", "purchase", "warranty", "subscription", "identity", "card",
+                             "bank_account", "ssh_key", "api_key", "wifi")
+
+
+def _custom_field_base(kind: str) -> dict:
+    """The smallest valid payload of *kind* (a bookmark needs its URL)."""
+    return {"url": "https://www.example.net/help"} if kind == "bookmark" else {}
+
+
+def _custom_field_rows() -> list[dict]:
+    # Keys out of order on purpose: the normal form sorts them; one row omits ``hidden`` (false).
+    return [{"value": "42", "name": "Account", "hidden": False}, {"name": "PIN", "value": "1234", "hidden": True},
+            {"name": "Branch", "value": ""}]
+
+
+def _norm_cases_custom_fields(item: Any) -> list[tuple[str, dict]]:
+    """Normalisation of ``payload.fields`` on every kind but ``note`` (which has its own cases above)."""
+    cases: list[tuple[str, dict]] = []
+    for kind in CUSTOM_FIELD_VECTOR_KINDS:
+        cases.append((f"{kind}_custom_fields", item(kind, {**_custom_field_base(kind), "fields": _custom_field_rows()})))
+    # An empty list is left out of the normal form on every kind but a note: the record stays byte for byte
+    # what it was before custom fields (and its wrapper stays schema 1).
+    cases.append(("card_custom_fields_empty_list_omitted", item("card", {"fields": []})))
+    cases.append(("bookmark_custom_fields_empty_list_omitted", item("bookmark", {**_custom_field_base("bookmark"),
+                                                                                 "fields": []})))
+    cases.append(("card_custom_fields_null_omitted", item("card", {"fields": None})))
+    cases.append(("card_custom_fields_already_normal", item("card", {"fields": [
+        {"hidden": True, "name": "PIN", "value": "1234"}]})))
+    cases.append(("card_custom_fields_hidden_not_bool_is_false", item("card", {"fields": [
+        {"name": "PIN", "value": "1234", "hidden": "yes"}]})))
+    # Limits: 50 rows, a name of 1-100 characters, a value of at most 4096 characters.
+    row = {"name": "n", "value": "v", "hidden": False}
+    cases.append(("card_custom_fields_50_rows", item("card", {"fields": [dict(row) for _ in range(50)]})))
+    cases.append(("card_custom_fields_51_rows_rejected", item("card", {"fields": [dict(row) for _ in range(51)]})))
+    cases.append(("card_custom_fields_name_100", item("card", {"fields": [{**row, "name": "n" * 100}]})))
+    cases.append(("card_custom_fields_name_101_rejected", item("card", {"fields": [{**row, "name": "n" * 101}]})))
+    cases.append(("card_custom_fields_empty_name_rejected", item("card", {"fields": [{**row, "name": ""}]})))
+    cases.append(("card_custom_fields_value_4096", item("card", {"fields": [{**row, "value": "v" * 4096}]})))
+    cases.append(("card_custom_fields_value_4097_rejected", item("card", {"fields": [{**row, "value": "v" * 4097}]})))
+    cases.append(("card_custom_fields_unknown_row_key_rejected", item("card", {"fields": [{**row, "type": "text"}]})))
+    cases.append(("card_custom_fields_row_not_object_rejected", item("card", {"fields": ["PIN"]})))
+    cases.append(("card_custom_fields_not_a_list_rejected", item("card", {"fields": {"name": "PIN"}})))
+    cases.append(("card_custom_fields_value_not_text_rejected", item("card", {"fields": [{**row, "value": 1234}]})))
+    cases.append(("identity_custom_fields_51_rows_rejected", item("identity", {"fields": [dict(row) for _ in range(51)]})))
+    cases.append(("wifi_custom_fields_value_4097_rejected", item("wifi", {"fields": [{**row, "value": "v" * 4097}]})))
+    # Passkeys and documents take no custom fields.
+    cases.append(("passkey_custom_fields_rejected", item("passkey", {"fields": [dict(row)]})))
     return cases
 
 
@@ -1851,6 +2503,42 @@ def normalise_files() -> dict[str, bytes]:
     }
 
 
+def wrapper_schema_file() -> bytes:
+    """The wrapper each record gets (contract 2026-11-18 F2): schema 2 only for a non-note item with custom fields."""
+    rows = [{"name": "PIN", "value": "1234", "hidden": True}]
+    cases: list[tuple[str, str, dict]] = []
+
+    def item(kind: str, payload: dict, n: int) -> dict:
+        return typed_item(f"77777777-aaaa-4000-8000-{n:012x}", kind, f"Wrapper {kind}", payload, -3600, -1800)
+
+    for n, kind in enumerate(CUSTOM_FIELD_VECTOR_KINDS, start=1):
+        cases.append((f"{kind}_custom_fields_schema_2", "item",
+                      item(kind, {**_custom_field_base(kind), "fields": rows}, n)))
+    card = {"cardholder": "Ann", "fields": rows}
+    cases.append(("card_custom_fields_removed_schema_1", "item", item("card", {"cardholder": "Ann", "fields": []}, 20)))
+    cases.append(("card_without_fields_key_schema_1", "item", item("card", {"cardholder": "Ann"}, 20)))
+    cases.append(("card_custom_fields_added_schema_2", "item", item("card", card, 20)))
+    cases.append(("note_custom_fields_schema_1", "item", item("note", {"body": "b", "fields": rows}, 21)))
+    cases.append(("note_without_custom_fields_schema_1", "item", item("note", {"body": "b"}, 21)))
+    cases.append(("entry_custom_fields_schema_1", "entry", _entry_base(custom_fields=[
+        {"name": "PIN", "value": "1234", "hidden": True}])))
+    out = []
+    for name, ns, record in cases:
+        wire = json.loads(json.dumps(record))
+        wrapper = json.loads(json.dumps(_wrapper(ns, wire)))
+        assert wrapper["schema"] == wrapper_schema(ns, wrapper["record"])
+        assert wrapper["schema"] == (2 if name.endswith("_schema_2") else 1), name
+        out.append({"name": name, "ns": ns, "record": wire, "wrapper": wrapper, "digest": wrapper_digest(wrapper)})
+    return dumps({
+        "cases": out,
+        "note": "Each record and the wrapper every device writes for it: the record is normalised first, then "
+        "schema is 2 when ns is item, the kind is not note and the normal-form payload has a non-empty fields "
+        "list, else 1. An empty fields list is left out of a non-note normal form, so removing every custom "
+        "field gives back the schema-1 wrapper byte for byte. Build your wrapper from record and compare its "
+        "canonical JSON with wrapper and its sha256 (wrapper_digest) with digest.",
+    })
+
+
 
 # --- existing-group keyrings (P4) and the NFC / NFD password pair ---------------------------------
 
@@ -1865,9 +2553,9 @@ def build_existing_keyrings(identities: dict[str, DeviceIdentity]) -> dict[str, 
     recorded: dict[tuple[str, str], bytes] = {}
     real = kr._argon2
 
-    def recording(password: str, salt: bytes, profile: tuple[int, int, int]) -> bytes:
+    def recording(password: str, salt: bytes, profile: tuple[int, int, int]) -> bytearray:
         key = real(password, salt, profile)
-        recorded[(password, salt.hex())] = key
+        recorded[(password, salt.hex())] = bytes(key)  # own copy: the keyring wipes *key* after the wrap
         return key
 
     gk1 = GroupKey(EXISTING_GROUP_ID, 1, seed("existing-group|key|1"))
@@ -2169,10 +2857,24 @@ def schema_cases_file() -> bytes:
 
     entry_w = wrapped("entry", entry)
     item_w = wrapped("item", note)
+    # Custom fields on every kind (contract 2026-11-18 F2): a card with custom fields is wrapped at schema 2.
+    card = typed_item("99999999-aaaa-4000-8000-00000000000b", "card", "Schema card",
+                      {"cardholder": "Ann", "fields": [{"name": "PIN", "value": "1234", "hidden": True}]},
+                      -3600, -1800)
+    card_w = wrapped("item", card)
+    assert card_w["schema"] == 2, card_w["schema"]
     add("entry_schema_1", entry_w, "accepted")
     add("item_schema_1", item_w, "accepted")
     add("entry_schema_2", entry_w, "update-needed", schema=2)
-    add("item_schema_2", item_w, "update-needed", schema=2)
+    # An item state takes schema 1 and 2, whatever its record holds (the reader stores and republishes the
+    # record at the schema the rule gives it); 3 and above are update-needed.
+    add("item_schema_2", item_w, "accepted", schema=2)
+    add("item_schema_2_card_custom_fields", card_w, "accepted")
+    add("item_schema_1_card_custom_fields", card_w, "accepted", schema=1)
+    add("item_schema_3", item_w, "update-needed", schema=3)
+    add("item_schema_3_card_custom_fields", card_w, "update-needed", schema=3)
+    add("item_schema_3_extra_wrapper_key", card_w, "update-needed", schema=3, extra={"signed_by": "future"})
+    add("item_schema_2_extra_wrapper_key", card_w, "bad-remote", extra={"signed_by": "future"})
     add("entry_schema_99", entry_w, "update-needed", schema=99)
     add("entry_schema_2_extra_wrapper_key", entry_w, "update-needed", schema=2, extra={"signed_by": "future"})
     add("entry_schema_1_extra_wrapper_key", entry_w, "bad-remote", extra={"signed_by": "future"})
@@ -2184,13 +2886,25 @@ def schema_cases_file() -> bytes:
     add("entry_schema_float_1", entry_w, "bad-remote", schema=1.0)
     add("entry_schema_true", entry_w, "bad-remote", schema=True)
     add("entry_schema_null", entry_w, "bad-remote", schema=None)
+    # Only item states take schema 2: a personal collection state (here a catalog record) at 2 is update-needed.
+    catalog = _catalog_record({"id": "99999999-aaaa-4000-8000-00000000000c", "name": "Schema collection",
+                               "description": "", "created_at": T0 - 3600, "updated_at": T0 - 1800,
+                               "revision": 1, "starter": False})
+    collection_w = _collection_wrapper(_check_collection_record(CATALOG_ID_PREFIX + catalog["collection_id"],
+                                                                catalog))
+    collection_id = CATALOG_ID_PREFIX + catalog["collection_id"]
+    assert collection_w["schema"] == 1
+    cases.append({"name": "collection_schema_2", "item_id": collection_id,
+                  "wrapper": {**json.loads(json.dumps(collection_w)), "schema": 2}, "expect": "update-needed"})
     return dumps({
         "cases": cases,
         "note": "Each wrapper is an item state's body. expect is what the desktop reader does: accepted "
         "(applied), update-needed (this item is kept as it is here, reported, everything else "
         "syncs) or bad-remote (this item is skipped and reported as damaged). schema must be a JSON "
-        "integer; true, 1.0 and '1' are not. The schema is checked first (an integer above 1 is "
-        "update-needed whatever else the wrapper holds), then the exact key set, then the rest.",
+        "integer; true, 1.0 and '1' are not. The schema is checked first (an integer above the newest "
+        "the namespace takes is update-needed whatever else the wrapper holds), then the exact key set, "
+        "then the rest. The newest schema is 2 for an item state (custom fields on every kind, "
+        "2026-11-18) and 1 for every other namespace (entry, collection, licence, emergency plan).",
     })
 
 
@@ -2220,6 +2934,7 @@ the docstrings of `src/localvault/sync/{{group,keyring,engine,pairing}}.py`. The
 | `expected.json` | Group id, both passwords, group keys, record/file keys, keyring MAC keys, member-name keys, the decrypted member names and the raw Argon2id outputs (hex). | Compare every derived key. The Argon2id outputs let a failing KDF be told from a failing unwrap. |
 | `devices/A.lgksync`, `B`, `C` | Sealed device views at epoch 1 (`LGKSYNC1` format), headers: A counter 7, B counter 4, C counter 3. | Decode with the epoch-1 group key and `expected_device_id` = the device id. |
 | `expected_merge.json` | Final item set after merging A+B+C in ANY order. | Merge the decoded states in all 6 orders (first = local, then merge each other file into it and apply upserts, deletes and copies) and compare `engine_states`. Then check the stored form (below). |
+| `field_merge.json` | Field merge of concurrent edits of one item: 29 cases with local, remote, the bases and the expected states and counts. | Run `merge` with the bases and the device id; see Field merge (2026-12-01) below. |
 | `lan/qr_payload.txt` | The QR text (`lgk-pair:` + unpadded base64url of the canonical offer bundle), no trailing newline. | `parse_qr_payload` equivalent must give `lan/expected_lan.json` `offer_bundle`. |
 | `lan/enroll_request.bin` | B's enrollment request to A, exact wire bytes (`LGKENROLL1\\n` + canonical JSON). Body version 2: it carries B's `name`, which is also `invitee_name` in the transcript. | Verify as A (inviter) at `now` from `expected_lan.json`; the decrypted transcript must equal `request.transcript`, and both devices must compute `request.verification_code` from it (first 4 bytes of SHA-256(`localgatekeys|sync|enroll-verify|v2|` + transcript), big-endian, mod 10^6, 6 digits). |
 | `lan/enroll_reply.bin` | A's reply (`LGKENROLLOK1\\n` + canonical JSON), the epoch-1 group key sealed to B and signed by A. | `open_enrollment_reply` as B must return group id, epoch 1 and the epoch-1 key. |
@@ -2228,20 +2943,22 @@ the docstrings of `src/localvault/sync/{{group,keyring,engine,pairing}}.py`. The
 | `lan/session.json` | Three LAN connections of A and B (A initiates; B initiates; hello counters 9 and 10), each with both signed hello texts, their signing inputs (hex), the X25519 shared secret, the sorted transcript (hex) and which hello sorts first, `salt`, HKDF `info`, the session `key`, `prefix_initiator`, `prefix_responder`, and the one sealed request and one sealed response (`counter` 1, `nonce`, `aad`, `plaintext`, `frame_hex`). | Verify both hellos against the pinned identities of `identities.json`, re-derive `key` independently (the transcript order is by bytes), then decrypt the frames. |
 | `lan/hello_initiator.bin`, `lan/hello_responder.bin` | The two hello frames of the first connection as they go on the wire: the 4-byte length prefix plus the canonical hello JSON. | Strip the prefix, parse strictly, check the signature and that `exchange_public` is the pinned one. |
 | `lan/frame_initiator.bin`, `lan/frame_responder.bin` | The sealed request and response of the first connection, WITH the 4-byte length prefix. | Decrypt with that session's `key`; the result is the `plaintext` of the frame entry. |
-| `lan/messages.json` | Metadata of the 2-chunk view exchange: three connections (own hellos, session id and key each), the sealed frames as files, sizes and hashes, both views, and the plaintext of one error message per reason. | Seal the plaintexts yourself and compare with the `.bin` files; open the frames; reassemble both views from the chunks and decode them with the epoch-1 group key. |
-| `lan/messages/*.bin` | The six sealed frames of that exchange, WITH the 4-byte length prefix. | As above. |
+| `lan/messages.json` | Metadata of the 2-chunk view exchange: three connections (own hellos, session id and key each), the sealed frames as files, sizes and hashes, both views, and the plaintext of one error message per reason; `removal_v2`: the `removals`, `key-update` and `key-ok` messages (two more sealed connections, valid and invalid plaintexts; see "Removal v2"). | Seal the plaintexts yourself and compare with the `.bin` files; open the frames; reassemble both views from the chunks and decode them with the epoch-1 group key. |
+| `lan/messages/*.bin` | The six sealed frames of that exchange (`01`..`03`) and the four of the removal v2 messages (`04`, `05`), WITH the 4-byte length prefix. | As above. |
 | `lan/lan_ranges.json` | The LAN address ranges and the `test_lan_address_table` cases with the expected result. | Apply the same rule to every case. |
 | `lan/v3/session.json` | Two protocol-version-3 connections of A and B (A initiates; B initiates): the inner version-3 hellos and session key as in `lan/session.json` (with the `v3` labels), plus `sealed_hello`: the sealing ephemeral key pair, the responder's static exchange key, `es`, HKDF salt, both `info` strings, both keys, nonce, AAD, inner lengths, padded-plaintext hashes and both first frames as text. | Seal both hellos yourself and compare the frames byte for byte; open them as the responder and as the initiator; check that A's and C's keys cannot open the initiator frame; re-derive the session key and decrypt the request and response. |
 | `lan/v3/sealed_hello_initiator.bin`, `lan/v3/sealed_hello_responder.bin` | The two sealed first frames of the first version-3 connection, WITH the 4-byte length prefix. | Open with the matching role; the inner hello is the one in `session.json`. |
 | `lan/v3/frame_initiator.bin`, `lan/v3/frame_responder.bin` | The sealed request and response of the first version-3 connection, WITH the 4-byte length prefix. | Decrypt with that session's `key`. |
 | `lan/v3/qr_payload.txt` | The QR text of a version-2 offer (with `commit`), no trailing newline. | Parse it; the bundle is `lan/v3/enroll.json` `offer_bundle`. |
 | `lan/v3/enroll_request.bin`, `lan/v3/enroll_reveal.bin`, `lan/v3/enroll_reply.bin` | The commit-then-reveal enrollment of B by A: the request (body and transcript version 3), the inviter's reveal frame and the reply, no length prefix. | Check the reveal against the commitment, compute the code from transcript and reveal, open the reply with the reveal (and refuse it without). |
+| `lan/v3/names.json` | Device names over Wi-Fi sync (`name` message, docs/formats/LAN_SYNC_V3.md section 5): message texts with `ok` or `bad-message`, and the stored-name scenarios (an old pairing without a name, a rename, a name for another device id, an older peer). | Parse each text as the verdict says; replay each scenario on a responder and compare the stored name and the reply. |
 | `lan/v3/enroll.json` | The values of that enrollment: reveal, commitment, transcript, request plaintext, reveal frame text, the code recipe and result, and the `update-needed` refusal sent for a version-2 body. | Compare each value. |
 | `canonical_json.json` | Known answers for canonical JSON in both dialects (`utf8`, `ascii`) plus `rejected` inputs, each naming the decoder that refuses it (see "Canonical JSON known answers"). | Parse each `value_json`, canonicalise, compare the hex; expect a rejection from the named decoder for every `rejected` text. |
 | `keyring_existing_epoch1.json`, `keyring_existing_epoch3.json` | First keyring of a group the creating device (A) already held a key for, at epoch 1 and at epoch 3 (group `{existing}`, two fixed group keys in `expected.json` `existing_group`). `prev_mac` is null at both epochs. | Verify structure and `mac`; open the password wrap with the password in `existing_group`; `accept_keyring` with the matching trusted key and A's identity returns that key. |
 | `keyring_attach.json` | `keyring_existing_epoch1.json` after B attached with the same password (two members, trusted key = the epoch-1 key). | Same checks as above for both A and B; the password wrap, salt and A's entry are unchanged. |
 | `license_state.json` | A licence signed with a TEST licence key (key id and public key included), its sync state id and its wrapper, plus `cases`: remote licence states (bad signature, id mismatch, unknown and malformed key id, unknown alg, format 2, `updated_at` 1, a conflict copy and more) with the expected outcome. | Verify the bundle with `keys = {{key_id: public_key_b64}}`, recompute `state_id`, compare the wrapper and its canonical bytes, then run your licence reader on every case with only that key known. |
-| `schema_cases.json` | Wrappers at `schema` 1, 2, 99, missing, 0, negative, "1", 1.0, true and null, and with an extra wrapper field at schema 1, 2 and true, each with the expected outcome. | Run your wrapper reader on every `wrapper`: `accepted`, `update-needed` or `bad-remote`. |
+| `schema_cases.json` | Wrappers at `schema` 1, 2, 99, missing, 0, negative, "1", 1.0, true and null, and with an extra wrapper field at schema 1, 2 and true, each with the expected outcome; item states at schema 1, 2 and 3 (a note and a card with custom fields) and a collection state at schema 2. | Run your wrapper reader on every `wrapper`: `accepted`, `update-needed` or `bad-remote`. |
+| `wrapper_schema.json` | Records and the wrapper (and its digest) every device writes for each: schema 2 for a typed item of every kind but `note` with custom fields, schema 1 for the same item with none, a note and a login (see "Item wrapper"). | Build your wrapper from every `record` and compare its canonical JSON and digest. |
 | `normalise/entries.json`, `normalise/items.json` | Input/output tables of the desktop's record normaliser, one per namespace (see "Normalisation tables"). | Run your normaliser on each `input` and compare with `output`, or expect a rejection. |
 | `signatures/A.lgksig` | A's signature file for `devices/A.lgksync` (format: "View signature" block of `group.py`), signed with A's identity. | `verify_view_signature` with the decoded header of `devices/A.lgksync` returns A's `signing_public_b64`; re-signing gives the same bytes (Ed25519 is deterministic). |
 | `hardening_cases.json` | Audit 2026-10-24 bounds: `constants`; `vv` cases (`remote`, `local`, `known` -> `implausible_vv` result or null); `counters` cases (`counter`, `last` or null -> `counter_verdict` result or null); `signatures` cases (signature file text for `devices/A.lgksync` -> `valid`, `sig-malformed`, `sig-stale` or `sig-mismatch`). | Run your own rule on every case and compare. |
@@ -2250,6 +2967,9 @@ the docstrings of `src/localvault/sync/{{group,keyring,engine,pairing}}.py`. The
 | `witness/lan_witness_A.bin` | A's LAN `witness` message (ASCII canonical JSON, no newline): `{{"type":"witness","group_id","epoch","view"}}`, `view` = base64 of a witness file with counter 0, generation 40 and witness B: 12. | `parse_message` equivalent accepts it; decode `view` with `expected_device_id` = A and at most 0 records. |
 | `witness/cases.json` | `headers`: format-2 header files (valid and every rejection) with the expected decode result; `witness_file_matches`: witness files that do or do not belong to `devices/A.lgksync`; `checks`: inputs and outputs of the witness rule; `constants`. | Run your decoder, your match rule and your check on every case and compare. |
 | `removal/notices.json`, `removal/writer.json`, `removal/watch.json` | Signed removal notices (`src/localvault/sync/removal.py`): `verify_notice` cases (valid and every rejection), the exact writer output for fixed removals, and the watch file (parse, derive, pin). See "Removal notices". | Run your notice verifier, writer and watch reader on every case and compare. |
+| `removal/records.json` | Removal records v2 (`src/localvault/sync/removal_records.py`): writer output, `verify` cases (valid and one per code) `merge` and `note` cases. See "Removal v2". | Run your record writer, verifier and merge on every case and compare. |
+| `removal/rotation_notes.json` | Rotation notes (`src/localvault/sync/rotation_note.py`): `make` output, `verify` cases (valid and every code), `signed_by` and `make_refusals`. See "Removal v2". | Run your note writer and verifier on every case and compare. |
+| `keyring_drop.json` | Plain removal: `keyring_epoch1.json` with C dropped at the same epoch (`keyring.drop_members`), exact output bytes, and the refusals. See "Removal v2". | Drop C as A and compare the bytes; accept the output as B at trusted epoch 1. |
 
 ## Rollback witnesses (view format 2, 2026-10-29)
 
@@ -2370,9 +3090,9 @@ answered with `view` seq 1 of B. Each sealed frame is a file under `lan/messages
 nonce, AAD, plaintext and frame sizes and SHA-256 values, and the plaintext itself only when it is under
 4096 bytes (the view chunks are not; decrypt the `.bin` and compare the hash). The `errors` list has the
 plaintext of one `error` message per reason a responder can send: `bad-chunk`, `bad-message`, `bad-view`,
-`device-mismatch`, `epoch-behind`, `group-mismatch`, `local-data`, `not-joined`, `peer-epoch-behind`,
-`rejoin-required`, `revoked`, `too-large`, `unknown-peer` (`lan_sync.ERROR_REASONS`). A sealed error
-frame is in `lan/session.json` (`bad-chunk`, the answer to a `next` for an unknown transfer).
+`device-mismatch`, `epoch-behind`, `group-mismatch`, `key-mismatch`, `local-data`, `not-joined`,
+`peer-epoch-behind`, `rejoin-required`, `revoked`, `too-large`, `unknown-peer` (`lan_sync.ERROR_REASONS`). A
+sealed error frame is in `lan/session.json` (`bad-chunk`, the answer to a `next` for an unknown transfer).
 
 **The filler views.** Each view in `lan/messages.json` is a real `encode_view` output (epoch-1 group
 key, the device's header from the table above, its own filler states). The states are {items} web
@@ -2424,6 +3144,15 @@ The check order is fixed: first the schema (a JSON integer above 1 is `update-ne
 fields the wrapper holds, because a newer schema may add wrapper fields), then the exact key set, then
 everything else. `schema_cases.json` `entry_schema_2_extra_wrapper_key` is `update-needed`, while the
 same extra field at schema 1 or with `schema` `true` is `bad-remote`.
+
+Custom fields on every kind (2026-11-18): an `item` state whose record is a typed item of a kind other
+than `note` and whose normal-form `payload.fields` is a non-empty list is written with `schema` `2`;
+every other state keeps `1`, byte for byte (an empty `fields` list is left out of a non-note normal
+form, so removing the last custom field gives back the schema-1 wrapper). A reader takes an `item`
+state at schema 1 or 2 whatever its record holds, and 3 or more is `update-needed`; `entry`,
+`collection`, licence and emergency plan states take 1 only (2 is `update-needed`). Builds from
+before this change answer `update-needed` for such an item alone. `wrapper_schema.json` lists records
+and their wrappers; `schema_cases.json` has the reader side.
 
 ## Canonical JSON known answers
 
@@ -2517,6 +3246,11 @@ so `int` and `float` differ (`100.0` stays a float, `true` is not `1`).
   `exe_sha256` is upper-cased; origins are lower-cased, lose a default port and a trailing dot, and
   non-ASCII hosts become IDNA (UTS 46, non-transitional: `faß.de` keeps its sharp s as `xn--fa-hia.de`).
   A `scope.urls` bare string becomes `{{"url", "match": "exact_origin"}}`, and duplicate rows are dropped.
+* Custom fields (`payload.fields`, 2026-11-18): rows `{{"name", "value", "hidden"}}` on every typed kind
+  but `document` and `passkey`; at most 50 rows, a name of 1-100 characters, a value of at most 4096
+  characters, `hidden` a boolean (anything but `true` becomes `false`), any other row key rejected. A
+  note keeps `"fields": []`; on every other kind an empty or null list is left out of the output. The
+  cases are named `<kind>_custom_fields*` and `passkey_custom_fields_rejected`.
 
 ## Passkey vectors
 
@@ -2566,6 +3300,63 @@ same bytes as text, for reading only (null when not UTF-8).
   keyring's members with a signing key, minus this device and the unconfirmed members) and
   `pinned` (`removal.pinned(fresh, old)`).
 
+## Removal v2 (2026-11-26)
+
+Remove a device without a new sync password: `docs/formats/REMOVAL_RECORDS_V2.md` and section 7 of
+`docs/formats/LAN_SYNC_V3.md`. Made by this script (unlike the rest of `removal/`), no Argon2id.
+
+* `removal/records.json`: `constants`; `writer` (A's `drop` of C at epoch 1 and `lost` of C at epoch 2,
+  `issued_at` = T0 + 600: the body, the signed message as hex and the exact record text); `verify`
+  (`record_b64`, `signers` = device id -> base64 of the raw 32-byte Ed25519 key, `expected` =
+  `{{accept, code, record}}`, `code` one of `malformed`, `wrong-group`, `self-signed`, `unknown-signer`,
+  `bad-signature`, checked in that order); `merge` (`known_b64`, `incoming_b64`, `signers` ->
+  `kept_b64`, `new_b64`, `refused_b64`, `full_b64`, `conflicts`; `removed-signer`, mutual removal and the
+  quotas show here); `note` (the same fields plus `note_removed` and `members` -> `voided_b64`: run
+  `void_by_note` on the known records, then the merge with `note_removed`; the rotation note overrides a
+  lost device's records; only a note bound to its epoch and signed by a trusted signer that no record
+  removes counts, and voiding runs only when the key and note are taken, on the records known then). Known records were accepted earlier: they are only parsed and group-checked, never
+  refused later (only a rotation note voids one). A record must be canonical JSON byte for byte.
+* `removal/rotation_notes.json` (format 2, signed): `constants`; `make` (the epoch-2 group key,
+  `removed_input`, `signer` -> `mac_key_hex`, `body_text`, `note_text`; `sig` is Ed25519 over `sign_label`
+  + `body_text`, deterministic); `verify` (`note_b64` -> `{{accept, code, removed, signer}}`, `code` one of
+  `malformed`, `wrong-group`, `wrong-epoch`, `bad-mac`, checked in that order; the signature is not checked
+  there); `signed_by` (`note_case`, `key_of` -> `expected`); `make_refusals`.
+* `keyring_drop.json`: input `keyring_epoch1.json`, the epoch-1 group key, identity A, remove C ->
+  `output_text` (exact bytes, `prev_mac` unchanged, `mac` recomputed); `refusals` with their reasons.
+* `lan/messages.json` `removal_v2`: `connections` 4 (`removals` answered by `removals`) and 5
+  (`key-update` answered by `key-ok`; it carries the rotation note `valid` of `rotation_notes.json`) with
+  frames `lan/messages/04_*.bin` and `05_*.bin`; `valid` and `invalid` plaintexts (`bad-message`).
+
+## Field merge (2026-12-01)
+
+`field_merge.json` checks the field-level merge of two concurrent edits (contract
+`docs/superpowers/specs/2026-12-01-field-merge.md`, F4 and F5). Top level: `description`,
+`device_id` (the merging device, A) and `cases`. Each case has:
+
+- `name`, `note`: what it shows.
+- `local`, `remote`: one engine state each (`id`, `vv`, `deleted`, `deleted_at`, `item` = the wrapper
+  `{{ns, schema, updated_at, record}}`, plus `attachment` for a document). Same id on both sides.
+- `base`: the merging device's bases for that id, a list of `{{vv, item}}` (`[]` = field merge on but no
+  base stored); `null` only in `bases-none`, which means no base store at all (bases switched off:
+  today's rule must come out).
+- `accept` (optional, default `true`): what the "would this merged record be accepted" check answers;
+  `false` must fall back to a conflict copy (F4 fallback 5).
+- `expected`: `upserts`, `deletes` and `copies` (full engine states; a copy id is
+  `conflict_copy_id(id, vv)`), `conflicts` (copies made) and `merged` (pairs combined without a copy).
+
+How to run one: `merge({{local.id: local}}, [remote], bases={{id: [(b.vv, b.item) ...]}} or none,
+device_id=device_id, accept=...)`, then compare every state by id, `vv`, `deleted`, `deleted_at` and
+the canonical JSON of `item`, then the two counts. A merged upsert takes the join of both vectors when
+its item is byte-equal to the rank winner, else the join bumped once for `device_id` (F5). Because the
+result must not depend on the side that merges, also run each case with `local` and `remote` swapped
+and check the merged record (when there is no copy and no bump) is the same.
+
+The first 18 cases are the worked cases of the contract (F8), copied verbatim; the other 11 add a
+document (title vs file), a passkey, a shared Wi-Fi item, a desktop binding, membership rows, two bases
+at the meet, a history overflow with no clash, identical sides, equal vectors and duplicate custom
+field names. A port that disagrees with any case has a bug in the port or in this file: report it,
+do not change the contract.
+
 ## Regenerating
 
 `python scripts/make_sync_vectors.py` (10 Argon2id evaluations at production cost). Randomness
@@ -2590,6 +3381,9 @@ and install links) from `scripts/gen_licence_text_vectors.py` (checked by
 `tests/test_sync_from_mac.py`.
 
 `removal/` comes from `python scripts/gen_removal_vectors.py` (no Argon2id, no randomness).
+
+`field_merge.json` comes from `python scripts/make_field_merge_vectors.py` (no randomness; checked
+byte for byte by `tests/test_field_merge_vectors.py`).
 """
 
 
@@ -2793,6 +3587,100 @@ def hardening_cases(identities: dict[str, DeviceIdentity], view_a: bytes) -> tup
     return sig, dumps(cases)
 
 
+CAP_V2_WRITTEN_AT = T0 + 2000
+
+
+def capability_v2_file(identities: dict[str, DeviceIdentity], gk1: GroupKey, gk2: GroupKey) -> bytes:
+    """``attachments/capability_v2.json``: second-kind capability files (``.lgkcap2`` / ``.lgkcol2`` /
+    ``.lgkicon2``) and the copy attacks each must refuse, as (file, check, valid) cases; plus the reader rules."""
+    from localvault.sync import attachment_flow as af
+
+    a, b = DEVICE_IDS["A"], DEVICE_IDS["B"]
+    other_group = GroupKey(EXISTING_GROUP_ID, 1, seed("capability-v2|other-group"))
+    files: dict[str, dict[str, str]] = {}
+
+    def add(name: str, gk: GroupKey, device_id: str, counter: int, signer: str = "A", *,
+            states: tuple[ItemState, ...] = (), generation: int | None = None) -> None:
+        raw = encode_view(gk, device_id, counter, states, CAP_V2_WRITTEN_AT,
+                          vault_generation=generation, nonce_source=DetRand(f"capability-v2|{name}"))
+        files[name] = {"file_b64": b64(raw), "sig_b64": b64(sign_view(raw, identities[signer].signing_key))}
+
+    for feature, counter in sorted(af.CAP_V2_COUNTERS.items()):
+        add(f"A.{feature}.v2", gk1, a, counter)
+    for feature, counter in sorted(af.CAP_COUNTERS.items()):
+        add(f"A.{feature}.v1", gk1, a, counter)
+    add("B.documents.v2", gk1, b, af.CAP_V2_COUNTERS["documents"], "B")
+    add("A.heartbeat", gk1, a, 0)
+    add("A.view.zero-records", gk1, a, VIEW_HEADERS["A"][0])
+    add("A.documents.v2.format2", gk1, a, af.CAP_V2_COUNTERS["documents"], generation=40)
+    add("A.documents.v2.other-group", other_group, a, af.CAP_V2_COUNTERS["documents"])
+    add("A.documents.v2.epoch2", gk2, a, af.CAP_V2_COUNTERS["documents"])
+    add("A.documents.v2.signed-by-B", gk1, a, af.CAP_V2_COUNTERS["documents"], "B")
+    add("A.documents.v2.one-record", gk1, a, af.CAP_V2_COUNTERS["documents"],
+        states=(ItemState(NOTE, {a: 1}, True, T0, None),))
+
+    cases: list[dict[str, Any]] = []
+
+    def case(name: str, file: str, kind: str, feature: str, valid: bool, device: str = "A", signer: str = "A") -> None:
+        cases.append({"name": name, "file": file, "kind": kind, "feature": feature, "device": device,
+                      "signer": signer, "valid": valid})
+
+    v2_features = sorted(af.CAP_V2_COUNTERS)
+    for f in v2_features:
+        case(f"{f} second-kind file", f"A.{f}.v2", "v2", f, True)
+        for g in v2_features:
+            if g != f:
+                case(f"{f} second-kind file copied under the {g} second-kind name", f"A.{f}.v2", "v2", g, False)
+        case(f"{f} second-kind file copied under the {f} first-kind name", f"A.{f}.v2", "v1", f, False)
+        case(f"{f} first-kind file copied under the {f} second-kind name", f"A.{f}.v1", "v2", f, False)
+        case(f"heartbeat copied under the {f} second-kind name", "A.heartbeat", "v2", f, False)
+    for f in sorted(af.CAP_COUNTERS):
+        case(f"{f} first-kind file (unchanged)", f"A.{f}.v1", "v1", f, True)
+    case("documents second-kind file copied under the heir name", "A.documents.v2", "v1", "heir", False)
+    case("heir file copied under the documents second-kind name", "A.heir.v1", "v2", "documents", False)
+    case("zero-record view copied under the documents second-kind name", "A.view.zero-records", "v2", "documents",
+         False)
+    case("format-2 view at the documents second-kind counter", "A.documents.v2.format2", "v2", "documents", False)
+    case("another group's file", "A.documents.v2.other-group", "v2", "documents", False)
+    case("another epoch's file", "A.documents.v2.epoch2", "v2", "documents", False)
+    case("signed by another device's key", "A.documents.v2.signed-by-B", "v2", "documents", False)
+    case("a file with a record", "A.documents.v2.one-record", "v2", "documents", False)
+    case("A's file copied under B's name (B's key)", "A.documents.v2", "v2", "documents", False, "B", "B")
+    case("A's file copied under B's name (A's key)", "A.documents.v2", "v2", "documents", False, "B", "A")
+    case("B's own file", "B.documents.v2", "v2", "documents", True, "B", "B")
+    case("B's file copied under A's name", "B.documents.v2", "v2", "documents", False, "A", "A")
+
+    # A member counts as capable for a feature with a valid second-kind file, or with a valid first-kind one while
+    # the feature is not pinned for the group on this device.
+    window = [{"v2": v2, "v1": v1, "pinned": pinned, "capable": v2 or (v1 and not pinned)}
+              for v2 in (False, True) for v1 in (False, True) for pinned in (False, True)]
+    # The pin is set once there is at least one other current member and every one has a valid second-kind file.
+    pin = [{"others": others, "pin": bool(others) and all(o == "v2" for o in others)}
+           for others in ([], ["v2"], ["v2", "v2"], ["v2", "v1"], ["v1"], ["v2", "none"])]
+    doc = {
+        "about": "Second-kind capability files: zero-record signed format-1 views with a reserved counter. "
+                 "Each case: the file's bytes checked as `kind` (v1: first-kind file, v2: second-kind) for "
+                 "`feature`, device `device`, trusted key of `signer`, under `group` (epoch 1).",
+        "group_id": gk1.group_id,
+        "epoch": gk1.epoch,
+        "group_key_hex": gk1.key.hex(),
+        "devices": {n: {"device_id": DEVICE_IDS[n], "signer_b64": b64(identities[n].signing_public_key)}
+                    for n in ("A", "B")},
+        "reserved_counter_min": af.RESERVED_COUNTER_MIN,
+        "features": {f: {"v1_suffix": af.CAP_FEATURES[f][0], "v1_sig_suffix": af.CAP_FEATURES[f][1],
+                         "v1_counter": af.CAP_COUNTERS[f],
+                         "v2_suffix": af.CAP_V2_FEATURES[f][0] if f in af.CAP_V2_FEATURES else None,
+                         "v2_sig_suffix": af.CAP_V2_FEATURES[f][1] if f in af.CAP_V2_FEATURES else None,
+                         "v2_counter": af.CAP_V2_COUNTERS.get(f)}
+                     for f in sorted(af.CAP_FEATURES)},
+        "files": files,
+        "cases": cases,
+        "window": window,
+        "pin": pin,
+    }
+    return dumps(doc)
+
+
 def generate(out: Path) -> None:
     """Write every vector file under *out* (created if missing)."""
     out = Path(out)
@@ -2803,7 +3691,10 @@ def generate(out: Path) -> None:
     states = device_states()
     devices = encode_devices(gk1, states)
 
-    lan_session, lan_facts = lan_session_files(identities, gk1)
+    records, carried = removal_records_file(identities)
+    notes, note = rotation_notes_file(identities, built["gk"][2])
+    lan_session, lan_facts = lan_session_files(identities, gk1, {"gk2": built["gk"][2], "ring2": built["ring2"],
+                                                                 "record": carried["lost"], "note": note})
     files: dict[str, bytes] = {
         "README.md": readme(lan_facts),
         "identities.json": identities_json(identities),
@@ -2814,12 +3705,17 @@ def generate(out: Path) -> None:
         "keyring_existing_epoch3.json": canonical_json(existing["ring3"]),
         "keyring_v1_epoch1.json": canonical_json(format1_keyring(built["ring1"], gk1)),
         "keyring_attach.json": canonical_json(existing["attach"]),
+        "keyring_drop.json": keyring_drop_file(identities, built),
+        "removal/records.json": records,
+        "removal/rotation_notes.json": notes,
         "expected.json": expected_json(built, existing_expected(existing), unicode_password()),
         "canonical_json.json": canonical_json_file(),
         "license_state.json": license_state_file(),
         "discovery.json": discovery_file(identities, gk1),
         "schema_cases.json": schema_cases_file(),
+        "wrapper_schema.json": wrapper_schema_file(),
         "expected_merge.json": expected_merge_json(states),
+        "attachments/capability_v2.json": capability_v2_file(identities, gk1, built["gk"][2]),
     }
     for name, raw in devices.items():
         files[f"devices/{name}.lgksync"] = raw
@@ -2829,6 +3725,7 @@ def generate(out: Path) -> None:
     files.update(lan_session)
     files.update(lan_v3_session_files(identities))
     files.update(lan_v3_enroll_files(identities, gk1))
+    files.update(lan_v3_names_files(identities))
     files.update(normalise_files())
     files.update(passkey_files())
 

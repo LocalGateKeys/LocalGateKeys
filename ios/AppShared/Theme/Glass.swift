@@ -32,6 +32,31 @@ public struct GlassStyle<S: InsettableShape>: ViewModifier {
 
 public extension View {
     func lgkGlass<S: InsettableShape>(in shape: S) -> some View { modifier(GlassStyle(shape: shape)) }
+
+    /// A material background that turns solid (`groupSurface`) with Reduce Transparency or Increase Contrast (UX audit
+    /// 2026-11-18 #17); `tint`, when given, fills the shape instead (a selected chip).
+    func lgkMaterial<S: Shape>(_ material: Material, in shape: S, tint: Color? = nil) -> some View {
+        modifier(MaterialSurface(material: material, shape: shape, tint: tint))
+    }
+}
+
+/// See `lgkMaterial(_:in:tint:)`.
+public struct MaterialSurface<S: Shape>: ViewModifier {
+    let material: Material
+    let shape: S
+    let tint: Color?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    public func body(content: Content) -> some View {
+        if let tint {
+            content.background(tint, in: shape)
+        } else if reduceTransparency || contrast == .increased {
+            content.background(Palette.groupSurface, in: shape)
+        } else {
+            content.background(material, in: shape)
+        }
+    }
 }
 
 /// Groups glass controls so iOS 26 can blend them; a plain container below.

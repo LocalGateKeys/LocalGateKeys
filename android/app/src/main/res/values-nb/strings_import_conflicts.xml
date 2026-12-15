@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d pålogging har ulike passord</item>
+        <item quantity="other">%1$d pålogginger har ulike passord</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Velg hvilket som skal beholdes</string>
+    <string name="import_conflicts_list_title">Trenger valget ditt</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d passord</item>
+        <item quantity="other">%1$d passord</item>
+    </plurals>
+    <string name="import_conflict_heading">Hvilket passord er det gjeldende?</string>
+    <string name="import_conflict_changed">%1$s · endret %2$s</string>
+    <string name="import_conflict_no_date">%1$s · ingen dato i eksporten</string>
+    <string name="import_conflict_and">%1$s og %2$s</string>
+    <string name="import_conflict_your_vault">Hvelvet ditt</string>
+    <string name="import_conflict_note">De andre beholdes i passordhistorikken. Behold begge lagrer det importerte passordet som et sikkert notat i stedet.</string>
+    <string name="import_conflict_keep_this">Behold dette</string>
+    <string name="import_conflict_use_newest">Bruk det nyeste for alle</string>
+    <string name="import_conflict_position">%1$d av %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d pålogging: beholdt passordet du valgte</item>
+        <item quantity="other">%1$d pålogginger: beholdt passordet du valgte</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d annet passord lagret i historikken</item>
+        <item quantity="other">%1$d andre passord lagret i historikken</item>
+    </plurals>
+</resources>

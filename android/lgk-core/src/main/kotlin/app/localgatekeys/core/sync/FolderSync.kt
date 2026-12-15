@@ -1,7 +1,6 @@
 package app.localgatekeys.core.sync
 
 import app.localgatekeys.core.engine.PeerView
-import app.localgatekeys.core.engine.VersionVector
 import app.localgatekeys.core.group.GroupKey
 import app.localgatekeys.core.group.SyncFormatException
 import app.localgatekeys.core.group.ViewFile
@@ -17,6 +16,7 @@ import app.localgatekeys.core.keyring.KeyringParse
 import app.localgatekeys.core.keyring.KeyringRotate
 import app.localgatekeys.core.keyring.ShareKeyring
 import app.localgatekeys.core.lan.DeviceIdentity
+import app.localgatekeys.core.lan.PinnedPeer
 import app.localgatekeys.core.primitives.Base64Std
 import app.localgatekeys.core.primitives.Hex
 import app.localgatekeys.core.primitives.Identifier
@@ -27,33 +27,6 @@ import app.localgatekeys.core.primitives.UnixClock
 import app.localgatekeys.core.records.SyncMeta
 import app.localgatekeys.core.recovery.Heir
 import java.security.MessageDigest
-
-/** A folder group operation (join/attach) was refused; [reason] is a stable code (desktop `FolderSyncError`). */
-class FolderSyncException(val reason: String, val detail: String = "") :
-    Exception(if (detail.isEmpty()) reason else "$reason: $detail")
-
-/** Peer views accepted in one read, plus the counters and sha256 of every file accepted (or recognised as stale). */
-internal class PeerRead {
-    val views = ArrayList<PeerView>()
-    val issues = ArrayList<SyncIssue>()
-    val seen = LinkedHashMap<String, Long>()
-    val digests = LinkedHashMap<String, String>()
-
-    /** Device id -> base64 signing key of every accepted view that carried a valid signature. */
-    val signers = LinkedHashMap<String, String>()
-
-    /** Generations and witnesses published with the accepted views ([Witness.observation]). */
-    val observations = ArrayList<Observation>()
-
-    /** Device id -> view counter of every accepted view that published a generation (format 2 or witness file). */
-    val witnessed = LinkedHashMap<String, Long>()
-
-    /** Device id -> view counter of every accepted signed format-1 view without a matching witness file. */
-    val unwitnessed = LinkedHashMap<String, Long>()
-}
-
-/** Outcome of checking the folder keyring; [key] null means the run must stop. */
-internal class TrustedRing(val issues: List<SyncIssue>, val key: GroupKey?, val ring: JsonValue?, val bytes: ByteArray?)
 
 /**
  * The cloud-folder transport (desktop `folder_transport.FolderSync`); see that module's docstring for every rule.
@@ -104,6 +77,23 @@ class FolderSync(
      * personal one, and [runOnce] runs it ([runShare]). Null: the personal group (the default; nothing changes for it).
      */
     val share: Share? = null,
+    /**
+     * The QR-paired host the app keeps outside `lanPeers` (only one of this group counts): a trusted record and note
+     * signer here as over Wi-Fi ([RemovalRecords.trustedSigners] `paired`), so a rotation note binds the same way on
+     * both paths (review M1). Null: no paired host.
+     */
+    val pairedPeer: PinnedPeer? = null,
+    /**
+     * Custom item icons (contract 2026-11-30, I4): this device writes its signed `.lgkicon` capability file, and icon
+     * states are merged and published only when every other member of the accepted keyring wrote a valid one
+     * ([FeatureCapability], counter 2); otherwise incoming ones are ignored without a word. False: no file, no icons.
+     */
+    val icons: Boolean = false,
+    /**
+     * This device's capability pins ([CapabilityPins]; the app: a file in `noBackupFilesDir`). Null: no pin is kept, so
+     * first-kind capability files always count (the behaviour before second-kind files).
+     */
+    private val capabilityPins: CapabilityPinStore? = null,
 ) {
     init {
         if (installId.isEmpty() || Scalars.count(installId) > MAX_INSTALL_ID || installId.contains('\u0000')) {
@@ -133,6 +123,15 @@ class FolderSync(
         const val MAX_PEERS_SEEN = 64
         const val MAX_MEMBERS_SEEN = 64
         const val MAX_INSTALL_ID = 128
+
+        /** At most this many `removed/<id>.lgkrec` files are read per run (desktop `MAX_RECORD_FILES`). */
+        const val MAX_RECORD_FILES = 1024
+
+        /** How long a folder keyring one epoch behind the held one is waited for (desktop `CLOUD_LAG_GRACE_SECONDS`). */
+        const val CLOUD_LAG_GRACE_SECONDS: Long = 24 * 3600
+
+        /** [trustedKeyring]: the folder keyring is one epoch behind (cloud lag): write nothing, merge nothing. */
+        internal val CLOUD_LAG = SyncIssue("cloud-lag")
 
         /** [checkSignature]: skip this view (never valid base64, so never a key). */
         private const val REFUSED = "\u0000refused"
@@ -215,6 +214,8 @@ class FolderSync(
         internal fun unackedMembers(state: SyncGroupState, current: Set<String>): List<String> {
             val out = HashSet(state.unackedMembers.filter { it in current })
             if (state.membersEpoch != 0L) out.addAll(current - state.members.toSet() - state.deviceId)
+            // A device named by a kept removal record is never reported (a key file not yet downloaded may list it).
+            out.removeAll(RemovalRecords.removedDeviceIds(state))
             return sortedNames(out).take(MAX_MEMBERS_SEEN)
         }
 
@@ -239,7 +240,10 @@ class FolderSync(
             val chosen = deviceIds.toSet()
             val left = state.unackedMembers.filter { it !in chosen }
             val count = state.unackedMembers.size - left.size
-            if (count > 0) store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, state.copy(unackedMembers = left)))
+            // The confirmed members' current keyring keys become their record-signing pins (fix wave R2).
+            val confirmed = state.unackedMembers.toSet() - left.toSet()
+            val updated = RemovalRecords.repinSigners(state.copy(unackedMembers = left), confirmed)
+            if (count > 0) store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, updated))
             count
         }
 
@@ -291,7 +295,7 @@ class FolderSync(
 
     private fun stop(vararg issues: SyncIssue) = TrustedRing(issues.toList(), null, null, null)
 
-    private fun trustedKeyring(state: SyncGroupState): TrustedRing {
+    private fun trustedKeyring(state: SyncGroupState, now: Long): TrustedRing {
         val raw = try {
             readKeyringBytes()
         } catch (e: FolderAccessException) {
@@ -331,12 +335,226 @@ class FolderSync(
             }
             if (reason == "tampered" && competingRotation(ring, trusted, state)) return stop(rotationConflict)
             if (kind in restoreKinds && !(epoch != null && epoch > trusted.epoch)) {
+                if (cloudLag(ring, state, trusted) &&
+                    (state.cloudLagSince == 0L || now - state.cloudLagSince < CLOUD_LAG_GRACE_SECONDS)
+                ) {
+                    return stop(CLOUD_LAG) // wait for the folder: never publish the held keyring (fix wave R5)
+                }
                 val restored = restoreKeyring(state, trusted)
                 if (restored != null) {
                     return TrustedRing(listOf(SyncIssue("keyring-restored", detail)), restored.first, restored.second, state.keyring)
                 }
             }
             return stop(SyncIssue(kind, detail))
+        }
+    }
+
+    /**
+     * The folder's keyring is the direct predecessor of the held one: cloud lag, not a rollback (desktop `_cloud_lag`).
+     * A device can hold epoch N+1 before its cloud client downloaded the rotator's keyring (the key came over Wi-Fi,
+     * [app.localgatekeys.core.lan.LanRemoval]). True only when the folder keyring is of epoch N, opens with this device's
+     * own wrap with `mac` under that key, and the held keyring's `prev_mac` chains from that key to the trusted one. The
+     * run then writes nothing (the held keyring may have come over Wi-Fi from a device that made it up: it is never
+     * published from here) until the folder catches up, or [CLOUD_LAG_GRACE_SECONDS] passed (`keyring-restored`).
+     */
+    private fun cloudLag(ring: JsonValue, state: SyncGroupState, trusted: GroupKey): Boolean {
+        val held = state.keyring ?: return false
+        val o = Keyring.obj(ring)
+        if (Keyring.str(o["group_id"]) != trusted.groupId || Keyring.int(o["epoch"]) != trusted.epoch - 1) return false
+        return try {
+            KeyringParse.verifyStructure(ring)
+            val old = Keyring.unwrapDevice(ring, state.identity)
+            if (!Keyring.macOk(ring, old)) return false
+            val heldRing = Keyring.parse(held)
+            old.groupId == trusted.groupId && old.epoch == trusted.epoch - 1 &&
+                Keyring.chainOk(Keyring.obj(heldRing)["prev_mac"], old, trusted)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // ---- removal records (v2) ----
+
+    /** Writes [record] to `removed/<deviceId>.lgkrec`; false if it could not be written (desktop `write_removal_record`). */
+    internal fun writeRemovalRecord(deviceId: String, record: ByteArray): Boolean = try {
+        val path = RemovalRecords.path(deviceId)
+        if (path == null || !Identifier.isSafeDeviceFile(deviceId)) {
+            false
+        } else {
+            access.writeAtomic(path, record)
+            true
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Writes rotation note [note] to `removed/epoch-<epoch>.lgkrot`; false if it could not be written (desktop `write_rotation_note`). */
+    internal fun writeRotationNote(epoch: Long, note: ByteArray): Boolean = try {
+        access.writeAtomic(RotationNote.path(epoch), note)
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * The `removed` list of the rotation note of a rotation from [state] that drops [dropped] (desktop `_note_removed`):
+     * every id this device knows as removed (kept records, revoked Wi-Fi peers) and [dropped], without this device and
+     * without the members of the new key file [kept] (a note listing one has no authority, re-review R6-M1: e.g. a folder
+     * member revoked only over Wi-Fi, which the key change keeps). At
+     * most [RemovalRecords.MAX_RECORDS] + the Wi-Fi peers + the dropped ones: always within
+     * [RotationNote.MAX_NOTE_REMOVED]; the `removal-records-full` check only guards a state no build writes.
+     */
+    private fun noteRemoved(state: SyncGroupState, dropped: Collection<String>, kept: Collection<String>): List<String> {
+        val ids = HashSet(RemovalRecords.removedDeviceIds(state))
+        ids.addAll(dropped)
+        ids.addAll(state.lanPeers.filter { it.revoked && Identifier.isValid(it.deviceId) }.map { it.deviceId })
+        ids.remove(state.deviceId)
+        ids.removeAll(kept.toSet())
+        if (ids.size > RotationNote.MAX_NOTE_REMOVED) {
+            throw FolderSyncException("removal-records-full", "too many removed devices for one key change")
+        }
+        return sortedNames(ids)
+    }
+
+    /**
+     * Writes the rotation note for [gk], signed by [identity] (before its keyring); `write-failed` if it cannot be written
+     * (desktop `_write_note`).
+     */
+    private fun writeNote(gk: GroupKey, removed: List<String>, identity: DeviceIdentity): ByteArray {
+        val note = RotationNote.make(gk, removed, identity)
+        if (!writeRotationNote(gk.epoch, note)) throw FolderSyncException("write-failed", "rotation note")
+        return note
+    }
+
+    /** The bytes of `removed/epoch-<epoch>.lgkrot`; null if missing, unreadable or too big (desktop `read_rotation_note`). */
+    internal fun readRotationNote(epoch: Long): ByteArray? = try {
+        access.read(RotationNote.path(epoch), RotationNote.MAX_NOTE_BYTES + 1).takeIf { it.size <= RotationNote.MAX_NOTE_BYTES }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * The verified note for [gk] this device keeps: the held one, else the folder's (never throws; desktop
+     * `_sync_rotation_note`). The first valid note is kept. A held note the folder lacks (missing or not valid under [gk]:
+     * a concurrent rotation's note may have overwritten it) is written back, best effort.
+     */
+    private fun syncRotationNote(state: SyncGroupState, gk: GroupKey): ByteArray? {
+        val folder = readRotationNote(gk.epoch)
+        val held = state.rotationNote?.takeIf { RotationNote.verifiedOrNull(it, gk) != null }
+        if (held != null) {
+            if (folder == null || !folder.contentEquals(held)) {
+                if (RotationNote.verifiedOrNull(folder, gk) == null) writeRotationNote(gk.epoch, held)
+            }
+            return held
+        }
+        return RotationNote.verifiedOrNull(folder, gk)?.raw
+    }
+
+    /**
+     * (the parsable records of `removed/<id>.lgkrec`, how many such files are unreadable); never throws (desktop
+     * `read_removal_records`). Every `.lgkrec` name is listed. Only a file named `<valid device id>.lgkrec` is read, at
+     * most [MAX_RECORD_FILES] of them (in file-name order) and [RemovalRecords.MAX_RECORD_BYTES] each, and it is kept
+     * only when it parses and names the device of its file name (signatures are not checked here). A file that is not
+     * kept counts as unreadable (`removal-records-unreadable`).
+     */
+    internal fun readRemovalRecords(): Pair<List<ByteArray>, Int> {
+        val names = try {
+            access.list(Removal.REMOVED_DIR).filter { it.endsWith(RemovalRecords.SUFFIX) }.sortedWith { a, b -> Scalars.compare(a, b) }
+        } catch (e: Exception) {
+            return emptyList<ByteArray>() to 0
+        }
+        val out = ArrayList<ByteArray>()
+        var unreadable = 0
+        var read = 0
+        for (name in names) {
+            val dev = name.removeSuffix(RemovalRecords.SUFFIX)
+            if (!Identifier.isValid(dev) || !Identifier.isSafeDeviceFile(dev) || read >= MAX_RECORD_FILES) {
+                unreadable++
+                continue
+            }
+            read++
+            val raw = try {
+                access.read("${Removal.REMOVED_DIR}/$name", RemovalRecords.MAX_RECORD_BYTES + 1)
+            } catch (e: Exception) {
+                null
+            }
+            val ok = raw != null && raw.size <= RemovalRecords.MAX_RECORD_BYTES && try {
+                RemovalRecords.parse(raw).deviceId == dev
+            } catch (e: RecordException) {
+                false
+            }
+            if (ok) out.add(raw!!) else unreadable++
+        }
+        return out to unreadable
+    }
+
+    /**
+     * What [applyRemovalRecords] found: the state to save (null: nothing changed), the remover of this device, issues, and
+     * whether the note had authority and was used ([Applied.bound]).
+     */
+    private class AppliedRecords(val changed: SyncGroupState?, val remover: String?, val issues: List<SyncIssue>, val bound: Boolean)
+
+    /**
+     * The folder's removal records applied to [state] (desktop `_apply_removal_records`): every folder record is
+     * verified ([RemovalRecords.apply]); the result does not depend on the order of the files or on `issued_at`. [note]
+     * and [members]: the verified rotation note of the epoch this run adopts and that key file's members (records signed
+     * by an id the note lists are refused; the known ones it overrides are voided), if the note has authority
+     * ([RemovalRecords.noteAuthority]). Returns the state to save when
+     * anything was new or voided (else null), the signer of a kept record naming this device, and the merge's issues.
+     * When none names this device, its own records the folder does not hold are written back.
+     */
+    private fun applyRemovalRecords(state: SyncGroupState, note: Note?, members: Set<String>?): AppliedRecords {
+        val (incoming, unreadable) = readRemovalRecords()
+        val issues = ArrayList<SyncIssue>()
+        if (unreadable > 0) issues.add(SyncIssue("removal-records-unreadable", "$unreadable file(s)"))
+        var current = state
+        var changed: SyncGroupState? = null
+        var bound = false
+        if (incoming.isNotEmpty() || note != null) {
+            val result = RemovalRecords.apply(state, incoming, state.deviceId, pairedPeer, note = note, members = members)
+            result.issues.forEach { (kind, detail) -> issues.add(SyncIssue(kind, detail)) }
+            bound = result.bound
+            // dropped: the held note lost its authority for good (re-review R5-M1), saved like a new record.
+            if (result.new.isNotEmpty() || result.voided.isNotEmpty() || result.dropped) {
+                current = result.state
+                changed = result.state
+            }
+        }
+        val mine = ArrayList<RemovalRecord>()
+        for (r in RemovalRecords.records(current)) {
+            if (r.deviceId == current.deviceId) return AppliedRecords(changed, r.signer, issues, bound)
+            if (r.signer == current.deviceId) mine.add(r)
+        }
+        republishOwnRecords(current, mine)
+        return AppliedRecords(changed, null, issues, bound)
+    }
+
+    /**
+     * Writes back each of this device's own [records] whose `removed/` file does not hold a record for that device by a
+     * trusted, not removed signer (best effort; desktop `_republish_own_records`). A removal that stopped between its
+     * keyring write and its record, a record deleted from the folder, or a file overwritten with anything else would
+     * otherwise leave every other device with a false `member-dropped` for good. A file holding another trusted device's
+     * record for the same device is left alone (two removers would otherwise overwrite each other on every run).
+     */
+    private fun republishOwnRecords(state: SyncGroupState, records: List<RemovalRecord>) {
+        if (records.isEmpty()) return
+        val signers = RemovalRecords.trustedSigners(state, pairedPeer)
+        for (r in records) {
+            if (!Identifier.isSafeDeviceFile(r.deviceId)) continue
+            val path = RemovalRecords.path(r.deviceId) ?: continue
+            val current = try {
+                access.read(path, RemovalRecords.MAX_RECORD_BYTES + 1)
+            } catch (e: Exception) {
+                ByteArray(0)
+            }
+            if (current.contentEquals(r.raw)) continue
+            val other = try {
+                RemovalRecords.verify(current, state.groupId, signers)
+            } catch (e: RecordException) {
+                null
+            }
+            if (other != null && other.deviceId == r.deviceId) continue
+            writeRemovalRecord(r.deviceId, r.raw)
         }
     }
 
@@ -574,13 +792,46 @@ class FolderSync(
     // ---- one run ----
 
     /**
+     * Puts [deviceName] in this device's keyring entry when the folder's keyring (at this device's epoch, under its stored
+     * key) still holds another name (Swift `FolderSync.renameSelf`): a rename in Settings reaches the other members on
+     * their next run. Returns whether the keyring was rewritten; any doubt (other epoch, MAC, a concurrent write) leaves
+     * it alone. Never throws.
+     */
+    fun renameSelf(store: ItemStore, deviceName: String, random: RandomSource): Boolean {
+        try {
+            val snapshot = store.load()
+            val state = snapshot.sync ?: return false
+            if (!state.hasFolder || state.installId != installId) return false
+            val gk = state.groupKey()
+            val raw = readKeyringBytes()
+            val ring = Keyring.parse(raw)
+            val o = (ring as? JsonValue.Obj)?.fields ?: return false
+            if ((o["group_id"] as? JsonValue.Str)?.v != gk.groupId) return false
+            if ((o["epoch"] as? JsonValue.Int)?.v != gk.epoch) return false
+            val newRing = app.localgatekeys.core.keyring.KeyringRename.renamed(ring, gk, state.deviceId, deviceName, random)
+                ?: return false
+            val written = CanonicalJson.encode(newRing, Dialect.UTF8)
+            writeKeyring(written, raw)
+            try {
+                store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, state.copy(keyring = written)))
+            } catch (e: Exception) {
+                undoKeyringWrite(written, raw)
+                return false
+            }
+            return true
+        } catch (e: Exception) {
+            return false
+        }
+    }
+
+    /**
      * One full folder sync (desktop `run_once`). Never throws: every problem is an issue in the report. [memory]: the
      * unlock session's witness memory (LAN checks may be ahead of the stored generations).
      */
     fun runOnce(store: ItemStore, random: RandomSource, clock: UnixClock, memory: WitnessMemory? = null): RunReport {
         share?.let { return runShare(store, it, random, clock) }
         val now = clock.now
-        val snapshot = try {
+        var snapshot = try {
             store.load()
         } catch (e: Exception) {
             return RunReport(issues = listOf(SyncIssue("local-data", (e.message ?: e.toString()))))
@@ -607,7 +858,19 @@ class FolderSync(
         if (!folderThere) {
             return RunReport(issues = listOf(SyncIssue("folder-missing", FolderLayout.SYNC_DIR)))
         }
-        val trustedRing = trustedKeyring(state)
+        val trustedRing = trustedKeyring(state, now)
+        if (trustedRing.issues == listOf(CLOUD_LAG)) {
+            // The folder's keyring is one epoch behind the held one: write nothing, merge nothing, until the cloud client
+            // catches up (or the grace period ends: keyring-restored). Fix wave R5.
+            if (state.cloudLagSince == 0L) {
+                try {
+                    store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, state.copy(cloudLagSince = maxOf(1L, now))))
+                } catch (e: Exception) {
+                    return RunReport(issues = listOf(SyncIssue("busy", (e.message ?: e.toString()))))
+                }
+            }
+            return RunReport()
+        }
         val gk = trustedRing.key
         val ring = trustedRing.ring
         val ringBytes = trustedRing.bytes
@@ -615,9 +878,50 @@ class FolderSync(
             return RunReport(issues = trustedRing.issues.ifEmpty { listOf(SyncIssue("keyring-corrupt")) } + removalIssues(state))
         }
         val issues = ArrayList(trustedRing.issues)
+        // The first record-signing key seen per member, from the keyring this device accepted before (fix wave R2).
+        state = RemovalRecords.pinSigners(state)
+        // The rotation note of the trusted keyring's epoch. It has a say over records only when it comes in the run that
+        // moves this device to that epoch (re-review R3-C1: anyone holding the current key can write a note of the current
+        // epoch) and a trusted signer that no record removes signed it (R4-I1: anyone holding the previous key can mint
+        // the key change itself): records signed by a device it lists are refused from then on, and the known ones naming
+        // a device the new keyring keeps in are voided now. A note listing this device is ignored. Any other verified note
+        // (found later at the epoch already held, or without authority) only gates the Wi-Fi handover.
+        var noteRaw = syncRotationNote(state, gk)
+        var note = RotationNote.verifiedOrNull(noteRaw, gk)
+        if (note == null || state.deviceId in note.removed) {
+            noteRaw = null
+            note = null
+        }
+        val adopting = gk.epoch != state.epoch
+        val bind = adopting && note != null
+        val heldBytes = state.rotationNote
+        // Removal records (`removed/<id>.lgkrec`): a removed device is no member any more, even while the keyring that
+        // still lists it has not been downloaded; one naming this device stops the run (never an erase).
+        val applied = applyRemovalRecords(state, if (bind) note else null, if (bind) memberIds(ring) else null)
+        // After the records: a trusted record naming the note's signer ends the binding (re-review R5-M1).
+        val keptBinding = !adopting && (applied.changed ?: state).noteBound && noteRaw != null && heldBytes != null &&
+            heldBytes.contentEquals(noteRaw)
+        val noteBound = applied.bound || keptBinding
+        issues.addAll(applied.issues)
+        val withRecords = applied.changed
+        val remover = applied.remover
+        if (withRecords != null) {
+            try {
+                store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, withRecords))
+                snapshot = store.load()
+                state = snapshot.sync ?: return RunReport(issues = issues + SyncIssue("not-joined"))
+            } catch (e: Exception) {
+                return RunReport(issues = issues + SyncIssue("busy", (e.message ?: e.toString())))
+            }
+        }
+        if (remover != null) return RunReport(issues = issues + SyncIssue("removed-by-device", remover))
         val original = state
-        val current = memberIds(ring)
-        val unacked = unackedMembers(state, current)
+        val current = memberIds(ring) - RemovalRecords.removedDeviceIds(state)
+        val ringKeys = Keyring.memberSigningKeys(ring).filterKeys { it != state.deviceId }
+        // A member whose key differs from its pin signs no record until the user confirms it again (fix wave R2).
+        val rekeyed = RemovalRecords.changedSigners(state, ringKeys) intersect current
+        val unacked = sortedNames(unackedMembers(state, current).toSet() + rekeyed)
+        state = RemovalRecords.pinSigners(state, ringKeys)
         val watchStore = removalWatch
         if (watchStore != null) {
             // What the app checks for a removal notice, also while the vault is locked.
@@ -625,8 +929,11 @@ class FolderSync(
                 ?.let { Removal.refresh(watchStore, it) }
         }
         if (gk.epoch != state.epoch) {
+            // Members a rotation removed are dropped from the Wi-Fi peer list as well (desktop `run_once`).
+            val removed = state.members.toSet() - current
             state = epochReset(state, gk.epoch, gk.key).copy(
                 membersEpoch = gk.epoch, members = sortedNames(current), keyring = ringBytes,
+                lanPeers = state.lanPeers.filter { it.deviceId !in removed }, unackedMembers = unacked,
             )
         }
         val known: Set<String> = if (state.membersEpoch == gk.epoch) state.members.toSet() else emptySet()
@@ -639,10 +946,9 @@ class FolderSync(
         if (members.size > MAX_MEMBERS_SEEN) members = current
 
         if (Identifier.isSafeDeviceFile(state.deviceId)) sweepOwnTempFiles(state.deviceId)
-        val ringKeys = Keyring.memberSigningKeys(ring).filterKeys { it != state.deviceId }
         for (device in sortedNames(ringKeys.keys)) {
             val pinned = state.viewSigners[device]
-            if (pinned != null && pinned != ringKeys[device]) {
+            if ((pinned != null && pinned != ringKeys[device]) || (device in rekeyed && device !in state.unackedMembers)) {
                 issues.add(SyncIssue("signer-changed", "$device: the keyring lists another signing key"))
             }
         }
@@ -661,11 +967,24 @@ class FolderSync(
         // Personal collections sync only when every other member wrote a valid signed collections capability file: the
         // view file is read by all of them (an older app would refuse the states). Desktop `col_signers`.
         val capabilitySigners = state.viewSigners + peers.signers + ringKeys
-        val withCollections = collections && (current - state.deviceId).all {
-            folderCapable(gk, it, capabilitySigners[it], FeatureCapability.Feature.COLLECTIONS)
+        // Capability files of either kind count until this device pinned the feature for the group ([groupCapable]).
+        val capPins = CapabilityPins.load(capabilityPins, state.groupId, state.deviceId)
+        val collectionsCap = if (collections) {
+            groupCapable(gk, current - state.deviceId, capabilitySigners, FeatureCapability.Feature.COLLECTIONS, capPins)
+        } else {
+            false to false
         }
+        val withCollections = collectionsCap.first
+        // Custom icons likewise, with the `.lgkicon` file (contract 2026-11-30, I4).
+        val iconsCap = if (icons) {
+            groupCapable(gk, current - state.deviceId, capabilitySigners, FeatureCapability.Feature.ICONS, capPins)
+        } else {
+            false to false
+        }
+        val withIcons = iconsCap.first
         var report = SyncRunner.run(
             snapshot, peers.views, state.deviceId, now, licenseKeys, knownDevices, present, withCollections, collectionShares,
+            icons = withIcons,
         )
         issues.addAll(report.issues)
 
@@ -707,16 +1026,28 @@ class FolderSync(
         // Workstream 6: a peer whose newer view was accepted this run was synced with now (local only).
         val accepted = peers.seen.filter { (dev, ctr) -> dev != state.deviceId && ctr > (state.lastSeen[dev] ?: -1) }.keys
         // Publish gating: documents go into the view only when every other member wrote a valid signed capability file.
-        val documents = vault != null && others.all { folderCapable(gk, it, signers[it]) }
+        val documentsCap = if (vault != null) {
+            groupCapable(gk, others, signers, FeatureCapability.Feature.DOCUMENTS, capPins)
+        } else {
+            false to false
+        }
+        val documents = documentsCap.first
         // The emergency access plan only when every other member advertised the heir feature (sub-plan 08).
         val heir = others.all { folderCapable(gk, it, signers[it], heir = true) }
+        // Every other member wrote a second-kind file for a feature: from now on only that kind counts for it here.
+        val proven = listOf(
+            FeatureCapability.Feature.COLLECTIONS to collectionsCap.second,
+            FeatureCapability.Feature.ICONS to iconsCap.second,
+            FeatureCapability.Feature.DOCUMENTS to documentsCap.second,
+        ).filter { it.second }.mapNotNull { it.first.pinName }.toSet() - capPins
+        if (others.isNotEmpty() && proven.isNotEmpty()) CapabilityPins.add(capabilityPins, state.groupId, state.deviceId, proven)
         val fullOwn = report.ownStates
         if (fullOwn != null) report = report.copy(ownStates = Heir.publishable(Documents.publishable(fullOwn, documents), heir))
         var newState = state.copy(
             lastSeen = lastSeen, peerDigests = digests, membersEpoch = gk.epoch, members = sortedNames(members),
             keyring = ringBytes, viewSigners = signers, peerGenerations = peerGenerations,
             rollbackSuspected = checked.rollbackSuspected, witnessPeers = witnessPeers, witnessCounters = witnessCounters,
-            unackedMembers = unacked,
+            unackedMembers = unacked, rotationNote = noteRaw, noteBound = noteBound, cloudLagSince = 0,
         ).syncedWith(accepted, now)
         val status = ownFileStatus(gk, state, report.ownStates, now)
         if (status.stale) issues.add(SyncIssue("stale-self", "this device had not synced for over a year"))
@@ -750,8 +1081,9 @@ class FolderSync(
                 needsWrite = true // publish the witness once, in the form every member can read
             }
         }
-        if (base >= VersionVector.MAX_COUNTER) {
-            // Only a counter stored before the bounds existed can get here; never fail the whole run.
+        if (base + 1 >= FeatureCapability.RESERVED_COUNTER_MIN) {
+            // Only a counter stored before the bounds existed can get here; never fail the whole run. The top of the
+            // range is reserved for capability files ([FeatureCapability.RESERVED_COUNTER_MIN]).
             issues.add(SyncIssue("counter-exhausted", "own counter $base"))
             needsWrite = false
         }
@@ -761,9 +1093,9 @@ class FolderSync(
         // Every read and check is done: commit once (records, meta, group state, reserved counter).
         val records = report.records ?: snapshot.records
         val meta = report.meta ?: snapshot.meta
-        if (records != snapshot.records || meta != snapshot.meta || newState != original) {
+        if (records != snapshot.records || meta != snapshot.meta || newState != original || report.siblings != StoreChange.Siblings.Keep) {
             try {
-                store.commit(StoreChange(snapshot.revision, records, meta, newState))
+                store.commit(StoreChange(snapshot.revision, records, meta, newState, bases = report.bases, siblings = report.siblings))
             } catch (e: Exception) {
                 issues.add(SyncIssue("busy", (e.message ?: e.toString())))
                 return report.copy(issues = issues, wrote = false)
@@ -775,6 +1107,7 @@ class FolderSync(
         if (vault != null) {
             try {
                 writeCapability(gk, state, clock)
+                writeCapabilityV2(gk, state, clock, FeatureCapability.Feature.DOCUMENTS)
             } catch (e: Exception) {
                 issues.add(SyncIssue("write-failed", "attachment capability: ${e.message ?: e}"))
             }
@@ -782,8 +1115,17 @@ class FolderSync(
         if (collections) {
             try {
                 writeCapability(gk, state, clock, FeatureCapability.Feature.COLLECTIONS)
+                writeCapabilityV2(gk, state, clock, FeatureCapability.Feature.COLLECTIONS)
             } catch (e: Exception) {
                 issues.add(SyncIssue("write-failed", "collections capability: ${e.message ?: e}"))
+            }
+        }
+        if (icons) {
+            try {
+                writeCapability(gk, state, clock, FeatureCapability.Feature.ICONS)
+                writeCapabilityV2(gk, state, clock, FeatureCapability.Feature.ICONS)
+            } catch (e: Exception) {
+                issues.add(SyncIssue("write-failed", "icons capability: ${e.message ?: e}"))
             }
         }
         try {
@@ -808,6 +1150,7 @@ class FolderSync(
             val sigPath = FolderLayout.signatureFile(state.deviceId)
             if (path != null && sigPath != null) {
                 try {
+                    FeatureCapability.requireUnreserved(counter)
                     val raw = if (inline) {
                         ViewFile.encode(gk, state.deviceId, counter, own, clock, random, vaultGeneration = ownGeneration, witness = ownWitness)
                     } else {
@@ -869,7 +1212,9 @@ class FolderSync(
     //   member never writes over another group's keyring (`folder-has-other-group`). A rotation that dropped this device:
     //   the owner's removal notice for it (`removed/`) is verified with the pinned owner key only, the collection's items
     //   leave (to Recently deleted, through the app's store) and the group is forgotten (`share-removed`, detail: the
-    //   collection id); without a valid notice the run stops with `rejoin-required`. A member whose pending join was lost
+    //   collection id); when this vault has another device in its personal sync group nothing is trashed and the group
+    //   is only forgotten, as leaving does (`share-removed-kept`, Rule A); without a valid notice the run stops with
+    //   `rejoin-required`. A member whose pending join was lost
     //   to another join at the same moment stops with `superseded` (join again).
     // - Approval: a device the owner has not approved adopts the keyring and stops (`awaiting-approval`): no peer view is
     //   merged and no own view written. Share v2 views are sealed with the content key ([ShareGroups.viewKey]) that only
@@ -960,7 +1305,8 @@ class FolderSync(
         issues.addAll(peers.issues)
         val (views, refused) = view.filter(peers.views)
         issues.addAll(refused)
-        var report = SyncRunner.run(view.snapshot, views, own, now, known = approved + state.lastSeen.keys)
+        // Share groups keep no sync base store: their pairs merge by today's rule.
+        var report = SyncRunner.run(view.snapshot, views, own, now, known = approved + state.lastSeen.keys, fieldMerge = false)
         issues.addAll(report.issues)
 
         val ownKey = Base64Std.encode(state.identity.signingPublicKey)
@@ -979,7 +1325,7 @@ class FolderSync(
         }
         val counter = maxOf(state.ownCounter, fileCounter) + 1
         var needsWrite = status.needsWrite && report.ownStates != null
-        if (needsWrite && counter > VersionVector.MAX_COUNTER) {
+        if (needsWrite && counter >= FeatureCapability.RESERVED_COUNTER_MIN) {
             issues.add(SyncIssue("counter-exhausted", "own counter ${counter - 1}"))
             needsWrite = false
         }
@@ -989,9 +1335,9 @@ class FolderSync(
         val records = report.records ?: view.snapshot.records
         val meta = report.meta ?: view.snapshot.meta
         report = report.copy(records = null, meta = null)
-        if (records != view.snapshot.records || meta != view.snapshot.meta || newState != state) {
+        if (records != view.snapshot.records || meta != view.snapshot.meta || newState != state || report.siblings != StoreChange.Siblings.Keep) {
             try {
-                shareStore.commit(StoreChange(view.snapshot.revision, records, meta, newState))
+                shareStore.commit(StoreChange(view.snapshot.revision, records, meta, newState, siblings = report.siblings))
             } catch (e: Exception) {
                 issues.add(SyncIssue("busy", why(e)))
                 return report.copy(issues = issues, wrote = false)
@@ -1004,6 +1350,7 @@ class FolderSync(
             val sigPath = FolderLayout.signatureFile(own)
             if (path != null && sigPath != null) {
                 try {
+                    FeatureCapability.requireUnreserved(counter)
                     val raw = ViewFile.encode(gk, own, counter, ownStates, clock, random)
                     val sig = ViewSignature.sign(raw, ViewFile.decodeHeader(raw), state.identity)
                     access.writeAtomic(path, raw)
@@ -1111,7 +1458,7 @@ class FolderSync(
     /** The folder's keyring no longer lets this device in: act on the owner's notice, if there is one (desktop `_share_removed`). */
     private fun shareRemoved(store: ItemStore, record: ShareRecord, folderRaw: ByteArray, reason: String, share: Share): RunReport {
         val notice = readShareNotice(record.state.deviceId) ?: return stopShare("rejoin-required", reason)
-        try {
+        val removal = try {
             ShareGroups.applyShareRemoval(store, record.groupId, notice, folderRaw, share.trash)
         } catch (e: RemovalException) {
             return stopShare("rejoin-required", "$reason; notice refused (${e.reason})")
@@ -1121,7 +1468,7 @@ class FolderSync(
         } catch (e: Exception) {
             return stopShare("item-error", why(e))
         }
-        return stopShare("share-removed", record.collectionId)
+        return stopShare(if (removal.kept) "share-removed-kept" else "share-removed", record.collectionId)
     }
 
     /** The removal notice for [deviceId] in the folder; null when missing, too large or unreadable. */
@@ -1261,6 +1608,43 @@ class FolderSync(
         }
     }
 
+    /** Whether [deviceId] published a valid second-kind capability file for [feature] under [gk], signed by [signer]. */
+    internal fun folderCapableV2(gk: GroupKey, deviceId: String, signer: String?, feature: FeatureCapability.Feature): Boolean {
+        if (signer == null) return false
+        val path = FolderLayout.capabilityV2File(deviceId, feature) ?: return false
+        val sigPath = FolderLayout.capabilityV2SignatureFile(deviceId, feature) ?: return false
+        return try {
+            val raw = access.read(path, AttachmentSync.MAX_CAP_BYTES + 1)
+            val sig = access.read(sigPath, ViewSignature.MAX_BYTES + 1)
+            FeatureCapability.verifyV2(raw, sig, gk, deviceId, signer, feature)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * (every one of [members] is capable for [feature], every one has a valid second-kind file for it); desktop
+     * `group_capable`. A member is capable with a valid second-kind file, or with a valid first-kind one while [feature]
+     * is not in [pinned].
+     */
+    internal fun groupCapable(
+        gk: GroupKey,
+        members: Collection<String>,
+        signers: Map<String, String>,
+        feature: FeatureCapability.Feature,
+        pinned: Set<String>,
+    ): Pair<Boolean, Boolean> {
+        val v1Counts = feature.pinName !in pinned
+        var capable = true
+        var allV2 = true
+        for (device in members) {
+            val v2 = folderCapableV2(gk, device, signers[device], feature)
+            allV2 = allV2 && v2
+            if (!v2 && !(v1Counts && folderCapable(gk, device, signers[device], feature))) capable = false
+        }
+        return capable to allV2
+    }
+
     /** The time in [deviceId]'s heartbeat, or null (missing, bad, or not signed by [signer]). */
     internal fun readHeartbeat(gk: GroupKey, deviceId: String, signer: String?): Long? {
         if (signer == null) return null
@@ -1302,6 +1686,20 @@ class FolderSync(
         val path = FolderLayout.capabilityFile(state.deviceId, feature) ?: return
         val sigPath = FolderLayout.capabilitySignatureFile(state.deviceId, feature) ?: return
         val (raw, sig) = FeatureCapability.encode(gk, state.identity, feature, clock, witnessRandom)
+        access.writeAtomic(path, raw)
+        access.writeAtomic(sigPath, sig)
+    }
+
+    /**
+     * Writes this device's second-kind capability file for [feature] unless a valid one is there. Its nonces come from
+     * their own source, so the witness files a run writes stay as they were.
+     */
+    private fun writeCapabilityV2(gk: GroupKey, state: SyncGroupState, clock: UnixClock, feature: FeatureCapability.Feature) {
+        val own = Base64Std.encode(state.identity.signingPublicKey)
+        if (folderCapableV2(gk, state.deviceId, own, feature)) return
+        val path = FolderLayout.capabilityV2File(state.deviceId, feature) ?: return
+        val sigPath = FolderLayout.capabilityV2SignatureFile(state.deviceId, feature) ?: return
+        val (raw, sig) = FeatureCapability.encodeV2(gk, state.identity, feature, clock, SystemRandomSource())
         access.writeAtomic(path, raw)
         access.writeAtomic(sigPath, sig)
     }
@@ -1376,6 +1774,7 @@ class FolderSync(
         clock: UnixClock,
         random: RandomSource,
     ): Pair<ByteArray, ByteArray> {
+        FeatureCapability.requireUnreserved(counter)
         val raw = ViewFile.encode(gk, state.deviceId, counter, emptyList(), clock, random, vaultGeneration = generation, witness = witness)
         return raw to ViewSignature.sign(raw, ViewFile.decodeHeader(raw), state.identity)
     }
@@ -1424,14 +1823,15 @@ class FolderSync(
     }
 
     /**
-     * Rule 6: a kept identity of [ring]'s group is reused unless the folder holds a removal notice for its id (any file
-     * under that name: dropping it is always safe) or the keyring lists its id with other keys.
+     * Rule 6: a kept identity of [ring]'s group is reused unless the folder holds a removal notice or a removal record
+     * for its id (any file under that name: dropping it is always safe) or the keyring lists its id with other keys.
      */
     internal fun keptUse(ring: JsonValue, kept: KeptIdentity?): KeptUse {
         if (kept == null || Keyring.str(Keyring.obj(ring)["group_id"]) != kept.groupId) return KeptUse.NONE
         val notice = Removal.noticePath(kept.deviceId) ?: return KeptUse.NONE
+        val record = RemovalRecords.path(kept.deviceId) ?: return KeptUse.NONE
         val removed = try {
-            access.exists(notice)
+            access.exists(notice) || access.exists(record)
         } catch (e: Exception) {
             true // cannot tell: never reuse an id that may have been removed
         }
@@ -1481,6 +1881,14 @@ class FolderSync(
                 lastSeen = if (existing?.epoch == gk.epoch) existing.lastSeen else emptyMap(),
                 peerDigests = if (existing?.epoch == gk.epoch) existing.peerDigests else emptyMap(),
                 membersEpoch = gk.epoch, members = sortedNames(memberIds(newRing)), keyring = written, ownCounter = 0,
+                // A re-join of the same group keeps the Wi-Fi peers and their revoked markers (desktop `join`) and
+                // never lowers the published generation (Swift `FolderSync.join`), or peers would report a rollback.
+                lanPeers = existing?.lanPeers ?: emptyList(),
+                generationOffset = existing?.generationOffset ?: 0,
+                // Removal records are of the group, not of this device's id: a re-join keeps them, and the record-signing
+                // keys pinned for the members (desktop `join`; review I1: else a swapped key file key is pinned anew).
+                removals = existing?.removals ?: emptyList(),
+                recordSigners = existing?.recordSigners ?: emptyMap(),
             )
             // The kept id continues its own file's counter and its generation, so peers take nothing for a replay.
             val newState = if (use != KeptUse.NONE && kept != null) kept.continuing(joined) else joined
@@ -1662,13 +2070,17 @@ class FolderSync(
             }
             var gk = state.groupKey()
             if (freshKey) gk = Keyring.groupKey(state.groupId, state.epoch + 1, Keyring.draw(random, Keyring.KEY_LEN))
+            val removedIds = if (freshKey) noteRemoved(state, emptyList(), listOf(state.deviceId)) else emptyList()
             val ring = KeyringRotate.createForExistingGroup(gk, password, state.identity, deviceName, random, clock.now, strong, derive)
             val written = CanonicalJson.encode(ring, Dialect.UTF8)
+            // A new key: its rotation note before the keyring (fix wave R1), bound to that key (round 4).
+            val note = if (freshKey) writeNote(gk, removedIds, state.identity) else null
             writeKeyring(written, null)
             val base = if (gk.epoch != state.epoch) epochReset(state, gk.epoch, gk.key) else state
-            val newState = base.copy(
+            var newState = base.copy(
                 hasFolder = true, membersEpoch = gk.epoch, members = listOf(state.deviceId), keyring = written,
             )
+            if (note != null) newState = newState.copy(rotationNote = note, noteBound = true, cloudLagSince = 0)
             try {
                 store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, newState))
             } catch (e: Exception) {
@@ -1694,15 +2106,18 @@ class FolderSync(
 
     /**
      * New group key and sync password (epoch + 1), dropping [remove], and deletes their files; then runs once (desktop
-     * `rotate_folder_group`). The new key is wrapped only to this device and the members in [keep] (the members the
-     * user saw and confirmed, audit M10); every other keyring member is dropped like [remove], but only the members in
-     * [remove] get a signed removal notice (`LocalGateKeys Sync/removed/<id>.lgkremoved`, written after the keyring).
+     * `rotate_folder_group`). It runs once first, under the current key, so the dropped devices' last files are merged
+     * before they go; when that run adopted another device's rotation (the epoch moved), the member list the user
+     * confirmed is stale and the rotation stops with `stale-trust` (what the run merged stays). The new key is wrapped
+     * only to this device and the members in [keep] (the members the user saw and confirmed, audit M10); every other
+     * keyring member is dropped like [remove], but only the members in [remove] get a signed removal notice (`LocalGateKeys Sync/removed/<id>.lgkremoved`, written after the keyring).
      * [keep] null means the members this device knows at its epoch minus the unconfirmed ones. With no [remove] it
      * changes the sync password. [strong]: the sync password rule ([Keyring.isStrongSyncPassword]).
      *
-     * Refusals (store and folder untouched): `not-joined`, `rejoin-required`, `not-member`, `no-group`, the
-     * [Keyring.rotate] reasons (`weak-password`, `stale-trust`, `cannot-remove-self`, `password-reused`, the accept
-     * reasons), `keyring-changed` (another device wrote the keyring meanwhile; try again).
+     * Refusals before the run (store and folder untouched): `not-joined`, `rejoin-required`, `not-member` (an invalid
+     * id), `cannot-remove-self`, `weak-password`. After it (nothing rotated; the run's own changes stay): `stale-trust`,
+     * `not-joined`, `no-group`, the [Keyring.rotate] reasons (`not-member`, `password-reused`, the accept reasons),
+     * `keyring-changed` (another device wrote the keyring meanwhile; try again).
      */
     fun rotate(
         store: ItemStore,
@@ -1724,6 +2139,23 @@ class FolderSync(
         strong: (String) -> Boolean,
         derive: KeyringRotate.KeyDerivation,
     ): RunReport {
+        val before = translate {
+            val state = store.load().sync ?: throw FolderSyncException("not-joined")
+            if (state.installId != installId) {
+                throw FolderSyncException("rejoin-required", "this vault was joined on another installation")
+            }
+            if (!remove.all { Identifier.isValid(it) }) throw FolderSyncException("not-member", "invalid device id")
+            if (keep != null && !keep.all { Identifier.isValid(it) }) throw FolderSyncException("not-member", "invalid device id")
+            // Refusals the user can fix come before the run below, so they change nothing (the same checks
+            // [KeyringRotate.rotate] makes again).
+            if (state.deviceId in remove) throw FolderSyncException("cannot-remove-self", "a device cannot remove itself")
+            if (!strong(newPassword)) throw FolderSyncException("weak-password", "sync password is too short or too easy to guess")
+            state.epoch
+        }
+        // One run under the current key first (desktop `rotate_folder_group`): the last files of the devices about to be
+        // dropped are merged before they are deleted. Its issues do not stop the rotation.
+        runOnce(store, random, clock)
+        val extra = ArrayList<SyncIssue>()
         translate {
             val snapshot = store.load()
             val state = snapshot.sync ?: throw FolderSyncException("not-joined")
@@ -1731,6 +2163,8 @@ class FolderSync(
                 throw FolderSyncException("rejoin-required", "this vault was joined on another installation")
             }
             if (!remove.all { Identifier.isValid(it) }) throw FolderSyncException("not-member", "invalid device id")
+            // The run adopted another device's rotation: the member list the user confirmed is stale.
+            if (state.epoch != before) throw FolderSyncException("stale-trust", "adopt the current keyring before rotating")
             val kept: Set<String> = if (keep != null) {
                 if (!keep.all { Identifier.isValid(it) }) throw FolderSyncException("not-member", "invalid device id")
                 keep.toSet()
@@ -1741,18 +2175,41 @@ class FolderSync(
             val raw = readKeyringOrNull() ?: throw FolderSyncException("no-group", "no sync group in this folder")
             val ring = Keyring.parse(raw)
             val ringIds = memberIds(ring)
+            val lanIds = state.lanPeers.map { it.deviceId }.toSet()
+            // A Wi-Fi-only peer (never in the keyring) is removed from the Wi-Fi list only (final review I1: passing it to
+            // the keyring rotation would refuse the whole rotation with `not-member`).
+            val ringRemove = remove.filter { it in ringIds || it !in lanIds }
             // Only members the user chose get a signed removal notice (never the unconfirmed ones below).
             val notify = sortedNames(remove.filter { it in ringIds && it != state.deviceId }.toSet())
+            // Every device the user chose (members and Wi-Fi-only peers) gets a "lost" removal record, unless a record
+            // already removed it.
+            val chosen = sortedNames(remove.toSet() - state.deviceId - RemovalRecords.removedDeviceIds(state))
             val unconfirmed = sortedNames(ringIds - kept - remove.toSet() - state.deviceId)
             val drop = remove + unconfirmed
-            val (newRing, gk) = KeyringRotate.rotate(ring, state.groupKey(), state.identity, newPassword, drop, random, strong, derive)
+            val (newRing, gk) = KeyringRotate.rotate(ring, state.groupKey(), state.identity, newPassword, ringRemove + unconfirmed, random, strong, derive)
             val written = CanonicalJson.encode(newRing, Dialect.UTF8)
+            val removedIds = noteRemoved(state, drop, memberIds(newRing)) // still before any write
+            val note = writeNote(gk, removedIds, state.identity) // before the keyring: no Wi-Fi handover without it (fix wave R1)
             writeKeyring(written, raw)
-            val newState = epochReset(state, gk.epoch, gk.key).copy(
+            val rotated = epochReset(state, gk.epoch, gk.key).copy(
                 membersEpoch = gk.epoch, members = sortedNames(memberIds(newRing)), keyring = written,
                 unackedMembers = emptyList(), // every member kept was confirmed
                 lanPeers = state.lanPeers.filter { it.deviceId !in drop }, // the removed devices' Wi-Fi entries go too
+                rotationNote = note, noteBound = true, cloudLagSince = 0,
             )
+            val records = chosen.associateWith {
+                RemovalRecords.make(state.identity, RemovalRecords.LOST, state.groupId, it, gk.epoch, clock.now)
+            }
+            // The own note came with the new key: it refuses the dropped devices' records and voids the known ones naming
+            // a device the new keyring keeps in (re-review rounds 3 and 4).
+            val applied = RemovalRecords.apply(
+                rotated, records.values.toList(), paired = pairedPeer, note = RotationNote.verify(note, gk), members = memberIds(newRing),
+            )
+            val newState = applied.state.copy(noteBound = applied.bound) // own note: authority holds (re-review R6-M1)
+            extra += applied.issues.filter { it.first == "removal-voided" }.map { SyncIssue(it.first, it.second) }
+            // A "lost" record this device does not keep (over quota) is not written; the new key already cut the device off.
+            val notKept = chosen.toSet() - RemovalRecords.removedDeviceIds(newState)
+            extra += sortedNames(notKept).map { SyncIssue("removal-records-full", "${state.deviceId}: $it") }
             try {
                 store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, newState))
             } catch (e: Exception) {
@@ -1763,7 +2220,9 @@ class FolderSync(
                 val files = listOf(
                     FolderLayout.deviceFile(dev), FolderLayout.signatureFile(dev), FolderLayout.witnessFile(dev),
                     FolderLayout.witnessSignatureFile(dev),
-                )
+                ) + FeatureCapability.Feature.values().flatMap {
+                    listOf(FolderLayout.capabilityV2File(dev, it), FolderLayout.capabilityV2SignatureFile(dev, it))
+                }
                 for (path in files) {
                     if (path == null) continue
                     try {
@@ -1776,8 +2235,120 @@ class FolderSync(
             for (dev in notify) {
                 if (Identifier.isSafeDeviceFile(dev)) writeRemovalNotice(state.identity, state.groupId, dev, gk.epoch, clock.now)
             }
+            for ((dev, record) in records) {
+                if (dev !in notKept) writeRemovalRecord(dev, record)
+            }
         }
-        return runOnce(store, random, clock)
+        val report = runOnce(store, random, clock)
+        if (extra.isEmpty()) return report
+        // Voided records first, then the run's issues, then the records not kept (desktop `_records_full`).
+        val voided = extra.filter { it.kind == "removal-voided" }
+        return report.copy(issues = voided + report.issues + (extra - voided.toSet()))
+    }
+
+    /**
+     * Removes [remove] without a key change (plain removal, desktop `drop_folder_members`): same epoch, same sync
+     * password. Runs once first under the current key (the removed devices' last files are merged; `stale-trust` if
+     * that run adopted another device's rotation), then writes one signed `drop` removal record per device to
+     * `removed/<id>.lgkrec` BEFORE rewriting the keyring without them ([Keyring.dropMembers]): a record that cannot be
+     * written stops with `write-failed` and the keyring is left alone (a keyring change without its record would give
+     * every other device a false `member-dropped`; [runOnce] writes back any own record missing from the folder). The
+     * records are applied to this device's state ([RemovalRecords.apply]): the devices leave its members and their Wi-Fi
+     * entries are revoked. Their device, signature and witness files are deleted. No removal notice: a plain removal
+     * never erases the removed device. A Wi-Fi-only peer (in no keyring) only gets its record.
+     *
+     * Refusals before any folder I/O: `not-joined`, `rejoin-required`, `not-member` (an invalid id, or one in neither the
+     * stored keyring nor the Wi-Fi peers), `cannot-remove-self`. After the first run: `stale-trust`, `no-group`, the
+     * [Keyring.dropMembers] reasons, `write-failed`, `keyring-changed`. With [run], runs once more at the end.
+     */
+    fun dropMembers(store: ItemStore, remove: List<String>, random: RandomSource, clock: UnixClock, run: Boolean = true): RunReport {
+        val drop = sortedNames(remove.toSet())
+        val before = translate {
+            val state = store.load().sync ?: throw FolderSyncException("not-joined")
+            if (state.installId != installId) {
+                throw FolderSyncException("rejoin-required", "this vault was joined on another installation")
+            }
+            if (drop.isEmpty() || !drop.all { Identifier.isValid(it) }) throw FolderSyncException("not-member", "invalid device id")
+            if (state.deviceId in drop) throw FolderSyncException("cannot-remove-self", "a device cannot remove itself")
+            val known = HashSet(state.lanPeers.map { it.deviceId })
+            state.keyring?.let { bytes -> runCatching { known.addAll(memberIds(Keyring.parse(bytes))) } }
+            if (!known.containsAll(drop)) throw FolderSyncException("not-member", "device to remove is not in this group")
+            state.epoch
+        }
+        runOnce(store, random, clock)
+        translate {
+            val snapshot = store.load()
+            val state = snapshot.sync ?: throw FolderSyncException("not-joined")
+            if (state.epoch != before) throw FolderSyncException("stale-trust", "adopt the current keyring before removing a device")
+            // A device a kept record already removed gets no new record.
+            val already = RemovalRecords.removedDeviceIds(state)
+            val records = drop.filter { it !in already }.associateWith {
+                RemovalRecords.make(state.identity, RemovalRecords.DROP, state.groupId, it, state.epoch, clock.now)
+            }
+            val trial = RemovalRecords.apply(state, records.values.toList(), paired = pairedPeer).state
+            if (!RemovalRecords.removedDeviceIds(trial).containsAll(records.keys)) { // before any write (fix wave R4)
+                throw FolderSyncException("removal-records-full", "this device cannot remove more devices")
+            }
+            val raw = readKeyringOrNull() ?: throw FolderSyncException("no-group", "no sync group in this folder")
+            val ring = Keyring.parse(raw)
+            val ringDrop = drop.filter { it in memberIds(ring) }
+            // Every refusal of dropMembers comes before any write.
+            val newRing = if (ringDrop.isEmpty()) ring else Keyring.dropMembers(ring, state.groupKey(), state.identity, ringDrop)
+            // Records first: a record that arrives before the keyring change is harmless (a removed id is no member).
+            for ((dev, record) in records) {
+                if (Identifier.isSafeDeviceFile(dev) && !writeRemovalRecord(dev, record)) {
+                    throw FolderSyncException("write-failed", "removal record: $dev")
+                }
+            }
+            var ringWritten = true
+            val written = if (ringDrop.isEmpty()) {
+                raw
+            } else {
+                val bytes = CanonicalJson.encode(newRing, Dialect.UTF8)
+                try {
+                    writeKeyring(bytes, raw)
+                } catch (e: FolderSyncException) {
+                    // The records are out, so the removal took effect on every device (security review M4): apply it here
+                    // and report no failure; the keyring still lists the device until the next removal or rotation.
+                    if (e.reason != "keyring-changed" || records.isEmpty()) throw e
+                    ringWritten = false
+                }
+                bytes
+            }
+            val gone = drop.toSet()
+            val applied = RemovalRecords.apply(state, records.values.toList(), paired = pairedPeer).state
+            val newState = if (!ringWritten) {
+                applied
+            } else {
+                applied.copy(
+                    keyring = written, membersEpoch = state.epoch, members = sortedNames(memberIds(newRing) - gone),
+                    unackedMembers = applied.unackedMembers.filter { it !in gone },
+                )
+            }
+            try {
+                store.commit(StoreChange(snapshot.revision, snapshot.records, snapshot.meta, newState))
+            } catch (e: Exception) {
+                if (ringDrop.isNotEmpty() && ringWritten) undoKeyringWrite(written, raw)
+                throw e
+            }
+            for (dev in drop) {
+                val files = listOf(
+                    FolderLayout.deviceFile(dev), FolderLayout.signatureFile(dev), FolderLayout.witnessFile(dev),
+                    FolderLayout.witnessSignatureFile(dev),
+                ) + FeatureCapability.Feature.values().flatMap {
+                    listOf(FolderLayout.capabilityV2File(dev, it), FolderLayout.capabilityV2SignatureFile(dev, it))
+                }
+                for (path in files) {
+                    if (path == null) continue
+                    try {
+                        access.remove(path)
+                    } catch (e: Exception) {
+                        // best effort (already gone)
+                    }
+                }
+            }
+        }
+        return if (run) runOnce(store, random, clock) else RunReport()
     }
 
     /**

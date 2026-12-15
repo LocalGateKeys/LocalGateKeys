@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">カスタムフィールド</string>
+    <string name="custom_fields_add">フィールドを追加</string>
+    <string name="custom_fields_name">フィールド名</string>
+    <string name="custom_fields_value">値</string>
+    <string name="custom_fields_value_of">%1$sの値</string>
+    <string name="custom_fields_hidden">非表示</string>
+    <string name="custom_fields_remove">フィールドを削除</string>
+    <string name="custom_fields_name_required">このフィールドに名前を付けてください。</string>
+    <string name="custom_fields_name_too_long">名前が %1$d 文字を超えています。</string>
+    <string name="custom_fields_value_too_long">値が %1$d 文字を超えています。</string>
+    <string name="custom_fields_limit">カスタムフィールドは最大 %1$d 個です。</string>
+    <string name="editor_check_fields">カスタムフィールドを確認してください。</string>
+</resources>

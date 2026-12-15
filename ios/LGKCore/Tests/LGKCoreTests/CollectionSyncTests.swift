@@ -135,6 +135,26 @@ final class CollectionSyncTests: XCTestCase {
         XCTAssertEqual(stateIDs(before.0.keys), [Self.cat + Self.family, Self.cat + Self.work, Self.mem + Self.n1])
     }
 
+    func test_the_membership_of_a_login_syncs_like_any_other() throws {
+        let a = Dev("dev-a"), b = Dev("dev-b")
+        let login = "22222222-2222-4222-8222-222222222222"
+        try create(&a.snap, Self.family, "Family")
+        a.snap.records[login] = Wrapper.make(ns: .entry, record: .object([
+            "id": .string(login), "kind": .string("web"), "label": .string("Bank"), "username": .string("ann"),
+            "password": .string("pw"), "scope": .object(["origin": .string("https://bank.example")]),
+            "created_at": .int(1), "updated_at": .int(1),
+        ]))
+        a.snap.records = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: login, kind: "web", to: [Self.family],
+                                                                        in: a.snap)).records
+        XCTAssertEqual(stateIDs(try view(a).keys), [Self.cat + Self.family, Self.mem + login])
+        XCTAssertEqual(try pull(b, a).issues, [])
+        XCTAssertEqual(membership(b.snap, login), [Self.family])
+        // B takes it out again; A follows.
+        b.snap.records = try XCTUnwrap(CollectionCatalog.setMemberships(itemID: login, kind: "web", to: [], in: b.snap)).records
+        XCTAssertEqual(try pull(a, b).issues, [])
+        XCTAssertEqual(membership(a.snap, login), [])
+    }
+
     func test_items_without_collections_sync_exactly_as_before() throws {
         let a = Dev("dev-a")
         try create(&a.snap, Self.family, "Family")
@@ -177,19 +197,50 @@ final class CollectionSyncTests: XCTestCase {
         }
     }
 
-    func test_same_name_collections_made_on_two_devices_converge() throws {
+    func test_same_name_collections_made_on_two_devices_merge() throws {
+        // Two devices that each made "Family" (or each added the starters) before syncing end with one collection:
+        // the smaller id stays, and every item of both is in it (desktop test_same_name_collections_..._merge).
         let a = Dev("dev-a"), b = Dev("dev-b")
         try create(&a.snap, Self.low, "Family")
+        try note(&a.snap, Self.n1, "On A", in: [Self.low])
         try create(&b.snap, Self.other, "family")
+        try note(&b.snap, Self.n2, "On B", in: [Self.other])
         try sync(a, b, rounds: 3)
-        XCTAssertEqual(names(a.snap), names(b.snap))
-        XCTAssertEqual(names(a.snap), [Self.low: "Family", Self.other: "family (2)"], "the larger id gets the number")
-        // updated_at is untouched by the rename.
-        XCTAssertEqual(CollectionCatalog.collections(in: a.snap).map(\.updatedAt), [Self.now, Self.now])
+        for dev in [a, b] {
+            XCTAssertEqual(names(dev.snap), [Self.low: "Family"])
+            XCTAssertEqual(membership(dev.snap, Self.n1), [Self.low])
+            XCTAssertEqual(membership(dev.snap, Self.n2), [Self.low])
+            XCTAssertEqual(copies(dev.snap), [])
+        }
         let before = (try view(a), try view(b))
         try sync(a, b)
         XCTAssertEqual(try view(a), before.0)
         XCTAssertEqual(try view(b), before.1)
+    }
+
+    func test_same_name_merge_reaches_a_third_device() throws {
+        let a = Dev("dev-a"), b = Dev("dev-b"), c = Dev("dev-c")
+        try create(&a.snap, Self.low, "Family")
+        try create(&b.snap, Self.other, "Family")
+        try note(&b.snap, Self.n2, "On B", in: [Self.other])
+        _ = try pull(c, b)   // C learns B's Family before the merge
+        try sync(a, b, rounds: 3)
+        try sync(b, c, rounds: 3)
+        for dev in [a, b, c] {
+            XCTAssertEqual(names(dev.snap), [Self.low: "Family"])
+            XCTAssertEqual(membership(dev.snap, Self.n2), [Self.low])
+        }
+    }
+
+    func test_a_shared_collection_is_never_merged_with_a_same_name_one() throws {
+        let a = Dev("dev-a"), b = Dev("dev-b")
+        try create(&a.snap, Self.other, "Family")
+        a.shares = CollectionShares(links: [Self.other: .init(mode: "edit", role: "owner")])
+        try create(&b.snap, Self.low, "Family")
+        try sync(a, b, rounds: 3)
+        for dev in [a, b] {
+            XCTAssertEqual(names(dev.snap), [Self.low: "Family", Self.other: "Family (2)"])
+        }
     }
 
     func test_deleting_a_collection_syncs_and_its_items_stay() throws {
@@ -560,6 +611,38 @@ final class CollectionSyncTests: XCTestCase {
         XCTAssertEqual(title(m1.snap, Self.n1), "Changed on M2")
     }
 
+    /// Owner decision 2026-11-19, Rule A: D and P2 (one person) are both members of an edit share; the owner removes D,
+    /// which has another device in its personal group, so it keeps the items and only forgets the share
+    /// (`ShareGroups.applyShareRemoval` kept: no share, no `csl:` record). Its link's tombstone makes P2 republish its
+    /// own, D stores it and becomes P2's second device; nothing reaches P2 as a delete of the shared items.
+    func test_a_removed_device_that_kept_the_items_becomes_a_second_device_of_the_share() throws {
+        let d = Dev("dev-d"), p2 = Dev("dev-p2")
+        let link = CollectionShares.Link(mode: "edit", role: "member")
+        d.shares = CollectionShares(links: [Self.family: link])
+        p2.shares = CollectionShares(links: [Self.family: link])
+        try create(&d.snap, Self.family, "Family")
+        try note(&d.snap, Self.n1, "Alarm code", in: [Self.family])
+        try sync(d, p2)
+        XCTAssertEqual(membership(p2.snap, Self.n1), [Self.family])
+        XCTAssertNil(d.snap.records[Self.lnk + Self.family], "an identical link is not stored")
+        XCTAssertNil(p2.snap.records[Self.lnk + Self.family])
+        // The kept removal on D.
+        d.shares = CollectionShares.none
+        d.snap.records[Self.lnk + Self.family] = nil
+        try sync(d, p2)
+        XCTAssertEqual(ShareGroups.receivedLink(in: d.snap, collectionID: Self.family), link)
+        for dev in [d, p2] {
+            XCTAssertEqual(title(dev.snap, Self.n1), "Alarm code", dev.id)
+            XCTAssertEqual(membership(dev.snap, Self.n1), [Self.family], dev.id)
+            XCTAssertEqual(try view(dev)[Self.n1]?.deleted, false, dev.id)
+        }
+        XCTAssertEqual(try view(p2)[Self.lnk + Self.family]?.deleted, false, "P2 still publishes its link")
+        // D's edits reach the share through P2, as a second device's do.
+        edit(&d.snap, Self.n1, title: "Changed on D", at: 5)
+        try pull(p2, d)
+        XCTAssertEqual(title(p2.snap, Self.n1), "Changed on D")
+    }
+
     // MARK: Wi-Fi
 
     func test_lan_features_list_and_store() throws {
@@ -630,7 +713,12 @@ final class CollectionSyncTests: XCTestCase {
                 if case let .view(_, _, _, 0, 1, _, text) = try LanMessages.parse(request) {
                     sent.views.append(try ViewFile.decode(try Base64.decodeStrict(text), key: gk, expectedDeviceID: aID).states)
                 }
-                if case .features = try LanMessages.parse(request) { sent.features += 1 }
+                if case .features = try LanMessages.parse(request) {
+                    sent.features += 1
+                    // Without collections this pair stands for an older app, which answers `features` with
+                    // `bad-message` (this version's responder answers it whatever its `collections`).
+                    if !collections { return try LanMessages.encode(.error(reason: "bad-message")) }
+                }
                 return responder.serve(peer: peerA, request: request)
             }
         }
@@ -772,21 +860,23 @@ final class CollectionSyncTests: XCTestCase {
         XCTAssertEqual(stateIDs(bStore.snapshot.records.keys), [])
         XCTAssertNotNil(bStore.snapshot.records[Self.n1])
         XCTAssertEqual(bStore.snapshot.sync?.collectionPeers, [])
-        // Its answer to `features` is what an older app sends.
-        let refused = responder.serve(peer: try LanResponderTests().lanPeer("A"),
-                                      request: try LanMessages.encode(.features(LanFeatures.ours)))
-        XCTAssertEqual(try LanMessages.parse(refused), .error(reason: "bad-message"))
+        // This version's responder without collections still answers `features` with its list (desktop `_serve`)
+        // and records the initiator as a rekey peer (removal v2), so a peer can hand it a new key.
+        let answered = responder.serve(peer: try LanResponderTests().lanPeer("A"),
+                                       request: try LanMessages.encode(.features(LanFeatures.ours)))
+        XCTAssertEqual(try LanMessages.parse(answered), .features(LanFeatures.ours))
+        XCTAssertEqual(bStore.snapshot.sync?.rekeyPeers, [try KeyringTests.identity("A").deviceID])
     }
 
     // MARK: folder
 
-    static var gk1: GroupKey { try! FolderSyncTests.epoch1() }
+    static func gk1() throws -> GroupKey { try FolderSyncTests.epoch1() }
 
     /// The seeded epoch-1 folder (vector members A, B and C, which also read collections) and phones joined to it.
     func folderWithReaders() throws -> MemoryFolder {
         let folder = try FolderSyncTests.seededFolder()
         for who in ["A", "B", "C"] {
-            try FolderBlobs(access: folder).writeCapability(Self.gk1, identity: try KeyringTests.identity(who),
+            try FolderBlobs(access: folder).writeCapability(try Self.gk1(), identity: try KeyringTests.identity(who),
                                                             clock: FixedClock(now: EngineTests.T0),
                                                             random: DetRand("col|\(who)"), feature: .collections)
         }
@@ -816,7 +906,7 @@ final class CollectionSyncTests: XCTestCase {
     }
 
     func published(_ folder: MemoryFolder, _ id: String) throws -> [String] {
-        try ViewFile.decode(try XCTUnwrap(folder.files[FolderSyncTests.devPath(id)]), key: Self.gk1, expectedDeviceID: id)
+        try ViewFile.decode(try XCTUnwrap(folder.files[FolderSyncTests.devPath(id)]), key: try Self.gk1(), expectedDeviceID: id)
             .states.map(\.itemID)
     }
 
@@ -825,7 +915,7 @@ final class CollectionSyncTests: XCTestCase {
         let p1 = try phone(folder, "p1", collections: true), p2 = try phone(folder, "p2", collections: true)
         for p in [p1, p2] {
             let signer = Base64.encode(try XCTUnwrap(p.store.snapshot.sync).identity.signingPublicKey)
-            XCTAssertTrue(FolderBlobs(access: folder).capable(Self.gk1, deviceID: p.id, signer: signer, feature: .collections),
+            XCTAssertTrue(FolderBlobs(access: folder).capable(try Self.gk1(), deviceID: p.id, signer: signer, feature: .collections),
                           "each phone wrote its signed .lgkcol")
         }
         try create(&p1.store.snapshot, Self.family, "Family")
@@ -884,19 +974,22 @@ final class CollectionSyncTests: XCTestCase {
         let p1 = try phone(folder, "p1", collections: true), p2 = try phone(folder, "p2", collections: true)
         let p2Identity = try XCTUnwrap(p2.store.snapshot.sync).identity
         let blobs = FolderBlobs(access: folder)
-        try blobs.writeCapability(Self.gk1, identity: p2Identity, clock: FixedClock(now: EngineTests.T0), random: DetRand("doc"))
+        try blobs.writeCapability(try Self.gk1(), identity: p2Identity, clock: FixedClock(now: EngineTests.T0), random: DetRand("doc"))
         let doc = try XCTUnwrap(FolderBlobs.capPaths(p2.id)), col = try XCTUnwrap(FolderBlobs.capPaths(p2.id, feature: .collections))
         // Someone with folder access copies P2's document capability under the collections name.
         folder.files[col.cap] = folder.files[doc.cap]
         folder.files[col.sig] = folder.files[doc.sig]
+        let col2 = try XCTUnwrap(FolderBlobs.capV2Paths(p2.id, feature: .collections))
+        folder.files[col2.cap] = nil
+        folder.files[col2.sig] = nil
         let signer = Base64.encode(p2Identity.signingPublicKey)
-        XCTAssertTrue(blobs.capable(Self.gk1, deviceID: p2.id, signer: signer), "the copied files verify as what they are")
-        XCTAssertFalse(blobs.capable(Self.gk1, deviceID: p2.id, signer: signer, feature: .collections))
+        XCTAssertTrue(blobs.capable(try Self.gk1(), deviceID: p2.id, signer: signer), "the copied files verify as what they are")
+        XCTAssertFalse(blobs.capable(try Self.gk1(), deviceID: p2.id, signer: signer, feature: .collections))
         try create(&p1.store.snapshot, Self.family, "Family")
         try runPhone(folder, p1, "p1")
         XCTAssertEqual(stateIDs(try published(folder, p1.id)), [], "P2 counts as older until it writes its own file")
         try runPhone(folder, p2, "p2")   // this version replaces the copy with a real one
-        XCTAssertTrue(blobs.capable(Self.gk1, deviceID: p2.id, signer: signer, feature: .collections))
+        XCTAssertTrue(blobs.capable(try Self.gk1(), deviceID: p2.id, signer: signer, feature: .collections))
         try runPhone(folder, p1, "p1")
         XCTAssertTrue(stateIDs(try published(folder, p1.id)).contains(Self.cat + Self.family))
     }

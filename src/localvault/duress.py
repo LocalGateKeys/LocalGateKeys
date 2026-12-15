@@ -439,14 +439,14 @@ def _monotonic_remaining(length: int, mono: int, boot: str | None, now_boot: str
     """Seconds of a hold of ``length`` still to run on the monotonic clock, anchored at ``mono`` in ``boot``.
 
     The count is never more than the time that really passed.  A clock below the anchor restarted: only the time
-    since then counts.  On another boot whose clock is already past the anchor the time since that boot counts,
-    capped by the wall clock (Fast Startup can carry the tick count across a shutdown), and never less than the
-    count on the same clock.  So a restart can make the hold longer, never shorter (as on the iPhone).
+    since then counts.  A clock at or past the anchor counts only the time past the anchor, on another boot too:
+    Fast Startup can carry the tick count across a shutdown, so the uptime of a new boot may include time from
+    before the hold, and the wall clock (``wall_elapsed``) can be moved, so it never raises the count (scan
+    2026-11-19).  So a restart can make the hold longer, never shorter (as on the iPhone).  ``boot``, ``now_boot``
+    and ``wall_elapsed`` are kept for callers; none of them can shorten the hold.
     """
     if now_seconds < mono:
         counted = now_seconds
-    elif boot is not None and now_boot is not None and boot != now_boot:
-        counted = max(now_seconds - mono, min(now_seconds, wall_elapsed))
     else:
         counted = now_seconds - mono
     return length - max(counted, 0)
@@ -623,7 +623,7 @@ def try_open(path: Path | str, password: str | SecretText, *, backup_count: int 
             return None
         backups = path.parent / "Backups" if backup_count else None
         session = _vault._open_with_password(path, header, source, secret, backup_dir=backups,
-                                             backup_count=backup_count)
+                                             backup_count=backup_count, verify_source=True)
     except (InvalidMasterPassword, VaultError, OSError):
         return None
     finally:
@@ -717,7 +717,10 @@ def open_vault(path: Path | str, password: str | SecretText, *, factors: Any = N
                 opened.lock()
             return real
         if opened is not None:
-            throttle.reset()
+            if failure is not None:
+                # The second password is not a wrong guess, so its own count is taken back; the guesses
+                # made before it stay, or knowing that password would clear the real vault's back-off.
+                throttle.undo_failure()
             return opened
         if factor_error is not None:
             # Not counted (W-L13), as ``unlock_vault`` does not count it: without the key the real
@@ -815,10 +818,13 @@ def check_new_master(session: Any, new_password: str | SecretText) -> None:
 def copy_candidates(session: Any) -> list[dict[str, str]]:
     """Items the user may copy into the second vault: website logins, notes and bookmarks (titles only)."""
     out: list[dict[str, str]] = []
+    # Items waiting for Pro are never copied into the second vault (L4).
     for summary in session.summaries():
-        if summary.kind == "web":
+        if summary.kind == "web" and not getattr(summary, "locked", False):
             out.append({"id": summary.id, "title": summary.label, "kind": "login"})
     for item in session.item_service.list_items(kinds={"note", "bookmark"}):
+        if item.get("locked"):
+            continue
         out.append({"id": str(item.get("id", "")), "title": str(item.get("title") or ""),
                     "kind": str(item.get("kind") or "")})
     return out
@@ -827,7 +833,11 @@ def copy_candidates(session: Any) -> list[dict[str, str]]:
 def _copy_items(real: Any, second: Any, item_ids: Sequence[str]) -> int:
     copied = 0
     typed = second.item_service
+    from . import waiting_items
+
     for item_id in list(dict.fromkeys(item_ids))[:MAX_COPIED_ITEMS]:
+        if waiting_items.is_waiting(real, item_id):
+            continue  # an item waiting for Pro is never copied (L4)
         entry = real.get_entry(item_id)
         if entry is not None:
             if entry.get("kind") == "web" and entry.get("password"):
@@ -934,7 +944,7 @@ def _remove_files(real_path: Path | str) -> None:
 
     try:
         forget_rollback_marks(decoy_path(real_path))
-    except Exception:  # noqa: BLE001 - best effort, like the marks themselves
+    except Exception:  # noqa: BLE001, S110 - best effort, like the marks themselves
         pass
     shutil.rmtree(decoy_dir(real_path), ignore_errors=True)
 

@@ -67,6 +67,8 @@
         <p class="none">{t('palette.noMatches')}</p>
       {/each}
     </div>
+    <!-- The search shortcuts, said in words instead of in the placeholder (audit L5). -->
+    {#if !query}<p class="tip">{t('palette.tip')}</p>{/if}
   </div>
 </div>
 
@@ -80,5 +82,6 @@
   .row[aria-selected="true"] { background: var(--glass-hover); }
   .sub { color: var(--text-muted); margin-left: auto; font-size: 12.5px; }
   .vault { color: var(--text-faint); font-size: 12px; margin: 0; padding: 0 10px 6px; }
+  .tip { color: var(--text-muted); font-size: 12px; margin: 0; padding: 6px 10px 2px; border-top: 1px solid var(--separator); }
   .none { color: var(--text-muted); padding: 10px; margin: 0; }
 </style>

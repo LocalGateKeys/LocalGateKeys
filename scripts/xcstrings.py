@@ -28,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGS = ROOT / "src" / "localvault" / "assets" / "i18n"
-LANGS = ("es", "it", "pl", "zh-Hans", "ja", "de", "pt-BR", "ko", "nl", "fr")
+LANGS = ("es", "it", "pl", "zh-Hans", "ja", "de", "pt-BR", "ko", "nl", "fr", "sv", "nb")
 _PH = re.compile(r"\{([^{}]*)\}")
 
 # Placeholder names formatted as integers (%lld); every other name is an object (%@).
@@ -234,6 +234,7 @@ QUANTITIES = {
     "ja": ("other",), "ko": ("other",), "zh-Hans": ("other",),
     "es": ("one", "other"), "it": ("one", "other"), "pt-BR": ("one", "other"),
     "de": ("one", "other"), "nl": ("one", "other"), "fr": ("one", "other"),
+    "sv": ("one", "other"), "nb": ("one", "other"),
 }
 EXTRA_MANY = {"es", "it", "pt-BR", "fr"}
 

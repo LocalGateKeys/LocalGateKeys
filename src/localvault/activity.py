@@ -129,7 +129,7 @@ class ActivityService:
             now = timestamp
         else:
             raise ItemSchemaError("activity timestamp is malformed")
-        row = {"id": str(uuid.uuid4()), "event_type": event_type, "timestamp": now,
+        row: dict[str, Any] = {"id": str(uuid.uuid4()), "event_type": event_type, "timestamp": now,
                "item_id": item_id, "result": result, "count": count}
         payload = self._payload()
         events = self._validated_events(payload)

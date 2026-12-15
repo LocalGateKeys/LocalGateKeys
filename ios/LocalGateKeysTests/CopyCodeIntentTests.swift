@@ -122,8 +122,9 @@ final class CopyCodeIntentTests: XCTestCase {
         pinTwo()
         let expected = try XCTUnwrap(codeA().current(at: 1_700_000_010)).code
         let result = try await intent("a").perform()
-        XCTAssertFalse(String(reflecting: result).contains(expected) && !String(reflecting: result).contains("value"),
-                       "the code is only the return value")
+        // The digits may appear once (the return value); a second occurrence means the dialog carries them too.
+        let occurrences = String(reflecting: result).components(separatedBy: expected).count - 1
+        XCTAssertLessThanOrEqual(occurrences, 1, "the code is only the return value, never in the dialog")
         for locale in ["en", "de"] {
             var r = CopyCodeIntent.copiedDialog
             r.locale = Locale(identifier: locale)

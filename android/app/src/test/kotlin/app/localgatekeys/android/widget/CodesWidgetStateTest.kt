@@ -57,4 +57,14 @@ class CodesWidgetStateTest {
         assertNull(CodesWidgetState.nextRefreshDelay(listOf(code("a", "", 0)), Long.MAX_VALUE, nowMillis))
         assertTrue(CodesWidgetState.nextRefreshDelay(listOf(code("a", "", 0)), 1_790_000_020L, nowMillis)!! > 0)
     }
+
+    @Test fun a_2fa_scope_expiry_is_also_a_refresh_boundary() {
+        val nowMillis = 1_790_000_010_400L
+        val codes = listOf(code("a", "123456", 20))
+        assertEquals(8_000L, CodesWidgetState.nextRefreshDelay(codes, Long.MAX_VALUE, nowMillis, 8_000L))
+        // The normal TOTP period boundary still wins when it is sooner.
+        assertEquals(19_600L + 100, CodesWidgetState.nextRefreshDelay(codes, Long.MAX_VALUE, nowMillis, 25_000L))
+        // A scope can expire even if there is no visible code period to schedule.
+        assertEquals(8_000L, CodesWidgetState.nextRefreshDelay(listOf(code("a", "", 0)), Long.MAX_VALUE, nowMillis, 8_000L))
+    }
 }

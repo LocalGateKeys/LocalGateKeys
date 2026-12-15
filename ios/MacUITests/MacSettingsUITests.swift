@@ -78,8 +78,8 @@ final class MacSettingsUITests: MacRealVaultUITestCase {
         let missingInMain = standalone.subtracting(mainStrings)
         let rows = ["Auto-lock after inactivity", "Count activity from", "Ask before releasing 2FA codes",
                     "Open documents in other apps", "Automatic backups to keep", "Quick access shortcut",
-                    "Recovery centre", "Licence", "Duress password", "Keyboard shortcuts", "Privacy policy",
-                    "Licence agreement", "Devices & connections", "Set up LocalGateKeys"]
+                    "Recovery centre", "License", "Duress password", "Keyboard shortcuts", "Privacy policy",
+                    "License agreement", "Devices & connections", "Set up LocalGateKeys"]
         print("MAC-CHECK only in ⌘,:", missingInMain.sorted())
         XCTAssertEqual(missingInMain.filter { !$0.hasPrefix("_XCUI") && $0 != window.title }, [], "rows only in the ⌘, window")
         for r in rows {
@@ -106,7 +106,7 @@ final class MacSettingsUITests: MacRealVaultUITestCase {
         let main = mainWindow(app)
         let pages: [(tab: String, search: String, button: String, expect: String)] = [
             ("Backups", "Recovery centre", "Open", "Recovery centre"),
-            ("Plan", "licence key", "Open", "Pro unlocks unlimited items, 2FA codes and Wi-Fi sync hosting."),
+            ("Plan", "license key", "Open", "Pro unlocks unlimited items, 2FA codes and Wi-Fi sync hosting."),
             ("General", "Set up LocalGateKeys", "Show setup again", "Set up LocalGateKeys"),
         ]
         for p in pages {
@@ -330,7 +330,7 @@ final class MacSettingsUITests: MacRealVaultUITestCase {
         XCTAssertTrue(shown.contains { $0.localizedCaseInsensitiveContains("Browser extension") || $0.contains("Devices & connections") },
                       "the Devices & connections page")
         window = settingsWindow(app)
-        for row in ["Privacy policy", "Licence agreement"] {
+        for row in ["Privacy policy", "License agreement"] {
             search(window, row)
             XCTAssertTrue(window.buttons["Open"].firstMatch.waitForExistence(timeout: 5), "\(row) › Open")
         }
@@ -393,7 +393,7 @@ final class MacSettingsUITests: MacRealVaultUITestCase {
         app.launchEnvironment["LGK_MAC_HIDE_SETUP"] = "1"
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20))
-        let unfold = app.buttons["Expand one-time codes"]
+        let unfold = app.buttons["Expand 2FA codes"]
         if unfold.waitForExistence(timeout: 3) { unfold.click() }
         // The preview's ⌘, window has no unlocked vault behind it: use the main window's Settings.
         app.buttons["Settings"].firstMatch.click()
@@ -429,7 +429,7 @@ final class MacSettingsUITests: MacRealVaultUITestCase {
         sleep(2)
         print("MAC-CHECK window frame:", window.frame)
         shot(app, "sidebar-680")
-        for name in ["Security centre", "Generator", "Sync & devices", "Import & export", "Trash", "Settings"] {
+        for name in ["Security centre", "Generator", "Sync & devices", "Import & export", "Recently deleted", "Settings"] {
             let b = app.buttons[name].firstMatch
             XCTAssertTrue(b.exists, name)
             XCTAssertTrue(window.frame.contains(b.frame), "\(name) inside the window")
@@ -449,9 +449,9 @@ final class MacSettingsUITests: MacRealVaultUITestCase {
         app.launchEnvironment["LGK_MAC_APPEARANCE"] = "light"
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 20))
-        let unfold = app.buttons["Expand one-time codes"]
+        let unfold = app.buttons["Expand 2FA codes"]
         if unfold.waitForExistence(timeout: 3) { unfold.click() }
-        let collapse = app.buttons["Collapse one-time codes"]
+        let collapse = app.buttons["Collapse 2FA codes"]
         let code = app.buttons["Copy 2FA code for github.com"]
         XCTAssertTrue(collapse.waitForExistence(timeout: 5))
         XCTAssertTrue(collapse.isHittable, "the fold button is visible in light mode")

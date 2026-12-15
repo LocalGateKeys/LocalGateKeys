@@ -160,10 +160,19 @@ class VaultOpenerTest {
 
     @Test fun close_zeroes_the_key_and_closes_the_store() {
         val v = open()
+        val key = v.localKey.copyOf()
+        assertFalse("a real key to look for", key.all { it == 0.toByte() })
         v.close()
         assertTrue(v.localKey.all { it == 0.toByte() })
         val e = thrown { v.store.load() }
         assertTrue(e is LocalStoreException)
-        assertFalse("no key bytes in toString", v.toString().contains(v.localKey.joinToString()))
+        // The key as it was before close, in every usual rendering, never in toString.
+        val text = v.toString()
+        assertFalse("no key bytes in toString", text.contains(key.joinToString()))
+        assertFalse("no key array in toString", text.contains(key.contentToString()))
+        val hex = key.joinToString("") { "%02x".format(it) }
+        assertFalse("no key hex in toString", text.contains(hex, ignoreCase = true))
+        assertFalse("no key base64 in toString", text.contains(java.util.Base64.getEncoder().encodeToString(key)))
+        assertFalse("no key base64url in toString", text.contains(java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)))
     }
 }

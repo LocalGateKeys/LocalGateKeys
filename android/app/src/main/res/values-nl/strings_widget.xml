@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">Vastgezette codes</string>
-    <string name="widget_codes_description">Je vastgezette tweestapscodes.</string>
+    <string name="widget_codes_description">Je vastgezette 2FA-codes.</string>
     <string name="widget_codes_locked">Ontgrendel om codes te zien</string>
     <string name="widget_codes_empty">Zet een code vast in LocalGateKeys</string>
     <string name="detail_pin_code">Tonen in widget</string>

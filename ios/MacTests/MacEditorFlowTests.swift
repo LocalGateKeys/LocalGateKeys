@@ -177,4 +177,41 @@ final class MacEditorFlowTests: XCTestCase {
         XCTAssertNil(s.model)
         XCTAssertTrue(items().isEmpty)
     }
+
+    /// Contract 2026-11-18 F5b: the editor is where a Mac edits custom fields, a web login's included.
+    func testCustomFieldsAreEditedInTheEditorForLoginsAndTypedKinds() throws {
+        let s = session()
+        XCTAssertTrue(s.startNew(.web))
+        let m = try XCTUnwrap(s.model)
+        m.set("label", "Bank"); m.set("origin", "bank.example"); m.set("username", "ann"); m.set("password", "pw-1")
+        m.addCustomField()
+        let row = try XCTUnwrap(m.customFields.last).id
+        m.updateCustomField(row) { $0.name = "Customer no."; $0.value = "12345" }
+        XCTAssertEqual(s.save(), .saved, m.error ?? "")
+        let login = try XCTUnwrap(items().first { $0.title == "Bank" })
+        XCTAssertEqual(login.record["custom_fields"],
+                       .array([.object(["name": .string("Customer no."), "value": .string("12345"), "hidden": .bool(true)])]))
+
+        // Reopened: only a change to the rows makes the form dirty, and it saves over the stored rows.
+        s.startEdit(login)
+        let again = try XCTUnwrap(s.model)
+        XCTAssertFalse(s.isDirty)
+        again.updateCustomField(try XCTUnwrap(again.customFields.first).id) { $0.hidden = false }
+        XCTAssertTrue(s.isDirty)
+        XCTAssertEqual(s.save(), .saved, again.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(items().first { $0.id == login.id }).record["custom_fields"],
+                       .array([.object(["name": .string("Customer no."), "value": .string("12345"), "hidden": .bool(false)])]))
+
+        // A typed kind writes payload.fields and publishes schema 2.
+        XCTAssertTrue(s.startNew(.wifi))
+        let wifi = try XCTUnwrap(s.model)
+        wifi.set("title", "Home"); wifi.set("ssid", "DemoNet")
+        wifi.addCustomField()
+        wifi.updateCustomField(try XCTUnwrap(wifi.customFields.last).id) { $0.name = "Router admin"; $0.value = "admin-pw" }
+        XCTAssertEqual(s.save(), .saved, wifi.error ?? "")
+        let saved = try XCTUnwrap(items().first { $0.title == "Home" })
+        XCTAssertEqual(saved.record["payload"]?.objectValue?["fields"],
+                       .array([.object(["name": .string("Router admin"), "value": .string("admin-pw"), "hidden": .bool(true)])]))
+        XCTAssertEqual(try store.load().records[saved.id]?.objectValue?["schema"], .int(2))
+    }
 }

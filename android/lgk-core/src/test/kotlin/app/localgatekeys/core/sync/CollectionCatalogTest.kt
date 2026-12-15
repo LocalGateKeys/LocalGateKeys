@@ -205,13 +205,11 @@ class CollectionCatalogTest {
 
     // ---- memberships ----
 
-    @Test fun memberships_refuse_logins_documents_unknown_ids_a_21st_and_read_only_moves() {
+    @Test fun memberships_refuse_unknown_ids_a_21st_and_read_only_moves() {
         var snap = base()
         val gen = Ids()
         val ids = ArrayList<String>()
         for (i in 0 until 21) make(snap, "C$i", gen).let { snap = it.first; ids.add(it.second) }
-        expect(CollectionCatalog.Failure.NOT_MEMBER) { CollectionCatalog.setMemberships(LOGIN, "web", listOf(ids[0]), snap) }
-        expect(CollectionCatalog.Failure.NOT_MEMBER) { CollectionCatalog.setMemberships(DOCUMENT, "document", listOf(ids[0]), snap) }
         expect(CollectionCatalog.Failure.UNKNOWN_COLLECTION) { CollectionCatalog.setMemberships(NOTE, "note", listOf(UNKNOWN), snap) }
         expect(CollectionCatalog.Failure.TOO_MANY) { CollectionCatalog.setMemberships(NOTE, "note", ids, snap) }
         expect(CollectionCatalog.Failure.NOT_FOUND) { CollectionCatalog.setMemberships(GONE, "note", listOf(ids[0]), snap) }
@@ -235,15 +233,35 @@ class CollectionCatalogTest {
         assertEquals(setOf(ids[20]), CollectionCatalog.linkedReadOnlyIds(snap))
         assertFailsWith<ReadOnlyCollectionException> { CollectionCatalog.setMemberships(NOTE2, "note", listOf(ids[20]), snap) }
 
-        // An old membership of a document (kept by a migration) can be left, never grown.
+        // An id from another device is kept when the item already had it.
         snap = snap.copy(records = snap.records + (MEM + DOCUMENT to membership(DOCUMENT, listOf(ids[0], UNKNOWN))))
-        expect(CollectionCatalog.Failure.NOT_MEMBER) {
-            CollectionCatalog.setMemberships(DOCUMENT, "document", listOf(ids[0], ids[1], UNKNOWN), snap)
-        }
+        assertNotNull(CollectionCatalog.setMemberships(DOCUMENT, "document", listOf(ids[0], ids[1], UNKNOWN), snap))
         val left = assertNotNull(CollectionCatalog.setMemberships(DOCUMENT, "document", listOf(UNKNOWN), snap))
         assertEquals(listOf(UNKNOWN), CollectionCatalog.memberships(DOCUMENT, StoreSnapshot(left.records)), "an id from another device is kept")
         val none = assertNotNull(CollectionCatalog.setMemberships(DOCUMENT, "document", emptyList(), snap))
         assertNull(none.records[MEM + DOCUMENT])
+    }
+
+    @Test fun every_kind_joins_and_leaves_collections_and_a_login_keeps_them_through_trash_and_restore() {
+        var snap = base()
+        val gen = Ids()
+        val family: String
+        make(snap, "Family", gen).let { snap = it.first; family = it.second }
+        for ((id, kind) in listOf(LOGIN to "web", DOCUMENT to "document")) {
+            val added = assertNotNull(CollectionCatalog.setMemberships(id, kind, listOf(family), snap), kind)
+            assertEquals(membership(id, listOf(family)), added.records[MEM + id])
+            val removed = assertNotNull(CollectionCatalog.setMemberships(id, kind, emptyList(), snap.copy(records = added.records)))
+            assertNull(removed.records[MEM + id])
+        }
+        snap = snap.copy(records = CollectionCatalog.setMemberships(LOGIN, "desktop", listOf(family), snap)!!.records)
+        assertEquals(listOf(LOGIN), CollectionCatalog.items(family, snap))
+        val record = obj(snap.records[LOGIN])["record"]!!
+        val trashed = CollectionCatalog.trashRecord(record, LOGIN, snap)
+        assertEquals(JsonValue.Arr(listOf(s(family))), obj(trashed)["collection_ids"])
+        val gone = CollectionCatalog.withoutMembership(LOGIN, snap.records - LOGIN)
+        val (back, records) = CollectionCatalog.restored(obj(trashed), LOGIN, gone)
+        assertEquals(record, JsonValue.Obj(back))
+        assertEquals(listOf(family), CollectionCatalog.memberships(LOGIN, StoreSnapshot(records)))
     }
 
     @Test fun trash_keeps_the_memberships_and_a_restore_brings_back_the_ones_that_still_exist() {
@@ -347,17 +365,15 @@ class CollectionCatalogTest {
         assertEquals(listOf(FAMILY), CollectionCatalog.memberships(DOCUMENT, StoreSnapshot(records)))
         // The deleted note keeps its collection in its Recently deleted record.
         assertEquals(JsonValue.Arr(listOf(s(FAMILY))), obj(m.trash[0])["collection_ids"])
-        // A login never had collections and an item that is nowhere has nothing to keep.
-        assertNull(records[MEM + LOGIN])
+        // Every kind keeps its collections: a live login goes to the store; an item that is nowhere has nothing to keep.
+        assertEquals(listOf(FAMILY), CollectionCatalog.memberships(LOGIN, StoreSnapshot(records)))
         assertNull(records[MEM + UNKNOWN])
-        // A deleted login's row never gets collections, and a restore of such a row makes no membership.
-        assertNull(obj(m.trash[1])["collection_ids"])
-        val (loginBack, loginRecords) = CollectionCatalog.restored(
-            mapOf("id" to s(goneLogin), "kind" to s("web"), "collection_ids" to JsonValue.Arr(listOf(s(FAMILY)))), goneLogin, records,
-        )
-        assertNull(loginRecords[MEM + goneLogin])
+        // A deleted login's row keeps its collection, and a restore brings the membership back.
+        assertEquals(JsonValue.Arr(listOf(s(FAMILY))), obj(m.trash[1])["collection_ids"])
+        val (loginBack, loginRecords) = CollectionCatalog.restored(obj(m.trash[1]), goneLogin, records)
+        assertEquals(listOf(FAMILY), CollectionCatalog.memberships(goneLogin, StoreSnapshot(loginRecords)))
         assertNull(loginBack["collection_ids"])
-        assertEquals(listOf(2, 1, 3), listOf(m.memberships, m.trashMemberships, m.dropped))
+        assertEquals(listOf(3, 2, 1), listOf(m.memberships, m.trashMemberships, m.dropped))
     }
 
     // ---- readers in lgk-core ----

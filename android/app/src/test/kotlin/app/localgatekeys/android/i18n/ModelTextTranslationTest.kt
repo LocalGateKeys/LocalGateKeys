@@ -49,6 +49,8 @@ class ModelTextTranslationTest {
         assertTrue(review.summary, review.summary.startsWith("DE:"))
         assertTrue(review.issues.isNotEmpty() && review.issues.all { it.startsWith("DE:") })
         assertEquals("DE:Keep both", de.s(R.string.incoming_sheet_keep_both))
+        // Keep both on the file's conflict (one site, two passwords) makes the secure-note copy.
+        review.conflicts.forEach { review.setConflict(it.id, app.localgatekeys.android.importing.ConflictDecision.KEEP_BOTH) }
         review.commit(store)
         // ... and what is stored does not: no UI text reached any record, and the kept copy has the fixed English suffix.
         val stored = json(store)

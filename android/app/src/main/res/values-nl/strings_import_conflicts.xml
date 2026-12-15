@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d login heeft verschillende wachtwoorden</item>
+        <item quantity="other">%1$d logins hebben verschillende wachtwoorden</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Kies welke je bewaart</string>
+    <string name="import_conflicts_list_title">Jouw keuze nodig</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d wachtwoord</item>
+        <item quantity="other">%1$d wachtwoorden</item>
+    </plurals>
+    <string name="import_conflict_heading">Welk wachtwoord is actueel?</string>
+    <string name="import_conflict_changed">%1$s · gewijzigd op %2$s</string>
+    <string name="import_conflict_no_date">%1$s · geen datum in export</string>
+    <string name="import_conflict_and">%1$s en %2$s</string>
+    <string name="import_conflict_your_vault">Je kluis</string>
+    <string name="import_conflict_note">De andere blijven in de wachtwoordgeschiedenis. ‘Beide bewaren’ bewaart het geïmporteerde wachtwoord in plaats daarvan als beveiligde notitie.</string>
+    <string name="import_conflict_keep_this">Deze bewaren</string>
+    <string name="import_conflict_use_newest">Overal de nieuwste gebruiken</string>
+    <string name="import_conflict_position">%1$d van %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d login: gekozen wachtwoord bewaard</item>
+        <item quantity="other">%1$d logins: gekozen wachtwoord bewaard</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d ander wachtwoord in de geschiedenis bewaard</item>
+        <item quantity="other">%1$d andere wachtwoorden in de geschiedenis bewaard</item>
+    </plurals>
+</resources>

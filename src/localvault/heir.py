@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import copy
 import hmac
 import os
@@ -56,7 +57,7 @@ __all__ = [
     "read_package", "combine_packages", "entropy_check", "verify_entropy", "shard_qr_text",
     "package_from_qr_text", "sheet_facts", "holder_key", "backup_private_key", "backup_public_key",
     "owner_material", "add_denied", "check_shards", "DENIED_LIMIT", "set_plan_folder", "synced_record",
-    "merge_synced", "LOCAL_ONLY_KEYS",
+    "merge_synced", "LOCAL_ONLY_KEYS", "SEEN_PREF", "SEEN_LIMIT", "seen_times", "remember_seen", "forget_seen",
 ]
 
 FORMAT = "localgatekeys-heir"
@@ -89,6 +90,13 @@ HOME_KEY = "home"
 _OPTIONAL_RECORD_KEYS = {STALE_KEY, DENIED_KEY, HOME_KEY}
 #: Never synced (``sync/vault_bridge.py`` namespace ``heir``): the shared folder's path on this device, and home.
 LOCAL_ONLY_KEYS = ("folder", HOME_KEY)
+#: This device's first sight of each request (``heir_flow`` seen files), a preference of its own next to the plan
+#: record: ``{"version": 1, "plan_id", "seen": [{"request_id", "first_seen"}, ...]}``, oldest first.  Kept out of
+#: the plan record so apps that check the record's exact keys still read it; never synced (another of the owner's
+#: devices learns an earlier sight from the seen file in the folder).
+SEEN_PREF = "heir_seen"
+SEEN_LIMIT = DENIED_LIMIT
+_SEEN_VERSION = 1
 _SYNCED_KEYS = (_RECORD_KEYS - {"folder"}) | {STALE_KEY, DENIED_KEY}
 OWNER_LIMIT = envelope.SENDER_LIMIT
 #: Split randomness; a module seam for tests, never a ``create_plan`` argument.
@@ -370,6 +378,68 @@ def add_denied(session: Any, request_id: str) -> None:
     session.set_heir_plan_record(record)
 
 
+def _parse_seen(value: Any, plan_id: str) -> dict[str, int]:
+    """The remembered first sights of ``plan_id``'s requests; empty for another plan or a damaged value (the owner's
+    app then counts from the seen files in the folder, or from its next look)."""
+    if not isinstance(value, dict) or set(value) != {"version", "plan_id", "seen"} \
+            or type(value["version"]) is not int or value["version"] != _SEEN_VERSION \
+            or value["plan_id"] != plan_id or not isinstance(value["seen"], list) or len(value["seen"]) > SEEN_LIMIT:
+        return {}
+    out: dict[str, int] = {}
+    for entry in value["seen"]:
+        if not isinstance(entry, dict) or set(entry) != {"request_id", "first_seen"}:
+            return {}
+        first_seen = entry["first_seen"]
+        try:
+            request_id = envelope.checked_id(entry["request_id"])
+        except envelope.EnvelopeError:
+            return {}
+        if type(first_seen) is not int or not 0 <= first_seen <= 2**53 - 1:
+            return {}
+        out[request_id] = min(first_seen, out.get(request_id, first_seen))
+    return out
+
+
+def seen_times(session: Any, plan_id: str) -> dict[str, int]:
+    """Request id -> when this device's app first saw it (Unix seconds, oldest entry first), for ``plan_id``."""
+    reader = getattr(session, "_read_prefs", None)
+    return _parse_seen(reader().get(SEEN_PREF), plan_id) if callable(reader) else {}
+
+
+def _seen_lock(session: Any) -> Any:
+    lock = getattr(session, "_state_lock", None)
+    return lock if lock is not None else contextlib.nullcontext()
+
+
+def remember_seen(session: Any, plan_id: str, seen: dict[str, int]) -> None:
+    """Store ``seen`` (``heir_flow.pending_for``'s result) as the first sights of the stored plan's requests.
+
+    A request stored here keeps its earlier time (a time once remembered never moves later); the newest
+    ``SEEN_LIMIT`` are kept.  Nothing is stored when the stored plan is another one (replaced meanwhile).
+    """
+    with _seen_lock(session):
+        loaded = _load(session)
+        if loaded is None or loaded[0].plan_id != plan_id:
+            return
+        stored = seen_times(session, plan_id)
+        merged = {envelope.checked_id(rid): min(at, stored.get(rid, at)) for rid, at in seen.items()
+                  if type(at) is int and 0 <= at <= 2**53 - 1}
+        kept = list(merged.items())[-SEEN_LIMIT:]
+        if dict(kept) == stored and [rid for rid, _at in kept] == list(stored):
+            return
+        session._commit_prefs({SEEN_PREF: {"version": _SEEN_VERSION, "plan_id": plan_id,
+                                           "seen": [{"request_id": rid, "first_seen": at} for rid, at in kept]}})
+
+
+def forget_seen(session: Any) -> None:
+    """Drop the remembered first sights (the plan is removed, or the vault is an heir's restored copy)."""
+    reader, commit = getattr(session, "_read_prefs", None), getattr(session, "_commit_prefs", None)
+    if callable(reader) and callable(commit):
+        with _seen_lock(session):
+            if reader().get(SEEN_PREF) is not None:
+                commit({SEEN_PREF: None})
+
+
 def set_plan_folder(session: Any, folder: Path | str | None) -> HeirPlan:
     """Set the shared folder of the stored plan on this device (the path is local: it never syncs)."""
     record = session.heir_plan_record()
@@ -423,6 +493,7 @@ def merge_synced(local: Any, remote: Any) -> dict[str, Any]:
 def remove_plan(session: Any) -> None:
     """Forget the stored plan (its shards keep working until the recovery phrase is replaced)."""
     session.set_heir_plan_record(None)
+    forget_seen(session)
 
 
 def holder_nicknames(session: Any) -> list[str]:

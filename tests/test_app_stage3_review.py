@@ -167,13 +167,19 @@ def test_concurrent_extras_saves_do_not_resurrect_a_used_code(env, monkeypatch):
     monkeypatch.setattr(session, "credential_detail", slow_detail)
     writer = threading.Thread(target=lambda: extras.policy_save(ref, {"save_prompts": False}), name="policy-writer")
     writer.start()
-    reading.wait(2)
-    user = threading.Thread(target=lambda: extras.recovery_use_next(ref))
-    user.start()
-    user.join(0.3)
-    release.set()
+    try:
+        assert reading.wait(2)  # the writer holds its read: the two saves now overlap
+        user = threading.Thread(target=lambda: extras.recovery_use_next(ref))
+        user.start()
+        user.join(3)
+        # the code is used and saved while the writer still holds its older read
+        user_finished_first = not user.is_alive() and real_detail(entry)["recovery_codes"] == ["c2"]
+    finally:
+        release.set()
     writer.join(5)
     user.join(5)
+    assert user_finished_first
+    assert not writer.is_alive() and not user.is_alive()
     assert real_detail(entry)["recovery_codes"] == ["c2"]
 
 

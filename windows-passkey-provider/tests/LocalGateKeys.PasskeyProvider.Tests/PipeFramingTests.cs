@@ -39,6 +39,70 @@ public class PipeFramingTests
         Assert.Equal(Convert.FromHexString("0000000B").Concat(Encoding.ASCII.GetBytes("{\"ok\":true}")).ToArray(), frame);
     }
 
+    public static TheoryData<string> Tokens => new()
+    {
+        "tok-0123456789abcdef0123456789abcdef-XYZ",
+        "9fK2-_xQzv8Lr0aB3cD4eF5gH6iJ7kL8mN9oP0qR1sT",  // the token_urlsafe(32) form the app writes
+        "+/=<>&'\" \\ tab\there\u0001\u001f\u007f end, padding to 32 chars",  // characters the writer escapes
+        "caf\u00e9 \u00fcber \u4e2d\u6587 \ud83d\udd11 key \u2028\u2029 padding to thirty-two",  // non-ASCII, a surrogate pair
+    };
+
+    /// <summary>The frame as built before the token was held as bytes: a string token set on a copy.</summary>
+    private static byte[] StringTokenFrame(JsonObject request, string token)
+    {
+        var outbound = request.DeepClone().AsObject();
+        outbound["token"] = token;
+        return PipeFraming.Encode(outbound);
+    }
+
+    private static JsonObject Request() => new()
+    {
+        ["action"] = "passkey_get_system", ["rp_id"] = "example.test",
+        ["allow_credentials"] = new JsonArray("AAEC", "AwQF"), ["user_verification"] = "required",
+        ["caller"] = new JsonObject { ["image"] = "msedge.exe", ["title"] = "S\u00e9cure <x>" },
+        ["n"] = 7, ["f"] = 1.5, ["none"] = null, ["yes"] = true, ["system_protocol"] = 1,
+        ["transaction_id"] = "3f2b8c1e-5d4a-4b6f-9e21-7c0d8a9b1e42",
+    };
+
+    [Theory]
+    [MemberData(nameof(Tokens))]
+    public void TokenBytesFrameIsByteForByteTheStringTokenFrame(string token)
+    {
+        var request = Request();
+        var before = request.ToJsonString();
+        var expected = StringTokenFrame(request, token);
+        var actual = PipeFraming.Encode(request, Encoding.UTF8.GetBytes(token));
+        Assert.Equal(expected, actual);
+        Assert.Equal(before, request.ToJsonString());  // the request is not changed
+    }
+
+    [Theory]
+    [MemberData(nameof(Tokens))]
+    public void TokenAlreadyInTheRequestKeepsItsPlace(string token)
+    {
+        // A token member already present was replaced in place by the string assignment; the byte path does the same.
+        var request = new JsonObject { ["action"] = "passkey_lock_status_system", ["token"] = "old", ["n"] = 1 };
+        Assert.Equal(StringTokenFrame(request, token), PipeFraming.Encode(request, Encoding.UTF8.GetBytes(token)));
+        Assert.Equal("old", (string?)request["token"]);
+    }
+
+    [Fact]
+    public void TokenFrameIsTheCompactJsonWithTheTokenLast()
+    {
+        // What pipe_transport._decode reads: a 4-byte big-endian length, then the compact JSON.
+        var frame = PipeFraming.Encode(new JsonObject { ["action"] = "x" }, "t+k"u8);
+        const string json = "{\"action\":\"x\",\"token\":\"t\\u002Bk\"}";
+        Assert.Equal(Convert.FromHexString(json.Length.ToString("X8")).Concat(Encoding.ASCII.GetBytes(json)).ToArray(),
+                     frame);
+    }
+
+    [Fact]
+    public void TokenFrameOverOneMebibyteIsRejected()
+    {
+        var token = Encoding.UTF8.GetBytes(new string('x', PipeFraming.MaxPayload));
+        Assert.Throws<PipeProtocolException>(() => PipeFraming.Encode(new JsonObject { ["action"] = "x" }, token));
+    }
+
     [Fact]
     public async Task ExactlyOneMebibyteIsAccepted()
     {

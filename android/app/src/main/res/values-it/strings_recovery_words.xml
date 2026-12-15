@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Parole di recupero</string>
+    <string name="recovery_words_ask">Inserisci la password principale per vedere le 24 parole di recupero di questo dispositivo.</string>
+    <string name="recovery_words_show">Scrivi queste parole o stampale. Reimpostano la password principale solo su questo dispositivo.</string>
+    <string name="recovery_words_none">Su questo dispositivo non sono ancora salvate parole di recupero. Crea nuove parole per vederle e salvarle. Le vecchie parole smetteranno di funzionare.</string>
+    <string name="recovery_words_new">Crea nuove parole di recupero</string>
+    <string name="recovery_words_new_ask">Le tue parole di recupero attuali smetteranno di funzionare. Inserisci la password principale per crearne di nuove.</string>
+    <string name="recovery_words_show_button">Mostra</string>
+    <string name="recovery_words_make_button">Crea nuove parole</string>
+</resources>

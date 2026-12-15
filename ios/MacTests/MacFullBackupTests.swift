@@ -292,6 +292,68 @@ final class MacFullBackupTests: XCTestCase {
         XCTAssertEqual(local.localData?.trash.count, 0, "no shared item went to Recently deleted")
     }
 
+    /// Items waiting for Pro (contract 2026-12-01 L7, I1; review A2): the backup's list comes back only for items that
+    /// are not usable on this Mac now. Backed up while b, c and d waited; then b was made usable ("Use this item") and d
+    /// was deleted. After the restore b stays usable, c still waits and d comes back waiting.
+    func testRestoreNeverMakesAnItemUsableNowWaitAgain() async throws {
+        LockedItemsBox.shared.isPro = false
+        defer { LockedItemsBox.shared.isPro = false }
+        let store = try liveStore()
+        let original = [Self.a: Self.login(Self.a, "mail"), Self.b: Self.login(Self.b, "bank"),
+                        Self.c: Self.login(Self.c, "shop"), Self.d: Self.login(Self.d, "news")]
+        try seed(store, original)
+        let local = InMemoryLocalData()
+        var data = try XCTUnwrap(local.localData)
+        data.lockedItems = LockedItemsList(ids: [Self.b, Self.c, Self.d])
+        try local.commitLocalData(data)
+        let (m, gate) = model(store, local: local)
+        let url = dir.appendingPathComponent("waiting.lgk")
+        _ = try await m.create(to: url, backupPassword: Self.backupPassword, masterPassword: Self.master)
+
+        var changed = original
+        changed[Self.d] = nil
+        try seed(store, changed)
+        data = try XCTUnwrap(local.localData)
+        data.lockedItems = LockedItemsList(ids: [Self.c])
+        try local.commitLocalData(data)
+
+        let ok = try await restore(m, gate, url)
+        XCTAssertTrue(ok, m.message ?? "")
+        XCTAssertEqual(try store.load().records, original)
+        XCTAssertEqual(local.localData?.lockedItems.ids, [Self.c, Self.d], "b is usable now, so it never waits again")
+    }
+
+    /// With Pro at restore time nothing waits: the list ends empty, whatever the backup carries (contract L3, L7).
+    func testRestoreWithProLeavesNoList() async throws {
+        LockedItemsBox.shared.isPro = true
+        defer { LockedItemsBox.shared.isPro = false }
+        let store = try liveStore()
+        try seed(store, [Self.a: Self.login(Self.a, "mail"), Self.b: Self.login(Self.b, "bank")])
+        let local = InMemoryLocalData()
+        var data = try XCTUnwrap(local.localData)
+        data.lockedItems = LockedItemsList(ids: [Self.b])
+        try local.commitLocalData(data)
+        let (m, gate) = model(store, local: local)
+        let url = dir.appendingPathComponent("pro.lgk")
+        _ = try await m.create(to: url, backupPassword: Self.backupPassword, masterPassword: Self.master)
+
+        let ok = try await restore(m, gate, url)
+        XCTAssertTrue(ok, m.message ?? "")
+        XCTAssertEqual(local.localData?.lockedItems.ids, [])
+    }
+
+    /// The pure rule behind the two tests above: only ids the backup lists, that the restore brings, that are not
+    /// listed yet and that are not live and usable now.
+    func testWaitingAddedLeavesUsableItemsOut() {
+        let current = StoreSnapshot(records: [Self.a: Self.login(Self.a, "mail"), Self.b: Self.login(Self.b, "bank")])
+        let restored = [Self.a: Self.login(Self.a, "mail"), Self.b: Self.login(Self.b, "bank"),
+                        Self.c: Self.note(Self.c), Self.d: Self.login(Self.d, "news")]
+        // a is usable now, b waits now (already listed), c and d are not live now; "x" is not restored.
+        XCTAssertEqual(MacFullBackup.waitingAdded(fromBackup: [Self.a, Self.b, Self.c, Self.d, "x"], restored: restored,
+                                                  current: current, listed: [Self.b]), [Self.c, Self.d])
+        XCTAssertEqual(MacFullBackup.waitingAdded(fromBackup: [], restored: restored, current: current, listed: []), [])
+    }
+
     /// A restore that would put an item back into a shared collection it is no longer in leaves it out of that
     /// collection (nothing old is republished); a damaged share store keeps more, never less.
     func testKeepingSharedLeavesOldItemsOutOfSharedCollections() throws {
@@ -405,6 +467,18 @@ final class MacFullBackupTests: XCTestCase {
         XCTAssertEqual(local.localData?.trash.count, 0, "no shared item went to Recently deleted")
     }
 
+    /// Contract 2026-12-01 G4: the Windows recently generated passwords kept from a restored backup never go out again in
+    /// a Mac backup; the other preferences stay.
+    func testGeneratedHistoryPreferenceIsLeftOut() {
+        let payload: [String: JSONValue] = [
+            "preferences": .object(["travel_mode": .object(["on": .bool(false)]),
+                                    "generated_history": .object(["schema": .int(1), "entries": .array([])])]),
+        ]
+        let cleaned = MacFullBackup.withoutDeviceSecrets(payload)
+        XCTAssertEqual(cleaned["preferences"], .object(["travel_mode": .object(["on": .bool(false)])]))
+        XCTAssertEqual(MacFullBackup.withoutDeviceSecrets(["a": .int(1)]), ["a": .int(1)])
+    }
+
     /// Final review minor 7: a Windows full backup's share secrets (owner key, group key, keyring), share bookkeeping,
     /// links, the Windows personal sync group and the "shared" marks on collection rows never stay on this Mac and never
     /// go out again in a Mac backup (restoring that on the PC would bring stale share records back).
@@ -458,6 +532,56 @@ final class MacFullBackupTests: XCTestCase {
         XCTAssertEqual(copies.count, MacFullBackup.safetyKeep)
         XCTAssertEqual(copies.first?.createdAtMillis, Int64(clock * 1000))
         XCTAssertEqual(copies.map(\.createdAtMillis), copies.map(\.createdAtMillis).sorted(by: >))
+    }
+
+    func testSafetyCopyMadeWithTheClockBehindIsNeverPruned() async throws {
+        let store = try liveStore()
+        try seed(store, [Self.a: Self.login(Self.a, "mail")])
+        let clock: TimeInterval = 1_793_100_000
+        let vault = BackupFakeVault(Self.master)
+        let gate = StrictItemGate(passwords: vault)
+        let m = MacFullBackup(store: store, profile: DesktopProfileStore(directory: vaultDir, localKey: key), passwords: vault,
+                              gate: gate, local: InMemoryLocalData(), deviceName: "Test Mac", licenseKeys: [:],
+                              now: { Date(timeIntervalSince1970: clock) },
+                              kdf: Self.cheap, vaultKDF: Self.cheap)
+        let url = dir.appendingPathComponent("behind.lgk")
+        _ = try await m.create(to: url, backupPassword: Self.backupPassword, masterPassword: Self.master)
+        // Five copies made while the clock was a day ahead: their names carry later times than "now".
+        let backups = MacFullBackup.backupsFolder(vaultDir)
+        let ahead = Int64((clock + 86_400) * 1000)
+        for i in 0..<Int64(MacFullBackup.safetyKeep) {
+            let folder = backups.appendingPathComponent(MacFullBackup.safetyPrefix + "\(ahead + i)", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data([1]).write(to: folder.appendingPathComponent("records.bin"))
+        }
+        let ok = try await restore(m, gate, url)
+        XCTAssertTrue(ok, m.message ?? "")
+        let kept = MacFullBackup.safetyCopies(in: vaultDir).map(\.createdAtMillis)
+        XCTAssertEqual(kept.count, MacFullBackup.safetyKeep)
+        XCTAssertTrue(kept.contains(Int64(clock * 1000)), "the copy just made survives its own prune")
+        XCTAssertFalse(kept.contains(ahead), "the oldest of the others goes")
+    }
+
+    func testPutBackListNamesEachCopysKind() {
+        let backups = MacFullBackup.backupsFolder(vaultDir)
+        let ms: Int64 = 1_793_100_000_000
+        let automatic = MacFullBackup.SafetyCopy(folder: backups.appendingPathComponent(MacAutomaticBackups.prefix + "\(ms)", isDirectory: true),
+                                                 createdAtMillis: ms)
+        let safety = MacFullBackup.SafetyCopy(folder: backups.appendingPathComponent(MacFullBackup.safetyPrefix + "\(ms)", isDirectory: true),
+                                              createdAtMillis: ms)
+        XCTAssertTrue(automatic.isAutomatic)
+        XCTAssertFalse(safety.isAutomatic)
+        let when = RecoveryCentrePage.date(ms)
+        XCTAssertEqual(RecoveryCentrePage.label(safety), "Before a restore on \(when)")
+        XCTAssertEqual(RecoveryCentrePage.label(automatic), "Automatic copy from \(when)")
+    }
+
+    func testBackupFileIsFlushedBeforeItIsNamed() throws {
+        let file = dir.appendingPathComponent("flush.bin")
+        try Data([1, 2, 3]).write(to: file)
+        XCTAssertTrue(MacFullBackup.syncToDisk(file))
+        XCTAssertTrue(MacFullBackup.syncToDisk(dir), "the folder too (the rename)")
+        XCTAssertFalse(MacFullBackup.syncToDisk(dir.appendingPathComponent("missing.bin")))
     }
 
     func testRestoreWindowsBackupKeepsAllItemsAndAttachments() async throws {
@@ -687,9 +811,12 @@ final class MacFullBackupTests: XCTestCase {
         XCTAssertEqual(try state(), before)
         let r2 = try await restore(m, gate, mine, password: "not the backup password!")
         XCTAssertFalse(r2)
+        XCTAssertEqual(try state(), before)
         let tampered = dir.appendingPathComponent("tampered.lgk")
         var bytes = try Data(contentsOf: mine)
-        bytes[bytes.count / 2] ^= 0x40
+        // Inside the last member's sealed data (its GCM tag ends just before the central directory). The middle of
+        // the file can land in a local header's copy of the sizes, which readers ignore (the central one counts).
+        bytes[Self.centralDirectoryStart(bytes) - 4] ^= 0x40
         try bytes.write(to: tampered)
         let r3 = try await restore(m, gate, tampered)
         XCTAssertFalse(r3)
@@ -773,5 +900,12 @@ final class MacFullBackupTests: XCTestCase {
         let text = String(decoding: try Data(contentsOf: kitURL), as: UTF8.self)
         XCTAssertFalse(text.contains(Self.master))
         XCTAssertFalse(text.contains(Self.backupPassword))
+    }
+
+    /// The central directory's offset, read from the end-of-central-directory record.
+    private static func centralDirectoryStart(_ b: Data) -> Int {
+        let sig: [UInt8] = [0x50, 0x4b, 0x05, 0x06]
+        let e = stride(from: b.count - 22, through: 0, by: -1).first { Array(b[$0..<$0 + 4]) == sig }!
+        return Int(b[e + 16]) | Int(b[e + 17]) << 8 | Int(b[e + 18]) << 16 | Int(b[e + 19]) << 24
     }
 }

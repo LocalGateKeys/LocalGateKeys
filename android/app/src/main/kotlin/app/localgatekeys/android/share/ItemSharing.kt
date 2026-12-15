@@ -1,5 +1,10 @@
 package app.localgatekeys.android.share
 
+import app.localgatekeys.android.pro.WaitingItems
+import app.localgatekeys.android.vault.TotpLockState
+import app.localgatekeys.android.vault.TotpLockVaultException
+import app.localgatekeys.android.vault.TotpState
+import app.localgatekeys.core.totp.TotpLock
 import app.localgatekeys.android.R
 import app.localgatekeys.android.i18n.Txt
 import androidx.annotation.StringRes
@@ -65,6 +70,7 @@ object ShareText {
     fun refusal(e: ShareException, t: Txt): String = t.s(
         when (e.code) {
             "need-six-words" -> R.string.share_enter_the_six_words_of
+            "waiting" -> R.string.locked_item_waits
             "not-saved" -> R.string.share_only_asaved_item_can
             "passkeys-attachments", "passkeys-files" -> R.string.share_passkeys_and_attachments_cannot_be
             "too-large" -> R.string.share_this_item_is_too_large2
@@ -86,7 +92,12 @@ object ShareText {
 }
 
 /** One sealed item ready to send. [code] is shown on screen only; [bytes] is the package (file or QR content). */
-class OutgoingShare(val bytes: ByteArray, val code: String) {
+class OutgoingShare(
+    val bytes: ByteArray,
+    val code: String,
+    /** The item's 2FA secret is behind the 2FA lock and codes are locked, so it was left out (spec 2026-12-02 section 4). */
+    val totpLeftOut: Boolean = false,
+) {
     val fitsQr: Boolean get() = Share.fitsQr(bytes)
     val qrText: String get() = bytes.toString(Charsets.UTF_8)
     val fileName: String get() = "shared-item.${Share.FILE_EXTENSION}"
@@ -98,7 +109,7 @@ object ItemSharing {
 
     /** Documents carry a file and passkeys a private key: neither travels in v1. */
     fun canShare(item: VaultItem): Boolean =
-        item.kind != "document" && Share.isShareable(JsonValue.Obj(item.record))
+        item.kind != "document" && !item.locked && !WaitingItems.isWaiting(item.id) && Share.isShareable(JsonValue.Obj(item.record))
 
     /** The sender's "Expires in" choices (LGKSHARE v1.1); the default is one day. */
     enum class Lifetime(val seconds: Long) { HOUR(3600), DAY(Share.LIFETIME) }
@@ -116,12 +127,27 @@ object ItemSharing {
         oneUse: Boolean = false,
     ): OutgoingShare {
         if (item.kind == "document") throw ShareException("not-shareable", "Passkeys and files cannot be shared.", "passkeys-files")
+        // Contract 2026-12-01: an item waiting for Pro is never sealed for another vault.
+        if (item.locked || WaitingItems.isWaiting(item.id)) throw ShareException("not-shareable", "This item waits for LocalGateKeys Pro.", "waiting")
         val code = Share.generateCode(random)
         val now = clock.now
         // A full day is the format's own lifetime: no explicit expiry, so the bytes stay plain v1 unless one-use.
         val expires = if (lifetime == Lifetime.DAY) null else now + lifetime.seconds
-        val bytes = Share.seal(withoutLocalRefs(JsonValue.Obj(item.record)), code, sender, now, random, expires = expires, oneUse = oneUse)
-        return OutgoingShare(bytes, code)
+        val (record, totpLeftOut) = forShare(item.record)
+        val bytes = Share.seal(withoutLocalRefs(JsonValue.Obj(record)), code, sender, now, random, expires = expires, oneUse = oneUse)
+        return OutgoingShare(bytes, code, totpLeftOut)
+    }
+
+    /**
+     * The record as it may leave this vault: a 2FA-locked secret is opened while codes are unlocked (the other vault
+     * cannot open it), else left out (true). A plain secret travels as before.
+     */
+    fun forShare(record: Map<String, JsonValue>, lock: TotpLockState = TotpLockState.shared): Pair<Map<String, JsonValue>, Boolean> {
+        val t = TotpLock.totpOf(record) ?: return record to false
+        if (!TotpLock.isSealed(t)) return record to false
+        val keys = lock.keysFor(t)
+        val open = keys?.let { k -> runCatching { TotpLock.unsealDict(t, k) }.getOrNull() }
+        return if (open != null) TotpLock.withTotp(record, open) to false else TotpLock.withTotp(record, null) to true
     }
 
     private val LOCAL_TRUST_SCOPE_KEYS = listOf(
@@ -142,13 +168,26 @@ object ItemSharing {
         return JsonValue.Obj(rec)
     }
 
-    enum class SaveOutcome { SAVED, NEEDS_PRO, INVALID }
+    enum class SaveOutcome {
+        SAVED, NEEDS_PRO, INVALID,
+
+        /** The 2FA lock is on and codes are locked: a received 2FA secret cannot be sealed until they are unlocked. */
+        TOTP_LOCKED,
+    }
 
     /**
      * Saves an opened item as a new item: a fresh id and timestamps, not a favorite, policies left to this phone's
      * defaults (the share never carries them), checked by `Normalise` like an edit, and counted against the free limit.
      */
-    fun save(opened: OpenedShare, store: ItemStore, isPro: Boolean, clock: UnixClock, random: RandomSource): SaveOutcome {
+    fun save(
+        opened: OpenedShare,
+        store: ItemStore,
+        isPro: Boolean,
+        clock: UnixClock,
+        random: RandomSource,
+        /** Seals a received 2FA secret while the 2FA lock is on ([TotpLockVault.sealForSave]). */
+        sealTotp: (Map<String, JsonValue>) -> Map<String, JsonValue> = { it },
+    ): SaveOutcome {
         // The stored shape (spec), also from early builds that sent top-level `urls` / `fields`.
         val fields = LinkedHashMap(withoutLocalRefs(Share.storedForm(opened.item)).fields)
         val kind = (fields["kind"] as? JsonValue.Str)?.v ?: return SaveOutcome.INVALID
@@ -160,15 +199,22 @@ object ItemSharing {
         fields["updated_at"] = JsonValue.Int(now)
         fields["favorite"] = JsonValue.Bool(false)
         val ns = if (kind == "web") Namespace.ENTRY else Namespace.ITEM
+        val sealed = try {
+            TotpLock.mapRecord(fields) { t -> sealTotp(t) }
+        } catch (e: TotpLockVaultException) {
+            return SaveOutcome.TOTP_LOCKED
+        } catch (e: Exception) {
+            return SaveOutcome.INVALID
+        }
         val record = try {
-            Normalise.normalForm(ns, JsonValue.Obj(fields))
+            Normalise.normalForm(ns, JsonValue.Obj(sealed))
         } catch (e: Exception) {
             return SaveOutcome.INVALID
         }
         val id = ((record as? JsonValue.Obj)?.fields?.get("id") as? JsonValue.Str)?.v ?: return SaveOutcome.INVALID
         val snap = store.load()
         if (!ItemLimit.allows(ItemLimit.Action.CREATE, snap, isPro)) return SaveOutcome.NEEDS_PRO
-        if (!isPro && ProFeatures.totpChangeNeedsPro((record as JsonValue.Obj).fields["totp"], null)) return SaveOutcome.NEEDS_PRO
+        if (!isPro && ProFeatures.totpChangeNeedsPro(TotpState.setupOf((record as JsonValue.Obj).fields)?.let { JsonValue.Obj(it) }, null)) return SaveOutcome.NEEDS_PRO
         if (snap.records[id] != null) return SaveOutcome.INVALID
         val records = LinkedHashMap(snap.records)
         records[id] = Wrapper.make(ns, record)

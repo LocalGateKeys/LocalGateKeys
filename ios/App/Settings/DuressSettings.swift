@@ -28,6 +28,8 @@ struct DuressSection: View {
 
     var body: some View {
         Section {
+            // UX audit 2026-11-18 #20: under its own "Advanced protection" heading at the bottom of Lock & security.
+            Text(DuressText.section).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
             Text(DuressText.note).font(.footnote).foregroundStyle(Palette.secondaryText)
             if status.on {
                 Button(DuressText.remove, role: .destructive) { removing = true }
@@ -38,7 +40,7 @@ struct DuressSection: View {
                     .disabled(busy || !pro.isPro || !appPasswordOn)
             }
         } header: {
-            Text(DuressText.section)
+            Text(String(localized: "duress.advancedHeader", defaultValue: "Advanced protection"))
         } footer: {
             Text(footer)
         }
@@ -86,6 +88,8 @@ struct DuressSetupSheet: View {
     @State private var hours = PhoneDuress.defaultHours
     @State private var problem: String?
     @State private var busy = false
+    /// UX audit #20: the plain "what this does" check before anything is saved.
+    @State private var confirming = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -96,17 +100,23 @@ struct DuressSetupSheet: View {
                     SecureField(DuressText.password, text: $password).textContentType(.newPassword)
                     SecureField(DuressText.confirm, text: $confirm).textContentType(.newPassword)
                     Picker(DuressText.hoursLabel, selection: $hours) {
-                        ForEach(PhoneDuress.hourChoices, id: \.self) { Text("\($0)").tag($0) }
+                        ForEach(PhoneDuress.hourChoices, id: \.self) { Text(DuressText.duration(hours: $0)).tag($0) }
                     }
                 } footer: {
                     Text(problem ?? DuressText.note)
                 }
-                Button(DuressText.setUp) { run() }
+                Button(DuressText.setUp) { confirming = true }
                     .disabled(busy || current.isEmpty || password.isEmpty || confirm.isEmpty)
             }
             .navigationTitle(DuressText.section)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) } }
+            .alert(DuressText.confirmTitle, isPresented: $confirming) {
+                Button(DuressText.setUp) { run() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(DuressText.confirmText(hours: hours))
+            }
         }
     }
 

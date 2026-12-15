@@ -40,6 +40,7 @@ import app.localgatekeys.android.sync.SafFolderOpener
 import app.localgatekeys.android.sync.SyncSessions
 import app.localgatekeys.android.sync.RemovalGuard
 import app.localgatekeys.android.sync.RemovalWatchFile
+import app.localgatekeys.android.sync.CapabilityPinFile
 import app.localgatekeys.android.sync.ChannelLanDialer
 import app.localgatekeys.android.sync.LanDiagnostics
 import app.localgatekeys.android.sync.NsdServiceBrowser
@@ -85,8 +86,13 @@ import app.localgatekeys.android.codes.PinnedCodes
 import app.localgatekeys.android.codes.StoreSnapshotProvider
 import app.localgatekeys.android.widget.CodesWidgetUpdates
 import app.localgatekeys.android.widget.CopyCodeTileService
+import app.localgatekeys.android.wear.DataLayerTransport
+import app.localgatekeys.android.wear.PrefsSequenceStore
+import app.localgatekeys.android.wear.WearCodesPublisher
 import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.android.unlock.AppPasswordController
+import app.localgatekeys.android.vault.IconVault
+import app.localgatekeys.android.vault.SiteIconStore
 import app.localgatekeys.android.vault.SiteLogos
 import app.localgatekeys.core.crypto.Argon2
 import app.localgatekeys.core.primitives.SystemClock
@@ -155,7 +161,7 @@ class LgkApp : Application() {
     suspend fun eraseVault(): Boolean {
         val finished = lock.eraseAndLock { syncSessions.endAndWait() }
         withContext(Dispatchers.IO) { shareInbox.clear() }
-        codesWidget.request() // the pins went with the settings
+        codesChanged() // the pins went with the settings (the watch gets a forget)
         CopyCodeTileService.requestRefresh(this)
         appearance.value = settings.appearance
         return finished
@@ -184,6 +190,19 @@ class LgkApp : Application() {
         app.localgatekeys.android.trash.PhoneLocalData.readTravelMode(vaultDirFor(vault), vault.localKey)
     } catch (e: Exception) {
         null
+    }
+
+    /**
+     * The folder of [vault] and its items waiting for Pro (contract 2026-12-01 L1), read from its own local data: null
+     * when it cannot be read (the app's open then resets the file, so none wait: the contract's fail open). Blocking.
+     */
+    fun waitingListOf(vault: UnlockedVault): Pair<java.io.File, List<String>?> {
+        val dir = vaultDirFor(vault)
+        return dir to try {
+            app.localgatekeys.android.trash.PhoneLocalData.readLockedItems(dir, vault.localKey)
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** The unsaved-draft file of [vault]. */
@@ -355,7 +374,7 @@ class LgkApp : Application() {
 
     /** The one secret clipboard: the detail screen and the Codes row copy through it, locking clears it. */
     val clipboard: SecretClipboard by lazy {
-        SecretClipboard(SystemClipboardSink(this), settings, HandlerLockScheduler(), ElapsedClock())
+        SecretClipboard(SystemClipboardSink.of(this), settings, HandlerLockScheduler(), ElapsedClock())
     }
 
     /** Copy-once access rule (contract section 4.2): the logins copied once in this unlock; a lock clears it. */
@@ -375,8 +394,11 @@ class LgkApp : Application() {
             app.localgatekeys.android.pro.DebugProOverride.wrapIfDebug(
                 BuildConfig.DEBUG, PlayBillingPurchases(this) { activityRef?.get() }, filesDir,
             ),
-            claimer = HttpLicenceClaim(), claimFlags = PrefsClaimFlags(this), txt = txt,
-        )
+            claimer = HttpLicenceClaim(BuildConfig.VERSION_NAME), claimFlags = PrefsClaimFlags(this), txt = txt,
+        ).also { m ->
+            // Items waiting for Pro (contract 2026-12-01 L3): usable the instant the app knows Pro.
+            app.localgatekeys.android.pro.WaitingItems.isPro = { m.isPro }
+        }
     }
 
     /**
@@ -428,6 +450,12 @@ class LgkApp : Application() {
                 // Never awaited here: the erase ends this coordinator first.
                 onRemovalNotice = { appScope.launch { removalGuard.check(force = true) } },
                 autoSync = { settings.autoSync },
+                // "Device name" (Settings / Sync screen); unset: the phone's model name.
+                deviceName = android.os.Build.MODEL ?: "",
+                storedName = { settings.deviceName },
+                saveStoredName = { settings.deviceName = it },
+                // Capability pins: device-local, in the folder Android never backs up or transfers.
+                capabilityPins = CapabilityPinFile(File(noBackupFilesDir, CapabilityPinFile.FILE_NAME)),
             )
             SyncCoordinator(vault.store, deps, appScope, txt).also { coordinator ->
                 // Wi-Fi host mode (off by default): this phone listens for its paired devices while in front and unlocked.
@@ -553,27 +581,19 @@ class LgkApp : Application() {
                 // (nothing is checked against or changed in the real vault).
                 withKey { key -> duressRouting.changePassword(key, cur, new) { realChange(key, cur, new) } }
             },
-            turnOff = { cur ->
-                if (lock.vault.value?.decoy == true) throw DuressException("unavailable")
-                // Below API 30 the screen-lock prompt is its own activity: that trip must not lock (Ruling 21).
-                val trip = Build.VERSION.SDK_INT < 30
-                if (trip) lock.willOpenSystemScreen()
-                try {
-                    withKey {
-                        appPassword.turnOff(it, AppPasswordRecord.passwordBytes(cur), txt.s(R.string.unlock_use_screen_lock), settingsFactors(null))
-                    }
-                    factorSource.forget()
-                    settings.factorsAlwaysAsk = false
-                    // The duress password is a second app password: without the app password it goes too.
-                    withContext(Dispatchers.IO) { duress.remove(decoySession = false) }
-                } finally {
-                    if (trip) lock.systemScreenClosed()
-                }
-            },
             setBiometric = { on ->
                 // In a duress session the shortcut would wrap the second vault's key over the real one's: refused.
                 if (lock.vault.value?.decoy == true) throw DuressException("unavailable")
                 withKey { appPassword.setBiometric(it, on, alwaysAsk = settings.factorsAlwaysAsk) }
+            },
+            // The real vault's words only: in a duress session they are refused, as is the shortcut.
+            words = { cur ->
+                if (lock.vault.value?.decoy == true) throw DuressException("unavailable")
+                withKey { appPassword.words(it, AppPasswordRecord.passwordBytes(cur), settingsFactors(null)) }
+            },
+            newWords = { cur ->
+                if (lock.vault.value?.decoy == true) throw DuressException("unavailable")
+                withKey { appPassword.newWords(it, AppPasswordRecord.passwordBytes(cur), settingsFactors(null)) }
             },
         )
     }
@@ -743,6 +763,18 @@ class LgkApp : Application() {
     }
 
     /**
+     * Whether [password] (UTF-8 NFC bytes) is the app's master password: the 2FA password must differ (spec 2026-12-02
+     * section 2). Checked against the password file without counting a wrong try; with a key file or YubiKey set (or no
+     * master password) it cannot tell and answers false. Blocking (Argon2id).
+     */
+    fun isMasterPassword(password: ByteArray): Boolean = try {
+        if (!appPasswordLock.isOn() || appPasswordLock.factors().isNotEmpty()) false
+        else appPasswordLock.record().unwrapWithPassword(password).let { it.fill(0); true }
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
      * The open vault's auto-lock deadline (Unix seconds, `AppLockModel.lockDeadline`); null while locked and in a process
      * started for the widget or the Quick Settings tile (no lock model, no vault key). Pinned codes are read only before it.
      */
@@ -756,11 +788,32 @@ class LgkApp : Application() {
         )
     }
 
+    /**
+     * Sub-plan 06: sends the pinned codes to the Wear OS tile (titles and current codes, never secrets; a forget when
+     * locked). See [WearCodesPublisher].
+     */
+    val wearCodes: WearCodesPublisher by lazy {
+        WearCodesPublisher(
+            pinnedCodes, DataLayerTransport(this), PrefsSequenceStore(this), appScope,
+            lockDeadline = { vaultLockDeadline() },
+            lockImmediately = { settings.autoLockDelay == AutoLockDelay.IMMEDIATELY },
+        )
+    }
+
+    /** The pins, the vault or its lock state changed: the widget and the watch tile refresh. */
+    fun codesChanged() {
+        codesWidget.request()
+        wearCodes.request()
+    }
+
     val lock: AppLockModel by lazy {
         val key = KeystoreVaultKey.production(this)
         val model = AppLockModel(
             unlocker = syncSessions.wrap(
-                SystemUnlocker({ activityRef?.get() }, key, dirs, SystemRandomSource(), settings, appPasswordLock, duress),
+                // Items waiting for Pro (contract 2026-12-01): the opened vault's list is loaded before anything sees it.
+                app.localgatekeys.android.pro.WaitingItems.loadingOn(
+                    SystemUnlocker({ activityRef?.get() }, key, dirs, SystemRandomSource(), settings, appPasswordLock, duress),
+                ) { v -> waitingListOf(v) },
             ),
             clock = SystemClock(),
             scheduler = HandlerLockScheduler(),
@@ -790,6 +843,8 @@ class LgkApp : Application() {
                 settings.factorsAlwaysAsk = false
                 factorSource.forget()
             },
+            // The master password is the main unlock: a vault opened the old way waits for the one-time setup.
+            masterPasswordRequired = { true },
         )
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
@@ -815,8 +870,10 @@ class LgkApp : Application() {
                         setAppInFront(false)
                         removalChecks?.cancel(); removalChecks = null
                         model.didEnterBackground()
+                        // 2FA lock (spec 2026-12-02 section 3): an unlock time under one hour ends in the background.
+                        app.localgatekeys.android.vault.TotpLockState.shared.backgrounded(settings.totpUnlockTime)
                         // The widget's codes now stop at the auto-lock deadline (or are gone after an immediate lock).
-                        codesWidget.request()
+                        codesChanged()
                     }
                     else -> {}
                 }
@@ -827,7 +884,7 @@ class LgkApp : Application() {
         val timeChanged = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
                 model.wallClockChanged()
-                codesWidget.request()
+                codesChanged()
             }
         }
         val timeFilter = android.content.IntentFilter(android.content.Intent.ACTION_TIME_CHANGED)
@@ -838,15 +895,38 @@ class LgkApp : Application() {
         // (an edit or a sync run), which also drops pins whose item or two-factor secret is gone.
         appScope.launch {
             model.vault.collect { open ->
-                (open?.store as? LocalStore)?.onCommit = { codesWidget.request() }
-                codesWidget.request()
+                // Unlocked 2FA codes belong to one open vault: a lock, or another vault opening, wipes the 2FA key.
+                app.localgatekeys.android.vault.TotpLockState.shared.lock()
+                (open?.store as? LocalStore)?.onCommit = { codesChanged() }
+                codesChanged()
                 // A lock re-renders the Quick Settings tile too (locked state, no title).
                 if (open == null) CopyCodeTileService.requestRefresh(this@LgkApp)
                 // A lock or a duress session drops typed passwords still waiting for the save sheet.
                 if (open == null || open.decoy) app.localgatekeys.android.autofill.PendingSaves.clear()
+                // Website icons in memory belong to one open vault: a lock or another vault drops them.
+                siteIcons.forget()
             }
         }
         model
+    }
+
+    /**
+     * "Show website icons" (off by default): each vault keeps its icons sealed with its own local key in its own folder
+     * (`site-icons` beside the store), so the duress vault never shows the real vault's sites.
+     */
+    val siteIcons: SiteIconStore by lazy {
+        SiteIconStore(
+            settings = settings,
+            strictOffline = { securityPrefs.strictOfflineMode },
+            vault = {
+                lock.vault.value?.let { v ->
+                    v.localKey.copyOf().takeIf { k -> k.any { it != 0.toByte() } }
+                        ?.let { IconVault(File(vaultDirFor(v), SiteIconStore.DIR), it) }
+                }
+            },
+            allDirs = { listOf(File(dirs.vault, SiteIconStore.DIR), File(duress.files.vault, SiteIconStore.DIR)) },
+            scope = appScope,
+        )
     }
 
     /** Part C: the sealed fill index (titles, usernames, URL rows; no secrets) the autofill service reads while locked. */
@@ -900,6 +980,14 @@ class LgkApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Argon2.default = Argon2KtAdapter()
+        app.localgatekeys.core.importing.Kdbx.argon2 = app.localgatekeys.android.crypto.Argon2KtKdbx()
+        // D7: wrong 2FA password and recovery code tries are remembered across restarts (a key's record is read at its first try).
+        app.localgatekeys.android.vault.TotpLockState.shared.persistTo(
+            app.localgatekeys.android.vault.SealedTotpThrottleStore(
+                SharedPrefsStore(this, "totp_throttle"),
+                app.localgatekeys.android.vault.KeystoreRecordMac(),
+            ),
+        )
         // Task 7: an interrupted turn-on leaves vault-key.bin and the passcode-capable key; remove them before any
         // prompt can use them (the password file decides the mode).
         try { appPassword.finishTurnOn() } catch (e: Exception) { /* retried at the next unlock */ }
@@ -913,7 +1001,8 @@ class LgkApp : Application() {
         PassphraseWordlist.install { assets.open(PassphraseWordlist.ASSET).use { it.readBytes().toString(Charsets.UTF_8) } }
         appScope.launch(Dispatchers.IO) { PassphraseWordlist.packaged }
         // Sub-plan 06: a new process has no vault key, so the widget is re-rendered locked at once (no vault read):
-        // after a force-stop, a boot or an update, an old code does not stay on screen until the next unlock.
-        codesWidget.request()
+        // after a force-stop, a boot or an update, an old code does not stay on screen until the next unlock. The watch
+        // tile gets a forget for the same reason (a nearby watch with the tile only).
+        codesChanged()
     }
 }

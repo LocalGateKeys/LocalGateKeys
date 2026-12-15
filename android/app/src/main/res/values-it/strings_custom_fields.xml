@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">Campi personalizzati</string>
+    <string name="custom_fields_add">Aggiungi campo</string>
+    <string name="custom_fields_name">Nome del campo</string>
+    <string name="custom_fields_value">Valore</string>
+    <string name="custom_fields_value_of">Valore di %1$s</string>
+    <string name="custom_fields_hidden">Nascosto</string>
+    <string name="custom_fields_remove">Rimuovi campo</string>
+    <string name="custom_fields_name_required">Dai un nome a questo campo.</string>
+    <string name="custom_fields_name_too_long">Il nome supera i %1$d caratteri.</string>
+    <string name="custom_fields_value_too_long">Il valore supera i %1$d caratteri.</string>
+    <string name="custom_fields_limit">Al massimo %1$d campi personalizzati.</string>
+    <string name="editor_check_fields">Controlla i campi personalizzati.</string>
+</resources>

@@ -17,8 +17,8 @@ import zlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
-from ..i18n import t
 
+from ..i18n import t
 from . import (
     MAX_JSON_BYTES,
     ImportedRecord,
@@ -33,6 +33,7 @@ from . import (
 from ._source import (
     as_list,
     decode_text,
+    keep_extra_columns,
     parse_timestamp,
     pick,
     read_bounded,
@@ -109,7 +110,7 @@ def item_to_record(item: Mapping[str, Any], vault_name: str, *, source_row: int 
     content = _dict(data.get("content"))
     kind = _text(data.get("type"))
     title = _text(metadata.get("name"))
-    base = {
+    base: dict[str, Any] = {
         "title": title, "notes": _text(metadata.get("note")), "folder": vault_name,
         "favorite": bool(item.get("pinned")), "created": parse_timestamp(item.get("createTime")),
         "modified": parse_timestamp(item.get("modifyTime")), "source_row": source_row,
@@ -250,7 +251,7 @@ def load_protonpass_csv(source: Path | str | bytes) -> ImportResult:
         title = pick(row, "name")
         email = pick(row, "email")
         username = pick(row, "username") or email
-        base = {"title": title, "notes": pick(row, "note"), "folder": pick(row, "vault"),
+        base: dict[str, Any] = {"title": title, "notes": pick(row, "note"), "folder": pick(row, "vault"),
                 "created": parse_timestamp(pick(row, "createTime")),
                 "modified": parse_timestamp(pick(row, "modifyTime")), "source_row": number}
         if kind == "login":
@@ -272,6 +273,7 @@ def load_protonpass_csv(source: Path | str | bytes) -> ImportResult:
                         t("protonpass.rowProtonPassCsvDoes", number=number, kind=kind))
         result.records.append(record)
         check_record_count(len(result.records))
+    keep_extra_columns(result.records, rows)
     result.records = enforce_record_limit(result.records)
     return result
 

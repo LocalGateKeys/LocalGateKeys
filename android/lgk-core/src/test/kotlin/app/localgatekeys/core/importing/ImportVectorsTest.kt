@@ -84,7 +84,7 @@ class ImportVectorsTest {
         for ((i, pair) in result.candidates.zip(records).withIndex()) {
             val got = normalised(pair.first)
             for ((key, want) in (pair.second as PyJson.Obj).pairs) {
-                val g = got[key] ?: continue
+                val g = got[key] ?: throw AssertionError("$name record $i: the importer gave no $key")
                 assertEquals(canon(want).repr, canon(g).repr, "$name record $i $key")
             }
         }
@@ -93,6 +93,7 @@ class ImportVectorsTest {
 
     private fun dir(name: String): List<File> =
         File(vectors, name).listFiles { f -> f.name.endsWith(".expected.json") }!!.sortedBy { it.name }
+            .also { check(it.isNotEmpty()) { "no vectors in $name" } }
 
     @Test
     fun browserCsvsMatchWindows() {
@@ -131,6 +132,115 @@ class ImportVectorsTest {
     @Test
     fun onePassword1puxMatchesWindows() {
         for (f in dir("onePassword1PUX")) check(f)
+    }
+
+    @Test
+    fun lastPassCsvMatchesWindows() {
+        var n = 0
+        for (f in dir("lastPass")) n += check(f)
+        assertTrue(n > 0)
+    }
+
+    @Test
+    fun onePasswordCsvMatchesWindows() {
+        var n = 0
+        for (f in dir("onePasswordCSV")) n += check(f)
+        assertTrue(n > 0)
+    }
+
+    @Test
+    fun keePassCsvMatchesWindows() {
+        var n = 0
+        for (f in dir("keePassCSV")) n += check(f)
+        assertTrue(n > 0)
+    }
+
+    @Test
+    fun keePassXmlMatchesWindows() {
+        var n = 0
+        for (f in dir("keePassXML")) n += check(f)
+        assertTrue(n > 0)
+    }
+
+    @Test
+    fun protonPassMatchesWindows() {
+        var n = 0
+        for (f in dir("protonPass")) n += check(f)
+        assertTrue(n > 0)
+    }
+
+    @Test
+    fun dashlaneMatchesWindows() {
+        var n = 0
+        for (f in dir("dashlane")) n += check(f)
+        assertTrue(n > 0)
+    }
+
+    /** NordPass CSV, Keeper (JSON and header-less CSV), Enpass JSON and RoboForm CSV. */
+    @Test
+    fun nordPassKeeperEnpassRoboFormMatchWindows() {
+        for (d in listOf("nordPass", "keeper", "enpass", "roboForm")) {
+            var n = 0
+            for (f in dir(d)) n += check(f)
+            assertTrue(n > 0, d)
+        }
+    }
+
+    /** KDBX 3 (AES-KDF, AES-CBC, Salsa20 inner stream) and KDBX 4 (Argon2d/id, AES / ChaCha20), with the Windows refusals. */
+    @Test
+    fun keePassKdbxMatchesWindows() {
+        var n = 0
+        for (f in dir("keePassKDBX")) n += check(f)
+        assertTrue(n > 0)
+    }
+
+    @Test
+    fun wrongKdbxPasswordSaysSo() {
+        val kdbx3 = json(File(vectors, "keePassKDBX/kdbx3_salsa20.kdbx.wrong.expected.json"))
+        val e3 = assertFailsWith<ImportException> { run(kdbx3) }
+        assertEquals(ImportException.Kind.WRONG_PASSWORD, e3.kind)
+        assertEquals("Wrong password or corrupted database", e3.message)
+        val kdbx4 = json(File(vectors, "keePassKDBX/kdbx4_aes_argon2d.kdbx.wrong.expected.json"))
+        val e4 = assertFailsWith<ImportException> { run(kdbx4) }
+        assertEquals(ImportException.Kind.WRONG_PASSWORD, e4.kind)
+        assertEquals("Wrong password or key file (header HMAC mismatch)", e4.message)
+        assertTrue("wrong kdbx password" !in e4.message)
+        // No password (and no key file): the app asks for it.
+        assertEquals(ImportException.Kind.NEEDS_PASSWORD, assertFailsWith<ImportException> { run(kdbx4, password = "") }.kind)
+        assertTrue(ImportFormat.KEEPASS_KDBX.needsPassword)
+        assertTrue(ImportFormat.KEEPASS_KDBX.acceptsKeyFile)
+    }
+
+    /** The Windows writer's key-file database opens with its password and key file, and not with the password alone. */
+    @Test
+    fun kdbxWithKeyFileOpens() {
+        val v = json(File(vectors, "keePassKDBX/kdbx4_keyfile.kdbx.expected.json"))
+        val data = input(v)
+        val password = v["password"]!!.str
+        val keyFile = "arbitrary key material".toByteArray()
+        val result = ImportSource.candidates(data, ImportFormat.KEEPASS_KDBX, ImportOptions(password, keyFile = keyFile))
+        assertTrue(result.candidates.isNotEmpty())
+        val e = assertFailsWith<ImportException> { ImportSource.candidates(data, ImportFormat.KEEPASS_KDBX, ImportOptions(password)) }
+        assertEquals(ImportException.Kind.WRONG_PASSWORD, e.kind)
+        val other = assertFailsWith<ImportException> {
+            ImportSource.candidates(data, ImportFormat.KEEPASS_KDBX, ImportOptions(password, keyFile = "another key".toByteArray()))
+        }
+        assertEquals(ImportException.Kind.WRONG_PASSWORD, other.kind)
+        assertTrue("set" in ImportOptions(password, keyFile = keyFile).toString())
+        assertTrue("arbitrary" !in ImportOptions(password, keyFile = keyFile).toString())
+    }
+
+    /** Every format the PC and the iPhone import, this phone imports too. */
+    @Test
+    fun everyFormatIsSupported() {
+        for (f in ImportFormat.entries) assertTrue(f.supported, "$f")
+    }
+
+    @Test
+    fun keePassXmlRefusesDoctype() {
+        val xml = "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY a \"b\">]><KeePassFile><Root><Group/></Root></KeePassFile>"
+        val e = assertFailsWith<ImportException> { ImportSource.candidates(xml.toByteArray(), ImportFormat.KEEPASS_XML) }
+        assertEquals("Database XML contains a DOCTYPE declaration and was rejected", e.message)
     }
 
     @Test
@@ -188,6 +298,23 @@ class ImportVectorsTest {
         // Text formats keep the Windows 8 MiB limit.
         val csv = ("name,url,username,password\n" + "x".repeat(ImportSource.MAX_SOURCE_BYTES)).toByteArray()
         assertEquals(ImportException.Kind.TOO_LARGE, assertFailsWith<ImportException> { ImportSource.candidates(csv, ImportFormat.CHROME) }.kind)
+    }
+
+    /** One cap per import, the vault limit: a CSV past it stops in the reader with the record-cap error (owner decisions B). */
+    @Test
+    fun csvRowsPastTheRecordCapAreTheRecordCapError() {
+        fun csv(rows: Int): ByteArray {
+            val b = StringBuilder("name,url,username,password\n")
+            for (i in 0 until rows) b.append("s$i,https://s$i.test,u,p\n")
+            return b.toString().toByteArray()
+        }
+        assertEquals(20_000, ImportSource.MAX_RECORDS)
+        for (format in listOf(ImportFormat.CHROME, ImportFormat.GENERIC)) {
+            val e = assertFailsWith<ImportException>("$format") { ImportSource.candidates(csv(ImportSource.MAX_RECORDS + 1), format) }
+            assertEquals(ImportException.Kind.TOO_MANY_ROWS, e.kind, "$format")
+            assertEquals("At most 20,000 records per import", e.message, "$format")
+        }
+        assertEquals(ImportSource.MAX_RECORDS, ImportSource.candidates(csv(ImportSource.MAX_RECORDS), ImportFormat.CHROME).candidates.size)
     }
 
     @Test

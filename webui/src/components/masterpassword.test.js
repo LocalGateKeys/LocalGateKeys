@@ -156,7 +156,7 @@ describe('backup restore test', () => {
       render(PowerUserPanel);
       await fireEvent.click(await screen.findByRole('button', { name: 'Test now' }));
       const backup = await screen.findByPlaceholderText('Backup password');
-      const vault = screen.getByPlaceholderText('Vault password (if different)');
+      const vault = screen.getByPlaceholderText('Master password (if different)');
       await fireEvent.input(backup, { target: { value: 'backup pw 1' } });
       await fireEvent.input(vault, { target: { value: 'master pw 1' } });
       await fireEvent.submit(backup.closest('form'));
@@ -167,7 +167,7 @@ describe('backup restore test', () => {
       if (!reply.ok) {
         await waitFor(() => expect(screen.getByRole('button', { name: 'Run test' })).toBeInTheDocument());
         expect(screen.getByPlaceholderText('Backup password')).toHaveValue('');
-        expect(screen.getByPlaceholderText('Vault password (if different)')).toHaveValue('');
+        expect(screen.getByPlaceholderText('Master password (if different)')).toHaveValue('');
       }
     });
   }

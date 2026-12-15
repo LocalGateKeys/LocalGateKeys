@@ -1,6 +1,10 @@
-"""Pure M8 sync contract tests; no socket, GUI, or live LAN is used."""
+"""Pure M8 sync contract tests; no GUI or live LAN is used.
+
+The transport lifecycle test binds a loopback listener on an OS-chosen port.
+"""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 
@@ -15,8 +19,10 @@ from localvault.sync import (
     LANEndpoint,
     ManifestError,
     PairedDevice,
+    PairingAuthenticationError,
     PairingCodeError,
     PairingExpired,
+    PairingReplayError,
     PairingSession,
     PeerRevoked,
     ReplayError,
@@ -25,7 +31,9 @@ from localvault.sync import (
     SyncDisabled,
     SyncRecord,
     SyncState,
+    SyncStateError,
     SyncTransport,
+    TransportError,
     apply_delta,
     build_manifest,
     complete_pairing,
@@ -70,7 +78,7 @@ def test_pairing_requires_both_confirmation_and_rejects_wrong_code_and_expiry():
         session.confirm(invitee, code="00000000", pairing_secret=offer.pairing_secret)
     confirmation = session.confirm(invitee, code=offer.code, pairing_secret=offer.pairing_secret)
     assert confirmation.explicit
-    with pytest.raises(Exception):
+    with pytest.raises(PairingReplayError):
         # The inviter's explicit confirmation is a separate step and the
         # session itself cannot be consumed twice.
         session.confirm(invitee, code=offer.code, pairing_secret=offer.pairing_secret)
@@ -84,13 +92,8 @@ def test_pairing_authentication_and_session_auth_failure():
     inviter, invitee, offer, confirmation, paired = _pair()
     bad = bytearray(confirmation.signature)
     bad[0] ^= 1
-    forged = type(confirmation)(
-        confirmation.offer_id, confirmation.group_id, confirmation.device_id,
-        confirmation.signing_public, confirmation.exchange_public,
-        confirmation.inviter_fingerprint, confirmation.confirmed_at,
-        confirmation.explicit, bytes(bad), confirmation.version,
-    )
-    with pytest.raises(Exception):
+    forged = dataclasses.replace(confirmation, signature=bytes(bad))
+    with pytest.raises(PairingAuthenticationError):
         complete_pairing(offer, inviter, forged, code=offer.code,
                          pairing_secret=offer.pairing_secret, now=1003.0)
 
@@ -146,14 +149,14 @@ def test_state_is_off_by_default_encrypted_and_revocation_blocks_counters():
     state.trust_peer(paired)
     assert state.next_counter() == 1
     state.accept_inbound_counter(paired.device_id, 1)
-    with pytest.raises(Exception):
+    with pytest.raises(SyncStateError, match="Replay"):
         state.accept_inbound_counter(paired.device_id, 1)
     blob = state.to_encrypted_bytes(b"k" * 32)
     assert b"group-1" not in blob and b"device-b" not in blob
     restored = SyncState.from_encrypted_bytes(blob, b"k" * 32)
     assert restored.enabled and restored.is_trusted("device-b")
     state.revoke_peer(paired.device_id)
-    with pytest.raises(Exception):
+    with pytest.raises(PeerRevoked):
         state.require_trusted("device-b")
 
 
@@ -242,15 +245,17 @@ def test_manifest_delta_tombstone_conflicts_and_attachment_integrity():
                          hashlib.sha256(attachment_bytes).hexdigest(), revision_a)
 
 
-def test_bounded_frames_endpoint_allowlist_and_explicit_transport_lifecycle():
+def test_bounded_frames_endpoint_allowlist_and_explicit_transport_lifecycle(monkeypatch):
     payload = b"x" * 128
     assert decode_frame(encode_frame(payload)) == payload
     with pytest.raises(FrameTooLarge):
         encode_frame(b"x" * (1024 * 1024 + 1))
-    with pytest.raises(Exception):
+    with pytest.raises(TransportError, match="private address"):
         LANEndpoint("8.8.8.8", 443)
     state = SyncState()
     transport = SyncTransport(state, endpoint_allowlist=(LANEndpoint("127.0.0.1", 45000),))
+    # The listener binds port 0 (the OS picks a free one), so a busy 45000 or another worker cannot fail this.
+    monkeypatch.setattr(transport, "_socket_address", lambda endpoint: (str(endpoint.host), 0))
     assert not transport.running and not state.enabled
     transport.start(LANEndpoint("127.0.0.1", 45000))
     assert transport.running and state.enabled

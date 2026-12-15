@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LocalGateKeys för Windows: användarhandbok</title>
+  <meta name="description" content="Så använder du LocalGateKeys i Windows 10 och 11, steg för steg: installera, lås upp, fyll i, importera, säkerhetskopiera och synka.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0A1226">
+  <meta name="referrer" content="no-referrer">
+  <link rel="canonical" href="https://localgatekeys.app/sv/guide/windows">
+  <link rel="alternate" hreflang="en" href="https://localgatekeys.app/guide/windows">
+  <link rel="alternate" hreflang="es" href="https://localgatekeys.app/es/guide/windows">
+  <link rel="alternate" hreflang="it" href="https://localgatekeys.app/it/guide/windows">
+  <link rel="alternate" hreflang="pl" href="https://localgatekeys.app/pl/guide/windows">
+  <link rel="alternate" hreflang="zh-Hans" href="https://localgatekeys.app/zh-hans/guide/windows">
+  <link rel="alternate" hreflang="ja" href="https://localgatekeys.app/ja/guide/windows">
+  <link rel="alternate" hreflang="de" href="https://localgatekeys.app/de/guide/windows">
+  <link rel="alternate" hreflang="pt-BR" href="https://localgatekeys.app/pt-br/guide/windows">
+  <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/windows">
+  <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/windows">
+  <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/windows">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/windows">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/windows">
+  <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/windows">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LocalGateKeys">
+  <meta property="og:title" content="LocalGateKeys för Windows: användarhandbok">
+  <meta property="og:description" content="Så använder du LocalGateKeys i Windows 10 och 11, steg för steg: installera, lås upp, fyll i, importera, säkerhetskopiera och synka.">
+  <meta property="og:url" content="https://localgatekeys.app/sv/guide/windows">
+  <meta property="og:locale" content="sv_SE">
+  <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="LocalGateKeys-logotypen: en lösenordshanterare för Windows, Mac, iPhone och Android.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="LocalGateKeys för Windows: användarhandbok">
+  <meta name="twitter:description" content="Så använder du LocalGateKeys i Windows 10 och 11, steg för steg: installera, lås upp, fyll i, importera, säkerhetskopiera och synka.">
+  <meta name="twitter:image" content="https://localgatekeys.app/brand/og-image.png">
+  <link rel="icon" href="../../brand/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../../brand/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="../../brand/icon-256.png">
+  <link rel="stylesheet" href="../../styles.css?v=b63991d72a">
+  <script src="../../dl.js?v=5" defer></script>
+</head>
+<body class="help-page">
+  <a class="skip" href="#main">Hoppa till innehållet</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="../../sv/">
+        <img src="../../brand/icon.svg" alt="" width="30" height="30">
+        <span>LocalGateKeys</span>
+      </a>
+      <nav class="nav-wide" aria-label="Huvudmeny">
+        <ul class="nav">
+          <li><a href="../../sv/features">Funktioner</a></li>
+          <li><a href="../../sv/get-started">Kom igång</a></li>
+          <li><a href="../../sv/help">Guide</a></li>
+          <li><a href="../../sv/security">Säkerhet</a></li>
+          <li><a href="../../sv/pricing">Priser</a></li>
+          <li><a href="../../sv/support">Support</a></li>
+          <li><a class="nav-cta" href="../../sv/download">Ladda ner</a></li>
+        </ul>
+      </nav>
+      <details class="nav-menu">
+        <summary>Meny</summary>
+        <nav aria-label="Huvudmeny">
+          <ul class="nav nav-stack">
+            <li><a href="../../sv/features">Funktioner</a></li>
+          <li><a href="../../sv/get-started">Kom igång</a></li>
+          <li><a href="../../sv/help">Guide</a></li>
+          <li><a href="../../sv/security">Säkerhet</a></li>
+          <li><a href="../../sv/pricing">Priser</a></li>
+          <li><a href="../../sv/support">Support</a></li>
+          <li><a class="nav-cta" href="../../sv/download">Ladda ner</a></li>
+          </ul>
+        </nav>
+      </details>
+      <details class="lang-menu">
+        <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Språk</span></summary>
+        <ul class="lang-menu-list"><li><a href="../../guide/windows" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/windows" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/windows" hreflang="sv" lang="sv" aria-current="true">Svenska</a></li><li><a href="../../nb/guide/windows" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
+<div class="wrap page-head">
+  <h1>LocalGateKeys för Windows</h1>
+  <p class="lead">Steg-för-steg-hjälp för varje skärm och funktion på den här enheten. Varje rubrik är en länk som du kan dela.</p>
+</div>
+
+<div class="wrap page-body help guide-single">
+
+  <nav class="help-tabs glass" aria-label="Plattformar">
+    <ul><li><a class="help-tab" href="../../sv/guide/windows" aria-current="page" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../../sv/guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../../sv/guide/iphone" data-tab="iphone">iPhone och iPad</a></li><li><a class="help-tab" href="../../sv/guide/android" data-tab="android">Android</a></li><li><a class="help-tab" href="../../sv/guide/extension" data-tab="extension">Webbläsartillägg</a></li></ul>
+  </nav>
+
+  <aside class="help-basics glass">
+    <h2>Bra att veta på varje enhet</h2>
+    <ul>
+      <li><strong>Ditt valv stannar på dina enheter.</strong> Det finns inget konto och ingen LocalGateKeys-server som håller dina lösenord.</li>
+      <li><strong>Ingen kan återställa ditt huvudlösenord eller applösenord.</strong> Ställ in en återställningsfras och förvara den på papper.</li>
+      <li><strong>Free</strong> rymmer upp till 7 objekt. <strong>Pro</strong> (US$29.99, betalas en gång) lägger till obegränsat antal objekt, tvåfaktorkoder, filer och synkronisering. Att redigera, radera och fylla i objekt du redan har blockeras aldrig.</li>
+    </ul>
+  </aside>
+
+  <section class="help-panel" id="windows" aria-labelledby="windows-title">
+    <h2 class="panel-title" id="windows-title">Ämnen för Windows</h2>
+    <p class="panel-lead">Windows 10 (version 2004 eller senare) och Windows 11, 64-bitars. Installera det från Microsoft Store eller <a href="../../sv/download">nedladdningssidan</a>.</p>
+
+    <div class="help-layout">
+      <nav class="help-toc" aria-label="Ämnen för Windows">
+        <details class="help-toc-box" open>
+          <summary class="help-toc-title">På den här fliken</summary>
+          <ol>
+            <li><a href="#win-setup">Första start och profiler</a></li>
+            <li><a href="#win-unlock">Lås upp och lås</a></li>
+            <li><a href="#win-screen">Huvudfönstret</a></li>
+            <li><a href="#win-items">Lägga till och redigera objekt</a></li>
+            <li><a href="#win-trash">Radera, papperskorg och ångra</a></li>
+            <li><a href="#win-search">Sök, palett, Snabbåtkomst</a></li>
+            <li><a href="#win-generator">Lösenordsgenerator</a></li>
+            <li><a href="#win-security">Säkerhetscenter</a></li>
+            <li><a href="#win-2fa">Tvåfaktorkoder och QR</a></li>
+            <li><a href="#win-import">Importera</a></li>
+            <li><a href="#win-export">Exportera och överföra</a></li>
+            <li><a href="#win-backups">Säkerhetskopior och återställning</a></li>
+            <li><a href="#win-sync">Synkronisering</a></li>
+            <li><a href="#win-share">Dela ett objekt</a></li>
+            <li><a href="#win-apps">Fylla i Windows-appar</a></li>
+            <li><a href="#win-shared">Delade samlingar</a></li>
+            <li><a href="#win-safety">Nödåtkomst och tvångslösenord</a></li>
+            <li><a href="#win-dev">Utvecklarverktyg och AI-agenter</a></li>
+            <li><a href="#win-settings">Inställningar</a></li>
+            <li><a href="#win-pro">Pro-licens</a></li>
+            <li><a href="#win-updates">Uppdateringar</a></li>
+            <li><a href="#win-keys">Kortkommandon</a></li>
+          </ol>
+        </details>
+      </nav>
+
+      <div class="help-content prose">
+
+        <article class="topic" id="win-setup">
+          <h3><a href="#win-setup">Första start och profiler</a></h3>
+          <ol>
+            <li>Öppna LocalGateKeys. Ange ett <strong>Huvudlösenord</strong> på minst 12 tecken, skriv det igen i <strong>Bekräfta lösenord</strong> och välj <strong>Skapa valv</strong>.</li>
+            <li>Guiden <strong>Konfigurera LocalGateKeys</strong> följer, i fem steg: skapa valvet, <strong>Ställ in Windows Hello</strong>, <strong>Importera</strong> dina lösenord, <strong>Öppna återställningsfras</strong> (du skriver om tre av dess ord för att visa att du har sparat den) och <strong>Testa anslutning</strong> för webbläsartillägget.</li>
+            <li>Du kan <strong>Hoppa över</strong> vilket steg som helst. Överhoppade steg väntar på ett kort <em>Slutför installationen</em> i valvet, med <strong>Fortsätt installationen</strong> och <strong>Dölj</strong>.</li>
+          </ol>
+          <p class="tip"><strong>Tips.</strong> Så här visar du guiden igen: Inställningar › Hjälp &amp; diagnostik › <strong>Visa installationen igen</strong>.</p>
+          <h4>Profiler</h4>
+          <p>Varje profil är ett separat valv med sitt eget huvudlösenord, till exempel ett för jobbet och ett för hemmet.</p>
+          <ul>
+            <li>På skärmen där du ska låsa upp väljer du <strong>Använd en annan profil</strong>, sedan <strong>Skapa profil</strong> och skriver ett <strong>Profilnamn</strong>.</li>
+            <li>För att redigera en profil trycker du på Ctrl+K och kör <strong>Byt profil</strong>. Där kan du <strong>Lägga till profil</strong>, <strong>Redigera</strong>, ange ett <strong>Foto…</strong> och en <strong>Accentfärg</strong>, eller <strong>Ta bort</strong> den.</li>
+            <li><strong>Lås &amp; byt person</strong> i aktivitetsfältets meny låser och går direkt till profilväljaren.</li>
+          </ul>
+        </article>
+
+        <article class="topic" id="win-unlock">
+          <h3><a href="#win-unlock">Lås upp och lås</a></h3>
+          <h4>Sätt att låsa upp</h4>
+          <ul>
+            <li><strong>Huvudlösenord</strong>, sedan <strong>Lås upp</strong>. Fungerar alltid.</li>
+            <li><strong>Lås upp med Windows Hello</strong>: fingeravtryck, ansikte eller PIN-kod. Ställ in det i Inställningar › Upplåsning › Windows Hello › <strong>Ställ in</strong>. <strong>Starta Windows Hello automatiskt</strong> (på som standard) visar uppmaningen så fort fönstret öppnas.</li>
+            <li><strong>Använd kameran i stället</strong>: ansiktsmatchning med en vanlig webbkamera, utförd på datorn. Det är mindre säkert än Windows Hello. Ställ in det med <strong>Ställ in kameraverifiering</strong>.</li>
+          </ul>
+          <h4>Glömt ditt huvudlösenord?</h4>
+          <ol>
+            <li>På skärmen där du ska låsa upp väljer du <strong>Glömt? Använd återställningsfras</strong>.</li>
+            <li>Skriv de 24 orden i rätt ordning. Blanksteg, radbrytningar, kommatecken och ordnumren från en utskriven lista går bra.</li>
+            <li>Välj ett nytt huvudlösenord (12 tecken eller fler), skriv det två gånger och välj <strong>Återställ valv</strong>.</li>
+          </ol>
+          <p class="note"><strong>Efteråt</strong> ställer du in Windows Hello och kameraverifiering igen. Återställningsfrasen fortsätter fungera.</p>
+          <h4>Byta huvudlösenord</h4>
+          <p>Inställningar › Lås upp › Huvudlösenord › <strong>Ändra…</strong>. Ange det nuvarande och det nya två gånger. För att din återställningsfras ska fortsätta fungera anger du även dess 24 ord; annars skapar du en ny fras efteråt. Säkerhetskopior du redan har gjort behåller det lösenord de skapades med.</p>
+          <h4>Låsa</h4>
+          <ul>
+            <li>Knappen <strong>Lås</strong> i översta raden, eller <kbd>Ctrl</kbd>+<kbd>L</kbd>.</li>
+            <li><strong>Nödlås</strong>: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> var som helst i Windows. Det låser direkt och avbryter pågående ifyllning.</li>
+            <li>Inställningar › Låsning:
+              <ul>
+                <li><strong>Lås efter inaktivitet</strong>: Aldrig, eller från 1 minut upp till 24 timmar.</li>
+                <li><strong>Lås när Windows låses</strong> (Win+L, byte av användare, utloggning) och <strong>Lås vid viloläge</strong> (stängt lock, vila, hibernering).</li>
+                <li><strong>Låt aldrig valvet vara upplåst längre än</strong>: en hård gräns, oavsett vad du gör.</li>
+                <li><strong>Räkna aktivitet från</strong>: Datoraktivitet eller Valvaktivitet.</li>
+                <li><strong>Fråga innan 2FA-koder lämnas ut</strong> till webbläsartillägget.</li>
+              </ul>
+            </li>
+          </ul>
+          <p>Menyn för aktivitetsfältsikonen har <strong>Öppna LocalGateKeys</strong>, <strong>Lås upp valvet</strong>, <strong>Lås valvet</strong>, <strong>Lås &amp; byt person</strong>, <strong>Snabbåtkomst</strong>, <strong>Sök efter uppdateringar</strong>, reglage för <strong>Webbläsarintegration</strong> och <strong>Ifyllningsikoner på skrivbordet</strong>, samt <strong>Avsluta</strong>.</p>
+        </article>
+
+        <article class="topic" id="win-screen">
+          <h3><a href="#win-screen">Huvudfönstret</a></h3>
+          <dl class="defs">
+            <dt>Sidofält · Valv</dt><dd><strong>Alla objekt</strong>, <strong>Favoriter</strong>, <strong>Nyligen använda</strong>.</dd>
+            <dt>Sidofält · Typer</dt><dd>En post för varje typ du har, till exempel Inloggningar, Kort, Identiteter, Säkra anteckningar, Dokument, Wi-Fi eller Inloggningsnycklar.</dd>
+            <dt>Sidofält · Samlingar &amp; vyer</dt><dd>Dina samlingar och fästa vyer.</dd>
+            <dt>Sidofält · Verktyg</dt><dd>Säkerhetscenter, Generator, Synkronisering &amp; enheter, Enheter &amp; anslutningar, Importera &amp; exportera, Papperskorg. <strong>Inställningar</strong> finns längst ned. Påminnelser öppnas från kortet <em>Kommande</em> på startsidan, Aktivitet från Säkerhetscentret, Skanna QR-kod med <kbd>Ctrl</kbd>+<kbd>K</kbd> och Licens från Inställningar › Plan &amp; synk. <kbd>Ctrl</kbd>+<kbd>K</kbd> når varje sida.</dd>
+            <dt>Översta raden</dt><dd>Sökruta, <strong>Nytt objekt</strong>, <strong>Lås</strong> och <strong>Ctrl K</strong> för kommandopaletten.</dd>
+            <dt>Start</dt><dd>Kort för Lösenordshälsa, Säkerhetskopia &amp; återställning, Kommande och Generator, plus <strong>Engångskoder</strong> (klicka på en kod för att kopiera den).</dd>
+          </dl>
+          <h4>Objektlistan</h4>
+          <ul>
+            <li>Filterchips: <strong>Alla</strong>, <strong>Kräver åtgärd</strong>, <strong>Ingen 2FA</strong>, <strong>Går snart ut</strong>.</li>
+            <li><strong>Sortera</strong>: Titel A–Ö, Titel Ö–A, Ändringsdatum, Skapandedatum.</li>
+            <li>Flaggor på en rad visar ett lösenord som är Läckt, Svagt eller Återanvänt.</li>
+            <li>Högerklicka på en rad (eller <kbd>Shift</kbd>+<kbd>F10</kbd>) för Redigera, Kopiera användarnamn, Kopiera lösenord, Kopiera 2FA-kod, Öppna webbplats, Dela…, Lägg till i favoriter och Flytta till papperskorgen….</li>
+          </ul>
+          <h4>Detaljpanelen</h4>
+          <p>Visar fälten för det markerade objektet. Lösenord förblir dolda tills du klickar på dem. Knappar kopierar användarnamnet, lösenordet eller 2FA-koden, öppnar webbplatsen, <strong>Redigera</strong>, <strong>Dela</strong> eller <strong>Flytta till papperskorgen</strong>. Dokument får även <strong>Öppna fil</strong>, <strong>Säker förhandsvisning</strong>, <strong>Spara en kopia…</strong> och <strong>Ersätt fil…</strong>.</p>
+          <p>Översikten högst upp på startskärmen kan fällas ihop så att listan får mer plats; appen kommer ihåg ditt val.</p>
+        </article>
+
+        <article class="topic" id="win-items">
+          <h3><a href="#win-items">Lägga till och redigera objekt</a></h3>
+          <ol>
+            <li>Välj <strong>Nytt objekt</strong> eller tryck på <kbd>Ctrl</kbd>+<kbd>N</kbd>.</li>
+            <li>Välj en typ (klicka på den, tryck på dess nummer eller börja skriva dess namn):
+              <ul>
+                <li><em>Inloggningar</em>: Webbplatsinloggning, Skrivbordsappsinloggning, Inloggningsnyckel</li>
+                <li><em>Pengar</em>: Betalkort, Bankkonto · <em>Personligt</em>: Identitet, Säker anteckning, Dokument</li>
+                <li><em>Teknik</em>: SSH-nyckel, API-nyckel, Wi-Fi-nätverk, Bokmärke · <em>Saker du äger</em>: Licens, Prenumeration, Garanti, Inköp</li>
+              </ul>
+            </li>
+            <li>Fyll i fälten och välj <strong>Spara</strong>. Om du lämnar sidan med osparade ändringar får du frågan <em>Vill du förkasta ändringarna?</em></li>
+          </ol>
+          <h4>Inloggningar i detalj</h4>
+          <ul>
+            <li><strong>Titel</strong>, <strong>Webbplats</strong>, <strong>Användarnamn</strong>, <strong>Lösenord</strong> och <strong>Anteckningar</strong>.</li>
+            <li>Med <strong>Ändra</strong> bredvid lösenordet kan du skriva ett nytt, eller välja <strong>Lösenfras</strong>, <strong>Slumpmässigt</strong> eller <strong>PIN-kod</strong> för att skapa ett. Ändra det på webbplatsen också och spara sedan.</li>
+            <li><strong>Tvåfaktor</strong>: klistra in webbplatsens installationsnyckel här (Pro). Se <a href="#win-2fa">Tvåfaktorkoder</a>.</li>
+            <li><strong>Egna fält</strong>: <strong>Lägg till fält</strong> för allt annat. Markera ett fält som Dolt för att behandla det som ett lösenord.</li>
+            <li><strong>Lösenordshistorik</strong>: upp till 5 gamla lösenord sparas, krypterade, i ett år. <strong>Kopiera föregående lösenord</strong> eller <strong>Återställ det här lösenordet</strong>.</li>
+            <li><strong>Återställningskoder</strong>: en per rad. <strong>Kopiera och använd nästa kod</strong> kopierar en och tar bort den från listan.</li>
+            <li><strong>Regler för autofyll</strong>: Ifyllning (Vid klick eller Av), Logga in efter ifyllning (Standard, Aldrig eller Alltid), Fråga alltid efter huvudlösenordet och Erbjud att spara ändringar från webbläsaren.</li>
+          </ul>
+          <h4>Andra typer</h4>
+          <p>Varje typ har sina egna fält. Datum skrivs som ÅÅÅÅ-MM-DD. Varje objekt kan vara en <strong>Favorit</strong> och ha <strong>Taggar</strong> (separera dem med kommatecken). Dokument använder <strong>Välj fil och spara</strong> (Pro).</p>
+          <h4>Samlingar och påminnelser</h4>
+          <ul>
+            <li>Samlingar grupperar objekt på ditt sätt: <strong>Lägg till samling</strong>, <strong>Byt namn</strong>, <strong>Arkivera</strong>. De synkas med dina andra enheter, och du kan dela en med andra personer (se <a href="#win-shared">Delade samlingar</a>).</li>
+            <li><strong>Påminnelser</strong> listar objekt som snart går ut eller har gått ut, med <strong>Klart</strong> och <strong>Snooza 1 dag</strong>.</li>
+            <li><strong>Aktivitet</strong> visar en historik över vad som hänt i valvet.</li>
+          </ul>
+          <p><strong>Egna ikoner</strong>: öppna ett objekt och välj <strong>Ändra ikon</strong> för att välja en bild (PNG eller JPEG under 5 MB), en medföljande logotyp eller en symbol. <strong>Använd automatisk ikon</strong> går tillbaka till standard. Ikoner synkas till dina andra enheter när de har den senaste versionen.</p>
+        </article>
+
+        <article class="topic" id="win-trash">
+          <h3><a href="#win-trash">Radera, papperskorg och ångra</a></h3>
+          <ol>
+            <li>Markera ett objekt och välj <strong>Flytta till papperskorgen</strong> eller tryck på <kbd>Delete</kbd>.</li>
+            <li>Ett meddelande visas med <strong>Ångra</strong>: klicka på det för att ta tillbaka objektet direkt.</li>
+            <li>Senare öppnar du Verktyg › <strong>Papperskorg</strong> och använder <strong>Återställ markerade</strong>, <strong>Radera markerade</strong> eller <strong>Töm papperskorgen</strong>. Att radera från papperskorgen går inte att ångra.</li>
+          </ol>
+          <p>Inställningar › Integritet › <strong>Behåll raderade objekt i</strong> ställer in 7, 14, 30 eller 90 dagar, och <strong>Töm papperskorgen automatiskt</strong> rensar den åt dig.</p>
+        </article>
+
+        <article class="topic" id="win-search">
+          <h3><a href="#win-search">Sök, kommandopalett och Snabbåtkomst</a></h3>
+          <ul>
+            <li><strong>Sök</strong>: <kbd>Ctrl</kbd>+<kbd>F</kbd>, skriv och tryck på <kbd>Enter</kbd> för att öppna översta träffen eller <kbd>↓</kbd> för att gå in i listan.</li>
+            <li><strong>Kommandopalett</strong>: <kbd>Ctrl</kbd>+<kbd>K</kbd> hittar objekt och åtgärder. Börja med <code>&gt;</code> för bara åtgärder (Säkerhetskopiera nu, Generera lösenord, Lås nu, Synkstatus…), <code>#</code> för taggar och <code>@</code> för samlingar.</li>
+            <li><strong>Snabbåtkomst</strong>: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd> var som helst i Windows öppnar LocalGateKeys på sidan Snabbåtkomst, för att hitta en inloggning, anteckning eller ett bokmärke. Ändra kortkommandot i Inställningar › Autofyll › Snabbåtkomst.</li>
+          </ul>
+        </article>
+
+        <article class="topic" id="win-generator">
+          <h3><a href="#win-generator">Lösenordsgenerator</a></h3>
+          <p>Öppna den från kortet <strong>Generator</strong> på startsidan eller med Ctrl+K › Generera lösenord.</p>
+          <ul>
+            <li><strong>Slumpmässigt</strong>: välj längd och vilka tecken som ska användas: A–Z, a–z, 0–9 och symboler.</li>
+            <li><strong>Lösenfras</strong>: välj antal ord. Lättare att skriva, lika stark när den är tillräckligt lång.</li>
+            <li><strong>Generera igen</strong> för ett nytt, <strong>Kopiera</strong> för att kopiera det.</li>
+          </ul>
+          <p><strong>Nyligen genererade</strong>: generatorn sparar lösenorden du använt de senaste 30 dagarna, bara på den här enheten, så att ett nytt lösenord inte går förlorat om inloggningen aldrig sparades. Visa, kopiera eller ta bort varje lösenord, eller välj <strong>Rensa alla</strong>. Ett lösenord försvinner från listan när det sparas i en inloggning. Listan synkas eller exporteras aldrig.</p>
+        </article>
+
+        <article class="topic" id="win-security">
+          <h3><a href="#win-security">Säkerhetscenter och lösenordshälsa</a></h3>
+          <p>Verktyg › <strong>Säkerhetscenter</strong> listar vad som bör åtgärdas först: svaga, återanvända, gamla och läckta lösenord, samt inloggningar som skulle kunna ha 2FA.</p>
+          <ul>
+            <li><strong>Kontrollera alla efter läckor</strong> jämför dina lösenord med listan från Have I Been Pwned. Bara de första 5 tecknen av en hash lämnar din dator, aldrig lösenordet.</li>
+            <li>Läckagekontroller kräver två ändringar i Inställningar › Integritet: stäng av <strong>Strikt offlineläge</strong> (på som standard) och slå på <strong>Läckagekontroller</strong>. Strikt offlineläge blockerar läckagekontroller, webbplatsikoner och alla andra nätverksförfrågningar.</li>
+            <li>På <strong>Lösenordshälsa</strong> använder du <strong>Öppna post</strong> eller <strong>Ändra lösenord</strong> för att åtgärda ett objekt.</li>
+          </ul>
+          <p><strong>Nätverksaktivitet</strong>, längst ned i Säkerhetscentret, listar varje gång LocalGateKeys gick online och varför: uppdateringskontroller, läckagekontroller, webbplatsikoner och synk med dina egna enheter.</p>
+        </article>
+
+        <article class="topic" id="win-2fa">
+          <h3><a href="#win-2fa">Tvåfaktorkoder och QR-skanning</a> <span class="badge-pro">Pro</span></h3>
+          <p>LocalGateKeys kan visa de 6-siffriga koder som en webbplats frågar efter efter lösenordet, så du behöver ingen separat autentiseringsapp.</p>
+          <ol>
+            <li>Slå på inloggning med tvåfaktor/autentiseringsapp på webbplatsen så att den visar en QR-kod.</li>
+            <li>I LocalGateKeys väljer du Ctrl+K › <strong>Skanna QR-kod</strong>. Hämta in bilden på ett av tre sätt:
+              <ul>
+                <li><strong>Klistra in skärmbild</strong>: tryck på <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, markera QR-koden och tryck sedan på <kbd>Ctrl</kbd>+<kbd>V</kbd>.</li>
+                <li><strong>Välj bild…</strong> (PNG, JPEG, BMP) eller dra in bilden.</li>
+                <li><strong>Använd webbkamera</strong> och håll upp en telefonskärm som visar koden mot den.</li>
+              </ul>
+            </li>
+            <li>Välj den inloggning den hör till, eller <strong>Ny inloggning</strong>, sedan <strong>Öppna i redigeraren</strong> och <strong>Spara</strong>.</li>
+            <li>Skriv den aktuella koden på webbplatsen för att slutföra aktiveringen av 2FA där.</li>
+          </ol>
+          <p>Du kan också klistra in installationsnyckeln eller en <code>otpauth://</code>-länk direkt i inloggningens avsnitt <strong>Tvåfaktor</strong>.</p>
+          <h4>Flytta från Google Authenticator</h4>
+          <ol>
+            <li>I Google Authenticator väljer du <strong>Överför konton › Exportera</strong>.</li>
+            <li>Skanna QR-koden som visas (för flera koder skannar du var och en: "Kod 1 av 3 skannad").</li>
+            <li>Kryssa i kontona, välj <strong>Lägg till i befintlig inloggning</strong> eller Ny inloggning och sedan <strong>Lägg till</strong>. Dubbletter hoppas över.</li>
+          </ol>
+          <p class="note">Nya inloggningar som skapas på det här sättet får taggen <code>needs-password</code>: fyll i det riktiga lösenordet senare. Bilder läses i minnet och sparas aldrig. På Free fortsätter koder du redan har att fungera; att lägga till eller ändra dem kräver Pro.</p>
+          <h4>Lås 2FA-koder med ett separat lösenord</h4>
+          <ol>
+            <li>Välj <strong>Lås 2FA-koder med ett separat lösenord</strong> i Inställningar (i Windows: Inställningar › Låsning). Välj ett 2FA-lösenord som skiljer sig från ditt huvudlösenord. Från och med då förblir 2FA-koderna låsta tills du skriver in det, även när valvet är upplåst.</li>
+            <li>Spara <strong>återställningskoden</strong> (25 bokstäver och siffror) någonstans utanför LocalGateKeys. Den visas bara en gång och låter dig välja ett nytt 2FA-lösenord om du glömmer det.</li>
+            <li><strong>Håll 2FA-koder upplåsta i</strong> styr hur länge koderna förblir öppna efter att du låst upp dem, från 30 sekunder till att valvet låses. <strong>Lås 2FA nu</strong> låser dem direkt.</li>
+          </ol>
+          <p>Delade samlingar: den som delat en samling kan slå på <strong>Lås 2FA-koder i den här samlingen</strong> i delningsinställningarna och sedan ge det 2FA-lösenordet till dem som samlingen delas med. Använd inte ditt eget 2FA-lösenord där.</p>
+          <p class="note">Uppdatera LocalGateKeys på alla dina enheter innan du slår på låset. Om du förlorar både 2FA-lösenordet och återställningskoden raderar <strong>Ta bort 2FA-nycklar</strong> de låsta 2FA-nycklarna: inloggningar och lösenord finns kvar, och du ställer in 2FA på nytt på varje webbplats.</p>
+        </article>
+
+        <article class="topic" id="win-import">
+          <h3><a href="#win-import">Importera från en annan lösenordshanterare</a></h3>
+          <ol>
+            <li>Exportera dina lösenord från den gamla appen (se listan nedan).</li>
+            <li>Öppna Verktyg › Importera &amp; exportera › <strong>Importera lösenord &amp; objekt…</strong> i LocalGateKeys och välj filen. Formatet känns igen automatiskt. Krypterade filer frågar efter sitt <strong>Importlösenord</strong>.</li>
+            <li>En vanlig CSV från en okänd app visar <strong>Välj kolumner</strong>: tala om vilken kolumn som är titel, användarnamn, lösenord och så vidare.</li>
+            <li>Granska varje rad: Lägg till, Hoppa över, Ersätt, Slå ihop eller Behåll båda. Använd <strong>Lägg till alla nya</strong>, <strong>Ersätt alla konflikter</strong> eller <strong>Hoppa över allt</strong> för att göra alla på en gång.</li>
+            <li>Välj <strong>Importera</strong>. Allt läggs in på en gång; om något misslyckas skrivs ingenting.</li>
+            <li><strong>Radera exportfilen</strong>: den innehåller dina lösenord okrypterade.</li>
+          </ol>
+          <table>
+            <thead><tr><th scope="col">Från</th><th scope="col">Fil</th></tr></thead>
+            <tbody>
+              <tr><td>1Password 8</td><td>.1pux eller CSV</td></tr>
+              <tr><td>Bitwarden</td><td>JSON (även lösenordsskyddad) eller CSV</td></tr>
+              <tr><td>LastPass</td><td>CSV</td></tr>
+              <tr><td>Dashlane</td><td>zip eller CSV</td></tr>
+              <tr><td>KeePass 2 / KeePassXC</td><td>.kdbx (öppnas direkt), XML eller CSV</td></tr>
+              <tr><td>Proton Pass</td><td>JSON-zip eller CSV (export utan PGP)</td></tr>
+              <tr><td>Chrome, Edge, Brave, Firefox</td><td>CSV</td></tr>
+              <tr><td>Safari / Apple Lösenord</td><td>CSV</td></tr>
+              <tr><td>Allt annat</td><td>CSV, med kolumnval</td></tr>
+            </tbody>
+          </table>
+          <p class="note">Importeras inte: papperskorgen, lösenordshistorik, inloggningsnycklar (utom från CXF-filer) och bilagor. <code>http://</code>-webbplatser sparas som https. Poster utan webbplats eller lösenord blir säkra anteckningar. På Free gäller gränsen på 7 objekt. Credential Exchange-filer (CXF) (<code>.json</code> eller <code>.cxf</code>) från andra lösenordshanterare känns också igen, och tar med inloggningsnycklar.</p>
+          <p><strong>Objekt som väntar på Pro</strong>: med gratisplanen kan du fortfarande importera en fil eller återställa en telefonbackup med fler objekt än de gratis platserna. De extra objekten finns kvar i ditt valv, suddade och märkta <strong>Kräver Pro</strong>, och låses upp när du skaffar Pro. Du kan fortfarande ta bort eller exportera dem.</p>
+        </article>
+
+        <article class="topic" id="win-export">
+          <h3><a href="#win-export">Export och krypterad överföring</a></h3>
+          <p>Verktyg › Importera &amp; exportera › <strong>Exportera…</strong> erbjuder:</p>
+          <ul>
+            <li><strong>KeePass KDBX 4</strong>: krypterad med ett lösenord du väljer (12+ tecken). Det säkra valet.</li>
+            <li>Bitwarden-kompatibel CSV, Bitwarden JSON, KeePass 2 XML: <em>okrypterade</em>. Radera dem efter användning.</li>
+            <li><strong>Credential Exchange (CXF) JSON</strong>: de inloggningar, anteckningar och inloggningsnycklar du väljer, för en annan lösenordshanterare. <em>Okrypterad</em>; privata nycklar för inloggningsnycklar ingår bara om du går med på det.</li>
+            <li>Kryssa i <strong>Ta med hemligheter för engångslösenord (2FA)</strong> för att ta med dina 2FA-koder.</li>
+          </ul>
+          <p><strong>Krypterad överföring…</strong> flyttar valda objekt (efter favoriter, typer, taggar) till en annan profil eller dator i ett lösenordsskyddat paket. På andra sidan väljer du <strong>Importera ett paket</strong>, <strong>Granska</strong>, <strong>Förhandsgranska</strong> och importerar sedan.</p>
+        </article>
+
+        <article class="topic" id="win-backups">
+          <h3><a href="#win-backups">Säkerhetskopior och återställning</a></h3>
+          <h4>Schemalagda säkerhetskopior (rekommenderas)</h4>
+          <ol>
+            <li>Inställningar › Säkerhetskopior › <strong>Lösenord för säkerhetskopia</strong> › <strong>Ange…</strong>. Använd 12+ tecken och <strong>skriv ner det</strong>.</li>
+            <li><strong>Schemalagda säkerhetskopior</strong>: Dagligen eller Varje vecka, med <strong>Tid på dagen</strong> och <strong>Veckodag</strong>.</li>
+            <li><strong>Molnkopia</strong> › <strong>Välj…</strong> en mapp, till exempel ett USB-minne eller en andra disk, för en extra kopia.</li>
+            <li><strong>Gamla schemalagda säkerhetskopior</strong>: behåll bara den senaste, eller den senaste och föregående.</li>
+            <li><strong>Veckovis återställningstest</strong>: varje vecka bevisar LocalGateKeys att en schemalagd säkerhetskopia går att återställa. Ingenting sparas. <strong>Automatiska säkerhetskopior att behålla</strong> anger hur många automatiska säkerhetskopior som sparas.</li>
+          </ol>
+          <p class="note">Säkerhetskopior körs bara medan valvet är upplåst (lås upp det först). En som missades medan appen var stängd körs nästa gång du ska låsa upp.</p>
+          <h4>Sidan Säkerhetskopia &amp; återställning</h4>
+          <p>Öppna den från kortet Säkerhetskopia &amp; återställning, med Ctrl+K, eller via <strong>Säkerhetskopia &amp; återställning</strong> där du ska låsa upp.</p>
+          <ul>
+            <li><strong>Skapa en säkerhetskopia</strong>: en krypterad <code>.lgk</code>-fil med eget lösenord.</li>
+            <li><strong>Verifiera en säkerhetskopia</strong>: kontrollerar att en fil går att öppna, utan att röra ditt valv.</li>
+            <li><strong>Återställ säkerhetskopia</strong>: kräver lösenordet för säkerhetskopian och huvudlösenordet från när den skapades. Du kan återställa den som en ny profil.</li>
+            <li><strong>Testa en återställning</strong>: öppnar en tillfällig kopia för att visa att din säkerhetskopia fungerar och sedan <strong>Kasta testkopian</strong>.</li>
+            <li><strong>Återställningsfras</strong> (Ställ in / Ersätt…) och <strong>Skriv återställningskit</strong>, ett utskrivbart blad.</li>
+          </ul>
+          <h4>Återställa en telefonsäkerhetskopia</h4>
+          <p>Importera &amp; exportera › <strong>Återställ telefonsäkerhetskopia…</strong>, välj <code>.lgkm</code>-filen från iPhone-appen, ange dess lösenord, <strong>Förhandsgranska</strong> och sedan <strong>Återställ</strong>. Objekt läggs till i ditt valv; inget rensas.</p>
+        </article>
+
+        <article class="topic" id="win-sync">
+          <h3><a href="#win-sync">Synkronisering mellan enheter</a> <span class="badge-pro">Pro</span></h3>
+          <p>Synkronisering körs bara medan valvet är upplåst (lås upp det först): när du ska låsa upp, var 5:e minut och några sekunder efter en ändring. Två sätt, och du kan använda båda:</p>
+          <h4>Wi-Fi (telefon eller en annan dator i samma nätverk)</h4>
+          <ol>
+            <li>Synkronisering &amp; enheter › <strong>Slå på Wi-Fi-synkronisering…</strong>. Behåll den föreslagna adressen och porten (47821) och välj <strong>Tillåt genom Windows-brandväggen</strong> om du tillfrågas.</li>
+            <li>Välj <strong>Visa QR-kod…</strong>. Koden fungerar en gång, i 120 sekunder.</li>
+            <li>Skanna den med telefonappens flik Synkronisering. För en annan dator väljer du <strong>Kopiera kodtext</strong> och använder <strong>Anslut med QR-text…</strong> där.</li>
+            <li>Båda enheterna visar en 6-siffrig kod. Välj <strong>Godkänn</strong> bara om de stämmer överens, annars <strong>Avvisa</strong>.</li>
+            <li>Direkt efter ihopparningen tar <strong>Ångra</strong> bort den nya enheten om det var ett misstag.</li>
+          </ol>
+          <p>Om datorns adress ändras väljer du <strong>Hitta igen</strong> på telefonen.</p>
+          <h4>Molnmapp (Dropbox, iCloud Drive…)</h4>
+          <ol>
+            <li>På den första enheten: <strong>Skapa synkroniseringsgrupp…</strong>, välj en mapp som din molnapp synkar och ange ett starkt synkroniseringslösenord (12+ tecken).</li>
+            <li>På varje annan enhet: <strong>Anslut till en mapp…</strong>, välj mappen som innehåller <em>LocalGateKeys Sync</em> och ange synkroniseringslösenordet.</li>
+          </ol>
+          <p>Molnet ser bara krypterade filer.</p>
+          <p class="note">OneDrive och Google Drive är otillgängliga för synkronisering tills vidare, tills ett problem med Apple är löst. Använd Dropbox, iCloud Drive eller Wi-Fi-synkronisering i stället.</p>
+          <h4>Hantera synkronisering</h4>
+          <ul>
+            <li><strong>Synka nu</strong> på sidan Synkstatus (klicka på synkpillret i sidofältet).</li>
+            <li><strong>Ta bort en enhet…</strong> (ett nytt synkroniseringslösenord bara för en borttappad eller stulen enhet), <strong>Ändra synkroniseringslösenord…</strong>.</li>
+            <li><strong>Lämna synkronisering…</strong> behåller dina objekt och glömmer gruppen. <strong>Återställ synkronisering på den här datorn…</strong> glömmer även dess nycklar (frågar två gånger).</li>
+            <li>Om ett objekt ändrats på två enheter samtidigt får den extra kopian <em>(synkkonflikt)</em> i sin titel.</li>
+          </ul>
+          <p class="note">Varje enhet i gruppen behöver Pro. En gratisdator som paras ihop med en iPhone med Pro tar över licensen via synkroniseringen och blir Pro (se <a href="#win-pro">Pro-licens</a>). Upp till 16 enheter per grupp.</p>
+          <p>När två enheter ändrar olika fält i samma objekt (till exempel lösenordet på den ena och anteckningarna på den andra) slår synkroniseringen ihop båda ändringarna i stället för att skapa en kopia med "(synkroniseringskonflikt)". Tidigare värden sparas, krypterade i ditt valv, i upp till 90 dagar. Det kräver den senaste versionen på varje enhet; objekt i delade samlingar kan fortfarande få en kopia.</p>
+        </article>
+
+        <article class="topic" id="win-share">
+          <h3><a href="#win-share">Dela ett objekt med någon</a></h3>
+          <ol>
+            <li>Markera objektet, välj <strong>Dela</strong> och sedan <strong>Skapa delning</strong>.</li>
+            <li>LocalGateKeys visar en <strong>Delningskod</strong> på sex ord. Välj <strong>Spara som fil…</strong> (en <code>.lgkshare</code>) eller <strong>Visa QR-kod</strong>.</li>
+            <li>Skicka filen och berätta sedan de sex orden för personen <em>på ett annat sätt</em>, till exempel per telefon eller på plats.</li>
+          </ol>
+          <p><strong>Ta emot:</strong> dubbelklicka på <code>.lgkshare</code>-filen, eller Ctrl+K › Inkommande delade objekt › <strong>Öppna ett delat objekt…</strong>. Ange de sex orden, kontrollera <strong>Förhandsvisningen</strong> och välj sedan <strong>Spara i valvet</strong>, <strong>Behåll båda</strong> eller <strong>Avvisa</strong>. Inloggningsnycklar, dokument och objekt med en bifogad fil kan inte delas.</p>
+        </article>
+
+        <article class="topic" id="win-apps">
+          <h3><a href="#win-apps">Fylla i Windows-appar</a></h3>
+          <p>LocalGateKeys kan fylla i inloggningsfönster i vanliga Windows-program, inte bara webbplatser.</p>
+          <ol>
+            <li>Öppna programmets inloggningsfönster.</li>
+            <li>Tryck på <kbd>Ctrl</kbd>+<kbd>N</kbd>, välj <strong>Skrivbordsappsinloggning</strong> och sedan <strong>Inspektera appen…</strong>.</li>
+            <li><strong>Koppla inloggningsfält</strong>: peka på rutorna för användarnamn och lösenord. Du kan även <strong>Koppla inloggningsknapp…</strong>.</li>
+            <li><strong>Spara inloggning</strong>.</li>
+            <li>Nästa gång trycker du på <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> i det programmet eller klickar på ifyllningsknappen bredvid lösenordsrutan.</li>
+          </ol>
+          <p>Om programmet ändras efter en uppdatering öppnar du inloggningen och väljer <strong>Appkoppling…</strong> › <strong>Uppdatera koppling…</strong>. LocalGateKeys läser bara fönstrets layout, aldrig vad du skriver.</p>
+          <p>Brave, Vivaldi och Opera använder tillägget från Chrome Web Store, så appen fungerar med sex webbläsare: Chrome, Edge, Firefox, Brave, Vivaldi och Opera.</p>
+        </article>
+
+        <article class="topic" id="win-shared">
+          <h3><a href="#win-shared">Delade samlingar</a> <span class="badge-pro">Pro</span></h3>
+          <p>Dela en samling med familj eller ett team via en mapp som ni alla når, till exempel en delad Dropbox-mapp. Öppna samlingen, välj <strong>Dela samling</strong>, välj mappen, välj om medlemmar kan redigera eller bara visa och ange ett delningslösenord.</p>
+          <p>De andra väljer <strong>Gå med i en delad samling</strong>, väljer mappen och skriver delningslösenordet; du väljer sedan <strong>Släpp in dem</strong>. Bara den samlingen går via mappen: dina andra objekt förblir privata. Du kan ta bort en person, <strong>Sluta dela</strong> eller lämna när som helst.</p>
+        </article>
+
+        <article class="topic" id="win-safety">
+          <h3><a href="#win-safety">Nödåtkomst och tvångslösenord</a> <span class="badge-pro">Pro</span></h3>
+          <ul>
+            <li><strong>Nödåtkomst</strong> (Pro): på sidan Säkerhetskopiera &amp; återställ väljer du <strong>Ställ in nödåtkomst</strong>. Din återställningsfras delas upp i delar åt personer du litar på; du väljer hur många delar som behövs och en väntetid. Ge varje innehavare sitt blad eller sin delfil.</li>
+            <li>När tillräckligt många innehavare ber om åtkomst via den delade mappen visar dina enheter förfrågan och du kan <strong>Neka</strong> den tills väntetiden är slut. En innehavare väljer <strong>Jag har fått åtkomst</strong>, lägger till delarna och väljer <strong>Be om åtkomst</strong>; när åtkomst har getts öppnas valvet som en ny profil.</li>
+            <li><strong>Dödsbopaket</strong>, på samma sida, skapar en anteckning till dina arvingar (var testamentet finns, konton att stänga, enheter och vem som har en del), följt av <strong>Nödpaketet</strong> att skriva ut.</li>
+            <li><strong>Tvångslösenord</strong> (Pro): Inställningar › Upplåsning › <strong>Tvångslösenord</strong> › <strong>Ställ in</strong>. Det är ett andra huvudlösenord för när någon tvingar dig att låsa upp. Det öppnar ett separat valv med bara de objekt du väljer, och ditt riktiga valv nekar sedan sitt huvudlösenord under de timmar du anger. Det finns på Windows, Mac, iPhone och Android.</li>
+          </ul>
+        </article>
+
+        <article class="topic" id="win-dev">
+          <h3><a href="#win-dev">Utvecklarverktyg och AI-agenter</a></h3>
+          <p>Inställningar › <strong>Utvecklare</strong> erbjuder SSH-nycklar från ditt valv till ssh och Git på den här PC:n, för inloggning och signering av commits. Varje signatur ber om ditt godkännande. <strong>Generera</strong> skapar en ny Ed25519-nyckel i valvet.</p>
+          <p><strong>Tillåt AI-agenter att använda LocalGateKeys</strong> låter agenter som Claude Code ansluta via MCP. Du godkänner varje inloggning eller läsning en gång; agenten ser aldrig ett lösenord, och varje förfrågan loggas. I Microsoft Store-versionen lägger du till den med <code>claude mcp add localgatekeys -- LocalGateKeysNativeHost.exe mcp</code>.</p>
+        </article>
+
+        <article class="topic" id="win-settings">
+          <h3><a href="#win-settings">Inställningar</a></h3>
+          <p>Använd rutan <strong>Sök i inställningar</strong> högst upp (<kbd>Ctrl</kbd>+<kbd>F</kbd>) för att hitta valfritt alternativ. Ändringar sparas direkt.</p>
+          <dl class="defs">
+            <dt>Lås upp</dt><dd>Windows Hello, säkerhetsnyckel, kamerakontroll, nyckelfil, YubiKey, huvudlösenord, återställningsfras.</dd>
+            <dt>Låsa</dt><dd>Tider och utlösare för autolås (se <a href="#win-unlock">Lås upp och lås</a>).</dd>
+            <dt>Autofyll</dt><dd>Autofyll i webbläsaren, <strong>Erbjud LocalGateKeys för inloggningsnycklar</strong>, autofyll i skrivbordsappar, logga in efter ifyllning, kortkommando för Snabbåtkomst. <strong>Använd LocalGateKeys för Windows-inloggningsnycklar</strong> erbjuder dina inloggningsnycklar i alla appar och webbläsare på Windows 11, med ditt godkännande varje gång.</dd>
+            <dt>Integritet</dt><dd><strong>Töm urklipp efter</strong> (5 sekunder till 5 minuter), läckagekontroller, strikt offlineläge, dölj från skärmbilder och skärmdelning, papperskorgens tid, öppna dokument i andra appar.</dd>
+            <dt>Säkerhetskopior</dt><dd>Se <a href="#win-backups">Säkerhetskopior och återställning</a>.</dd>
+            <dt>Utseende &amp; app</dt><dd><strong>Tema</strong> System, Ljust eller Mörkt; <strong>Språk</strong>; <strong>Starta med Windows</strong> (startar låst); <strong>Fortsätt köra i aktivitetsfältet</strong>; Uppdateringar.</dd>
+            <dt>Plan &amp; synk</dt><dd>Din licens, enhetssynk och <strong>Radera den här enheten om den tas bort från synk</strong>.</dd>
+            <dt>Utvecklare</dt><dd>SSH-agent och Git-signering, samt AI-agenter (se <a href="#win-dev">Utvecklarverktyg och AI-agenter</a>).</dd>
+            <dt>Hjälp &amp; diagnostik</dt><dd>Kortkommandon, Visa installationen igen, Enheter &amp; anslutningar, Felloggen, juridiska sidor.</dd>
+          </dl>
+        </article>
+
+        <article class="topic" id="win-pro">
+          <h3><a href="#win-pro">Pro-licens</a></h3>
+          <ol>
+            <li>Köp Pro på <a href="../../sv/pricing">prissidan</a>. Din nyckel (börjar med <code>LGK1-</code>) kommer med e-post.</li>
+            <li>Öppna Inställningar › Plan &amp; synkronisering › <strong>Licens</strong>, klistra in nyckeln och välj <strong>Installera</strong>, eller <strong>Öppna fil…</strong> för en <code>.lgklicense</code>-fil.</li>
+          </ol>
+          <p>Köpte du Pro i iPhone-appen? Para ihop datorn med iPhone (se <a href="#win-sync">Synkronisering</a>) så blir en gratisdator Pro via synkroniseringen. Eller välj <strong>Kopiera nyckel</strong> i iPhones inställningar och installera den på datorn på samma sätt. Sidan Licens visar hur många av de 7 gratisobjekten du använder. Mer i <a href="../../sv/licence">Din Pro-licens</a>.</p>
+        </article>
+
+        <article class="topic" id="win-updates">
+          <h3><a href="#win-updates">Uppdateringar</a></h3>
+          <p>LocalGateKeys från Microsoft Store uppdaterar sig självt via Store. Använder du fortfarande den gamla installationsversionen? Dess sista uppdatering är 0.4.12: avinstallera den i Windows-inställningar › Appar › Installerade appar och installera sedan LocalGateKeys från Microsoft Store. Ditt valv ligger kvar där det är och öppnas med samma huvudlösenord.</p>
+        </article>
+
+        <article class="topic" id="win-keys">
+          <h3><a href="#win-keys">Kortkommandon</a></h3>
+          <p>Tryck på <kbd>F1</kbd> eller <kbd>?</kbd> i appen för den här listan.</p>
+          <table class="keys">
+            <tbody>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>K</kbd></th><td>Kommandopalett</td></tr>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>F</kbd></th><td>Sök</td></tr>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>N</kbd></th><td>Nytt objekt</td></tr>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>L</kbd></th><td>Lås</td></tr>
+              <tr><th scope="row"><kbd>Esc</kbd></th><td>Tillbaka</td></tr>
+              <tr><th scope="row"><kbd>Enter</kbd></th><td>Öppna det markerade objektet</td></tr>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>C</kbd></th><td>Kopiera lösenord (frågar först)</td></tr>
+              <tr><th scope="row"><kbd>Delete</kbd></th><td>Flytta till papperskorgen</td></tr>
+              <tr><th scope="row"><kbd>Shift</kbd>+<kbd>F10</kbd></th><td>Objektmeny</td></tr>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd></th><td>Nödlås, var som helst i Windows</td></tr>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>K</kbd></th><td>Snabbåtkomst, var som helst i Windows</td></tr>
+              <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd></th><td>Fyll i en kopplad Windows-app</td></tr>
+            </tbody>
+          </table>
+        </article>
+
+      </div>
+    </div>
+  </section>
+
+  <p class="guide-all"><a href="../../sv/help">Hela användarhandboken på en sida</a></p>
+</div>
+
+<script src="../../guide.js"></script>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-about">
+        <p class="footer-brand"><img src="../../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
+        <p>En lösenordshanterare för Windows, Mac, iPhone och Android som håller ditt valv på dina egna enheter.</p>
+      </div>
+      <nav aria-label="Produkt">
+        <h2>Produkt</h2>
+        <ul>
+          <li><a href="../../sv/features">Funktioner</a></li>
+          <li><a href="../../sv/pricing">Priser</a></li>
+          <li><a href="../../sv/download">Ladda ner</a></li>
+          <li><a href="../../sv/get-started">Kom igång</a></li>
+          <li><a href="../../sv/switch/">Byt</a></li>
+          <li><a href="../../buy">Köp Pro</a></li>
+          <li><a href="../../sv/licence">Din Pro-licens</a></li>
+          <li><a href="https://licenses.localgatekeys.app/recover">Återställ din licens</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Hjälp">
+        <h2>Hjälp</h2>
+        <ul>
+          <li><a href="../../sv/help">Användarguide</a></li>
+          <li><a href="../../sv/support">Support och vanliga frågor</a></li>
+          <li><a href="../../sv/security">Säkerhet</a></li>
+          <li><a href="https://github.com/LocalGateKeys/LocalGateKeys">Källkod</a></li>
+          <li><a href="../../legal/vulnerability-disclosure">Rapportera en sårbarhet</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Juridiskt">
+        <h2>Juridiskt</h2>
+        <p class="quiet">Dessa dokument är på engelska, och den engelska versionen gäller.</p>
+        <ul>
+          <li><a href="../../legal/eula">Licensavtal</a></li>
+          <li><a href="../../legal/privacy">Integritetspolicy</a></li>
+          <li><a href="../../legal/terms-of-sale">Försäljningsvillkor</a></li>
+          <li><a href="../../legal/refunds">Återbetalningspolicy</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="wrap footer-base" id="languages">
+      <p>&copy; 2026 Ilias Pelekas. Kontakt: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
+      <p>Windows är ett varumärke som tillhör Microsoft-koncernen. Chrome är ett varumärke som tillhör Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID och Safari är varumärken som tillhör Apple Inc., registrerade i USA och andra länder.</p>
+      <nav class="lang-switch" aria-label="Språk"><ul><li><a href="../../guide/windows" hreflang="en" lang="en">English</a></li><li><a href="../../es/guide/windows" hreflang="es" lang="es">Español</a></li><li><a href="../../it/guide/windows" hreflang="it" lang="it">Italiano</a></li><li><a href="../../pl/guide/windows" hreflang="pl" lang="pl">Polski</a></li><li><a href="../../zh-hans/guide/windows" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../../ja/guide/windows" hreflang="ja" lang="ja">日本語</a></li><li><a href="../../de/guide/windows" hreflang="de" lang="de">Deutsch</a></li><li><a href="../../pt-br/guide/windows" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../../ko/guide/windows" hreflang="ko" lang="ko">한국어</a></li><li><a href="../../nl/guide/windows" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../../fr/guide/windows" hreflang="fr" lang="fr">Français</a></li><li><a href="../../sv/guide/windows" hreflang="sv" lang="sv" aria-current="true">Svenska</a></li><li><a href="../../nb/guide/windows" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -5,6 +5,17 @@ import StoreKitTest
 import LGKCore
 @testable import AppSharedMac
 
+/// An open vault: these settings change only while it is open.
+@MainActor
+private final class OpenVault: MasterPasswordService {
+    var hasVault = true
+    var isUnlocked = true
+    var touchIDAvailable = false
+    func verifyPassword(_ password: String) async throws {}
+    func changePassword(old: String, new: String) async throws {}
+    func setTouchID(_ on: Bool, password: String) async throws {}
+}
+
 /// The Windows settings added to the Mac on 2026-11-14 (MacExtraSettings, MacTOTPConfirm, MacDocumentOpen,
 /// MacAutomaticBackups, HotKeyCombo).
 @MainActor
@@ -28,7 +39,7 @@ final class MacExtraSettingsTests: XCTestCase {
     }
 
     private func model() -> MacSettingsModel {
-        MacSettingsModel(settings: settings, pro: ProModel(purchases: StoreKitPurchases(), licenseKeys: [:]), passwords: nil)
+        MacSettingsModel(settings: settings, pro: ProModel(purchases: StoreKitPurchases(), licenseKeys: [:]), passwords: OpenVault())
     }
 
     // MARK: idle source
@@ -89,10 +100,11 @@ final class MacExtraSettingsTests: XCTestCase {
     }
 
     func testDocumentAllowList() {
-        for name in ["a.pdf", "B.JPG", "notes.txt", "sheet.xlsx", "old.doc", "clip.mov"] {
+        for name in ["a.pdf", "B.JPG", "notes.txt", "sheet.xlsx", "clip.mov"] {
             XCTAssertTrue(MacDocumentOpen.canOpen(name), name)
         }
-        for name in ["run.command", "x.sh", "app.pkg", "disk.dmg", "page.html", "img.svg", "a.zip", "noextension", "x.docm"] {
+        for name in ["run.command", "x.sh", "app.pkg", "disk.dmg", "page.html", "img.svg", "a.zip", "noextension", "x.docm",
+                     "old.doc", "old.xls", "old.ppt"] {
             XCTAssertFalse(MacDocumentOpen.canOpen(name), name)
         }
         // A right-to-left override can't disguise a script as a PDF: the name is judged without it.
@@ -126,9 +138,9 @@ final class MacExtraSettingsTests: XCTestCase {
         XCTAssertThrowsError(try MacDocumentOpen.writeCopy(Data("x".utf8), name: "tool.command", root: root, mark: { _ in true })) {
             XCTAssertEqual($0 as? MacDocumentOpen.Failure, .notAllowed)
         }
-        // A macro-capable type opens only with the quarantine mark.
+        // A legacy Office file can carry macros: Save a copy… only, as on Windows.
         XCTAssertThrowsError(try MacDocumentOpen.writeCopy(Data("x".utf8), name: "old.doc", root: root, mark: { _ in false })) {
-            XCTAssertEqual($0 as? MacDocumentOpen.Failure, .notMarked)
+            XCTAssertEqual($0 as? MacDocumentOpen.Failure, .notAllowed)
         }
         let left = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         XCTAssertEqual(left, [])
@@ -203,6 +215,55 @@ final class MacExtraSettingsTests: XCTestCase {
         XCTAssertEqual(MacAutomaticBackups.restorable(in: current).map(\.createdAtMillis), [2000])
         MacAutomaticBackups.prune(profile: current, keep: 5)
         XCTAssertEqual(MacAutomaticBackups.copies(in: dir).map(\.createdAtMillis), [2000])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: unfinished.path))
+    }
+
+    func testAutomaticBackupWithBadKeyCheckIsCurrentWhenRecordsStillOpen() throws {
+        let p = profile()
+        let older = try MacAutomaticBackups.write(records: ["old": .string("v")], revision: 1, profile: p,
+                                                  now: Date(timeIntervalSince1970: 10))
+        let newer = try MacAutomaticBackups.write(records: ["new": .string("v")], revision: 2, profile: p,
+                                                  now: Date(timeIntervalSince1970: 20))
+        let checkFile = newer.folder.appendingPathComponent(MacAutomaticBackups.keyCheckName)
+        var damagedCheck = try Data(contentsOf: checkFile)
+        damagedCheck[damagedCheck.count - 1] ^= 1 // Auth failure in key check; records still independently open.
+        try damagedCheck.write(to: checkFile)
+
+        let kept = MacAutomaticBackups.prune(profile: p, keep: 1)
+
+        XCTAssertEqual(kept.map(\.name), [newer.name])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: newer.folder.path), "a bad check alone cannot classify a restorable copy as old-key")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: older.folder.path))
+        XCTAssertEqual(try p.openRecords(newer.folder.appendingPathComponent("records.bin")).records,
+                       ["new": .string("v")])
+    }
+
+    func testAutomaticBackupPruningDefersWhenANewCopyCannotBeRead() throws {
+        let p = profile()
+        let older = try MacAutomaticBackups.write(records: ["old": .string("v")], revision: 1, profile: p,
+                                                  now: Date(timeIntervalSince1970: 10))
+        let newer = try MacAutomaticBackups.write(records: ["new": .string("v")], revision: 2, profile: p,
+                                                  now: Date(timeIntervalSince1970: 20))
+        let checkFile = newer.folder.appendingPathComponent(MacAutomaticBackups.keyCheckName)
+        let checkBytes = try Data(contentsOf: checkFile)
+        try FileManager.default.removeItem(at: checkFile)
+        try FileManager.default.createDirectory(at: checkFile, withIntermediateDirectories: false)
+        let unfinished = MacFullBackup.backupsFolder(dir).appendingPathComponent(".automatic-interrupted", isDirectory: true)
+        try FileManager.default.createDirectory(at: unfinished, withIntermediateDirectories: false)
+        var warned = false
+
+        MacAutomaticBackups.prune(profile: p, keep: 1) { warned = true }
+
+        XCTAssertTrue(warned)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: older.folder.path), "older copies are preserved until all candidates can be checked")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: newer.folder.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unfinished.path), "temporary folders are left when pruning is deferred")
+
+        try FileManager.default.removeItem(at: checkFile)
+        try checkBytes.write(to: checkFile)
+        let kept = MacAutomaticBackups.prune(profile: p, keep: 1)
+        XCTAssertEqual(kept.map(\.name), [newer.name])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: older.folder.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: unfinished.path))
     }
 

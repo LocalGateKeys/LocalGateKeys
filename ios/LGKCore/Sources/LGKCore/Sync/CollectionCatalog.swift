@@ -7,9 +7,9 @@ import Foundation
 ///
 /// The Windows rules (`collections.py`, `item_schema.py`): collections are free; at most 500; a name is 1...100 code
 /// points, stored stripped and unique ignoring case (Python `casefold`); a description is at most 500; an item is in
-/// at most 20 collections; logins (`web`, `desktop`) and documents are never added; deleting a collection keeps its
-/// items and removes it from every membership and every Recently deleted row. Starters: Personal, Work, Travel,
-/// Emergency (`ensure_starters`). Read-only shares refuse through `ShareAccess.checkWritable`.
+/// at most 20 collections, whatever its kind (logins and documents too; a shared collection still publishes only
+/// typed items, `ShareView`); deleting a collection keeps its items and removes it from every membership and every
+/// Recently deleted row. Starters: Personal, Work, Travel, Emergency (`ensure_starters`). Read-only shares refuse through `ShareAccess.checkWritable`.
 ///
 /// Pure: every builder returns the `StoreChange` to commit (records only; meta and sync state untouched), or nil when
 /// nothing changes. Every reader that lists or counts items uses `StoreSnapshot.itemRecords`, which leaves the
@@ -29,10 +29,6 @@ public enum CollectionCatalog {
         default: name
         }
     }
-    /// Item kinds that are never added to a collection (Windows logins have no `collection_ids`; documents never
-    /// enter a share).
-    public static let nonMemberKinds: Set<String> = ["web", "desktop", "document"]
-    static let loginKinds: Set<String> = ["web", "desktop"]
 
     public enum Failure: Error, Equatable, Sendable, CustomStringConvertible {
         /// 500 collections already.
@@ -44,8 +40,6 @@ public enum CollectionCatalog {
         case invalidID
         /// No such collection or item.
         case notFound
-        /// A login or a document cannot be added to a collection.
-        case notMember
         /// More than 20 collections on one item.
         case tooMany
         /// A membership names a collection this vault does not know.
@@ -65,7 +59,6 @@ public enum CollectionCatalog {
             case .invalidText: "invalid-text"
             case .invalidID: "invalid-id"
             case .notFound: "not-found"
-            case .notMember: "not-member"
             case .tooMany: "too-many"
             case .unknownCollection: "unknown-collection"
             case .shared: "shared"
@@ -230,12 +223,12 @@ public enum CollectionCatalog {
 
     // MARK: - Memberships
 
-    /// Sets which collections the item `itemID` (of `kind`) belongs to (`CollectionService.set_membership`). Nil when
-    /// nothing changes. Ids this vault does not know are kept only when the item already had them (from another
-    /// device); any other must name a known collection. Logins and documents are never added (removing an old
-    /// membership is allowed). `readOnly`: collections this device may not change (`ShareAccess`): an item in one is
-    /// neither moved in nor out. The read-only links from this person's other devices (`linkedReadOnlyIDs`) always
-    /// count too.
+    /// Sets which collections the item `itemID` belongs to (`CollectionService.set_membership`). Nil when nothing
+    /// changes. Every kind may be a member (`kind` is not checked: a login or a document in a shared collection simply
+    /// stays on this person's devices, `ShareView`). Ids this vault does not know are kept only when the item already
+    /// had them (from another device); any other must name a known collection. `readOnly`: collections this device may
+    /// not change (`ShareAccess`): an item in one is neither moved in nor out. The read-only links from this person's
+    /// other devices (`linkedReadOnlyIDs`) always count too.
     public static func setMemberships(itemID: String, kind: String, to wanted: [String], in snapshot: StoreSnapshot,
                                       readOnly: Set<String> = []) throws -> StoreChange? {
         if CollectionStates.isStateID(itemID) { throw Failure.reserved }
@@ -247,9 +240,6 @@ public enum CollectionCatalog {
         let known = Set(collections(in: snapshot).map(\.id))
         for id in next where !known.contains(id) && !current.contains(where: { same($0, id) }) {
             throw Failure.unknownCollection
-        }
-        if nonMemberKinds.contains(kind), !next.allSatisfy({ n in current.contains(where: { same($0, n) }) }) {
-            throw Failure.notMember
         }
         guard next.count <= CollectionStates.maxMemberships else { throw Failure.tooMany }
         try ShareAccess.checkWritable(readOnly.union(linkedReadOnlyIDs(in: snapshot)),
@@ -271,21 +261,21 @@ public enum CollectionCatalog {
         return .object(r)
     }
 
-    /// `records` without the membership of `itemID`.
+    /// `records` without the membership and the custom icon of `itemID` (an item going to the trash or away; a
+    /// restored item has the automatic icon again, contract 2026-11-30 I3).
     public static func withoutMembership(_ itemID: String, records: [String: JSONValue]) -> [String: JSONValue] {
         var out = records
         out[CollectionStates.membershipPrefix + itemID] = nil
+        out[IconStates.prefix + itemID] = nil
         return out
     }
 
-    /// A Recently deleted record going back live: the record without `collection_ids` (the store form) and the
-    /// records with its membership back, for the collections that still exist (at most 20).
+    /// A Recently deleted record going back live, whatever its kind: the record without `collection_ids` (the store
+    /// form) and the records with its membership back, for the collections that still exist (at most 20).
     public static func restored(_ record: [String: JSONValue], itemID: String,
                                 records: [String: JSONValue]) -> (record: [String: JSONValue], records: [String: JSONValue]) {
         var r = record
-        // A login never has collections, even if an old row says so.
-        var ids = strings(r["collection_ids"])
-        if case .string(let kind)? = r["kind"], loginKinds.contains(kind) { ids = [] }
+        let ids = strings(r["collection_ids"])
         r["collection_ids"] = nil
         var out = records
         let known = Set(collections(in: StoreSnapshot(records: records)).map(\.id))
@@ -316,6 +306,16 @@ public enum CollectionCatalog {
                 out[id] = wrapper
             }
         }
+        // Custom icons (a backup carries none; a Mac safety copy may): each well-formed one whose item is live.
+        for source in [restored, current] {
+            for (id, wrapper) in source where IconStates.isStateID(id) && out[id] == nil {
+                guard let state = try? ItemState(itemID: id, vv: [:], deleted: false, deletedAt: nil, item: wrapper),
+                      (try? IconStates.unwrap(state, isCopy: false)) != nil else { continue }
+                let item = String(id.dropFirst(IconStates.prefix.count))
+                guard let w = out[item], !CollectionStates.isReserved(item, w) else { continue }
+                out[id] = wrapper
+            }
+        }
         return out
     }
 
@@ -335,7 +335,7 @@ public enum CollectionCatalog {
         /// Memberships moved into the store and into Recently deleted rows.
         public var memberships: Int
         public var trashMemberships: Int
-        /// Memberships that could not be kept: of a login, of an item that is neither live nor deleted, or past 20.
+        /// Memberships that could not be kept: of an item that is neither live nor deleted, or past 20.
         public var dropped: Int
     }
 
@@ -372,16 +372,18 @@ public enum CollectionCatalog {
             let ids = ShareKeyring.sortedIDs(local.memberships[item] ?? [])
             if ids.isEmpty { continue }
             if let wrapper = live[item], snapshot.meta[item]?.deleted != true {
-                guard case .object(let w) = wrapper, w["ns"] == .string(Namespace.item.rawValue) else { dropped += 1; continue }
+                guard case .object(let w) = wrapper,
+                      w["ns"] == .string(Namespace.item.rawValue) || w["ns"] == .string(Namespace.entry.rawValue) else {
+                    dropped += 1; continue
+                }
                 guard let merged = CollectionStates.union(ids, memberships(of: item, records: records)) else { dropped += 1; continue }
                 records[CollectionStates.membershipPrefix + item] = try membershipWrapper(itemID: item, ids: merged)
                 moved += 1
             } else if let rows = trashed[item] {
-                // Only typed items keep collections (a login's row never gets them); counted once per item.
+                // Every kind keeps its collections (logins too); counted once per item.
                 var kept = false
                 for i in rows {
-                    guard case .object(var r)? = try? out.trash[i].record(), case .string(let kind)? = r["kind"],
-                          !CollectionCatalog.loginKinds.contains(kind),
+                    guard case .object(var r)? = try? out.trash[i].record(), case .string? = r["kind"],
                           let merged = CollectionStates.union(ids, strings(r["collection_ids"])) else { continue }
                     r["collection_ids"] = .array(merged.map { .string($0) })
                     out.trash[i] = try LocalData.TrashRow(record: .object(r), deletedAt: out.trash[i].deletedAt)
@@ -522,10 +524,13 @@ public enum CollectionMigration {
 }
 
 extension CollectionStates {
-    /// A collection state as stored: a reserved id (`col:`/`cm:`/`csl:`), or a wrapper of namespace `collection`.
+    /// A collection or icon state as stored: a reserved id (`col:`/`cm:`/`csl:`/`ic:`), or a wrapper of namespace
+    /// `collection` or `icon`. Never an entry or item: lists, AutoFill, the Watch, exports and backups leave it out.
     public static func isReserved(_ id: String, _ wrapper: JSONValue?) -> Bool {
-        if isStateID(id) { return true }
-        if case .object(let w)? = wrapper, w["ns"] == .string(namespace) { return true }
+        if isStateID(id) || IconStates.isStateID(id) { return true }
+        if case .object(let w)? = wrapper, w["ns"] == .string(namespace) || w["ns"] == .string(IconStates.namespace) {
+            return true
+        }
         return false
     }
 }

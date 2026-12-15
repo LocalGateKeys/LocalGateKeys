@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d inloggning har olika lösenord</item>
+        <item quantity="other">%1$d inloggningar har olika lösenord</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Välj vilket som ska behållas</string>
+    <string name="import_conflicts_list_title">Kräver ditt val</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d lösenord</item>
+        <item quantity="other">%1$d lösenord</item>
+    </plurals>
+    <string name="import_conflict_heading">Vilket lösenord är det aktuella?</string>
+    <string name="import_conflict_changed">%1$s · ändrat %2$s</string>
+    <string name="import_conflict_no_date">%1$s · inget datum i exporten</string>
+    <string name="import_conflict_and">%1$s och %2$s</string>
+    <string name="import_conflict_your_vault">Ditt valv</string>
+    <string name="import_conflict_note">De andra sparas i lösenordshistoriken. Behåll båda sparar det importerade lösenordet som en säker anteckning i stället.</string>
+    <string name="import_conflict_keep_this">Behåll det här</string>
+    <string name="import_conflict_use_newest">Använd det nyaste för alla</string>
+    <string name="import_conflict_position">%1$d av %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d inloggning: behöll lösenordet du valde</item>
+        <item quantity="other">%1$d inloggningar: behöll lösenordet du valde</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d annat lösenord sparat i historiken</item>
+        <item quantity="other">%1$d andra lösenord sparade i historiken</item>
+    </plurals>
+</resources>

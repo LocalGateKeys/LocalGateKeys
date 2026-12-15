@@ -12,6 +12,8 @@ enum ItemHistoryActions {
     /// the same check as loosening it in Access rules (scan 2026-11-15 S-M3); `.failed` otherwise.
     static func restore(_ row: ItemHistory.Row, path: String, id: String, store: any ItemStore, clock: any UnixClock,
                         background: (any BackgroundTasking)? = nil, ownerConfirmed: Bool = false) -> SaveResult {
+        // Refused for an item waiting for Pro (contract 2026-12-01 L4).
+        if LockedItemsBox.shared.isWaiting(id) { return .failed }
         do {
             var snap = try store.load()
             guard snap.meta[id]?.deleted != true, case .object(let w)? = snap.records[id],
@@ -46,7 +48,7 @@ enum ItemHistoryActions {
         case "username": String(localized: "Username")
         case "password": String(localized: "Password")
         case "notes", "payload.notes": String(localized: "Notes")
-        case "totp": String(localized: "One-time code")
+        case "totp": String(localized: "2FA code")
         case "tags": String(localized: "Tags")
         case "favorite": String(localized: "Favorite")
         case "scope.origin", "scope.urls": String(localized: "Website")
@@ -95,7 +97,8 @@ struct ItemHistoryView: View {
                 if rows.isEmpty {
                     Text("No earlier versions on this device yet.").foregroundStyle(Palette.secondaryText)
                 }
-                ForEach(rows) { row in
+                // An item waiting for Pro shows no earlier versions (contract 2026-12-01 L4).
+                ForEach(LockedItemsBox.shared.isWaiting(item.id) ? [] : rows) { row in
                     NavigationLink {
                         ItemVersionView(item: item, row: row, store: store, readOnly: readOnly, onChange: { onChange(); reload() })
                     } label: {
@@ -144,7 +147,7 @@ struct ItemVersionView: View {
                 if changes.isEmpty {
                     Text("This version matches the item as it is now.").foregroundStyle(Palette.secondaryText)
                 }
-                ForEach(changes) { change in
+                ForEach(LockedItemsBox.shared.isWaiting(item.id) ? [] : changes) { change in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(ItemHistoryActions.label(change.field)).font(.caption).foregroundStyle(Palette.secondaryText)
                         LabeledContent("Then") {
@@ -189,6 +192,10 @@ struct ItemVersionView: View {
         }
         .onAppear(perform: reload)
         .onDisappear { revealed = false }
+        // A recording that starts after Reveal hides the fields again (as the detail screen does).
+        .onChange(of: ScreenCaptureMonitor.shared.isCaptured) { _, captured in
+            if captured { revealed = false; reload() }
+        }
         .alert("Restore this field?", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } })) {
             Button("Restore") {
                 if let change = restoring { restore(change) }
@@ -204,8 +211,12 @@ struct ItemVersionView: View {
         let current: [String: JSONValue] = (try? store.load()).flatMap { snap in
             VaultItem.items(from: snap).first(where: { $0.id == item.id })?.record
         } ?? item.record
-        changes = ItemHistory.diff(before: row.recordObject, after: current, kind: current["kind"]?.stringValue ?? item.kind,
-                                   reveal: revealed && !ScreenCaptureMonitor.shared.isCaptured)
+        let reveal = revealed && !ScreenCaptureMonitor.shared.isCaptured
+        // 2FA lock: a revealed sealed 2FA secret is shown opened only while the codes are unlocked.
+        let lock = TwoFactorLock.shared
+        changes = ItemHistory.diff(before: reveal ? lock.opening(row.recordObject) : row.recordObject,
+                                   after: reveal ? lock.opening(current) : current,
+                                   kind: current["kind"]?.stringValue ?? item.kind, reveal: reveal)
     }
 
     private func restore(_ change: ItemHistory.FieldChange, ownerConfirmed: Bool = false) {

@@ -310,7 +310,9 @@ final class RemovalNoticeTests: XCTestCase {
         let watch = try XCTUnwrap(RemovalWatch.derive(try XCTUnwrap(mac.snapshot.sync), folder: macWatch.folder))
         XCTAssertEqual(watch.epoch, 1)
         XCTAssertEqual(watch.signers, [:])
-        if let stored = macWatch.load().flatMap(RemovalWatch.parse) { XCTAssertEqual(stored.signers, [:]) }
+        // The run saved that watch (FolderSync refreshes it on every trusted run), with no signer either.
+        let stored = try XCTUnwrap(macWatch.load().flatMap(RemovalWatch.parse), "the Mac's run saves its watch")
+        XCTAssertEqual(stored.signers, [:])
 
         // The phone (holding the group key) removes the Mac: a genuine notice with the phone's own key, epoch 2.
         _ = try fsPhone.rotate(store: phone, newPassword: GroupCreateTests.newPassword, remove: [macID], keep: nil,

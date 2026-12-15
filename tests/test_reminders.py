@@ -13,10 +13,10 @@ MASTER = "m5 reminder test master password"
 
 
 @pytest.fixture
-def session() -> object:
-    directory = Path(".m5-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
-    return create_vault(directory / "vault.json", MASTER, kdf_overrides=KDF)
+def session(tmp_path: Path) -> object:
+    opened = create_vault(tmp_path / "vault.json", MASTER, kdf_overrides=KDF)
+    yield opened
+    opened.lock()
 
 
 def test_reminder_crud_dates_snooze_complete_and_encrypted_restart(session) -> None:

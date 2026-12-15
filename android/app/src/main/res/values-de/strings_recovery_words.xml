@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Wiederherstellungswörter</string>
+    <string name="recovery_words_ask">Geben Sie Ihr Master-Passwort ein, um die 24 Wiederherstellungswörter dieses Geräts zu sehen.</string>
+    <string name="recovery_words_show">Schreiben Sie diese Wörter auf oder drucken Sie sie aus. Sie setzen das Master-Passwort nur auf diesem Gerät zurück.</string>
+    <string name="recovery_words_none">Auf diesem Gerät sind noch keine Wiederherstellungswörter gespeichert. Erstellen Sie neue Wörter, um sie zu sehen und zu speichern. Ihre alten Wörter funktionieren dann nicht mehr.</string>
+    <string name="recovery_words_new">Neue Wiederherstellungswörter erstellen</string>
+    <string name="recovery_words_new_ask">Ihre aktuellen Wiederherstellungswörter funktionieren dann nicht mehr. Geben Sie Ihr Master-Passwort ein, um neue zu erstellen.</string>
+    <string name="recovery_words_show_button">Anzeigen</string>
+    <string name="recovery_words_make_button">Neue Wörter erstellen</string>
+</resources>

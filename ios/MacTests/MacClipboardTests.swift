@@ -80,10 +80,32 @@ final class MacClipboardTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "later copy")
     }
 
+    func testQuitClearsOnlyOwnPendingCopy() {
+        // A private notification centre: the app's own quit observers never run.
+        let center = NotificationCenter()
+        let clip = MacClipboard(pasteboard: pasteboard, clock: StepClock(), clearAfter: 300)
+        clip.clearsAtQuit(center: center)
+        clip.copy("hunter2-secret", concealed: true)
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        XCTAssertNil(pasteboard.string(forType: .string), "quitting before the expiry clears the secret")
+        XCTAssertNil(clip.expiresAt)
+
+        // Something the person copied since is left alone.
+        clip.copy("hunter2-secret", concealed: true)
+        pasteboard.clearContents()
+        pasteboard.setString("their own text", forType: .string)
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        XCTAssertEqual(pasteboard.string(forType: .string), "their own text")
+    }
+
     func testTimerClearsForReal() async throws {
         let clip = MacClipboard(pasteboard: pasteboard, clock: SystemClock(), clearAfter: 0.2)
         clip.copy("hunter2-secret", concealed: true)
-        try await Task.sleep(for: .milliseconds(600))
+        // Poll up to 5 s: the main-actor timer can run late on a loaded machine.
+        let deadline = Date().addingTimeInterval(5)
+        while pasteboard.string(forType: .string) != nil, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         XCTAssertNil(pasteboard.string(forType: .string))
     }
 }

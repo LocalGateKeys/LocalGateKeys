@@ -30,9 +30,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from localvault import password_tools  # noqa: E402
-from localvault.password_tools import COMMON_PASSWORDS, estimate_strength, load_wordlist  # noqa: E402
 from make_password_strength_vectors import HAND_PICKED, random_passwords  # noqa: E402
+
+from localvault import password_tools  # noqa: E402
+from localvault.password_tools import (  # noqa: E402
+    COMMON_PASSWORDS,
+    estimate_strength,
+    load_wordlist,
+)
 
 KNOWN = {"password": 0, "abc123": 0, "Summer2024!": 2, "Tr0ub4dor&3": 4, "correct horse battery staple": 4}
 

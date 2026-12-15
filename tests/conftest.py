@@ -277,3 +277,12 @@ def _reset_ui_language() -> Iterator[None]:
     before = i18n._current
     yield
     i18n._current = before
+
+@pytest.fixture(autouse=True)
+def _lan_exchanges_fresh(monkeypatch):
+    """Each test gets its own ``lan_sync.EXCHANGES`` and no quiet window after serving, so tests that sync one way
+    then the other at once keep working; ``test_lan_exchanges.py`` sets the window back to test it."""
+    from localvault.sync import lan_sync
+
+    monkeypatch.setattr(lan_sync, "EXCHANGES", lan_sync.PeerExchanges())
+    monkeypatch.setattr(lan_sync, "SERVE_QUIET_SECONDS", 0.0)

@@ -277,6 +277,9 @@ final class MacLockModel {
     func recover(phrase: String, newPassword: String, confirm: String) async -> Bool {
         guard !isBusy else { return false }
         guard newPassword == confirm else { message = String(localized: "The new passwords did not match."); return false }
+        // Commas, numbers and line breaks between the words are fine, as on the iPhone: every word in the list is
+        // plain letters, so anything that is not a letter separates words.
+        let phrase = String(phrase.map { $0.isLetter ? $0 : " " })
         await attempt {
             let store = try await vault.recover(phrase: phrase, newPassword: newPassword)
             settings.touchIDUnlock = false
@@ -346,7 +349,10 @@ final class MacLockModel {
         if error is CancellationError { return nil }
         if let e = error as? DuressError { return MacDuressText.describe(e) }
         func wait(_ until: Date) -> String {
-            String(localized: "Too many attempts. Try again in \(max(1, Int((until.timeIntervalSince(now)).rounded(.up)))) s.")
+            // Worded as the iPhone's `AppLockModel.waitMessage`: seconds, then whole minutes from 120 s.
+            let seconds = max(1, Int((until.timeIntervalSince(now)).rounded(.up)))
+            return seconds >= 120 ? String(localized: "Too many wrong tries. Try again in \((seconds + 59) / 60) minutes.")
+                : String(localized: "Too many wrong tries. Try again in \(seconds) seconds.")
         }
         switch error {
         case MacVaultError.wrongPassword(let retryAfter):
@@ -392,8 +398,14 @@ final class MacLockModel {
         data.purgeExpiredTrash(now: Int64(clock().timeIntervalSince1970))
         // Item history of items deleted for good goes too (scan 2026-11-15 W-M5, A-M3).
         var forgot = false
-        if let store, let snap = try? store.load() { forgot = data.forgetHistoryOfPurgedItems(snap) }
-        if data.trash.count != before || forgot { try? local.save(data) }
+        // Items waiting for Pro (contract 2026-12-01 I2): ids of items gone for good leave the list.
+        var pruned = false
+        if let store, let snap = try? store.load() {
+            forgot = data.forgetHistoryOfPurgedItems(snap)
+            // Pro is not known yet here: prune only; the window clears the list once it sees Pro (WaitingListSettle).
+            pruned = WaitingListSettle.change(&data, isPro: false, snapshot: { snap }) == .pruned
+        }
+        if data.trash.count != before || forgot || pruned { try? local.save(data) }
         // Collections (sub-plan 07): an older Mac's local collections move into the item store once. `data` is the
         // cleared copy from then on, also when its save fails, and it is the copy every later local write starts from.
         if let store {
@@ -404,6 +416,11 @@ final class MacLockModel {
         // Travel mode (feature pack §2): read by the list, AutoFill and exports while this vault is open. A duress
         // session reads its own vault's setting, never the real vault's.
         TravelModeBox.shared.current = data.travel
+        // Items waiting for Pro (contract 2026-12-01 L3): every gate reads them from here; Pro empties them
+        // (the window settles the list once Pro is known).
+        LockedItemsBox.shared.ids = data.lockedItems.idSet
+        // 2FA lock (spec 2026-12-02): this vault's local record and the rewrite of this Mac's local copies.
+        attachTwoFactorLock()
     }
 
     private func committed(fromSync: Bool) {
@@ -454,8 +471,11 @@ final class MacLockModel {
         localStore = nil
         localData = nil
         TravelModeBox.shared.current = .off
+        LockedItemsBox.shared.ids = []
         // The clean-up's one Undo lasts until the vault locks (feature pack §3.3).
         HygieneActions.clearUndo()
+        // 2FA lock: the codes lock with the vault (the 2FA key and password are wiped).
+        TwoFactorLock.shared.vaultLocked()
         desktopProfile = nil
         scheduleSecrets = nil
         localDataNotice = nil
@@ -542,11 +562,15 @@ extension MacLockModel: LocalDataHosting {
         guard state == .unlocked, let localStore else { throw MacLocalStore.Failure.io("locked") }
         try localStore.save(data)
         let before = TravelModeBox.shared.current
+        let lockedBefore = LockedItemsBox.shared.ids
         localData = try data.validated()
         let travel = localData?.travel ?? .off
         TravelModeBox.shared.current = travel
-        // Travel mode changed: AutoFill suggestions and the windows follow at once (§2).
-        if travel != before { travelChanged() }
+        let locked = localData?.lockedItems.idSet ?? []
+        LockedItemsBox.shared.ids = locked
+        // Travel mode or the items waiting for Pro changed: AutoFill suggestions and the windows follow at once (§2,
+        // contract 2026-12-01 L3).
+        if travel != before || locked != lockedBefore { travelChanged() }
     }
 
     /// Republishes the AutoFill identities and tells the windows to reload (travel mode turned on, off or changed).

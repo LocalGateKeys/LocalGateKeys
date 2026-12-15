@@ -43,11 +43,14 @@ final class ItemDetailModel {
         didSet { if screenCaptured { revealed = [] } }
     }
     private(set) var totp: TOTPState?
+    /// The 2FA secret is sealed and the 2FA codes are locked (2FA lock): "2FA locked" with Unlock, never a code.
+    private(set) var totpLocked = false
     private(set) var lastCopied: String?
 
     @ObservationIgnored private let clipboard: any SecretCopying
     @ObservationIgnored private let clock: any UnixClock
-    @ObservationIgnored private let totpSpec: (secret: String, algorithm: String, digits: Int, period: Int)?
+    /// The item's 2FA dict (plain or sealed) and its parameters; the secret is read at each tick (2FA lock).
+    @ObservationIgnored private let totpSpec: (totp: [String: JSONValue], algorithm: String, digits: Int, period: Int)?
 
     static let mask = "••••••••"
 
@@ -58,6 +61,7 @@ final class ItemDetailModel {
         "ssh_key": [("private_key", String(localized: "Private key")), ("passphrase", String(localized: "Passphrase"))],
         "api_key": [("key", String(localized: "Key")), ("secret", String(localized: "Secret"))],
         "wifi": [("password", String(localized: "Password"))],
+        "app_login": [("password", String(localized: "Password"))],
         "passkey": [("private_key", String(localized: "Private key"))],   // never shown: passkeys take the `passkeyFields` path
         "license": [("license_value", String(localized: "License key / serial"))],
     ]
@@ -67,9 +71,9 @@ final class ItemDetailModel {
         self.item = item; self.clipboard = clipboard; self.clock = clock
         fields = Self.fields(for: item)
         if !concealSecrets { revealed = Set(fields.filter(\.isSecret).map(\.id)) }
-        if case .object(let t)? = item.record["totp"], case .string(let secret)? = t["secret"] {
+        if let t = item.totp, TOTPLock.hasTOTP(t) || t["secret"] != nil {
             func int(_ k: String, _ d: Int) -> Int { if case .int(let n)? = t[k] { return Int(n) }; return d }
-            totpSpec = (secret, t["algorithm"]?.stringValue ?? "SHA1", int("digits", 6), int("period", 30))
+            totpSpec = (t, t["algorithm"]?.stringValue ?? "SHA1", int("digits", 6), int("period", 30))
         } else {
             totpSpec = nil
         }
@@ -95,17 +99,33 @@ final class ItemDetailModel {
         EditorKind(kind: kind) == nil && kind != "passkey"
     }
 
+    /// The rows an item waiting for Pro shows (contract 2026-12-01 L4): its username, website or app and a passkey's
+    /// site, user and dates. Never a password, note, two-factor key, custom field or a typed item's payload.
+    static let waitingFieldIDs: Set<String> = ["username", "target", "relying_party_id", "user_name", "created", "status"]
+
+    static func listedWhileWaiting(_ field: DetailField) -> Bool { !field.isSecret && waitingFieldIDs.contains(field.id) }
+
     static func fields(for item: VaultItem) -> [DetailField] {
         let r = item.record
         var out: [DetailField] = []
         func add(_ id: String, _ label: String, _ value: String?, secret: Bool = false) {
             if let value, !value.isEmpty { out.append(DetailField(id: id, label: label, value: value, isSecret: secret)) }
         }
+        /// Custom fields (contract 2026-11-18 F4): a login's `custom_fields` (a row without `hidden` is hidden, as the
+        /// Mac's `LoginExtrasModel` reads it), a typed item's `payload.fields`. A hidden value is a secret row.
+        func addCustomFields(_ rows: JSONValue?, login: Bool) {
+            for (i, f) in (rows?.arrayValue ?? []).enumerated() {
+                guard case .object(let o) = f else { continue }
+                let hidden = login ? (o["hidden"] == nil || o["hidden"] == .bool(true)) : o["hidden"] == .bool(true)
+                add("field-\(i)", o["name"]?.stringValue ?? String(localized: "Field"), o["value"]?.stringValue, secret: hidden)
+            }
+        }
         if item.isLogin {
             add("username", String(localized: "Username"), item.username)
             add("password", String(localized: "Password"), r["password"]?.stringValue, secret: true)
             add("target", item.kind == "web" ? String(localized: "Website") : String(localized: "Application"), item.target)
             add("notes", String(localized: "Notes"), r["notes"]?.stringValue)
+            addCustomFields(r["custom_fields"], login: true)
             return out
         }
         if item.kind == "passkey" { return passkeyFields(item) }
@@ -129,10 +149,7 @@ final class ItemDetailModel {
                 add(key, label(key), payload[key]?.stringValue)
             }
         }
-        for (i, f) in (payload["fields"]?.arrayValue ?? []).enumerated() {
-            guard case .object(let o) = f else { continue }
-            add("field-\(i)", o["name"]?.stringValue ?? String(localized: "Field"), o["value"]?.stringValue, secret: o["hidden"] == .bool(true))
-        }
+        addCustomFields(payload["fields"], login: false)
         return out
     }
 
@@ -141,8 +158,9 @@ final class ItemDetailModel {
                                                  "attachment_id"]
     static let dateKeys: Set<String> = ["purchase_date", "expiration_date", "renewal_date", "expires"]
     static let labelOverrides: [String: String] = [
-        "url": "URL", "ssid": String(localized: "Network name"), "routing": String(localized: "Routing number / BIC"), "license_value": String(localized: "License key"),
+        "url": "URL", "website": String(localized: "Website"), "ssid": String(localized: "Network name"), "routing": String(localized: "Routing number / BIC"), "license_value": String(localized: "License key"),
         "hidden": String(localized: "Hidden network"), "key_format": String(localized: "Key format"), "job_title": String(localized: "Job title"),
+        "android_package": String(localized: "App package name"), "app": String(localized: "App"), "username": String(localized: "Username"),
     ]
     static func label(_ key: String) -> String { labelOverrides[key] ?? VaultItem.kindLabel(key) }
 
@@ -301,6 +319,7 @@ final class ItemDetailModel {
     /// True when there was a code to copy. `limit` as in `copy(_:clearAfterAtMost:)`.
     @discardableResult
     func copyTOTP(clearAfterAtMost limit: Int64? = nil) -> Bool {
+        tick()   // a code computed before the 2FA codes locked is never copied
         guard let code = totp?.code else { return false }
         if let limit { clipboard.copy(code, clearAfterAtMost: limit) } else { clipboard.copy(code) }
         lastCopied = String(localized: "Code")
@@ -309,9 +328,17 @@ final class ItemDetailModel {
 
     /// Recomputes the code; the view calls this once a second.
     func tick() {
-        guard let s = totpSpec else { totp = nil; return }
+        guard let s = totpSpec else { totp = nil; totpLocked = false; return }
+        let secret: String
+        do {
+            guard let plain = try TwoFactorLock.shared.secret(of: s.totp) else { totp = nil; totpLocked = false; return }
+            secret = plain
+        } catch {
+            totp = nil; totpLocked = TOTPLock.isSealed(s.totp); return
+        }
+        if totpLocked { totpLocked = false }
         let now = clock.now
-        guard let code = try? TOTP.code(secret: s.secret, algorithm: s.algorithm, digits: s.digits, period: s.period, at: now) else {
+        guard let code = try? TOTP.code(secret: secret, algorithm: s.algorithm, digits: s.digits, period: s.period, at: now) else {
             totp = nil; return
         }
         totp = TOTPState(code: code, period: s.period, secondsRemaining: s.period - Int(now % Int64(s.period)))

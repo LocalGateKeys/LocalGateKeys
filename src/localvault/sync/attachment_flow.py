@@ -13,12 +13,22 @@
   capability file copied under the collections name never counts.
 * Emergency access (sub-plan 08): the same kind of file under ``attachments/<device_id>.lgkheircap`` advertises the ``heir``
   feature: that device reads the emergency access plan namespace (``feature="heir"``).
+* Custom item icons (contract 2026-11-30 I4): ``attachments/<device_id>.lgkicon`` (+ ``.lgkicon.lgksig``), the
+  same zero-record signed view with counter 2 (``feature="icons"``): icon states are merged and published in a
+  folder only when every other member has a valid one.
+* Second kind (documents, collections, icons): ``<device_id>.lgkcap2`` / ``.lgkcol2`` / ``.lgkicon2`` (+ ``.lgksig``),
+  the same zero-record signed format-1 view with a reserved counter (``CAP_V2_COUNTERS``, at or above
+  ``RESERVED_COUNTER_MIN``, which no other signed file is written with). Both kinds are written. A member counts as
+  capable with a valid second-kind file, or with a valid first-kind one until this device pinned the feature for
+  the group (``capability_pins``: every other member had a valid second-kind file); after that only the second
+  kind counts there.
 * ``publish_folder_blobs``: before the own view is written, the blob of every own document that
   is not in the folder yet is written (content addressed, never rewritten).
 """
 from __future__ import annotations
 
 import base64
+import contextlib
 import os
 import secrets
 import time
@@ -46,16 +56,30 @@ CAP_SUFFIX = ".lgkcap"
 CAP_SIG_SUFFIX = ".lgkcap.lgksig"
 COLLECTIONS_CAP_SUFFIX = ".lgkcol"
 COLLECTIONS_CAP_SIG_SUFFIX = ".lgkcol.lgksig"
+#: Custom item icons (contract 2026-11-30 I4): same format as ``.lgkcol``, view counter 2.
+ICONS_CAP_SUFFIX = ".lgkicon"
+ICONS_CAP_SIG_SUFFIX = ".lgkicon.lgksig"
 #: Feature -> (capability file suffix, its signature's suffix).
 CAP_FEATURES = {"documents": (CAP_SUFFIX, CAP_SIG_SUFFIX),
                 "collections": (COLLECTIONS_CAP_SUFFIX, COLLECTIONS_CAP_SIG_SUFFIX),
-                "heir": (".lgkheircap", ".lgkheircap.lgksig")}
+                "heir": (".lgkheircap", ".lgkheircap.lgksig"),
+                "icons": (ICONS_CAP_SUFFIX, ICONS_CAP_SIG_SUFFIX)}
 MAX_CAP_BYTES = 4096
 #: The view ``counter`` a capability file carries, per feature (review M1), so a file copied under another
 #: feature's name never counts. The heir file's is the largest view counter (2**53 - 1), which no real view,
 #: heartbeat or documents capability ever carries (those start at 0 or 1 and count up), so a copy of another
 #: signed file of the device does not pass as the heir capability.
-CAP_COUNTERS = {"documents": 0, "collections": 1, "heir": 2**53 - 1}
+CAP_COUNTERS = {"documents": 0, "collections": 1, "heir": 2**53 - 1, "icons": 2}
+#: View counters at or above this are reserved for capability files: no view, witness or other signed file is ever
+#: written with one, so none can pass as a capability file of the second kind below.
+RESERVED_COUNTER_MIN = 2**53 - 16
+#: Capability files, second kind: the same zero-record signed format-1 view under its own name, with a reserved
+#: counter per feature (like heir's), so a copy of a heartbeat, a view, a first-kind file or another feature's file
+#: never counts. Older apps look only for the exact first-kind names, so they never see these.
+CAP_V2_FEATURES = {"documents": (".lgkcap2", ".lgkcap2.lgksig"),
+                   "collections": (".lgkcol2", ".lgkcol2.lgksig"),
+                   "icons": (".lgkicon2", ".lgkicon2.lgksig")}
+CAP_V2_COUNTERS = {"documents": 2**53 - 2, "collections": 2**53 - 3, "icons": 2**53 - 4}
 
 
 def _present(store: AttachmentStore) -> set[str]:
@@ -123,8 +147,8 @@ def own_blob(session: Any, ref: AttachmentRef) -> bytes | None:
 # --- folder --------------------------------------------------------------------------------
 
 
-def _cap_paths(sync_dir: Path, device_id: str, feature: str = "documents") -> tuple[Path, Path]:
-    suffix, sig_suffix = CAP_FEATURES[feature]
+def _cap_paths(sync_dir: Path, device_id: str, feature: str = "documents", *, v2: bool = False) -> tuple[Path, Path]:
+    suffix, sig_suffix = (CAP_V2_FEATURES if v2 else CAP_FEATURES)[feature]
     folder = Path(sync_dir) / BLOBS_DIR_NAME
     cap, sig = folder / f"{device_id}{suffix}", folder / f"{device_id}{sig_suffix}"
     if cap.parent != folder or sig.parent != folder or cap.name != f"{device_id}{suffix}":
@@ -142,13 +166,13 @@ def _read_small(path: Path, limit: int) -> bytes | None:
 
 
 def folder_capable(sync_dir: Path, gk: GroupKey, device_id: str, signer: str | None, *,
-                   feature: str = "documents") -> bool:
+                   feature: str = "documents", v2: bool = False) -> bool:
     """Whether *device_id* published a valid signed capability file for *feature* under *gk* (see the module
-    docstring)."""
+    docstring); *v2*: the second-kind file (``CAP_V2_FEATURES``), which must also be a format-1 view."""
     if signer is None:
         return False
     try:
-        cap_path, sig_path = _cap_paths(sync_dir, device_id, feature)
+        cap_path, sig_path = _cap_paths(sync_dir, device_id, feature, v2=v2)
     except ValueError:
         return False
     raw, sig = _read_small(cap_path, MAX_CAP_BYTES), _read_small(sig_path, MAX_SIG_BYTES)
@@ -159,12 +183,51 @@ def folder_capable(sync_dir: Path, gk: GroupKey, device_id: str, signer: str | N
         public = base64.b64encode(verify_view_signature(sig, raw, view.header)).decode("ascii")
     except ValueError:
         return False
+    if v2:
+        return (public == signer and view.header.get("format") == 1
+                and view.header.get("counter") == CAP_V2_COUNTERS[feature])
     return public == signer and view.header.get("counter") == CAP_COUNTERS[feature]
+
+
+def group_capable(sync_dir: Path, gk: GroupKey, members: Iterable[str], signers: Mapping[str, str],
+                  feature: str, pinned: Iterable[str]) -> tuple[bool, bool]:
+    """(every member in *members* is capable for *feature*, every one has a valid second-kind file for it).
+
+    A member is capable with a valid second-kind file, or with a valid first-kind one while *feature* is not in
+    *pinned* (``capability_pins``: once every other member had a second-kind file, a first-kind one no longer
+    counts in that group).
+    """
+    v1_counts = feature not in set(pinned)
+    capable = all_v2 = True
+    for device_id in members:
+        signer = signers_for(signers, device_id)
+        v2 = folder_capable(sync_dir, gk, device_id, signer, feature=feature, v2=True)
+        all_v2 = all_v2 and v2
+        if not v2 and not (v1_counts and folder_capable(sync_dir, gk, device_id, signer, feature=feature)):
+            capable = False
+    return capable, all_v2
+
+
+def remove_v2_capabilities(sync_dir: Path, device_id: str) -> None:
+    """Delete *device_id*'s second-kind capability files (a removed member); best effort."""
+    for feature in CAP_V2_FEATURES:
+        try:
+            paths = _cap_paths(sync_dir, device_id, feature, v2=True)
+        except ValueError:
+            return
+        for path in paths:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def collections_capable(sync_dir: Path, gk: GroupKey, device_id: str, signer: str | None) -> bool:
     """Whether *device_id* reads personal collection states (its signed ``.lgkcol`` file)."""
     return folder_capable(sync_dir, gk, device_id, signer, feature="collections")
+
+
+def icons_capable(sync_dir: Path, gk: GroupKey, device_id: str, signer: str | None) -> bool:
+    """Whether *device_id* reads custom item icon states (its signed ``.lgkicon`` file)."""
+    return folder_capable(sync_dir, gk, device_id, signer, feature="icons")
 
 
 def _atomic(path: Path, data: bytes) -> None:
@@ -180,12 +243,13 @@ def _atomic(path: Path, data: bytes) -> None:
 
 
 def write_capability(sync_dir: Path, gk: GroupKey, device_id: str, signing_key: ed25519.Ed25519PrivateKey,
-                     signer: str, *, now: int, feature: str = "documents") -> bool:
-    """Write this device's capability file for *feature* unless a valid one is there; whether it wrote."""
-    if folder_capable(sync_dir, gk, device_id, signer, feature=feature):
+                     signer: str, *, now: int, feature: str = "documents", v2: bool = False) -> bool:
+    """Write this device's capability file for *feature* (*v2*: the second-kind one) unless a valid one is there;
+    whether it wrote."""
+    if folder_capable(sync_dir, gk, device_id, signer, feature=feature, v2=v2):
         return False
-    cap_path, sig_path = _cap_paths(sync_dir, device_id, feature)
-    raw = encode_view(gk, device_id, CAP_COUNTERS[feature], (), now)
+    cap_path, sig_path = _cap_paths(sync_dir, device_id, feature, v2=v2)
+    raw = encode_view(gk, device_id, (CAP_V2_COUNTERS if v2 else CAP_COUNTERS)[feature], (), now)
     cap_path.parent.mkdir(parents=True, exist_ok=True)
     _atomic(cap_path, raw)
     _atomic(sig_path, sign_view(raw, signing_key))

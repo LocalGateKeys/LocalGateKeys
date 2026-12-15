@@ -146,13 +146,22 @@ class KeystoreVaultKey private constructor(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val AUTH_WINDOW_SECONDS_API29 = 30
 
+        /**
+         * Not StrongBox for auth-bound keys: on some phones (Moto Razr 2025 reported) a StrongBox key with per-use
+         * authentication rejects the cipher the BiometricPrompt has just authorised (KeyStore "user not
+         * authenticated"), so the vault could never be created or opened. The TEE key is still hardware-backed.
+         * Keys made earlier in StrongBox keep working; only new keys change.
+         */
+        private const val USE_STRONGBOX_FOR_AUTH_KEYS = false
+
         /** The production key: always requires user authentication. */
         fun production(context: Context): KeystoreVaultKey {
             val app = context.applicationContext ?: context
             return KeystoreVaultKey(
                 ALIAS,
                 requireUserAuth = true,
-                strongBoxFeature = app.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE),
+                strongBoxFeature = USE_STRONGBOX_FOR_AUTH_KEYS &&
+                    app.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE),
                 deviceSecure = { (app.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true },
             )
         }
@@ -168,7 +177,8 @@ class KeystoreVaultKey private constructor(
             return KeystoreVaultKey(
                 BIOMETRIC_ALIAS,
                 requireUserAuth = true,
-                strongBoxFeature = app.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE),
+                strongBoxFeature = USE_STRONGBOX_FOR_AUTH_KEYS &&
+                    app.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE),
                 deviceSecure = { (app.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true },
                 biometricOnly = true,
             )

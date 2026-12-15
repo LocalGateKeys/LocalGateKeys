@@ -234,6 +234,8 @@ class ShellTabsTest {
         rule.onNodeWithText("Security check").performClick()
         rule.onNodeWithTag("security-check").assertIsDisplayed()
         assertTrue(gone("search-page"))
+        // The restore test moved to Settings › Lock & security (as the iPhone).
+        assertTrue(gone("restore-test-row"))
 
         rule.onNodeWithContentDescription("Vault").performClick()
         rule.onNodeWithTag("vault-search-button").performClick()

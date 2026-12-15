@@ -1,0 +1,2 @@
+<!doctype html><meta charset="utf-8"><title>dos push</title><h1>Any page: pushState in a loop (no login form, no user input)</h1>
+<script>let n=0;window.__start=Date.now();window.__iv=setInterval(()=>{history.pushState({},"","/dos-push.html?"+(n++));if(Date.now()-__start>20000)clearInterval(__iv);},120);</script>

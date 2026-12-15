@@ -9,7 +9,9 @@ import LGKCore
 /// process, which is not the Safari extension: it must get no byte back. The same server without the check answers,
 /// so the silence comes from the check.
 final class AgentFillSocketTests: XCTestCase {
-    private func roundTrip(admit: (@Sendable (AgentPeer) -> Bool)?) throws -> [UInt8] {
+    /// The bytes read, and the last `read` result with its errno: 0 is a close by the server, -1 with EAGAIN is the
+    /// 5 s receive timeout (no answer yet), which must not count as a refusal.
+    private func roundTrip(admit: (@Sendable (AgentPeer) -> Bool)?) throws -> (bytes: [UInt8], last: Int, error: Int32) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lgkfs-\(UUID().uuidString.prefix(6))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -34,21 +36,39 @@ final class AgentFillSocketTests: XCTestCase {
         _ = line.withUnsafeBytes { write(fd, $0.baseAddress!, line.count) }
         var got: [UInt8] = []
         var chunk = [UInt8](repeating: 0, count: 4096)
+        var last = 0
+        var error: Int32 = 0
         while true {
             let n = chunk.withUnsafeMutableBytes { read(fd, $0.baseAddress!, $0.count) }
+            last = n; error = n < 0 ? errno : 0
             if n <= 0 { break }
             got += chunk[0..<n]
         }
-        return got
+        return (got, last, error)
     }
 
     func testAnotherProgramOnFillSocketGetsNothing() throws {
-        let got = try roundTrip(admit: { AgentPeerCheck.isSafariExtension($0) })
-        XCTAssertEqual(got, [], "a program that is not the Safari extension gets no reply")
+        let refused = Refusals()
+        let got = try roundTrip(admit: { peer in
+            let admitted = AgentPeerCheck.isSafariExtension(peer)
+            refused.record(admitted)
+            return admitted
+        })
+        XCTAssertEqual(got.bytes, [], "a program that is not the Safari extension gets no reply")
+        XCTAssertEqual(refused.results, [false], "the admission check ran and refused this process")
+        XCTAssertEqual(got.last, 0, "the server closed the connection (errno \(got.error)), not a receive timeout")
     }
 
     func testTheSameServerWithoutTheCheckAnswers() throws {
         let got = try roundTrip(admit: nil)
-        XCTAssertTrue(String(decoding: got, as: UTF8.self).contains("secret"), "control: the handler's reply comes back")
+        XCTAssertTrue(String(decoding: got.bytes, as: UTF8.self).contains("secret"), "control: the handler's reply comes back")
     }
+}
+
+/// The admission check's answers, recorded from the server's queue.
+private final class Refusals: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [Bool] = []
+    func record(_ admitted: Bool) { lock.lock(); list.append(admitted); lock.unlock() }
+    var results: [Bool] { lock.lock(); defer { lock.unlock() }; return list }
 }

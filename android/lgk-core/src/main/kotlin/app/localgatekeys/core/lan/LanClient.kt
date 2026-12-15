@@ -12,6 +12,7 @@ import app.localgatekeys.core.sync.AttachmentRef
 import app.localgatekeys.core.sync.AttachmentSync
 import app.localgatekeys.core.sync.AttachmentSyncException
 import app.localgatekeys.core.sync.Observation
+import app.localgatekeys.core.sync.RunReport
 import app.localgatekeys.core.sync.SyncIssue
 import app.localgatekeys.core.sync.Witness
 import app.localgatekeys.core.primitives.Base64Exception
@@ -70,7 +71,22 @@ class LanExchange(
      * again next time). Record true or false with [LanFeatures.setPeer].
      */
     val collections: Boolean? = null,
-)
+    /**
+     * The peer's `features` list when one was asked for (empty: an older app answered `bad-message`; null: nothing
+     * learnt). Custom item icons (contract 2026-11-30): see [icons].
+     */
+    val features: List<String>? = null,
+    /**
+     * Removal v2 (with a [LanRemovalSession]): the report that ended the exchange before the view (the `removals`
+     * exchange removed this device or the peer) or after the first reply (the key handover of
+     * [LanRemoval.initiatorHandover]); [states] is then empty and nothing is merged. It starts with the session's
+     * [LanRemovalSession.preIssues].
+     */
+    val ended: RunReport? = null,
+) {
+    /** Whether the peer reads icon states ([LanFeatures.readsIcons]); null: nothing learnt. Record it with [LanFeatures.setIconPeer]. */
+    val icons: Boolean? get() = features?.let { LanFeatures.readsIcons(it) }
+}
 
 /**
  * The files fetched after a view exchange (attachment sync, 2026-10-29): [blobs] by blob id, each checked against its
@@ -174,9 +190,11 @@ class LanClient(
      * error of that one request are silent (the views were exchanged already). A refusal of the view itself throws as
      * in [sync] (the caller counts a `bad-view` refusal of a format-2 view).
      *
-     * With [askFeatures] (a peer not yet in `SyncGroupState.collectionPeers`), one `features` message goes after the view
-     * exchange and before the witness exchange (desktop `_exchange_features`); its answer is [LanExchange.collections].
-     * The views of this exchange carry collection states only if the peer was listed before it ([localStates]).
+     * With [askFeatures] (a peer not yet in `SyncGroupState.collectionPeers`), one `features` message is sent (desktop
+     * `_exchange_features`); its answer is [LanExchange.collections]. With a [removal] session it goes before the view
+     * (also when [LanRemoval.featuresDue]), followed by the `removals` exchange with a peer in `rekeyPeers` (desktop
+     * `_before_view`); without one, after the view exchange and before the witness exchange. The views of this exchange
+     * carry collection states only if the peer was listed before it ([localStates]).
      */
     fun exchange(
         peer: PinnedPeer,
@@ -185,6 +203,7 @@ class LanClient(
         connector: LanConnector,
         publish: LanPublish?,
         askFeatures: Boolean = false,
+        removal: LanRemovalSession? = null,
     ): LanExchange {
         val inline = publish?.inline == true
         val raw = try {
@@ -208,16 +227,48 @@ class LanClient(
             groupKey.groupId, groupKey.epoch, transfer, seq.toLong(), parts.size.toLong(), raw.size.toLong(),
             Base64Std.encode(parts[seq]),
         )
+        var learned: Boolean? = null
+        var heard: List<String>? = null
+        var first = true // the first request of the exchange is sent once: an unreachable peer is reported at once
+        if (removal != null) {
+            // Removal v2, before the view (desktop `_before_view`): `features` when due, then `removals` with a peer in
+            // rekeyPeers, so records reach a device whose view fails (another key) and features are known before a key
+            // handover. The first of these requests is treated as the view would be (busy, not answering).
+            removal.preIssues = emptyList()
+            if (askFeatures || removal.featuresDue(peer.deviceId)) {
+                val features = exchangeFeatureList(peer, connector, removalV2 = true, first = true)
+                learned = features?.let { LanFeatures.readsCollections(it) }
+                heard = features
+                removal.features(peer.deviceId, features)
+                first = false
+            }
+            val asFirst = first
+            val pre = removal.removals(peer.deviceId, asFirst) { call(it, peer, connector, retry = !asFirst) }
+            if (pre.ended != null) return LanExchange(emptyList(), collections = learned, features = heard, ended = pre.ended)
+            removal.preIssues = pre.issues
+        }
         var reply = call(chunk(0), peer, connector, retry = false) // unreachable: reported at once
+        if (removal != null) {
+            // Removal v2: the peer's epoch, and the key handover (LAN_SYNC_V3.md section 7).
+            val ended = removal.firstReply(peer.deviceId, reply) { call(it, peer, connector, retry = false) }
+            if (ended != null) {
+                return LanExchange(emptyList(), collections = learned, features = heard, ended = ended.copy(issues = removal.preIssues + ended.issues))
+            }
+        }
         for (seq in 1 until maxOf(parts.size, 1)) {
             if (reply != LanMessage.Ack(transfer, (seq - 1).toLong())) throw replyIssue(reply)
             reply = call(chunk(seq), peer, connector)
         }
-        val (header, states) = receiveView(reply, peer, connector)
-        val learned = if (askFeatures) exchangeFeatures(peer, connector) else null
+        if (removal != null && parts.size > 1) removal.peerView(peer.deviceId, reply) // the peer's view came after the chunks
+        val (header, states) = receiveView(reply, peer, connector, rekey = removal?.rekeyPeer(peer.deviceId) == true)
+        if (removal == null && askFeatures) {
+            val features = exchangeFeatureList(peer, connector)
+            learned = features?.let { LanFeatures.readsCollections(it) }
+            heard = features
+        }
         val published = Witness.observation(header)
-        if (published != null || publish == null || inline) return LanExchange(states, published, collections = learned)
-        return exchangeWitness(peer, connector, ownCounter, publish, states, learned)
+        if (published != null || publish == null || inline) return LanExchange(states, published, collections = learned, features = heard)
+        return exchangeWitness(peer, connector, ownCounter, publish, states, learned, heard)
     }
 
     /**
@@ -225,17 +276,32 @@ class LanClient(
      * True: the peer reads collection states; false: an older app (`bad-message`); null: any other answer or error
      * (nothing learnt, the next exchange asks again). Never throws but for an interrupt.
      */
-    fun exchangeFeatures(peer: PinnedPeer, connector: LanConnector): Boolean? {
+    fun exchangeFeatures(peer: PinnedPeer, connector: LanConnector): Boolean? =
+        exchangeFeatureList(peer, connector)?.let { LanFeatures.readsCollections(it) }
+
+    /**
+     * What this device tells a peer it reads: `removal-v2` only when the caller takes part in removal v2 (passes a
+     * [LanRemovalSession]); otherwise a peer would hand this device keys it cannot take.
+     */
+    private fun ours(removalV2: Boolean): List<String> = if (removalV2) LanFeatures.OURS else LanFeatures.OURS - LanFeatures.REMOVAL_V2
+
+    /**
+     * [exchangeFeatures] as the peer's list: what it reads; empty for an older app (`bad-message`); null for any other
+     * answer or error.
+     */
+    fun exchangeFeatureList(peer: PinnedPeer, connector: LanConnector, removalV2: Boolean = false, first: Boolean = false): List<String>? {
         val reply = try {
-            call(LanMessage.Features(LanFeatures.OURS), peer, connector)
+            call(LanMessage.Features(ours(removalV2)), peer, connector, retry = !first)
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
+            if (first) throw e // the first request of an exchange: reported as for the view
             return null
         }
+        if (first && reply == LanMessage.Error(LanExchanges.BUSY_REASON)) throw LanSyncException("peer-refused", LanExchanges.BUSY_REASON)
         return when (reply) {
-            is LanMessage.Features -> LanFeatures.readsCollections(reply.features)
-            is LanMessage.Error -> if (reply.reason == "bad-message") false else null
+            is LanMessage.Features -> reply.features
+            is LanMessage.Error -> if (reply.reason == "bad-message") emptyList() else null
             else -> null
         }
     }
@@ -296,6 +362,19 @@ class LanClient(
     }
 
     /**
+     * Device names (desktop `_exchange_names`): after a view exchange, sends this device's [name] and returns the name the
+     * peer answered about itself; null for an older app (`bad-message`), a reply naming another device, or no answer.
+     */
+    fun exchangeName(name: String, peer: PinnedPeer, connector: LanConnector): String? = try {
+        val own = Enrollment.checkDeviceName(name)
+        val raw = request(LanMessages.encode(LanMessage.Name(identity.deviceId, own)), peer, connector.connect(peer))
+        val reply = LanMessages.parse(raw)
+        if (reply is LanMessage.Name && reply.deviceId == peer.deviceId) reply.name else null
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
      * After a view exchange, asks a peer not yet known to read the emergency access plan (desktop `_probe_heir`): one
      * `{"type":"heir-hello"}`. True when it answers `heir-hello` (it gets the plan from now on), false when it refuses
      * the message (`bad-message`: an older app), null when nothing told (the peer did not answer, anything else).
@@ -343,6 +422,7 @@ class LanClient(
         publish: LanPublish,
         states: List<ItemState>,
         learned: Boolean?,
+        heard: List<String>?,
     ): LanExchange {
         val reply = try {
             val raw = ViewFile.encode(
@@ -353,12 +433,12 @@ class LanClient(
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
-            return LanExchange(states, collections = learned) // an older peer, a lost connection: silent
+            return LanExchange(states, collections = learned, features = heard) // an older peer, a lost connection: silent
         }
-        if (reply !is LanMessage.Witness) return LanExchange(states, collections = learned)
+        if (reply !is LanMessage.Witness) return LanExchange(states, collections = learned, features = heard)
         return when (val opened = openWitness(peer.deviceId, reply)) {
-            is Observation -> LanExchange(states, opened, collections = learned)
-            else -> LanExchange(states, issue = opened as SyncIssue, collections = learned)
+            is Observation -> LanExchange(states, opened, collections = learned, features = heard)
+            else -> LanExchange(states, issue = opened as SyncIssue, collections = learned, features = heard)
         }
     }
 
@@ -380,7 +460,7 @@ class LanClient(
         return Observation(peerId, view.vaultGeneration!!, view.witness)
     }
 
-    private fun receiveView(first: LanMessage, peer: PinnedPeer, connector: LanConnector): Pair<ViewHeader, List<ItemState>> {
+    private fun receiveView(first: LanMessage, peer: PinnedPeer, connector: LanConnector, rekey: Boolean = false): Pair<ViewHeader, List<ItemState>> {
         if (first !is LanMessage.View) throw replyIssue(first)
         if (first.groupId != groupKey.groupId) throw LanSyncException("group-mismatch", peer.deviceId)
         if (first.epoch != groupKey.epoch) {
@@ -420,6 +500,8 @@ class LanClient(
         try {
             return ViewFile.decode(whole, groupKey, peer.deviceId)
         } catch (e: SyncFormatException) {
+            // Removal v2: a view of this epoch under another key (LAN_SYNC_V3.md section 7).
+            if (e.reason == "auth-failed" && rekey) throw LanSyncException("key-mismatch", peer.deviceId)
             throw LanSyncException(
                 if (e.reason == "device-mismatch") "device-mismatch" else "bad-peer-data",
                 "${peer.deviceId}: ${e.reason}",
@@ -454,12 +536,17 @@ class LanClient(
                 val mapped = mapOf(
                     "epoch-behind" to "epoch-behind", "peer-epoch-behind" to "peer-epoch-behind",
                     "rejoin-required" to "peer-rejoin-required", "not-joined" to "peer-not-joined",
+                    // Removal v2: the views are of the same epoch under different keys.
+                    "key-mismatch" to "key-mismatch",
                 )
                 val kind = mapped[m.reason]
                 if (kind != null) return LanSyncException(kind)
                 return LanSyncException("peer-refused", m.reason)
             }
-            return LanSyncException("bad-reply", m.toString())
+            // A `key-update` this device cannot take (no removal session, or not after the first chunk): today's answer.
+            if (m is LanMessage.KeyUpdate) return LanSyncException("epoch-behind")
+            // The message type only: a message's text may carry key material.
+            return LanSyncException("bad-reply", m.javaClass.simpleName)
         }
     }
 }

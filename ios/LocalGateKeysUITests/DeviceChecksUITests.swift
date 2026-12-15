@@ -87,7 +87,9 @@ final class DeviceChecksUITests: XCTestCase {
         app.typeKey(XCUIKeyboardKey.escape, modifierFlags: []); sleep(1)
         if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap(); sleep(1) }
         app.typeKey("f", modifierFlags: .command); sleep(1)
-        print("CMDF-focus \(app.searchFields["Search"].value(forKey: "hasKeyboardFocus") as? Bool ?? false)")
+        let focused = app.searchFields["Search"].value(forKey: "hasKeyboardFocus") as? Bool ?? false
+        print("CMDF-focus \(focused)")
+        XCTAssertTrue(focused, "Cmd-F puts the focus in the search field")
         shot("ipad-cmd-f")
         app.typeKey(XCUIKeyboardKey.escape, modifierFlags: []); sleep(1)
         if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap(); sleep(1) }
@@ -95,10 +97,14 @@ final class DeviceChecksUITests: XCTestCase {
         UIPasteboard.general.string = "x"
         app.typeKey("c", modifierFlags: [.command, .shift]); sleep(1)
         shot("ipad-shift-cmd-c"); dump(app, "copy")
-        print("COPY-result changed=\(UIPasteboard.general.string != "x") toast=\(exists(app, "Password copied", 1))")
+        let copied = UIPasteboard.general.string != "x"
+        print("COPY-result changed=\(copied) toast=\(exists(app, "Password copied", 1))")
+        XCTAssertTrue(copied, "Shift-Cmd-C copies the selected login's password")
         app.typeKey("l", modifierFlags: .command); sleep(2)
         shot("ipad-cmd-l"); dump(app, "lock")
-        print("LOCK-result vaultGone=\(!app.searchFields["Search"].exists)")
+        let vaultGone = !app.searchFields["Search"].exists
+        print("LOCK-result vaultGone=\(vaultGone)")
+        XCTAssertTrue(vaultGone, "Cmd-L locks the vault")
     }
 
     /// PENDING iPad "Split View at 1/3 width falls back to tabs": `-LGKCompactWidth YES` gives the app the compact
@@ -132,8 +138,8 @@ final class DeviceChecksUITests: XCTestCase {
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         row.tap()
         sleep(1)
-        var export = app.buttons["Export to a CXF file…"].firstMatch
-        for _ in 0..<4 where !export.isHittable { app.swipeUp(); export = app.buttons["Export to a CXF file…"].firstMatch }
+        var export = app.buttons["Export for another password manager…"].firstMatch
+        for _ in 0..<4 where !export.isHittable { app.swipeUp(); export = app.buttons["Export for another password manager…"].firstMatch }
         export.tap(); sleep(2)
         shot("cxf-sheet"); dump(app, "cxf")
         let all = app.buttons.matching(NSPredicate(format: "label IN %@", ["Select all", "Select All"])).firstMatch
@@ -215,13 +221,18 @@ final class DeviceChecksUITests: XCTestCase {
     func testIPhoneRows() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
         let app = launch()
-        let copy = app.buttons["Copy password"].firstMatch
+        let copy = app.buttons["row-copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 60), "row copy button")
         shot("iphone-list"); dump(app, "phonelist")
         UIPasteboard.general.string = "x"
         copy.tap()
+        // A login with a username asks which to copy (Copy username / Copy password).
+        let choice = app.buttons["Copy password"].firstMatch
+        if choice.waitForExistence(timeout: 3) { choice.tap() }
         shot("iphone-copied")   // the toast is hidden from accessibility (announced instead): checked on the shot
-        print("PHONECOPY changed=\(UIPasteboard.general.string != "x")")
+        let copied = UIPasteboard.general.string != "x"
+        print("PHONECOPY changed=\(copied)")
+        XCTAssertTrue(copied, "the row copy button copies")
     }
 
     /// Collections screens in English, German or Japanese (`TEST_RUNNER_LGK_LANG=de|ja`): screenshots for clipping.
@@ -260,6 +271,7 @@ final class DeviceChecksUITests: XCTestCase {
         return out
     }
 
+    /// Exploration helper, off on purpose (not a check): rename to `testExplore` to get a start-screen shot and dump.
     @MainActor
     func disabled_testExplore() throws {
         let app = launch()

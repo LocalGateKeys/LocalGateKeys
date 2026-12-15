@@ -33,13 +33,13 @@ object Normalise {
     /** Everything the desktop syncs except `document` (its file never leaves the PC). */
     val phoneItemKinds: Set<String> = setOf(
         "note", "card", "identity", "passkey", "bookmark", "license", "purchase", "warranty", "subscription",
-        "bank_account", "ssh_key", "api_key", "wifi",
+        "bank_account", "ssh_key", "api_key", "app_login", "wifi",
     )
 
     /** Desktop `item_schema.ITEM_KINDS`; a kind outside it is rejected, not passed through. */
     internal val itemKinds: Set<String> = setOf(
         "web", "desktop", "note", "bookmark", "document", "license", "purchase", "warranty", "subscription",
-        "identity", "card", "bank_account", "ssh_key", "api_key", "wifi", "passkey",
+        "identity", "card", "bank_account", "ssh_key", "api_key", "app_login", "wifi", "passkey",
     )
 
     private val entryFields: Set<String> = setOf(
@@ -142,7 +142,6 @@ object Normalise {
         for (row in fields) scalarDict(row, "custom field")
         val totp = rec["totp"]
         if (totp != null && totp != JsonValue.Null) {
-            scalarDict(totp, "TOTP")
             checkTOTP(totp)
         }
         val history = list(rec["password_history"] ?: JsonValue.Arr(emptyList()), PasswordHistory.LIMIT, "Password history is malformed")
@@ -223,8 +222,25 @@ object Normalise {
         }
     }
 
+    /**
+     * `scalarDict` on a `totp` dict plus its checks. A 2FA-locked dict (spec 2026-12-02 section 6) holds `sealed`
+     * (text up to 4096) and a `lock` dict of scalars validated as the contract allows on read; `secret` and `sealed`
+     * together are rejected.
+     */
     private fun checkTOTP(v: JsonValue) {
-        val t = (v as? JsonValue.Obj)?.fields ?: return
+        val o = (v as? JsonValue.Obj)?.fields ?: throw reject("TOTP is malformed")
+        val lock = o["lock"]
+        scalarDict(if (lock == null) v else JsonValue.Obj(o - "lock"), "TOTP")
+        val t = o
+        if (t["sealed"] != null && t["sealed"] !is JsonValue.Str) throw reject("TOTP sealed must be text")
+        val sealed = (t["sealed"] as? JsonValue.Str)?.v
+        if (sealed != null && t.containsKey("secret")) throw reject("TOTP has both a secret and a sealed secret")
+        // The 2FA lock part, exactly as Python `totp_lock.check_totp_dict` (spec 2026-12-02 section 2).
+        try {
+            app.localgatekeys.core.totp.TotpLock.checkDict(t)
+        } catch (e: app.localgatekeys.core.totp.TotpLockException) {
+            throw reject("TOTP lock is malformed")
+        }
         for (name in listOf("secret", "algorithm")) {
             if (t[name] != null && t[name] !is JsonValue.Str) throw reject("TOTP $name must be text")
         }
@@ -336,8 +352,24 @@ object Normalise {
         return str(text(t, "template id", 128, allowEmpty = false))
     }
 
+    /**
+     * Typed kinds that may carry custom fields beside a note (contract 2026-11-18 F1): every phone kind but `note` (its own
+     * path) and `passkey`. Same shape and limits as a note's `fields`; an empty list is left out of the normal form, so a
+     * record without custom fields stays byte for byte what older builds write and accept.
+     */
+    val fieldKinds: Set<String> = phoneItemKinds - "note" - "passkey"
+
     private fun validatePayload(kind: String, value: JsonValue): Obj {
         val p = (value as? JsonValue.Obj)?.fields ?: throw reject("$kind payload must be an object")
+        if (kind in fieldKinds) {
+            val rows = customFields(p["fields"] ?: JsonValue.Null)
+            val rest = kindPayload(kind, p - "fields")
+            return if (rows.isEmpty()) rest else LinkedHashMap(rest).apply { put("fields", JsonValue.Arr(rows)) }
+        }
+        return kindPayload(kind, p)
+    }
+
+    private fun kindPayload(kind: String, p: Obj): Obj {
         return when (kind) {
             "note" -> {
                 if (!(p.keys - setOf("body", "fields", "template_id")).isEmpty()) {
@@ -368,6 +400,7 @@ object Normalise {
             "bank_account" -> bankAccount(p)
             "ssh_key" -> sshKey(p)
             "api_key" -> apiKey(p)
+            "app_login" -> appLogin(p)
             "wifi" -> wifi(p)
             else -> throw notPhoneKind()
         }
@@ -655,10 +688,11 @@ object Normalise {
     // MARK: API keys, Wi-Fi
 
     private fun apiKey(p: Obj): Obj {
-        if (!(p.keys - setOf("service", "key", "secret", "expires", "notes", "template_id")).isEmpty()) {
+        if (!(p.keys - setOf("service", "website", "key", "secret", "expires", "notes", "template_id")).isEmpty()) {
             throw reject("API key payload contains unsupported data")
         }
-        return linkedMapOf(
+        val site = website(p["website"] ?: EMPTY)
+        val result = linkedMapOf<String, JsonValue>(
             "service" to str(text(p["service"] ?: EMPTY, "service", 512, allowEmpty = true)),
             "key" to str(text(p["key"] ?: EMPTY, "API key", 4096, allowEmpty = true)),
             "secret" to str(text(p["secret"] ?: EMPTY, "API secret", 4096, allowEmpty = true)),
@@ -666,6 +700,50 @@ object Normalise {
             "notes" to str(text(p["notes"] ?: EMPTY, "API key notes", 20_000, allowEmpty = true)),
             "template_id" to optionalTemplateID(p),
         )
+        // Kept only when set, so API keys without one stay what schema 4 builds write and accept.
+        if (site.isNotEmpty()) result["website"] = str(site)
+        return result
+    }
+
+    /** item_schema `_website`: an optional address held to the bookmark URL rules, stripped, empty for none. */
+    private fun website(v: JsonValue): String {
+        val value = PyStrip.strip(text(v, "website", 4096, allowEmpty = true))
+        if (value.isEmpty()) return ""
+        return try {
+            bookmarkURL(JsonValue.Str(value))
+        } catch (e: NormaliseException) {
+            if (e.kind != NormaliseException.Kind.REJECTED) throw e
+            throw reject(e.detail.replace("bookmark URL", "website"))
+        }
+    }
+
+    private fun appLogin(p: Obj): Obj {
+        if (!(p.keys - setOf("app", "username", "password", "android_package", "notes", "template_id", "totp")).isEmpty()) {
+            throw reject("App login payload contains unsupported data")
+        }
+        val totp = p["totp"]
+        if (totp != null && totp != JsonValue.Null) {
+            checkTOTP(totp)
+        }
+        val out: MutableMap<String, JsonValue> = linkedMapOf(
+            "app" to str(text(p["app"] ?: EMPTY, "App", 512, allowEmpty = true)),
+            "username" to str(text(p["username"] ?: EMPTY, "username", 512, allowEmpty = true)),
+            "password" to str(text(p["password"] ?: EMPTY, "password", 4096, allowEmpty = true)),
+            "android_package" to str(androidPackage(p["android_package"] ?: EMPTY)),
+            "notes" to str(text(p["notes"] ?: EMPTY, "App login notes", 20_000, allowEmpty = true)),
+            "template_id" to optionalTemplateID(p),
+        )
+        if (totp != null && totp != JsonValue.Null) out["totp"] = totp
+        return out
+    }
+
+    private val androidPackagePattern = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+
+    /** An Android package name ("" allowed), stripped; anything else is refused. */
+    private fun androidPackage(v: JsonValue): String {
+        val s = PyStrip.strip(text(v, "Android app", 256, allowEmpty = true))
+        if (s.isNotEmpty() && !androidPackagePattern.matches(s)) throw reject("Android app must be a package name like com.example.app")
+        return s
     }
 
     val wifiSecurityTypes: List<String> = listOf("none", "wep", "wpa", "wpa2", "wpa3", "wpa2-enterprise", "wpa3-enterprise")

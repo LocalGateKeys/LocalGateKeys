@@ -117,6 +117,22 @@ object CanonicalJson {
 
     // ---- parsing --------------------------------------------------------------------------
 
+    // Shared parse results (JsonValue is immutable): a 20,000-item vault has a million object keys, almost all the
+    // same few dozen field names, and 180,000 booleans; one String per name keeps the open vault's heap small.
+    private val TRUE = JsonValue.Bool(true)
+    private val FALSE = JsonValue.Bool(false)
+    private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private const val MAX_KEYS = 4096
+    private const val MAX_KEY_LENGTH = 64
+
+    /** Object keys only (field names, ids), never values: a value can be a secret. Bounded. */
+    private fun intern(k: String): String {
+        if (k.length > MAX_KEY_LENGTH) return k
+        keys[k]?.let { return it }
+        if (keys.size >= MAX_KEYS) return k
+        return keys.putIfAbsent(k, k) ?: k
+    }
+
     private class Parser(val b: ByteArray) {
         var i = 0
 
@@ -149,8 +165,8 @@ object CanonicalJson {
                 0x7B -> obj(depth)
                 0x5B -> arr(depth)
                 0x22 -> JsonValue.Str(string())
-                0x74 -> if (literal("true")) JsonValue.Bool(true) else err()
-                0x66 -> if (literal("false")) JsonValue.Bool(false) else err()
+                0x74 -> if (literal("true")) TRUE else err()
+                0x66 -> if (literal("false")) FALSE else err()
                 0x6E -> if (literal("null")) JsonValue.Null else err()
                 0x4E -> if (literal("NaN")) err(JsonException.Kind.NON_FINITE) else err()
                 0x49 -> if (literal("Infinity")) err(JsonException.Kind.NON_FINITE) else err()
@@ -326,7 +342,7 @@ object CanonicalJson {
             while (true) {
                 skipWs()
                 if (peek() != 0x22) err()
-                val k = string()
+                val k = intern(string())
                 skipWs()
                 if (peek() != 0x3A) err()
                 i++

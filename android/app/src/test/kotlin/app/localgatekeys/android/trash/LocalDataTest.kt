@@ -3,7 +3,9 @@ package app.localgatekeys.android.trash
 import app.localgatekeys.android.reminders.Reminder
 import app.localgatekeys.core.json.JsonValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalDataTest {
@@ -29,7 +31,7 @@ class LocalDataTest {
             "\"trash\"", "\"record\"", "\"deleted_at\"", "\"trash_retention_days\"", "\"trash_auto_purge\"", "\"reminders\"",
             "\"item_id\"", "\"due_date\"", "\"lead_days\"", "\"snooze_until\"", "\"last_notified\"", "\"pending\"",
         )) {
-            assert(text.contains(k)) { k }
+            assertTrue(k, text.contains(k))
         }
     }
 
@@ -39,7 +41,7 @@ class LocalDataTest {
         assertEquals(emptyList<Reminder>(), d.reminders)
         assertEquals(emptyMap<String, JsonValue>(), d.extra)
         // Written again, it carries the (empty) reminders key from now on.
-        assert(String(LocalData.encode(d)).contains("\"reminders\":[]"))
+        assertTrue(String(LocalData.encode(d)).contains("\"reminders\":[]"))
     }
 
     @Test fun reminder_rows_are_validated_like_the_iphones() {
@@ -92,8 +94,8 @@ class LocalDataTest {
         val ids = listOf("c0000000-0000-4000-8000-000000000001", "c0000000-0000-4000-8000-000000000002")
         val d = LocalData(starterCollectionIds = ids)
         assertEquals(ids, LocalData.decode(LocalData.encode(d)).starterCollectionIds)
-        assert(String(LocalData.encode(d), Charsets.UTF_8).contains("\"starter_collection_ids\""))
-        assert(!String(LocalData.encode(LocalData()), Charsets.UTF_8).contains("starter_collection_ids"))
+        assertTrue(String(LocalData.encode(d), Charsets.UTF_8).contains("\"starter_collection_ids\""))
+        assertFalse(String(LocalData.encode(LocalData()), Charsets.UTF_8).contains("starter_collection_ids"))
         assertThrows(LocalDataException::class.java) { LocalData(starterCollectionIds = listOf(ids[0], ids[0])).validated() }
         assertThrows(LocalDataException::class.java) { LocalData(starterCollectionIds = listOf("not-an-id")).validated() }
     }
@@ -119,22 +121,22 @@ class LocalDataTest {
                 ),
             ),
         )
-        assert(d.hasLegacyCollections)
+        assertTrue(d.hasLegacyCollections)
         val c = d.legacyCollections().single()
         assertEquals(good, c.id)
         assertEquals(100, c.name.length)
         assertEquals(5L, c.createdAt)
         assertEquals(5L, c.updatedAt)
-        assert(c.starter)
+        assertTrue(c.starter)
         assertEquals(mapOf("i1" to listOf(good)), d.legacyMemberships())
         val cleared = d.withoutLegacyCollections()
-        assert(!cleared.hasLegacyCollections)
+        assertFalse(cleared.hasLegacyCollections)
         assertEquals(setOf("events"), cleared.extra.keys)
         assertEquals(emptyList<Any>(), LocalData().legacyCollections())
     }
 
     @Test fun to_string_never_shows_records() {
         val d = LocalData(trash = listOf(LocalData.TrashRow.of(record, 1)))
-        assert(!d.toString().contains("Ünïcode")) { d.toString() }
+        assertFalse(d.toString(), d.toString().contains("Ünïcode"))
     }
 }

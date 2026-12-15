@@ -40,6 +40,10 @@ enum MacTravelMode {
     /// Touch ID or the Mac's login password, asked again for this step (turning travel mode off, or dropping a hidden
     /// collection or tag, shows hidden items).
     static func confirmOwner(_ reason: String = String(localized: "Turn off travel mode")) async -> Bool {
+        #if DEBUG
+        // Debug builds only (UI tests): `LGK_MAC_OWNER_CHECK=pass` answers for the owner, who is not at the keyboard.
+        if ProcessInfo.processInfo.environment["LGK_MAC_OWNER_CHECK"] == "pass" { return true }
+        #endif
         let ctx = LAContext()
         ctx.touchIDAuthenticationAllowableReuseDuration = 0
         return (try? await ctx.evaluatePolicy(.deviceOwnerAuthentication,
@@ -111,7 +115,7 @@ struct MacTravelModeSection: View {
                     .toggleStyle(.checkbox).font(.system(size: 13))
                     .disabled(!draft.tags.contains { RecordDigest.foldKey($0) == RecordDigest.foldKey(tag) } && draft.tags.count >= TravelMode.maxTags)
                 }
-                Text("Logins are hidden by tag; other items by collection or tag.").font(.system(size: 11)).foregroundStyle(theme.textMuted)
+                Text("Items are hidden by collection or tag.").font(.system(size: 11)).foregroundStyle(theme.textMuted)
                 if draft != saved {
                     HStack {
                         Spacer()

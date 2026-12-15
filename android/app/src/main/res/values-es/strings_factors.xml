@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Recordar este archivo de clave en este teléfono</string>
     <string name="factors_prompt_yubikey">Acerque su YubiKey a la parte trasera del teléfono, o conéctela y tóquela (ranura %1$d).</string>
     <string name="factors_sheet_title">Abra LocalGateKeys para desbloquear</string>
-    <string name="factors_sheet_text">La contraseña de la app necesita su archivo de clave o YubiKey, y solo la app puede pedirlos.</string>
+    <string name="factors_sheet_text">La contraseña maestra necesita su archivo de clave o YubiKey, y solo la app puede pedirlos.</string>
     <string name="factors_sheet_open">Abrir LocalGateKeys</string>
-    <string name="factors_needs_app_password">Active la contraseña de la app para añadir un archivo de clave o una YubiKey</string>
-    <string name="factors_footer">Entonces se necesitará un archivo de clave o una YubiKey además de la contraseña de la app. La frase de recuperación sigue desbloqueando sin ellos.</string>
+    <string name="factors_needs_app_password">Active la contraseña maestra para añadir un archivo de clave o una YubiKey</string>
+    <string name="factors_footer">Entonces se necesitará un archivo de clave o una YubiKey además de la contraseña maestra. La frase de recuperación sigue desbloqueando sin ellos.</string>
     <string name="factors_always_ask_note">Desactiva el desbloqueo con huella o rostro mientras haya un archivo de clave o una YubiKey.</string>
     <string name="factors_remember">Recordar la ubicación del archivo de clave en este teléfono</string>
-    <string name="factors_password_text">Introduzca la contraseña de la app. También se pedirá el archivo de clave o la YubiKey que ya estén configurados.</string>
-    <string name="factors_add_confirm">A partir de ahora se necesitan la contraseña de la app y este factor para desbloquear. La frase de recuperación sigue desbloqueando sin él.</string>
+    <string name="factors_password_text">Introduzca la contraseña maestra. También se pedirá el archivo de clave o la YubiKey que ya estén configurados.</string>
+    <string name="factors_add_confirm">A partir de ahora se necesitan la contraseña maestra y este factor para desbloquear. La frase de recuperación sigue desbloqueando sin él.</string>
 </resources>

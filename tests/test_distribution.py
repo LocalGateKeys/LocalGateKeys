@@ -73,7 +73,9 @@ def test_sideloaded_package_without_marker_still_disables_self_update(monkeypatc
 
 
 def test_unpackaged_process_reports_no_package_identity() -> None:
-    # The real kernel32 call: pytest's interpreter is not an MSIX package.
+    # The real kernel32 call: an ordinary interpreter has no MSIX identity. The Store's Python has one.
+    if "windowsapps" in sys.executable.lower():
+        pytest.skip("the Microsoft Store Python has its own package identity")
     assert distribution._current_package_string("GetCurrentPackageFamilyName") is None
 
 

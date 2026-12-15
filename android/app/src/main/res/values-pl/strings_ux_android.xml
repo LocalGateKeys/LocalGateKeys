@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">To jest nowa fraza odzyskiwania. Każda fraza wydrukowana lub zapisana wcześniej już nie działa: zniszcz ją i zachowaj tę.</string>
+    <string name="autofill_password_copied">Hasło skopiowane. Wklej je w bezpiecznym miejscu, dopóki nie będzie można go zapisać.</string>
+    <string name="autofill_copy_password">Kopiuj hasło</string>
+    <string name="autofill_get_pro">Kup Pro</string>
+    <string name="autofill_app_website_placeholder">Na przykład mojbank.pl</string>
+    <string name="autofill_app_website_help">Strona internetowa, do której należy ta aplikacja. LocalGateKeys używa jej do wypełniania tego logowania tutaj i w Twojej przeglądarce.</string>
+    <string name="setup_autofill_passkeys">Używaj LocalGateKeys także do kluczy dostępu</string>
+    <string name="sync_plain_protect">Synchronizacja została zatrzymana, aby chronić Twoje elementy.</string>
+    <string name="sync_plain_connection">Synchronizacja nie mogła zakończyć się z jednym z Twoich urządzeń.</string>
+    <string name="sync_plain_folder">Synchronizacja nie mogła użyć Twojego folderu synchronizacji.</string>
+    <string name="sync_plain_safe">Twoje elementy na tym telefonie są bezpieczne.</string>
+    <string name="sync_plain_details">Szczegóły</string>
+    <string name="sync_plain_hide_details">Ukryj szczegóły</string>
+    <string name="sync_plain_copy_details">Kopiuj szczegóły dla pomocy technicznej</string>
+    <string name="sync_plain_copied">Szczegóły skopiowane</string>
+    <string name="sync_master_password_which">Zmień swoje główne hasło w LocalGateKeys na PC oraz własne główne hasło tego telefonu, jeśli je ustawiono (Ustawienia).</string>
+    <string name="editor_idn_suggestion">Przeglądarki zapisują ten adres jako %1$s.</string>
+    <string name="editor_idn_use">Użyj tego adresu</string>
+    <string name="access_pick_date">Wybierz datę</string>
+    <string name="import_keep_export_note">Niektóre elementy nadal wymagają Pro. Zachowaj plik eksportu w miejscu, do którego masz dostęp tylko Ty (nie jest zaszyfrowany), kup Pro i zaimportuj go ponownie, a potem usuń plik.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Twój plan bezpłatny jest pełny (%1$d element). Kup Pro, aby zapisać to logowanie, albo skopiuj hasło teraz, żeby go nie stracić.</item>
+        <item quantity="few">Twój plan bezpłatny jest pełny (%1$d elementy). Kup Pro, aby zapisać to logowanie, albo skopiuj hasło teraz, żeby go nie stracić.</item>
+        <item quantity="many">Twój plan bezpłatny jest pełny (%1$d elementów). Kup Pro, aby zapisać to logowanie, albo skopiuj hasło teraz, żeby go nie stracić.</item>
+        <item quantity="other">Twój plan bezpłatny jest pełny (%1$d elementu). Kup Pro, aby zapisać to logowanie, albo skopiuj hasło teraz, żeby go nie stracić.</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d godzina</item>
+        <item quantity="few">%d godziny</item>
+        <item quantity="many">%d godzin</item>
+        <item quantity="other">%d godziny</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d dzień</item>
+        <item quantity="few">%d dni</item>
+        <item quantity="many">%d dni</item>
+        <item quantity="other">%d dnia</item>
+    </plurals>
+    <string name="duress_duration_week">1 tydzień</string>
+</resources>

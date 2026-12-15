@@ -1,6 +1,7 @@
 """Canonical encrypted typed-item relationships and reachability helpers."""
 from __future__ import annotations
 
+import builtins
 import copy
 import time
 import uuid
@@ -178,10 +179,17 @@ class RelationshipService:
                                               or expected_revision != source.get("revision")):
             raise RelationshipConflict("Item revision conflict")
         original = copy.deepcopy(source)
-        self._capture_source(payload, source, change_type=change_type)
-        source["revision"] = int(source.get("revision", 1)) + 1
-        source["updated_at"] = int(time.time())
+        # The edge rows (changed in place by mutate) and the history list (one snapshot appended, maybe one
+        # old one dropped; its rows are never changed) are put back too, so a failed change leaves nothing
+        # behind for the next save to write.
+        had = {key: key in payload for key in ("relationships", "history")}
+        edges_before = copy.deepcopy(payload.get("relationships"))
+        history_before = list(payload["history"]) if isinstance(payload.get("history"), list) else None
+        updated_before = payload.get("updated_at")
         try:
+            self._capture_source(payload, source, change_type=change_type)
+            source["revision"] = int(source.get("revision", 1)) + 1
+            source["updated_at"] = int(time.time())
             mutate()
             source_copy = validate_item(copy.deepcopy(source), known_collection_ids={
                 row["id"] for row in payload.get("collections", []) if isinstance(row, dict) and "id" in row
@@ -193,6 +201,17 @@ class RelationshipService:
         except BaseException:
             source.clear()
             source.update(original)
+            for key, before in (("relationships", edges_before), ("history", history_before)):
+                if not had[key]:
+                    payload.pop(key, None)
+                elif isinstance(before, list) and isinstance(payload.get(key), list):
+                    payload[key][:] = before  # same list object: callers may hold it
+                else:
+                    payload[key] = before
+            if updated_before is None:
+                payload.pop("updated_at", None)
+            else:
+                payload["updated_at"] = updated_before
             raise
 
     def add(self, source_id: str, target_id: str, relation_type: str = "related_to", *,
@@ -274,14 +293,14 @@ class RelationshipService:
 
     update = edit
 
-    def outgoing(self, source_id: str, *, include_tombstoned: bool = False) -> list[dict[str, Any]]:
+    def outgoing(self, source_id: str, *, include_tombstoned: bool = False) -> builtins.list[dict[str, Any]]:
         source_id = _uuid(source_id, "source_id")
         return [row for row in self.list(include_tombstoned=include_tombstoned)
                 if row["source_id"] == source_id]
 
     forward = outgoing
 
-    def backlinks(self, target_id: str, *, include_tombstoned: bool = False) -> list[dict[str, Any]]:
+    def backlinks(self, target_id: str, *, include_tombstoned: bool = False) -> builtins.list[dict[str, Any]]:
         target_id = _uuid(target_id, "target_id")
         return [row for row in self.list(include_tombstoned=include_tombstoned)
                 if row["target_id"] == target_id]

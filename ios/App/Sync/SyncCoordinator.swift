@@ -55,9 +55,51 @@ protocol LanTransporting: Sendable {
     func exchangeFeatures(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async throws -> Bool?
     /// Emergency access: one `heir-hello` (`LanClient.probeHeir`). True reads the plan, false older, nil unknown.
     func probeHeir(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async -> Bool?
+    /// Device names: one `name` message (`LanClient.exchangeName`); the peer's own name, or nil (older build, no answer).
+    func exchangeName(_ name: String, peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async -> String?
+    /// Removal v2 (LAN_SYNC_V3.md section 7): `exchangeWitnessViews` with the key handover (`LanClient.exchange`
+    /// `removal:`): the reply to the first chunk notes the peer's epoch in `removal` and a handover in either direction
+    /// ends the run by throwing `LanHandoverStop`. `host`: the phone's QR-paired host when `peer` is it (no `lanPeers`
+    /// entry). Default (older fakes): `exchangeWitnessViews`, no handover.
+    func exchangeRemovalViews(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, localStates: [ItemState],
+                              ownCounter: Int64, vaultGeneration: Int64?, witness: [String: Int64]?,
+                              removal: any ItemStore, host: String?) async throws -> HostFinder.Result
+    /// Removal v2: the peer's whole `features` list (`LanClient.exchangeFeatureList`): empty for an older app, nil for
+    /// no answer. Default (older fakes): `exchangeFeatures` as a list (`collections` or nothing).
+    func exchangeFeatureList(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async throws -> [String]?
+    /// `exchangeFeatureList` before the view (desktop `_before_view`). As the `first` request of the exchange it is sent
+    /// once, every error throws as the view's would, and a `busy` answer throws `peer-refused` `busy`. Default (older
+    /// fakes): `exchangeFeatureList`.
+    func exchangeFeatureList(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey,
+                             first: Bool) async throws -> [String]?
+    /// Removal v2, before the view: the `removals` exchange with a peer in `rekeyPeers` (`LanRemoval.exchangeRemovals`):
+    /// the report that ends the run (this device or the peer is now removed; `busy` on the `first` request), else the
+    /// merge reports to carry. As the `first` request a peer that cannot be reached throws. Default (older fakes):
+    /// nothing to carry.
+    func exchangeRemovals(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, store: any ItemStore,
+                          host: String?, first: Bool) async throws -> LanRemoval.RemovalsOutcome
 }
 
 extension LanTransporting {
+    func exchangeRemovalViews(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, localStates: [ItemState],
+                              ownCounter: Int64, vaultGeneration: Int64?, witness: [String: Int64]?,
+                              removal: any ItemStore, host: String?) async throws -> HostFinder.Result {
+        try await exchangeWitnessViews(peer: peer, identity: identity, groupKey: groupKey, localStates: localStates,
+                                       ownCounter: ownCounter, vaultGeneration: vaultGeneration, witness: witness)
+    }
+
+    func exchangeFeatureList(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async throws -> [String]? {
+        try await exchangeFeatures(peer: peer, identity: identity, groupKey: groupKey).map { $0 ? [LanFeatures.collections] : [] }
+    }
+
+    func exchangeFeatureList(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey,
+                             first: Bool) async throws -> [String]? {
+        try await exchangeFeatureList(peer: peer, identity: identity, groupKey: groupKey)
+    }
+
+    func exchangeRemovals(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, store: any ItemStore,
+                          host: String?, first: Bool) async throws -> LanRemoval.RemovalsOutcome { .proceed([]) }
+
     func enroll(endpoint: LanEndpoint, request: [UInt8], onConnected: @escaping @Sendable () -> Void,
                 onInterim: @escaping @Sendable ([UInt8]) throws -> Void) async throws -> [UInt8] {
         try await enroll(endpoint: endpoint, request: request, onConnected: onConnected)
@@ -85,6 +127,8 @@ extension LanTransporting {
     func exchangeFeatures(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async throws -> Bool? { nil }
     /// Emergency access probe. Default (test fakes): nothing learnt.
     func probeHeir(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async -> Bool? { nil }
+    /// Device names. Default (test fakes): an older peer.
+    func exchangeName(_ name: String, peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async -> String? { nil }
     /// No discovery: the pinned address only.
     func exchangeViewsFindingHost(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, localStates: [ItemState],
                                   ownCounter: Int64) async throws -> HostFinder.Result {
@@ -151,9 +195,46 @@ struct LiveLanTransport: LanTransporting {
         return try await client.exchangeFeatures(peer: peer, connector: PairedLanConnector(paired: peer, dialer: dialer))
     }
 
+    func exchangeRemovalViews(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, localStates: [ItemState],
+                              ownCounter: Int64, vaultGeneration: Int64?, witness: [String: Int64]?,
+                              removal: any ItemStore, host: String?) async throws -> HostFinder.Result {
+        let client = LanClient(identity: identity, groupKey: groupKey, counters: counters, random: random, clock: clock)
+        let dialer = self.dialer
+        return try await HostFinder.exchangeWithHeader(peer: peer, groupKey: groupKey, now: clock.now, browser: browser) { p in
+            try await client.exchange(peer: p, localStates: localStates, ownCounter: ownCounter,
+                                      connector: PairedLanConnector(paired: p, dialer: dialer),
+                                      vaultGeneration: vaultGeneration, witness: witness, removal: removal, removalHost: host)
+        }
+    }
+
+    func exchangeFeatureList(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async throws -> [String]? {
+        let client = LanClient(identity: identity, groupKey: groupKey, counters: counters, random: random, clock: clock)
+        return try await client.exchangeFeatureList(peer: peer, connector: PairedLanConnector(paired: peer, dialer: dialer))
+    }
+
+    func exchangeFeatureList(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey,
+                             first: Bool) async throws -> [String]? {
+        let client = LanClient(identity: identity, groupKey: groupKey, counters: counters, random: random, clock: clock)
+        return try await client.exchangeFeatureList(peer: peer, connector: PairedLanConnector(paired: peer, dialer: dialer),
+                                                    first: first)
+    }
+
+    func exchangeRemovals(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey, store: any ItemStore,
+                          host: String?, first: Bool) async throws -> LanRemoval.RemovalsOutcome {
+        let client = LanClient(identity: identity, groupKey: groupKey, counters: counters, random: random, clock: clock)
+        return try await LanRemoval.exchangeRemovals(client: client, peer: peer,
+                                                     connector: PairedLanConnector(paired: peer, dialer: dialer),
+                                                     store: store, first: first, host: host)
+    }
+
     func probeHeir(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async -> Bool? {
         let client = LanClient(identity: identity, groupKey: groupKey, counters: counters, random: random, clock: clock)
         return await client.probeHeir(peer: peer, connector: PairedLanConnector(paired: peer, dialer: dialer))
+    }
+
+    func exchangeName(_ name: String, peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey) async -> String? {
+        let client = LanClient(identity: identity, groupKey: groupKey, counters: counters, random: random, clock: clock)
+        return await client.exchangeName(name, peer: peer, connector: PairedLanConnector(paired: peer, dialer: dialer))
     }
 
     func enroll(endpoint: LanEndpoint, request: [UInt8], onConnected: @escaping @Sendable () -> Void) async throws -> [UInt8] {
@@ -176,7 +257,13 @@ struct SyncDependencies: Sendable {
     var random: any RandomSource
     var clock: any UnixClock
     var licenseKeys: [String: [UInt8]]
-    var deviceName: String = SyncWording.deviceName
+    /// This device's name in the keyring and the Wi-Fi `name` message, read at each use so a rename is sent on the
+    /// next sync. Setting it fixes the name (the Mac, tests).
+    var deviceNameSource: @Sendable () -> String = { SyncWording.deviceName }
+    var deviceName: String {
+        get { deviceNameSource() }
+        set { deviceNameSource = { [newValue] in newValue } }
+    }
     var newIdentity: @Sendable (any RandomSource) throws -> DeviceIdentity = { try DeviceIdentity.generate(random: $0) }
     /// Waits before a sync triggered by an edit (debounce).
     var sleep: @Sendable (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0) }
@@ -204,6 +291,19 @@ struct SyncDependencies: Sendable {
     /// The removal watch file next to the vault (`RemovalWatch`): refreshed by every folder run, read by the
     /// removal check, deleted by Leave and Reset. nil: none (tests).
     var watchFile: URL? = nil
+    /// The wrong-password back-off of folder and share joins (in memory unless set: tests).
+    var joinBackoff: any JoinBackoffStoring = MemoryJoinBackoff()
+    /// This device's capability pins (`CapabilityPins`): a file in the app's own Application Support folder, excluded
+    /// from backup, never in the App Group container, the vault or the sync folder. nil: nothing is pinned (tests).
+    var capabilityPins: (any CapabilityPinStore)? = nil
+
+    /// `<Application Support>/LocalGateKeys[/Profiles/<id>]/sync-capability-pins.json` (`AttachmentFiles.localRoot`, so
+    /// erasing the vault's local folders erases it too), or nil without an Application Support folder.
+    static func capabilityPinFile() -> (any CapabilityPinStore)? {
+        guard let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                      appropriateFor: nil, create: true) else { return nil }
+        return FileCapabilityPinStore(url: AttachmentFiles.localRoot(base).appendingPathComponent(CapabilityPins.fileName))
+    }
 
     /// `<vault directory>/vault.sync-watch.json` (desktop `watch_path`; the Mac passes its own vault directory).
     static func watchFileURL(in vaultDirectory: URL) -> URL {
@@ -221,7 +321,15 @@ struct SyncDependencies: Sendable {
                                 licenseKeys: LicenseKeys.production,
                                 localSubnet: { IPv4Interface.currentWiFiSubnet() },
                                 attachmentBlobs: AttachmentFiles.localFolder(),
-                                watchFile: (try? AppGroup.vaultDirectory()).map(watchFileURL(in:)))
+                                watchFile: (try? AppGroup.vaultDirectory()).map(watchFileURL(in:)),
+                                joinBackoff: Self.joinBackoffStore(in: try? AppGroup.vaultDirectory()),
+                                capabilityPins: Self.capabilityPinFile())
+    }
+
+    /// The vault directory's back-off file, or memory only when there is no vault directory.
+    static func joinBackoffStore(in vaultDirectory: URL?) -> any JoinBackoffStoring {
+        guard let vaultDirectory else { return MemoryJoinBackoff() }
+        return FileJoinBackoff.inVault(vaultDirectory)
     }
 }
 
@@ -229,6 +337,69 @@ struct SyncDependencies: Sendable {
 struct SyncActionError: Error, Equatable {
     let reason: String
     init(_ reason: String) { self.reason = reason }
+}
+
+// MARK: join back-off
+
+/// The wrong-password back-off of one kind of join (device-local, not secret): wrong tries since the last back-off
+/// and when the current back-off ends (Unix seconds; 0: none).
+struct JoinBackoffState: Codable, Equatable, Sendable {
+    var wrongTries = 0
+    var until: Int64 = 0
+}
+
+enum JoinBackoffRead: Equatable, Sendable {
+    case none
+    case value(JoinBackoffState)
+    /// Present but not readable: the coordinator counts it as the longest back-off step, never as none.
+    case unreadable
+}
+
+/// Where the join back-off is kept, so closing the app does not reset it. Keys: `folder` (cloud folder join) and
+/// `share` (shared collection join and join again).
+protocol JoinBackoffStoring: Sendable {
+    func read(_ key: String) -> JoinBackoffRead
+    /// nil removes the key.
+    func write(_ key: String, _ state: JoinBackoffState?)
+}
+
+/// In memory only (tests, and the duress session's inert coordinator).
+final class MemoryJoinBackoff: JoinBackoffStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: JoinBackoffRead] = [:]
+    init() {}
+    func read(_ key: String) -> JoinBackoffRead { lock.withLock { values[key] ?? .none } }
+    func write(_ key: String, _ state: JoinBackoffState?) { lock.withLock { values[key] = state.map(JoinBackoffRead.value) } }
+    /// Tests: makes `key` read as unreadable.
+    func setUnreadable(_ key: String) { lock.withLock { values[key] = .unreadable } }
+}
+
+/// A small JSON file next to the vault (like the removal watch file): `{"folder": {...}, "share": {...}}`.
+struct FileJoinBackoff: JoinBackoffStoring {
+    static let fileName = "vault.sync-join-backoff.json"
+    let url: URL
+
+    static func inVault(_ vaultDirectory: URL) -> FileJoinBackoff {
+        FileJoinBackoff(url: vaultDirectory.appendingPathComponent(fileName))
+    }
+
+    private func all() -> [String: JoinBackoffState]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode([String: JoinBackoffState].self, from: data)
+    }
+
+    func read(_ key: String) -> JoinBackoffRead {
+        guard FileManager.default.fileExists(atPath: url.path) else { return .none }
+        guard let all = all() else { return .unreadable }
+        return all[key].map(JoinBackoffRead.value) ?? .none
+    }
+
+    func write(_ key: String, _ state: JoinBackoffState?) {
+        var values = all() ?? [:]   // an unreadable file is replaced
+        values[key] = state
+        guard let data = try? JSONEncoder().encode(values) else { return }
+        try? data.write(to: url, options: [.atomic])
+    }
 }
 
 /// The enrollment dial to a scanned offer's address failed (nothing of the join was stored).
@@ -255,6 +426,8 @@ final class RevealBox: @unchecked Sendable {
 struct SyncRunResult: Sendable, Equatable {
     var issues: [SyncIssue] = []
     var conflicts = 0
+    /// Items whose changes from two devices this run combined into one (field merge, `RunReport.merged`).
+    var merged = 0
     /// Items this run added, changed or deleted here (conflict copies included): shown as "N items updated".
     var changed = 0
     var ran = false
@@ -340,6 +513,9 @@ final class SyncCoordinator {
     private(set) var lastSyncedAt: Int64?
     /// Conflict copies made since unlock (the desktop shows the same count).
     private(set) var conflictCopies = 0
+    /// Items whose changes from two devices were combined into one since unlock (field merge; the desktop shows the
+    /// same count).
+    private(set) var mergedChanges = 0
     /// Bumped after every run, so lists reload.
     private(set) var completedRuns = 0
     /// Shows "N items updated from your other devices" after a run that changed items here.
@@ -364,8 +540,9 @@ final class SyncCoordinator {
     // Shared collections (sub-plan 07): each share group syncs through its own folder after the personal group.
     /// The last run's issues of each share group (group id -> issues; empty: it synced). Words: `SyncWording.shareStatus`.
     private(set) var shareIssues: [String: [SyncIssue]] = [:]
-    /// Collections this device was removed from since unlock (collection id -> the `share-removed` issue): the share
-    /// group is gone, so the status stays with the collection, whose items went to Recently deleted.
+    /// Collections this device was removed from since unlock (collection id -> the `share-removed` or
+    /// `share-removed-kept` issue): the share group is gone, so the status stays with the collection, whose items went
+    /// to Recently deleted (or stayed, `share-removed-kept`).
     private(set) var removedShares: [String: SyncIssue] = [:]
     /// The reason code of the last refused share action (`ShareSync.reason`); nil after one that worked.
     private(set) var shareActionReason: String?
@@ -388,8 +565,6 @@ final class SyncCoordinator {
     @ObservationIgnored private var runner: Task<Void, Never>?
     @ObservationIgnored private var rerun = false
     @ObservationIgnored private var editTask: Task<Void, Never>?
-    @ObservationIgnored private var wrongPasswords = 0
-    @ObservationIgnored private var backoffUntil: Int64 = 0
     @ObservationIgnored private let background: any BackgroundTasking
     /// The latest Settings-driven identity update (QuickType on/off); each one waits for the one before.
     @ObservationIgnored private var identityTask: Task<Void, Never>?
@@ -454,6 +629,19 @@ final class SyncCoordinator {
     /// The iPhone's Wi-Fi host (`PhoneWiFiHost`) committed outside a run: a device it serves pushed changes, or a
     /// pairing created the group or added a device. The lists reload (`completedRuns`), the membership is read
     /// again and the AutoFill identities are republished. Nothing runs or commits here.
+    /// Conflict copies a merge served to a peer made (the phone's Wi-Fi host): counted like this device's own runs.
+    func noteServedConflicts(_ n: Int) {
+        guard gate.isOpen, n > 0 else { return }
+        conflictCopies += n
+    }
+
+    /// Items a merge served to a peer combined from two versions (the phone's Wi-Fi host): counted like this device's
+    /// own runs.
+    func noteServedMerged(_ n: Int) {
+        guard gate.isOpen, n > 0 else { return }
+        mergedChanges += n
+    }
+
     func noteServedMerge() {
         guard gate.isOpen else { return }
         refreshMembership()
@@ -476,10 +664,42 @@ final class SyncCoordinator {
             membership.members = state.members
             membership.wifiPeers = wifi.sorted()
             membership.names = Dictionary(lan.compactMap { p in p.name.map { (p.deviceID, $0) } }) { first, _ in first }
+            // The paired host's name, learnt by the `name` message (it is not in `lanPeers` on a phone).
+            if let paired = membership.peer?.deviceID, let name = (try? deps.keychain.pairedPeerName()) ?? nil {
+                membership.names[paired] = name
+            }
+            // This device's own name, as it is sent to the others ("This device: iPhone · Device 292d3684").
+            let own = deps.deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !own.isEmpty { membership.names[state.deviceID] = own }
+            // Local nicknames win over the names the devices sent (never for this device; display only).
+            for (id, nick) in AppSettings.shared.deviceNicknames where id != state.deviceID && !nick.isEmpty {
+                membership.names[id] = nick
+            }
             membership.peerSyncedAt = PeerSeenAt.merged(groupID: state.groupID, saved: state.peerSyncedAt)
             membership.unacked = state.unackedMembers
         }
+        #if DEBUG
+        applySyncPreview()
+        #endif
     }
+
+    #if DEBUG
+    /// DEBUG builds only, screenshots: `-LGKSyncPreview YES` shows this device paired with a PC over Wi-Fi and synced
+    /// two minutes ago (made-up ids, no key material); no run is started.
+    var isSyncPreview: Bool { UserDefaults.standard.bool(forKey: "LGKSyncPreview") }
+    private func applySyncPreview() {
+        guard isSyncPreview else { return }
+        let me = "a1b2c3d4", pc = "9f8e7d6c", mac = "5e6f7a8b"
+        membership = Membership(joined: true, hasFolder: false, hasBookmark: false,
+                                peer: PinnedPeer(deviceID: pc, groupID: "demo", signingPublic: [], exchangePublic: [],
+                                                 endpoint: try? LanEndpoint(validating: "192.168.1.20", port: 47_801)),
+                                deviceID: me, members: [me, pc, mac], wifiPeers: [pc, mac],
+                                names: [me: DeviceText.isPad ? "Alex's iPad" : "Alex's iPhone", pc: "Alex's PC", mac: "Alex's MacBook"])
+        let now = Int64(Date().timeIntervalSince1970)
+        membership.peerSyncedAt = [pc: now - 120, mac: now - 3_600]
+        lastSyncedAt = now - 120
+    }
+    #endif
 
     /// The stored group (nil when not joined or locked), for the member list and the removal plan.
     func groupState() -> SyncGroupState? {
@@ -504,6 +724,9 @@ final class SyncCoordinator {
     /// Runs one sync, or joins the one in flight and asks it for one more run.
     func sync(_ trigger: Trigger = .manual) async {
         guard gate.isOpen, deps.refusal == nil else { return }
+        #if DEBUG
+        if isSyncPreview { return }
+        #endif
         if trigger.isAutomatic, !deps.autoSync() { return }
         if phase == .joining { syncAfterAction = true; return }   // run once the join/leave has finished
         if let runner { rerun = true; await runner.value; return }
@@ -524,6 +747,9 @@ final class SyncCoordinator {
             await self?.sync(.localEdit)
         }
     }
+
+    /// Waits for the latest edit's debounced sync: its wait, then the sync it started or was held back from (tests).
+    func editSettled() async { await editTask?.value }
 
     private func runLoop() async {
         // The run may commit under the store's flock: keep the app alive until it is done (0xdead10cc).
@@ -553,26 +779,33 @@ final class SyncCoordinator {
         guard gate.isOpen else { return }
         refreshMembership()
         if result.ran {
-            // A host that refused this device synced nothing: "Last synced" keeps its time and
-            // "The first sync is running" goes away.
+            // A host that refused this device synced nothing: "Last synced" keeps its time. Either way the first
+            // sync has finished, so "The first sync is running" goes away.
             if !result.issues.contains(where: { $0.kind == Self.notAccepted }) {
                 lastSyncedAt = deps.clock.now
-            } else if actionInfo == String(localized: "This \(SyncWording.thisDevice) joined the sync group. The first sync is running.") {
+            }
+            if actionInfo == String(localized: "This \(SyncWording.thisDevice) joined the sync group. The first sync is running.") {
                 actionInfo = nil
             }
             // A clean run makes an earlier action's error (e.g. a folder pick with no group) stale.
             if result.issues.isEmpty { actionError = nil; actionOffersSettings = false }
             conflictCopies += result.conflicts
-            issues = SyncWording.views(result.issues, ownID: membership.deviceID, folder: membership.hasFolder)
+            mergedChanges += result.merged
+            issues = SyncWording.views(result.issues, names: membership.names, ownID: membership.deviceID, folder: membership.hasFolder)
             if result.issues.contains(where: { $0.kind == RemovalNotice.issueKind }) { onRemovalNotice() }
         } else {
             issues = []
         }
         if let shares = result.shares {
-            if !result.ran { conflictCopies += shares.conflicts }   // a joined run counted them in `conflicts`
+            if !result.ran {   // a joined run counted them in `conflicts` and `merged`
+                conflictCopies += shares.conflicts
+                mergedChanges += shares.merged
+            }
             shareIssues = shares.issues
             // The group of a removal is gone: its status stays with the collection.
-            for issue in shares.issues.values.joined() where issue.kind == "share-removed" { removedShares[issue.detail] = issue }
+            for issue in shares.issues.values.joined() where issue.kind == "share-removed" || issue.kind == "share-removed-kept" {
+                removedShares[issue.detail] = issue
+            }
         }
         if result.changed > 0 { announce(SyncWording.itemsUpdated(result.changed)) }
         completedRuns += 1
@@ -619,6 +852,7 @@ final class SyncCoordinator {
             }
             let shares = await ShareSync.runAll(store: store, deps: deps, host: shareHost)
             out.conflicts += shares.conflicts
+            out.merged += shares.merged
             out.changed += shares.changed
             out.shares = shares
         }
@@ -644,7 +878,7 @@ final class SyncCoordinator {
                     c.resume(returning: SyncCoordinator.folderRun(store: store, deps: deps, installID: installID))
                 }
             }
-            out.issues += report.issues; out.conflicts += report.conflicts
+            out.issues += report.issues; out.conflicts += report.conflicts; out.merged += report.merged
             out.changed += report.applied + report.deleted + report.conflicts
         }
         let peer: PinnedPeer?
@@ -655,13 +889,18 @@ final class SyncCoordinator {
         if let peer {
             guard stillOpen(store) else { return out }
             let report = await lanRun(store: store, deps: deps, installID: installID, peer: peer)
-            out.issues += report.issues; out.conflicts += report.conflicts
+            out.issues += report.issues; out.conflicts += report.conflicts; out.merged += report.merged
             out.changed += report.applied + report.deleted + report.conflicts
         }
         // Peer generations the LAN save throttle held back are saved at the end of every run, so a lock loses at
         // most one run's rises, never a stored value (desktop `SyncService._run_transports` flush).
         if stillOpen(store) { Witness.flush(store: store, memory: deps.witnessMemory, extra: witnessExtra(deps)) }
         return out
+    }
+
+    /// The QR-paired host pinned in the Keychain (a trusted removal-record signer on the folder run), else nil.
+    nonisolated static func pairedHost(_ deps: SyncDependencies) -> PinnedPeer? {
+        (try? deps.keychain.pairedPeer()) ?? nil
     }
 
     /// The QR-paired peer's signing key (device id -> base64), the only key its folder view may be signed
@@ -687,9 +926,12 @@ final class SyncCoordinator {
             let (folder, refreshed) = try deps.folders.open(bookmark: bookmark)
             if let refreshed { try? deps.keychain.writeSlot(.folderBookmark, refreshed) }
             let fs = try FolderSync(access: folder, installID: installID, licenseKeys: deps.licenseKeys,
-                                    pairedKeys: pairedKeys(deps), witnessMemory: deps.witnessMemory,
+                                    pairedKeys: pairedKeys(deps), pairedHost: pairedHost(deps),
+                                    witnessMemory: deps.witnessMemory,
                                     attachmentBlobs: deps.attachmentBlobs, removalWatch: removalWatch(deps, folder),
-                                    collections: true, collectionShares: shares)
+                                    collections: true, collectionShares: shares, icons: true,
+                                    capabilityPins: deps.capabilityPins)
+            fs.renameSelf(store: store, deviceName: deps.deviceName, random: deps.random)   // Settings > Device name
             return fs.runOnce(store: store, random: deps.random, clock: deps.clock)
         } catch {
             fail.issues = [SyncIssue("folder-missing", "\(error)")]
@@ -712,10 +954,11 @@ final class SyncCoordinator {
         let (folder, refreshed) = try deps.folders.open(bookmark: bookmark)
         if let refreshed { try? deps.keychain.writeSlot(.folderBookmark, refreshed) }
         return try FolderSync(access: folder, installID: try deps.keychain.installID(random: deps.random),
-                              licenseKeys: deps.licenseKeys, pairedKeys: pairedKeys(deps),
+                              licenseKeys: deps.licenseKeys, pairedKeys: pairedKeys(deps), pairedHost: pairedHost(deps),
                               witnessMemory: deps.witnessMemory, attachmentBlobs: deps.attachmentBlobs,
                               removalWatch: removalWatch(deps, folder), collections: true,
-                              collectionShares: try ShareSync.collectionShares(store))
+                              collectionShares: try ShareSync.collectionShares(store), icons: true,
+                              capabilityPins: deps.capabilityPins)
     }
 
     /// Peers whose generations this device publishes besides the state's members and LAN peers: the paired PC.
@@ -805,31 +1048,90 @@ final class SyncCoordinator {
     /// saved before they are sent (review H-1).
     nonisolated static func lanRun(store: any ItemStore, deps: SyncDependencies, installID: String,
                                    peer: PinnedPeer) async -> RunReport {
+        // One exchange at a time per pair of devices (`LanExchanges`): skipped while this device serves the peer.
+        guard let own = (try? store.load())?.sync?.deviceID else { return await lanRunOnce(store: store, deps: deps,
+                                                                                            installID: installID, peer: peer) }
+        guard LanExchanges.shared.begin(own: own, peer: peer.deviceID) else { return RunReport() }
+        defer { LanExchanges.shared.end(own: own, peer: peer.deviceID) }
+        return await lanRunOnce(store: store, deps: deps, installID: installID, peer: peer)
+    }
+
+    nonisolated static func lanRunOnce(store: any ItemStore, deps: SyncDependencies, installID: String,
+                                       peer: PinnedPeer) async -> RunReport {
         var fail = RunReport()
         let now = deps.clock.now
         var snapshot: StoreSnapshot
         do { snapshot = try store.load() } catch { fail.issues = [SyncIssue("local-data", "\(error)")]; return fail }
-        guard let state = snapshot.sync else { fail.issues = [SyncIssue("not-joined")]; return fail }
+        guard var state = snapshot.sync else { fail.issues = [SyncIssue("not-joined")]; return fail }
         guard state.installID == installID else { fail.issues = [SyncIssue("rejoin-required", "install-mismatch")]; return fail }
         guard peer.groupID == state.groupID, peer.deviceID != state.deviceID else {
             fail.issues = [SyncIssue("peer-mismatch", peer.deviceID)]; return fail
         }
+        // Removal v2 (desktop `_sync_with` pre-checks): a kept record naming this device stops Wi-Fi sync
+        // (`removed-by-device`; nothing is erased), one naming the peer refuses it (`peer-revoked`).
+        if let stop = LanRemoval.initiatorStop(state, peerID: peer.deviceID) { fail.issues = [stop]; return fail }
+        // The phone's QR-paired host is pinned in the Keychain, not in `lanPeers`: named as `host`, the removal v2 steps
+        // treat it as a listed peer (a listed entry, the Mac's peers, always wins).
+        let removalHost: String? = LanPeers.entry(state, peer.deviceID) == nil ? peer.deviceID : nil
         // Only the paired peer, only at a private LAN address.
         guard let endpoint = peer.endpoint else { fail.issues = [SyncIssue("no-endpoint", peer.deviceID)]; return fail }
         guard LanAddress.isLAN(endpoint.host) else {
             fail.issues = [SyncIssue("unreachable", "\(endpoint.host) is not a private LAN address")]; return fail
         }
         let groupKey: GroupKey
+        do { groupKey = try GroupKey(groupID: state.groupID, epoch: state.epoch, key: state.key) } catch {
+            fail.issues = [SyncIssue("local-data", "\(error)")]; return fail
+        }
+        // Removal v2, before the view (desktop `_before_view`, fix wave R6): `features` when due (a change of
+        // `collectionPeers` also changes the view built below), then the `removals` exchange with a peer in
+        // `rekeyPeers`, so records reach a device whose view fails (another key: `key-mismatch`) and a peer's features
+        // are known before a key handover. The first of these requests is treated as the view would be (`busy`, not
+        // accepted, unreachable at once). Their merge reports come with every report of this run.
+        var preIssues: [SyncIssue] = []
+        do {
+            var first = true
+            if stillOpen(store), LanRemoval.featuresDue(state, peer.deviceID) {
+                if let list = try await deps.lan.exchangeFeatureList(peer: peer, identity: state.identity,
+                                                                    groupKey: groupKey, first: true) {
+                    LanRemoval.recordFeatures(list, peerID: peer.deviceID, store: store, host: removalHost)
+                }
+                first = false
+            }
+            if stillOpen(store), (try? store.load().sync)?.rekeyPeers.contains(peer.deviceID) == true {
+                switch try await deps.lan.exchangeRemovals(peer: peer, identity: state.identity, groupKey: groupKey,
+                                                           store: store, host: removalHost, first: first) {
+                case .stop(let report): return report
+                case .proceed(let issues): preIssues = issues
+                }
+            }
+        } catch let e as LanSyncError {
+            if e.reason == "peer-refused", e.detail == LanExchanges.busyReason { return RunReport() }
+            fail.issues = [SyncIssue(e.reason == "bad-message" ? "bad-reply" : e.reason, e.detail)]; return fail
+        } catch let e as LanPeerNotAnswering {
+            fail.issues = [SyncIssue(e.closedByPeer ? Self.notAccepted : "unreachable", "\(e)")]; return fail
+        } catch {
+            fail.issues = [SyncIssue("unreachable", "\(error)")]; return fail
+        }
+        // The view below is built from the state after those steps (only the same group, epoch and key).
+        do { snapshot = try store.load() } catch {
+            fail.issues = preIssues + [SyncIssue("local-data", "\(error)")]; return fail
+        }
+        guard let reloaded = snapshot.sync, reloaded.groupID == state.groupID, reloaded.epoch == state.epoch,
+              reloaded.key == state.key, reloaded.deviceID == state.deviceID else {
+            fail.issues = preIssues + [SyncIssue("busy", "the sync group changed during the exchange")]; return fail
+        }
+        state = reloaded
         let local: [ItemState]
         // Personal collections (sub-plan 07): collection states only with a peer that listed `collections`; this vault's
         // share records apply on every run (read-only share items are never changed by another of this person's devices).
         let collections = state.collectionPeers.contains(peer.deviceID)
+        // Custom item icons (contract 2026-11-30 I4): icon states only with a peer that listed `icons`.
+        let icons = state.iconPeers.contains(peer.deviceID)
         let shares = ShareGroups.collectionShares(in: snapshot)
         let viewMeta: [String: SyncMeta]
         do {
-            groupKey = try GroupKey(groupID: state.groupID, epoch: state.epoch, key: state.key)
             let view = try SyncMeta.localView(records: snapshot.records, meta: snapshot.meta, device: state.deviceID, now: now,
-                                              collections: collections, shares: shares)
+                                              collections: collections, shares: shares, icons: icons)
             viewMeta = view.meta
             let all = view.states.values.sorted { $0.itemID < $1.itemID }
             // Documents only to a peer that showed it reads them (attachment sync); older builds would refuse them.
@@ -837,7 +1139,7 @@ final class SyncCoordinator {
                                     && (state.attachmentPeers.contains(peer.deviceID)
                                         || deps.attachmentPeers.contains(peer.deviceID)))
         } catch {
-            fail.issues = [SyncIssue("local-data", "\(error)")]; return fail
+            fail.issues = preIssues + [SyncIssue("local-data", "\(error)")]; return fail
         }
         // Review H-1 (desktop `_local_view` saves its meta at once): the bumped vectors and tombstones about to be
         // sent are saved before the exchange. A host can keep them even when its reply never arrives here; unsaved,
@@ -849,7 +1151,7 @@ final class SyncCoordinator {
                 // The merge below and its commit start from the saved state (new revision, saved vectors).
                 snapshot = try store.load()
             } catch {
-                fail.issues = [SyncIssue("busy", "\(error)")]; return fail
+                fail.issues = preIssues + [SyncIssue("busy", "\(error)")]; return fail
             }
         }
         let peerStates: [ItemState]
@@ -862,19 +1164,30 @@ final class SyncCoordinator {
             let witness = inline
                 ? Witness.publishedWitness(state, memory: deps.witnessMemory, extra: witnessExtra(deps).union([peer.deviceID]))
                 : nil
-            let found = try await deps.lan.exchangeWitnessViews(peer: peer, identity: state.identity, groupKey: groupKey,
+            // Removal v2: the first reply notes the peer's epoch (one commit to the store) and may hand a key over in
+            // either direction (`LanHandoverStop`, desktop `initiator_handover`).
+            let found = try await deps.lan.exchangeRemovalViews(peer: peer, identity: state.identity, groupKey: groupKey,
                                                                 localStates: local, ownCounter: state.ownCounter,
-                                                                vaultGeneration: inline ? generation : nil, witness: witness)
+                                                                vaultGeneration: inline ? generation : nil, witness: witness,
+                                                                removal: store, host: removalHost)
             peerStates = found.states; moved = found.moved; peerHeader = found.header
+        } catch let stop as LanHandoverStop {
+            // A key handover ended the exchange: this device took the peer's newer key (the next run syncs with it), or
+            // gave the peer its own, or refused a key (`epoch-behind`, `removed-by-device`). Nothing else this run.
+            var report = stop.report
+            report.issues = preIssues + report.issues
+            return report
         } catch let e as LanSyncError {
+            // The peer's own exchange with this device is in flight (`LanExchanges`): the next run goes ahead.
+            if e.reason == "peer-refused", e.detail == LanExchanges.busyReason { return RunReport() }
             noteRefusal(e, store: store, deps: deps, peer: peer, state: state, inline: inline)
-            fail.issues = [SyncIssue(e.reason == "bad-message" ? "bad-reply" : e.reason, e.detail)]; return fail
+            fail.issues = preIssues + [SyncIssue(e.reason == "bad-message" ? "bad-reply" : e.reason, e.detail)]; return fail
         } catch let e as LanPeerNotAnswering {
             // Closed right after the hello: the host no longer accepts this device (removed there, or it left or
             // reset sync); it says nothing on purpose, so this is the only sign.
-            fail.issues = [SyncIssue(e.closedByPeer ? Self.notAccepted : "unreachable", "\(e)")]; return fail
+            fail.issues = preIssues + [SyncIssue(e.closedByPeer ? Self.notAccepted : "unreachable", "\(e)")]; return fail
         } catch {
-            fail.issues = [SyncIssue("unreachable", "\(error)")]; return fail
+            fail.issues = preIssues + [SyncIssue("unreachable", "\(error)")]; return fail
         }
         // The host answered at a new address with its pinned keys: dial it there next time (only while the same
         // peer is still paired; a Leave or a new pairing during the run wins).
@@ -899,10 +1212,22 @@ final class SyncCoordinator {
                 heirPeers = (kept + [peer.deviceID]).sorted()
             }
         }
+        // Removal v2: the exchange may have committed (the peer's `seen_epoch`), so the merge starts from the latest
+        // snapshot; its own commit would otherwise be refused as stale (`busy`). Only the same group, epoch and key.
+        do {
+            let latest = try store.load()
+            guard let st = latest.sync, st.groupID == state.groupID, st.epoch == state.epoch, st.key == state.key,
+                  st.deviceID == state.deviceID else {
+                fail.issues = preIssues + [SyncIssue("busy", "the sync group changed during the exchange")]; return fail
+            }
+            snapshot = latest
+        } catch {
+            fail.issues = preIssues + [SyncIssue("local-data", "\(error)")]; return fail
+        }
         var report = SyncRunner.run(store: snapshot, views: [PeerView(deviceID: peer.deviceID, states: peerStates)],
                                     device: state.deviceID, now: now, licenseKeys: deps.licenseKeys, blobs: deps.attachmentBlobs,
-                                    collections: collections, shares: shares)
-        report.issues += attachments.issues
+                                    collections: collections, shares: shares, icons: icons)
+        report.issues = preIssues + report.issues + attachments.issues
         let records = report.records ?? snapshot.records, meta = report.meta ?? snapshot.meta
         // The peer's attachment capability is saved in the same commit (desktop `attachment_peers`).
         var sync = snapshot.sync
@@ -911,9 +1236,16 @@ final class SyncCoordinator {
             st.attachmentPeers = next
             sync = st
         }
-        if var st = sync, st.heirPeers != heirPeers {
-            st.heirPeers = heirPeers
-            sync = st
+        // Only this run's change (the peer added, the list pruned) onto the latest list (review M1): a removal committed
+        // during the exchange stays, and a peer revoked meanwhile is not added back.
+        if heirPeers != state.heirPeers, var st = sync,
+           !st.lanPeers.contains(where: { $0.deviceID == peer.deviceID && $0.revoked }) {
+            let known = Set(st.members).union(st.lanPeers.filter { !$0.revoked }.map(\.deviceID))
+            let kept = st.heirPeers.filter { known.contains($0) && $0 != peer.deviceID }
+            if kept.count < 64 {
+                st.heirPeers = (kept + [peer.deviceID]).sorted()
+                sync = st
+            }
         }
         // LAN protocol version 3: the exchange used the sealed hello (`LanClient` sends no other), so a listed peer
         // (the Mac's PCs) is pinned to it and its clear-text hello is refused from now on (desktop `save_sealed`).
@@ -924,20 +1256,26 @@ final class SyncCoordinator {
         if records != snapshot.records || meta != snapshot.meta {
             sync = sync?.synced(with: [peer.deviceID], now: now)
         }
-        if records != snapshot.records || meta != snapshot.meta || sync != snapshot.sync {
+        if records != snapshot.records || meta != snapshot.meta || sync != snapshot.sync || report.bases != nil || report.siblings != nil {
             do {
-                try store.commit(StoreChange(baseRevision: snapshot.revision, records: records, meta: meta, sync: sync))
+                try store.commit(StoreChange(baseRevision: snapshot.revision, records: records, meta: meta, sync: sync,
+                                             bases: report.bases.map(StoreChange.Bases.set) ?? .keep,
+                                             siblings: report.siblings.map(StoreChange.Siblings.set) ?? .keep))
             } catch {
                 report.issues.append(SyncIssue("busy", "\(error)"))
             }
         }
         PeerSeenAt.note(groupID: state.groupID, peer: peer.deviceID, now: now)
         if inline { deps.witnessMemory.clearRefusals(peer.deviceID) }   // a format-2 exchange went through
-        // A peer not known to read collection states is asked once per exchange, after the merge and before the
-        // witness (desktop `_exchange_features`): true or false is recorded; no answer records nothing (ask again).
-        if !collections, stillOpen(store),
-           let reads = (try? await deps.lan.exchangeFeatures(peer: peer, identity: state.identity, groupKey: groupKey)) ?? nil {
-            LanFeatures.setPeer(peer.deviceID, capable: reads, store: store)
+        // Device names (docs/formats/LAN_SYNC_V3.md section 5): every exchange, so a peer paired before names were sent,
+        // or renamed since, shows its current name. A listed peer keeps it in `lanPeers`; the paired host in the Keychain.
+        if stillOpen(store), let theirs = await deps.lan.exchangeName(deps.deviceName, peer: peer, identity: state.identity,
+                                                                       groupKey: groupKey) {
+            if LanPeers.entry(state, peer.deviceID) != nil {
+                LanPeers.setName(peer.deviceID, theirs, store: store)
+            } else if (try? deps.keychain.pairedPeer())?.deviceID == peer.deviceID {
+                try? deps.keychain.setPairedPeerName(theirs)
+            }
         }
         report.issues += await lanWitness(store: store, deps: deps, peer: peer, header: peerHeader, inline: inline)
         report.wrote = true
@@ -973,6 +1311,7 @@ final class SyncCoordinator {
             actionInfo = String(localized: "This \(SyncWording.thisDevice) joined the sync group. The first sync is running.")
             refreshMembership()
             await sync(.manual)
+            ReviewPrompt.shared.succeeded(.joinedSync)   // a success for the rating prompt (never in a duress session)
             return true
         } catch let e as EnrollConnectError where e.failure == .cancelled {
             joinTask = nil; connecting = nil; verificationCode = nil
@@ -1140,26 +1479,23 @@ final class SyncCoordinator {
         let now = deps.clock.now
         // The wrong-password back-off guards only paths that check the password; re-picking the folder
         // of a group this phone already syncs through does not.
-        if now < backoffUntil, !Self.isRepick(store: store, deps: deps) {
+        if backingOff(Self.folderBackoffKey, now: now), !Self.isRepick(store: store, deps: deps) {
             actionError = SyncWording.passwordBackoffText; return false
         }
         guard beginAction() else { return false }
         do {
             let result = try await Self.joinFolderWork(bookmark: bookmark, password: password, store: store, deps: deps)
-            wrongPasswords = 0
+            deps.joinBackoff.write(Self.folderBackoffKey, nil)
             phase = .idle
             refreshMembership()
             apply(result)
             await publish(result)
             actionInfo = String(localized: "This \(SyncWording.thisDevice) now syncs through the cloud folder.")
             runPendingSync()
+            ReviewPrompt.shared.succeeded(.joinedSync)
             return true
         } catch let e as FolderSyncError where e.reason == "password" {
-            wrongPasswords += 1
-            if wrongPasswords >= Self.maxPasswordAttempts {
-                wrongPasswords = 0
-                backoffUntil = now + Self.passwordBackoffSeconds
-            }
+            countWrongPassword(Self.folderBackoffKey, now: now)
             fail(e)
             return false
         } catch {
@@ -1184,6 +1520,7 @@ final class SyncCoordinator {
             await publish(result)
             actionInfo = String(localized: "This \(SyncWording.thisDevice) now syncs through the cloud folder.")
             runPendingSync()
+            ReviewPrompt.shared.succeeded(.joinedSync)
             return true
         } catch {
             fail(error)
@@ -1198,13 +1535,14 @@ final class SyncCoordinator {
         do { (folder, refreshed) = try deps.folders.open(bookmark: bookmark) } catch { throw SyncActionError("folder-missing") }
         let installID = try deps.keychain.installID(random: deps.random)
         let fs = try FolderSync(access: folder, installID: installID, licenseKeys: deps.licenseKeys,
-                                pairedKeys: pairedKeys(deps), attachmentBlobs: deps.attachmentBlobs,
-                                collections: true, collectionShares: try ShareSync.collectionShares(store))
+                                pairedKeys: pairedKeys(deps), pairedHost: pairedHost(deps), attachmentBlobs: deps.attachmentBlobs,
+                                collections: true, collectionShares: try ShareSync.collectionShares(store),
+                                icons: true, capabilityPins: deps.capabilityPins)
         let report = add
             ? try fs.addFolder(toGroup: store, password: password, deviceName: deps.deviceName, freshKey: freshKey, random: deps.random, clock: deps.clock)
             : try fs.create(store: store, password: password, deviceName: deps.deviceName, random: deps.random, clock: deps.clock)
         try deps.keychain.writeSlot(.folderBookmark, refreshed ?? bookmark)
-        var out = SyncRunResult(issues: report.issues, conflicts: report.conflicts, ran: true)
+        var out = SyncRunResult(issues: report.issues, conflicts: report.conflicts, merged: report.merged, ran: true)
         out.publish = stillOpen(store)
         return out
     }
@@ -1238,8 +1576,9 @@ final class SyncCoordinator {
         do { (folder, refreshed) = try deps.folders.open(bookmark: bookmark) } catch { throw SyncActionError("folder-missing") }
         let installID = try deps.keychain.installID(random: deps.random)
         let fs = try FolderSync(access: folder, installID: installID, licenseKeys: deps.licenseKeys,
-                                pairedKeys: pairedKeys(deps), attachmentBlobs: deps.attachmentBlobs,
-                                collections: true, collectionShares: try ShareSync.collectionShares(store))
+                                pairedKeys: pairedKeys(deps), pairedHost: pairedHost(deps), attachmentBlobs: deps.attachmentBlobs,
+                                collections: true, collectionShares: try ShareSync.collectionShares(store),
+                                icons: true, capabilityPins: deps.capabilityPins)
         let snapshot = try store.load()
         let report: RunReport
         if let state = snapshot.sync, state.hasFolder, state.installID == installID {
@@ -1274,11 +1613,11 @@ final class SyncCoordinator {
         // After a join the group already uses the folder; if this write fails, "Choose the folder again"
         // (the branch above) stores it without joining.
         try deps.keychain.writeSlot(.folderBookmark, refreshed ?? bookmark)
-        var out = SyncRunResult(issues: report.issues, conflicts: report.conflicts, ran: true)
+        var out = SyncRunResult(issues: report.issues, conflicts: report.conflicts, merged: report.merged, ran: true)
         // A QR peer keeps syncing after an attach.
         if stillOpen(store), let peer = try? deps.keychain.pairedPeer() {
             let lan = await lanRun(store: store, deps: deps, installID: installID, peer: peer)
-            out.issues += lan.issues; out.conflicts += lan.conflicts
+            out.issues += lan.issues; out.conflicts += lan.conflicts; out.merged += lan.merged
         }
         out.publish = stillOpen(store)
         return out
@@ -1334,12 +1673,21 @@ final class SyncCoordinator {
 
     // MARK: cloud folder members (remove, confirm)
 
-    /// Removes `plan.ids` from the cloud-folder group in ONE rotation with the new sync password (`again` must
-    /// match): epoch + 1, the new key wrapped only to `plan.keep` and this device, the removed devices' files
-    /// deleted and a signed removal notice written for each (`FolderSync.rotate`). The caller checks Pro first.
+    /// Removes `plan.ids` from the cloud-folder group (spec 2026-11-26). Plain (`plan.lost` false, no password): a
+    /// signed removal record each and the keyring rewritten without them, same key and epoch (`FolderSync.dropMembers`).
+    /// Lost: ONE rotation with the new sync password (`again` must match): epoch + 1, the new key wrapped only to
+    /// `plan.keep` and this device, the removed devices' files deleted and a signed removal notice written for each
+    /// (`FolderSync.rotate`). The caller checks Pro first.
     @discardableResult
-    func removeMembers(_ plan: DeviceRemoval.Plan, password: String, again: String) async -> Bool {
-        guard password == again else { actionError = DeviceRemoval.mismatchText; return false }
+    func removeMembers(_ plan: DeviceRemoval.Plan, password: String = "", again: String = "") async -> Bool {
+        if plan.needsPassword {
+            guard password == again else { actionError = DeviceRemoval.mismatchText; return false }
+            guard !password.isEmpty else { actionError = SyncWording.errorText(reason: "weak-password"); return false }
+        } else if !password.isEmpty || !again.isEmpty {
+            // A plain removal takes no password: refuse one rather than ignore it (desktop `remove_device`).
+            actionError = SyncWording.stepFailedCopy
+            return false
+        }
         guard beginAction() else { return false }
         let store = store, deps = deps
         do {
@@ -1347,19 +1695,26 @@ final class SyncCoordinator {
                 // Argon2id and the folder (NSFileCoordinator) block: a GCD thread, never a cooperative one.
                 DispatchQueue.global(qos: .userInitiated).async {
                     c.resume(with: Result {
-                        try Self.folderSync(deps, store: store).rotate(store: store, newPassword: password, remove: plan.ids, keep: plan.keep,
-                                                         random: deps.random, clock: deps.clock)
+                        let fs = try Self.folderSync(deps, store: store)
+                        // "Yes, I still have it": a signed removal record each, no key change (spec 2026-11-26,
+                        // `FolderSync.dropMembers`; it also revokes their Wi-Fi entries). Lost: today's rotation.
+                        return plan.lost
+                            ? try fs.rotate(store: store, newPassword: password, remove: plan.ids, keep: plan.keep,
+                                            random: deps.random, clock: deps.clock)
+                            : try fs.dropMembers(store: store, remove: plan.ids, random: deps.random, clock: deps.clock)
                     })
                 }
             }
             phase = .idle
+            AppSettings.shared.dropDeviceNicknames(plan.ids)   // the removed devices' local nicknames go too
             refreshMembership()
             // The rotation's run is a normal folder run: "N items updated" and the AutoFill republish as in `runLoop`.
-            var result = SyncRunResult(issues: report.issues, conflicts: report.conflicts, ran: true)
+            var result = SyncRunResult(issues: report.issues, conflicts: report.conflicts, merged: report.merged, ran: true)
             result.changed = report.applied + report.deleted + report.conflicts
             result.publish = Self.stillOpen(store)
             apply(result)
-            actionInfo = DeviceRemoval.removedText(plan.names)
+            actionInfo = !plan.lost && plan.names.count == 1 ? DeviceRemoval.removedEverywhere(plan.names[0])
+                : DeviceRemoval.removedText(plan.names)
             await publish(result)
             runPendingSync()
             return true
@@ -1374,8 +1729,10 @@ final class SyncCoordinator {
     @discardableResult
     func acknowledgeMembers(_ ids: [String]) async -> Int? {
         guard !ids.isEmpty, beginAction() else { return nil }
+        let store = store, deps = deps
         do {
-            let n = try Self.folderSync(deps, store: store).acknowledgeMembers(store: store, ids)
+            // The folder (NSFileCoordinator, waiting for a cloud download) blocks: off the main actor.
+            let n = try await Self.offMain { try Self.folderSync(deps, store: store).acknowledgeMembers(store: store, ids) }
             phase = .idle
             refreshMembership()
             actionInfo = n == 1 ? String(localized: "1 device confirmed.") : String(localized: "\(n) devices confirmed.")
@@ -1398,18 +1755,18 @@ final class SyncCoordinator {
     /// `password` is what the other people type to join; `membersCanEdit` is fixed for the life of the share.
     @discardableResult
     func createShare(collectionID: String, bookmark: [UInt8], password: String, deviceName: String,
-                     membersCanEdit: Bool) async -> ShareGroups.Group? {
+                     membersCanEdit: Bool, restore: ShareSync.ShareStopRestore? = nil) async -> ShareGroups.Group? {
         let mode = membersCanEdit ? "edit" : "read"
         return await shareAction { store, deps, isPro in
             try ShareSync.create(store: store, deps: deps, isPro: isPro, collectionID: collectionID, bookmark: bookmark,
-                                 password: password, deviceName: deviceName, mode: mode)
+                                 password: password, deviceName: deviceName, mode: mode, restore: restore)
         }
     }
 
     /// Join the shared collection in the folder of `bookmark` as `deviceName`; this device waits for the owner's approval.
     @discardableResult
     func joinShare(bookmark: [UInt8], password: String, deviceName: String) async -> ShareGroups.Group? {
-        await shareAction { store, deps, isPro in
+        await throttledShareJoin { store, deps, isPro in
             try ShareSync.join(store: store, deps: deps, isPro: isPro, bookmark: bookmark, password: password,
                                deviceName: deviceName)
         }
@@ -1418,7 +1775,7 @@ final class SyncCoordinator {
     /// Join again after someone else's join at the same moment won (`superseded`: the status offers Join again).
     @discardableResult
     func rejoinShare(groupID: String, password: String, deviceName: String) async -> ShareGroups.Group? {
-        await shareAction { store, deps, isPro in
+        await throttledShareJoin { store, deps, isPro in
             try ShareSync.rejoin(store: store, deps: deps, isPro: isPro, groupID: groupID, password: password,
                                  deviceName: deviceName)
         }
@@ -1460,9 +1817,11 @@ final class SyncCoordinator {
 
     /// Leave a shared collection (a member), or stop sharing it (the owner): the collection and its items stay here.
     @discardableResult
-    func leaveShare(groupID: String) async -> Bool {
+    /// `restore`: the owner's stop re-stores the 2FA secrets of the collection's share lock in the same save (2FA lock
+    /// contract 8); a locked key refuses the stop with `totp-locked` and nothing changes.
+    func leaveShare(groupID: String, restore: ShareSync.ShareStopRestore? = nil) async -> Bool {
         let left: Void? = await shareAction(syncAfter: false) { store, _, _ in
-            try ShareSync.leave(store: store, groupID: groupID)
+            try ShareSync.leave(store: store, groupID: groupID, restore: restore)
         }
         guard left != nil else { return false }
         shareIssues[groupID] = nil
@@ -1473,9 +1832,9 @@ final class SyncCoordinator {
     /// 4): for a device that was lost or reset. The run after it publishes the link's tombstone; a device that still
     /// holds the share publishes its link again. Works without Pro.
     @discardableResult
-    func forgetShareLink(collectionID: String) async -> Bool {
+    func forgetShareLink(collectionID: String, restore: ShareSync.ShareStopRestore? = nil) async -> Bool {
         let done: Void? = await shareAction { store, _, _ in
-            try ShareSync.forgetLink(store: store, collectionID: collectionID)
+            try ShareSync.forgetLink(store: store, collectionID: collectionID, restore: restore)
         }
         return done != nil
     }
@@ -1511,6 +1870,63 @@ final class SyncCoordinator {
         return value
     }
 
+    // MARK: join back-off (persisted: closing the app does not reset it)
+
+    nonisolated static let folderBackoffKey = "folder"
+    nonisolated static let shareBackoffKey = "share"
+
+    /// Whether `key`'s back-off holds at `now`. A stored back-off that cannot be read counts as the longest step: a
+    /// full back-off from now, written back so it ends. One longer than a step (the clock moved back) is cut to one.
+    private func backingOff(_ key: String, now: Int64) -> Bool {
+        let state: JoinBackoffState
+        switch deps.joinBackoff.read(key) {
+        case .none: return false
+        case .value(let s): state = s
+        case .unreadable:
+            deps.joinBackoff.write(key, JoinBackoffState(wrongTries: 0, until: now + Self.passwordBackoffSeconds))
+            return true
+        }
+        if state.until > now + Self.passwordBackoffSeconds {
+            deps.joinBackoff.write(key, JoinBackoffState(wrongTries: state.wrongTries, until: now + Self.passwordBackoffSeconds))
+        }
+        return now < state.until
+    }
+
+    /// One more wrong password for `key`; the fifth starts the back-off.
+    private func countWrongPassword(_ key: String, now: Int64) {
+        var state: JoinBackoffState
+        switch deps.joinBackoff.read(key) {
+        case .value(let s): state = s
+        case .none: state = JoinBackoffState()
+        case .unreadable: state = JoinBackoffState(wrongTries: Self.maxPasswordAttempts - 1)
+        }
+        state.wrongTries += 1
+        if state.wrongTries >= Self.maxPasswordAttempts {
+            state.wrongTries = 0
+            state.until = now + Self.passwordBackoffSeconds
+        }
+        deps.joinBackoff.write(key, state)
+    }
+
+    /// Share join and join again: refused during the back-off (`password-backoff`), a wrong share password counted,
+    /// a join that went through clears it.
+    private func throttledShareJoin(
+        _ work: @escaping @Sendable (any ItemStore, SyncDependencies, Bool) throws -> ShareGroups.Group
+    ) async -> ShareGroups.Group? {
+        let now = deps.clock.now
+        if deps.refusal == nil, backingOff(Self.shareBackoffKey, now: now) {
+            shareActionReason = "password-backoff"
+            return nil
+        }
+        let group = await shareAction(work)
+        if group != nil {
+            deps.joinBackoff.write(Self.shareBackoffKey, nil)
+        } else if shareActionReason == "password" {
+            countWrongPassword(Self.shareBackoffKey, now: now)
+        }
+        return group
+    }
+
     /// Runs blocking work (Argon2id, the folder) on a GCD thread, never a cooperative one.
     nonisolated static func offMain<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { c in
@@ -1530,8 +1946,8 @@ final class SyncCoordinator {
 
     /// Issues of the last run that say this device was (or may have been) removed from its group: Leave keeps no
     /// identity after them (rule 2), so a removed device never comes back under its old id.
-    static let removedKinds: Set<String> = [RemovalNotice.issueKind, "removed-or-conflict", "rejoin-required", "not-member",
-                                            "missed-rotation"]
+    static let removedKinds: Set<String> = [RemovalNotice.issueKind, RemovalRecords.issueKind, "removed-or-conflict",
+                                            "rejoin-required", "not-member", "missed-rotation"]
 
     /// Stops syncing and forgets the paired device and folder; items and their sync history stay. The device's identity
     /// in the group is kept (rule 1) unless the last run said it was removed or a verified removal notice is in the folder.
@@ -1600,7 +2016,8 @@ final class SyncCoordinator {
         }
         if had || snap.keptIdentity != kept {
             try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records,
-                                         meta: history ? [:] : snap.meta, sync: nil, keptIdentity: .set(kept)))
+                                         meta: history ? [:] : snap.meta, sync: nil, keptIdentity: .set(kept),
+                                         bases: history ? .set(SyncBaseStores()) : .keep))
         }
         try deps.keychain.deleteSlot(.pairedPeer)
         try deps.keychain.deleteSlot(.folderBookmark)

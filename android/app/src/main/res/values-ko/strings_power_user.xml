@@ -32,7 +32,7 @@
     <string name="health_report_licence">라이선스</string>
     <string name="health_report_unknown">기록 없음</string>
     <string name="health_report_no_secrets">이 보고서에는 비밀번호, 항목 이름 또는 기타 비밀 정보가 없습니다.</string>
-    <string name="health_report_factor_password">비밀번호</string>
+    <string name="health_report_factor_password">마스터 비밀번호</string>
     <string name="estate_pack">유산 팩</string>
     <string name="estate_pack_hint">유언장, 유언 집행인, 해지할 계정, 기기, 조각 보유자 제목이 있는 메모를 만듭니다.</string>
     <string name="estate_pack_created">유산 팩 메모를 만들었습니다.</string>

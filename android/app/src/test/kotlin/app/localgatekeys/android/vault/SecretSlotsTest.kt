@@ -470,4 +470,19 @@ class SecretSlotsTest {
             assertNotNull(e)
         }
     }
+
+    @Test fun nicknames_are_kept_sealed_cleared_and_dropped() {
+        val s = slots()
+        assertEquals(emptyMap<String, String>(), s.nicknames())
+        assertTrue(s.setNickname("dev-1", " Office PC "))
+        assertTrue(s.setNickname("dev-2", "Old phone"))
+        assertFalse(s.setNickname("dev-3", "x".repeat(65)))
+        assertEquals(mapOf("dev-1" to "Office PC", "dev-2" to "Old phone"), slots().nicknames()) // survives a reopen
+        assertFalse(file().readBytes().toString(Charsets.ISO_8859_1).contains("Office PC")) // sealed on disk
+        assertTrue(s.setNickname("dev-2", ""))
+        assertEquals(mapOf("dev-1" to "Office PC"), s.nicknames())
+        s.dropNicknames(listOf("dev-1", "dev-9"))
+        assertEquals(emptyMap<String, String>(), s.nicknames())
+        assertNull(s.read(Slot.DEVICE_NICKNAMES))
+    }
 }

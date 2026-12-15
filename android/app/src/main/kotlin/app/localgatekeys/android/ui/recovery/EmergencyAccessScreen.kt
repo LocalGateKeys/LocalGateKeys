@@ -31,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import app.localgatekeys.android.R
 import app.localgatekeys.android.i18n.Txt
@@ -88,6 +91,7 @@ fun EmergencyAccessPage(seams: EmergencySeams, onBack: () -> Unit) {
     var status by remember { mutableStateOf<HeirStatus?>(null) }
     var grantFor by remember { mutableStateOf<HeirRequest?>(null) }
     var phrase by remember { mutableStateOf<String?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
     var pasted by remember { mutableStateOf("") }
     BackHandler { onBack() }
 
@@ -195,6 +199,7 @@ fun EmergencyAccessPage(seams: EmergencySeams, onBack: () -> Unit) {
                 }
                 OutlinedTextField(
                     pasted, { pasted = it }, label = { Text(stringResource(R.string.heir_paste)) }, singleLine = true,
+                    keyboardOptions = SecretKeyboard,
                     modifier = Modifier.fillMaxWidth().testTag("emergency-paste"),
                 )
                 RowButton(stringResource(R.string.heir_add_text), "emergency-add-text", enabled = pasted.isNotBlank()) {
@@ -226,12 +231,8 @@ fun EmergencyAccessPage(seams: EmergencySeams, onBack: () -> Unit) {
                             }
                         }
                     }
-                    RowButton(stringResource(R.string.heir_clear), "emergency-clear", destructive = true) {
-                        act {
-                            model?.clearShards()
-                            null
-                        }
-                    }
+                    // Deleting the shards cannot be undone: ask first, naming the owner and the count.
+                    RowButton(stringResource(R.string.heir_clear), "emergency-clear", destructive = true) { confirmClear = true }
                 }
             }
         }
@@ -246,6 +247,26 @@ fun EmergencyAccessPage(seams: EmergencySeams, onBack: () -> Unit) {
             }
         }
     } }
+    if (confirmClear && shards.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.heir_clear_title)) },
+            text = { Text(txt.plural(R.plurals.heir_clear_message, shards.size, shards.size, shards[0].owner)) },
+            confirmButton = {
+                TextButton(
+                    {
+                        confirmClear = false
+                        act {
+                            model?.clearShards()
+                            null
+                        }
+                    },
+                    Modifier.testTag("emergency-clear-confirm"),
+                ) { Text(stringResource(R.string.common_delete), color = c.danger) }
+            },
+            dismissButton = { TextButton({ confirmClear = false }) { Text(stringResource(R.string.common_cancel), color = c.accentText) } },
+        )
+    }
     phrase?.let { words ->
         AlertDialog(
             onDismissRequest = { phrase = null },
@@ -315,7 +336,7 @@ private fun GrantDialog(r: HeirRequest, onDismiss: () -> Unit, onGrant: (String)
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(txt.s(R.string.heir_grant_confirm, r.holder))
-                OutlinedTextField(typed, { typed = it }, label = { Text(stringResource(R.string.heir_grant_phrase)) }, modifier = Modifier.fillMaxWidth().testTag("emergency-grant-phrase"))
+                OutlinedTextField(typed, { typed = it }, label = { Text(stringResource(R.string.heir_grant_phrase)) }, keyboardOptions = SecretKeyboard, modifier = Modifier.fillMaxWidth().testTag("emergency-grant-phrase"))
             }
         },
         confirmButton = {
@@ -326,3 +347,6 @@ private fun GrantDialog(r: HeirRequest, onDismiss: () -> Unit, onGrant: (String)
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.common_cancel), color = c.accentText) } },
     )
 }
+
+/** A recovery phrase or a recovery package: a password keyboard (no suggestions, nothing learned), no autocorrect. */
+private val SecretKeyboard = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password)

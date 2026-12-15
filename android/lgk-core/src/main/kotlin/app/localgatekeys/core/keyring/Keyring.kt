@@ -402,6 +402,29 @@ object Keyring {
         derive: KeyringRotate.KeyDerivation,
     ): Pair<JsonValue, GroupKey> = KeyringRotate.rotate(ring, trusted, identity, newPassword, remove, random, strong, derive)
 
+    /**
+     * [ring] at the SAME epoch without the [remove] members and their device wraps (plain removal, no key change; desktop
+     * `drop_members`). [ring] must authenticate under [trusted] at its epoch (`stale-trust` if the epochs differ,
+     * `tampered` if the MAC does not verify); `prev_mac` and every other field are kept and `mac` is recomputed. Refuses
+     * `cannot-remove-self`, `not-member` and a share group (`share-group`: a share removes members by rotating).
+     */
+    fun dropMembers(ring: JsonValue, trusted: GroupKey, identity: DeviceIdentity, remove: Collection<String>): JsonValue {
+        KeyringParse.verifyStructure(ring)
+        val o = obj(ring)
+        if (int(o["epoch"]) != trusted.epoch) throw KeyringException("stale-trust", "adopt the current keyring before removing a device")
+        val gk = KeyringAccept.accept(ring, trusted, identity)
+        member(ring, identity)
+        val drop = remove.toSet()
+        if (identity.deviceId in drop) throw KeyringException("cannot-remove-self", "a device cannot remove itself")
+        val ids = arr(o["members"]).mapNotNull { str(obj(it)["device_id"]) }.toSet()
+        if (!ids.containsAll(drop)) throw KeyringException("not-member", "device to remove is not a member")
+        val body = LinkedHashMap(o)
+        body.remove("mac")
+        body["members"] = JsonValue.Arr(arr(o["members"]).filter { str(obj(it)["device_id"]) !in drop })
+        body["device_wraps"] = JsonValue.Obj(obj(o["device_wraps"]).filterKeys { it !in drop })
+        return finish(body, gk)
+    }
+
     /** The desktop sync password rule: at least 12 characters and a strength score of 3 ("Strong") or more. */
     fun isStrongSyncPassword(password: String, strength: app.localgatekeys.core.password.StrengthEstimator): Boolean =
         KeyringRotate.isStrong(password, strength)

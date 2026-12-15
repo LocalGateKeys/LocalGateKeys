@@ -98,13 +98,13 @@ def render_overlay_image(size: int, logo_size: int, state: str = "rest", busy: b
         inset = max(1, round(8 * size / OVERLAY_LOGICAL_SIZE)) * scale
         draw.ellipse((inset, inset, size * scale - inset, size * scale - inset), outline=(0x26, 0xD4, 0xF2, 255),
                      width=max(1, round(2 * size / OVERLAY_LOGICAL_SIZE)) * scale)
-    image = big.resize((size, size), Image.LANCZOS)
+    image = big.resize((size, size), Image.Resampling.LANCZOS)
     if not busy:
         asset = min(OVERLAY_LOGO_SIZES, key=lambda s: (abs(s - logo_size), s < logo_size))
         try:
             logo = Image.open(_asset_path(f"icons/field_fill_{asset}.png")).convert("RGBA")
             if logo.size != (logo_size, logo_size):
-                logo = logo.resize((logo_size, logo_size), Image.LANCZOS)
+                logo = logo.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
             offset = ((size - logo_size) // 2, (size - logo_size) // 2)
             image.alpha_composite(logo, offset)
         except OSError:
@@ -121,10 +121,10 @@ class DesktopFieldOverlay:
     GAP = OVERLAY_LOGICAL_GAP
 
     def __init__(self, *, on_click: Callable[[int], None], ignored_executables: set[str] | None = None,
-                 scan: Callable[..., WindowSnapshot] = scan_foreground_window) -> None:
+                 scan: Callable[..., WindowSnapshot] | None = None) -> None:
         self.on_click = on_click
         self.ignored_executables = {value.casefold() for value in (ignored_executables or set())}
-        self._scan = scan
+        self._scan = scan or scan_foreground_window_skipping_self
         self.enabled = False
         self.stopped = False
         self._busy = False
@@ -201,13 +201,17 @@ class DesktopFieldOverlay:
     def _probe_worker(self) -> None:
         snapshot: WindowSnapshot | None = None
         try:
-            # Discovery is non-secret: no executable hashing or signature check just to show a button.
-            snapshot = self._scan(include_identity=False)
+            # Never walk our own window through UI Automation: scanning the WebView2 host from this
+            # thread can deadlock with COM releases on other threads (seen during a backup).
+            if not foreground_is_own_process():
+                # Discovery is non-secret: no executable hashing or signature check just to show a button.
+                snapshot = self._scan(include_identity=False)
         except Exception:  # noqa: BLE001
             snapshot = None
         try:
             self.finish_probe(snapshot)
         finally:
+            snapshot = None  # release the UIA wrappers on this thread, not in a later gc pass elsewhere
             self._probe_running = False
 
     def finish_probe(self, snapshot: WindowSnapshot | None) -> None:
@@ -516,6 +520,8 @@ def _user32() -> Any:
         user32.GetForegroundWindow.restype = wintypes.HWND
         user32.GetForegroundWindow.argtypes = []
         user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
         user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
         user32.GetAncestor.restype = wintypes.HWND
         user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
@@ -539,6 +545,29 @@ def get_foreground_hwnd() -> int:
     if os.name != "nt":
         return 0
     return int(_user32().GetForegroundWindow() or 0)
+
+
+def window_process_id(hwnd: int) -> int:
+    """The process id owning ``hwnd`` (0 when unknown or off Windows); no UI Automation involved."""
+    if os.name != "nt" or not hwnd:
+        return 0
+    import ctypes
+    import ctypes.wintypes as wintypes
+
+    pid = wintypes.DWORD(0)
+    _user32().GetWindowThreadProcessId(_hwnd(hwnd), ctypes.byref(pid))
+    return int(pid.value)
+
+
+def foreground_is_own_process() -> bool:
+    """True when the foreground window belongs to this process."""
+    pid = window_process_id(get_foreground_hwnd())
+    return bool(pid) and pid == os.getpid()
+
+
+def scan_foreground_window_skipping_self(**kwargs: Any) -> WindowSnapshot:
+    """The overlay's scanner: refuses our own window before any UI Automation call."""
+    return scan_foreground_window(skip_own_process=True, **kwargs)
 
 
 def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:

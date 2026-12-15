@@ -25,13 +25,16 @@
   "BUY_URL": "https://localgatekeys.app/buy",
   "PADDLE_CLIENT_TOKEN": "live_ef6f4bdb526e82ead0bdb47dd46",
   "PADDLE_PRICE_ID": "pri_01m58y8e705ns678gmwpzfefwj",
+  "SALE_PRICE": "US$14.99",
+  "SALE_ENDS": "2027-01-12",
+  "PADDLE_DISCOUNT_ID": "dsc_01m9rskdyn6dc9vybzavzmgcxp",
   "LICENCE_HOST": "licenses.localgatekeys.app",
   "MS_STORE_URL": "https://apps.microsoft.com/detail/9PNWCNLQ6597",
   "MS_STORE_LIVE": true,
   "IPHONE_APP_URL": "https://apps.apple.com/app/id6825488435",
   "MAC_APP_URL": "https://apps.apple.com/app/id6825488435",
-  "ANDROID_APP_URL": null,
-  "ANDROID_TESTER_GROUP_URL": "https://groups.google.com/g/localgatekeys",
+  "ANDROID_APP_URL": "https://play.google.com/store/apps/details?id=app.localgatekeys.android",
+  "ANDROID_TESTER_GROUP_URL": null,
   "ANDROID_BETA_OPTIN_URL": "https://play.google.com/apps/testing/app.localgatekeys.android",
   "CHROME_STORE_URL": "https://chromewebstore.google.com/detail/localgatekeys/fcilinmkccknaoeobcdnploacggajbdg",
   "EDGE_ADDONS_URL": "https://microsoftedge.microsoft.com/addons/detail/localgatekeys/oclkjglnfefdmhddgicmbadaoehakbjj",
@@ -39,6 +42,5 @@
   "UPDATE_HOST": "updates.localgatekeys.app",
   "SECURITY_TXT_EXPIRES": "2027-10-01T00:00:00Z",
   "ORDER_RETENTION": "5 years from the end of the calendar year in which the tax for the order became due",
-  "SUPPORT_RETENTION": "2 years",
-  "LICENCE_RETENTION": "10 years"
+  "SUPPORT_RETENTION": "2 years"
 }

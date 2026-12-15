@@ -25,18 +25,21 @@ xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit.enrollmentChange
 ( while true; do xcrun simctl spawn "$UDID" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; sleep 2; done ) &
 LOOP=$!
 # The app and the extension accept http only on localhost itself, so the test page is served over HTTPS with a
-# throwaway test CA that only this simulator trusts.
+# throwaway test CA that only this simulator trusts. It may sign names under localhost only, and its key is
+# deleted as soon as the page's certificate is signed.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=LocalGateKeys UI test CA" \
   -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" \
+  -addext "nameConstraints=critical,permitted;DNS:localhost" \
   -keyout "$OUT/ca.key" -out "$OUT/ca.pem" >/dev/null 2>&1
 openssl req -newkey rsa:2048 -nodes -subj "/CN=loginlab.localhost" -keyout "$OUT/site.key" -out "$OUT/site.csr" >/dev/null 2>&1
-printf "subjectAltName=DNS:loginlab.localhost,DNS:1oginlab.localhost\nextendedKeyUsage=serverAuth\n" >"$OUT/site.ext"
+printf "subjectAltName=DNS:loginlab.localhost,DNS:sub.loginlab.localhost,DNS:1oginlab.localhost\nextendedKeyUsage=serverAuth\n" >"$OUT/site.ext"
 openssl x509 -req -in "$OUT/site.csr" -CA "$OUT/ca.pem" -CAkey "$OUT/ca.key" -CAcreateserial -days 2 \
   -extfile "$OUT/site.ext" -out "$OUT/site.pem" >/dev/null 2>&1
+rm -f "$OUT/ca.key"
 xcrun simctl keychain "$UDID" add-root-cert "$OUT/ca.pem"
 python3 "$HERE/safari_test_page/serve.py" "$OUT/site.pem" "$OUT/site.key" "$PORT" >"$OUT/server.log" 2>&1 &
 SERVER=$!
-trap 'kill $LOOP $SERVER 2>/dev/null || true' EXIT
+trap 'kill $LOOP $SERVER 2>/dev/null || true; rm -f "$OUT/ca.key" "$OUT/site.key"' EXIT
 STATUS=0
 # One run per class: the app clears a copied code after the clipboard expiry, so the clipboard is checked right
 # after the Shortcuts test.

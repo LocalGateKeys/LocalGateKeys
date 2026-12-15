@@ -82,6 +82,11 @@ class LanInbox {
         return out.toByteArray()
     }
 
+    /** Drops the incoming transfer of [peer] (it was answered with a `key-update`). */
+    fun dropIncoming(peer: String) {
+        incoming.remove(peer)
+    }
+
     /** Keeps the rest of a view sent in several chunks for `next`. */
     internal fun store(out: Outgoing?, peer: String) {
         if (out == null) {

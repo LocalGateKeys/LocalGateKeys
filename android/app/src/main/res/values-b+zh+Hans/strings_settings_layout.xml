@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">数据</string>
+    <string name="settings_import_export">导入与导出</string>
+    <string name="settings_import_header">导入</string>
+    <string name="settings_export_header">导出</string>
+    <string name="settings_restore_backup">从备份还原</string>
+    <string name="settings_export_encrypted">导出加密备份</string>
+    <string name="settings_export_csv">导出为 CSV</string>
+    <string name="csv_export_confirm">导出为 CSV？</string>
+    <string name="csv_export_warning">此文件未加密。任何拿到它的人都能读取其中的每个密码。</string>
+    <string name="csv_export_spreadsheet_warning">请不要在电子表格应用中打开此 CSV。以 =、+、- 或 @ 开头的值可能会被解释为公式。请将文件直接导入目标密码管理器。</string>
+    <string name="csv_export_passkeys">通行密钥无法放入 CSV 文件。只会导出网站登录。</string>
+    <string name="csv_export_failed">无法创建 CSV 文件。</string>
+    <string name="csv_export_totp_left_out">2FA 验证码已锁定，因此已锁定登录项的 2FA 密钥未包含在内。</string>
+    <string name="csv_export_saved">CSV 文件已保存。该文件未加密：不再需要时请将其删除。</string>
+    <string name="duress_advanced_header">高级保护</string>
+    <string name="totp_lock_row">用单独的密码锁定 2FA 验证码</string>
+</resources>

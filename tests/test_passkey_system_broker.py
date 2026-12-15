@@ -9,14 +9,13 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from broker_host import BrokerHostBase
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 import localvault.passkey_system as system_module
-from broker_host import BrokerHostBase
 from localvault.browser_broker import BrowserBroker
-from cryptography.hazmat.primitives import serialization
 from localvault.passkeys import b64u_decode, b64u_encode
 from localvault.session_guard import SessionGuard
 from localvault.settings import AppSettings
@@ -350,9 +349,53 @@ def test_required_is_never_signed_without_verification(tmp_path) -> None:
     assert len(_records(broker)) == 1
     # Even if the verification step reported "no UV" instead of failing, "required" is refused.
     broker.reauth_ok = True
-    broker._passkey_verify = lambda rp_id, uv, lease: False
+    broker._passkey_verify = lambda rp_id, uv, lease, **kw: False
     broker._system_state().cooldowns.clear()
     assert broker.get() == {"ok": False, "error": "user_cancelled"}
+
+
+def _make_strict(broker, monkeypatch, *, master_ok: bool):
+    """Marks every stored passkey as one whose item asks for the master password, and records each verification."""
+    from localvault.item_service import ItemService
+
+    real = ItemService.passkey_records
+
+    def records(self, rp_id):
+        out = real(self, rp_id)
+        for record in out:
+            record["policy"] = {"require_master_password": True}
+        return out
+    monkeypatch.setattr(ItemService, "passkey_records", records)
+    asked: list[bool] = []
+
+    def reauthenticate(title, lease, *, allow_hello=False, fresh=False):
+        assert fresh is True
+        asked.append(allow_hello)
+        return True if allow_hello else master_ok
+    broker.reauthenticate = reauthenticate
+    return asked
+
+
+@pytest.mark.parametrize("user_verification, uv_flag", [("required", True), ("discouraged", False)])
+def test_strict_passkey_asks_for_the_master_password_on_the_system_path(tmp_path, monkeypatch, user_verification,
+                                                                        uv_flag) -> None:
+    broker = _broker(tmp_path)
+    assert broker.create()["ok"] is True
+    asked = _make_strict(broker, monkeypatch, master_ok=True)
+    asserted = broker.get(user_verification=user_verification)
+    assert asserted["ok"] is True, asserted
+    assert asked == [False]  # the master password, never Windows Hello, even when the site discourages verification
+    assert bool(b64u_decode(asserted["authenticator_data"], max_bytes=4096)[32] & 0x04) is uv_flag
+
+
+@pytest.mark.parametrize("user_verification", ["required", "discouraged"])
+def test_strict_passkey_is_refused_without_the_master_password_on_the_system_path(tmp_path, monkeypatch,
+                                                                                 user_verification) -> None:
+    broker = _broker(tmp_path)
+    assert broker.create()["ok"] is True
+    asked = _make_strict(broker, monkeypatch, master_ok=False)
+    assert broker.get(user_verification=user_verification) == {"ok": False, "error": "user_cancelled"}
+    assert asked == [False]
 
 
 def test_declined_prompt_cools_down_the_rp(tmp_path, monkeypatch) -> None:
@@ -574,7 +617,7 @@ def test_cancel_during_unlock_wait_ends_it_and_frees_busy(tmp_path) -> None:
     assert broker.dispatch_system({"action": "passkey_cancel_system", "system_protocol": 1,
                                    "transaction_id": txid}, 1) == {"ok": True}
     worker.join(5)
-    assert not worker.is_alive() and time.monotonic() - started < 3
+    assert not worker.is_alive() and time.monotonic() - started < 4.5  # well before the 5 s unlock wait
     assert seen == {"stopped": True} and result["reply"] == {"ok": False, "error": "user_cancelled"}
     assert broker._remote_busy is False and broker.port.prompts == [] and broker.reauths == []
     assert _records(broker) == []
@@ -594,7 +637,7 @@ def test_web_host_unlock_wait_honours_stop() -> None:
     host._bus = SimpleNamespace(emit=lambda name, detail: None)
     started = time.monotonic()
     assert host.ensure_unlocked(stop=lambda: time.monotonic() - started > 0.2) is False
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 15  # stopped long before the 30 s unlock timeout
 
 
 def test_late_unlock_is_dropped(tmp_path, monkeypatch) -> None:

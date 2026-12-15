@@ -123,6 +123,44 @@ final class MacSafariImportTests: XCTestCase {
         XCTAssertNil(safari.notice)
     }
 
+    /// Scan 2026-11-19 H1: the index the unlock publishes goes through the Mac's travel filter. The iPhone's reader can't
+    /// open the Mac's `local-data.bin` (same name, other key) and would hide every login; travel mode off, all are given.
+    func testUnlockPublishesEveryLoginNextToTheMacLocalData() async throws {
+        let vault = MacVault(directory: dir, keychain: InMemoryKeychainVault(), biometric: FakeBiometricKeyStore(), kdfParams: cheap)
+        let lock = MacLockModel(vault: vault, settings: settings, events: FakeSystemEvents(), startTimer: false)
+        let safariKeys = InMemoryKeychainVault()
+        let safari = importer(safariKeys)
+        await lock.create(password: "correct horse", confirm: "correct horse", touchID: false)
+        XCTAssertEqual(lock.state, .unlocked)
+        let store = try XCTUnwrap(lock.store)
+        let local = try XCTUnwrap(LocalStore.underlying(store))
+        local.limitHints = nil
+        var snap = try store.load()
+        for host in ["a.example.com", "b.example.com"] {
+            var r = EditorModel.newRecord(kind: .web, now: 1_700_000_000, random: SystemRandomSource())
+            let id = try XCTUnwrap(r["id"]?.stringValue)
+            r["label"] = .string(host); r["username"] = .string("ada"); r["password"] = .string("pw-\(host)")
+            r["scope"] = .object(["origin": .string("https://\(host)")])
+            snap.records[id] = Wrapper.make(ns: .entry, record: try Normalise.normalForm(ns: .entry, record: .object(r)))
+        }
+        try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync))
+        // The Mac's own local data, travel mode off, next to the vault.
+        try lock.commitLocalData(try XCTUnwrap(lock.localData))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: local.directory.appendingPathComponent(MacLocalDataFile.fileName).path))
+        XCTAssertEqual(MacLocalDataFile.travel(for: local), .off)
+        XCTAssertEqual(PhoneLocalDataFile.travel(for: local), .unreadableSetting, "the iPhone's reader can't open it")
+        XCTAssertEqual(TravelModeBox.shared.current, .off)
+
+        await safari.afterUnlock(store: store, pro: ProModel(purchases: FreeSafariPurchases()), isUnlocked: { lock.state == .unlocked })
+
+        let indexKey = try XCTUnwrap(try safariKeys.read(.safariIndexKey))
+        let index = try SafariIndex.decode(Array(try Data(contentsOf: SafariSaveFiles.indexURL(in: safariRoot))))
+        XCTAssertEqual(index.entries.count, 2, "every login is offered to Safari")
+        XCTAssertEqual(index.classify(origin: "https://a.example.com", username: "ada", key: indexKey), .exists)
+        XCTAssertEqual(index.classify(origin: "https://b.example.com", username: "ada", key: indexKey), .exists)
+        lock.lock()
+    }
+
     func testReviewSheetCopyMatchesIPhone() {
         XCTAssertEqual(SafariReviewCopy.title, "Save from Safari?")
         XCTAssertEqual(SafariReviewCopy.footer, "Saved from Safari since you last opened LocalGateKeys. Only the logins you keep selected are saved; the others are deleted.")

@@ -33,7 +33,10 @@ class ManifestExportTest {
             // Sub-plan 06: the Quick Settings tile, bound only by the system UI.
             put("app.localgatekeys.android.widget.CopyCodeTileService", "android.permission.BIND_QUICK_SETTINGS_TILE")
         }
-        assertEquals((listOf("app.localgatekeys.android.MainActivity") + services.keys).sorted(), exported.sorted())
+        // Sub-plan 06: the Wear OS tile's request listener. Play services binds it with no manifest permission; the
+        // library accepts only Play services as the caller, and the request carries nothing.
+        val unguarded = listOf("app.localgatekeys.android.wear.WearCodesListener")
+        assertEquals((listOf("app.localgatekeys.android.MainActivity") + services.keys + unguarded).sorted(), exported.sorted())
         for ((name, permission) in services) {
             assertEquals(name, permission, info.services.orEmpty().first { it.name == name }.permission)
         }

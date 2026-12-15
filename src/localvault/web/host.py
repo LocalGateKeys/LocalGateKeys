@@ -17,7 +17,8 @@ import logging
 import queue
 import threading
 import time
-from typing import Any, Callable, TypeVar
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from ..browser_broker import BrowserBroker
 from ..i18n import t
@@ -30,7 +31,7 @@ UNLOCK_TOAST = "host.localgatekeysIsLockedUnlockIt"
 class _ReleasingPort:
     """The UI port as the broker sees it: while a prompt waits for the user, the vault lock is free."""
 
-    def __init__(self, host: "WebAgentHost", port: Any) -> None:
+    def __init__(self, host: WebAgentHost, port: Any) -> None:
         self._host = host
         self._port = port
 
@@ -113,6 +114,12 @@ class WebAgentHost(BrowserBroker):
         return self._controller.guard
 
     @property
+    def clipboard(self) -> Any:
+        """The app's clipboard guard: a password the extension popup copies through the app (contract 2026-12-01,
+        G7) clears after the app's timeout, only if nothing else was copied since."""
+        return self._controller.clipboard
+
+    @property
     def settings(self) -> Any:
         return self._controller.settings
 
@@ -192,9 +199,20 @@ class WebAgentHost(BrowserBroker):
                 key = "local_clients.prompt.cliMany"
             message = t(key, program=client.label, host=client.host_name, count=len(pending),
                         item=", ".join(req.item_title for req in pending), detail=first.detail)
-            answer = self.ui.confirm_remember("LocalGateKeys", message, t("local_clients.remember"))
+            if not all(getattr(req, "rememberable", True) for req in pending):
+                return self.ui.confirm("LocalGateKeys", message) is True, False  # no "remember" box offered
+            ui: Any = self.ui  # the WebView port, which has confirm_remember
+            answer = ui.confirm_remember("LocalGateKeys", message, t("local_clients.remember"))
             return answer.get("approved") is True, answer.get("remember") is True
         return default_approvals().check_or_ask_many(list(requests), ask, time.monotonic())
+
+    def unlock_prompt_available(self) -> bool:
+        """Whether ``ensure_unlocked`` would show its prompt now (its own rules): never in a duress session, nor while
+        the app is still starting."""
+        if self.duress_session():
+            return False
+        startup = getattr(self._controller, "startup", None)
+        return not (startup is not None and startup.pending)
 
     def ensure_unlocked(self, stop: Callable[[], bool] | None = None) -> bool:
         """Unlocked now, or after the user unlocks in the window (raised for them) within the timeout.
@@ -238,6 +256,19 @@ class WebAgentHost(BrowserBroker):
                 with self._popup_lock:
                     self._unlock_waits -= 1
                 self._popup_idle()
+
+    def wait_developer_switches(self, timeout: float) -> bool:
+        """Wait up to ``timeout`` seconds until the open vault's developer switches are in ``settings`` (the unlock
+        publishes the session just before its hooks load them). False when locked or not in time: the switches then
+        still read as off, so a caller that goes on refuses."""
+        from ..app import developer_prefs
+
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while not developer_prefs.ready(self._controller):
+            if time.monotonic() >= deadline or not self._controller.is_unlocked():
+                return False
+            time.sleep(0.05)
+        return True
 
     # ------------------------------------------------------------ the popup
     def show_popup(self) -> None:
@@ -439,7 +470,8 @@ class WebAgentHost(BrowserBroker):
         self.apply_overlay()
         self._ssh_agent_factory = ssh_agent
         self.apply_ssh_agent()
-        # A duress session stops the SSH agent pipe; the next lock starts it again (when it is on).
+        # A duress session stops the SSH agent pipe; the next lock starts it again (when its unlock prompt hint is
+        # set). An unlock whose vault has the switch off stops it.
         controller.on_unlock.append(self.apply_ssh_agent)
         controller.on_lock.append(self.apply_ssh_agent)
 
@@ -453,8 +485,20 @@ class WebAgentHost(BrowserBroker):
     # Told every status apply_ssh_agent ends in (the developer service removes / restores SSH_AUTH_SOCK).
     on_ssh_agent_status: Callable[[str], None] | None = None
 
+    def _ssh_agent_wanted(self) -> bool:
+        """The vault's ``developer_ssh_agent`` switch; while the vault is locked (every switch reads as off) the
+        "ssh_agent" unlock prompt hint keeps the pipe up so a signature request can ask for the unlock. Such a
+        request is then served only by what the vault's own switch and key list allow (``SshAgentService``)."""
+        from ..settings import prompt_hinted
+
+        settings = self.settings
+        if getattr(settings, "developer_ssh_agent", False) is True:
+            return True
+        return not self._controller.is_unlocked() and prompt_hinted(settings, "ssh_agent")
+
     def apply_ssh_agent(self) -> str:
-        """Start or stop the SSH agent pipe to match ``settings.developer_ssh_agent``; returns its status."""
+        """Start or stop the SSH agent pipe to match ``settings.developer_ssh_agent`` (or, while locked, its unlock
+        prompt hint); returns its status."""
         status = self._apply_ssh_agent()
         listener = self.on_ssh_agent_status
         if listener is not None:
@@ -466,8 +510,7 @@ class WebAgentHost(BrowserBroker):
 
     def _apply_ssh_agent(self) -> str:
         with self._ssh_agent_lock:
-            enabled = (bool(getattr(self.settings, "developer_ssh_agent", False)) and not self._closing
-                       and not self.duress_session())
+            enabled = self._ssh_agent_wanted() and not self._closing and not self.duress_session()
             server = self.ssh_agent_server
             if enabled and (server is None or server.status != "running"):
                 if server is not None:

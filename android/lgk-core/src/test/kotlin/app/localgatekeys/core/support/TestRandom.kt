@@ -32,15 +32,22 @@ class FixedRandom(private val value: ByteArray) : RandomSource {
 
 class FixedClock(override val now: Long) : UnixClock
 
-/** Hands out the queued byte strings in order; each call must ask for exactly the queued length. */
-class QueueRandom(queue: List<ByteArray>) : RandomSource {
+/**
+ * Hands out the queued byte strings in order; each call must ask for exactly the queued length. Asking for more
+ * than was queued fails, so a byte-for-byte test cannot over-consume randomness unnoticed, unless [thenSystem]
+ * says the test only queues the first reads on purpose.
+ */
+class QueueRandom(queue: List<ByteArray>, private val thenSystem: Boolean = false) : RandomSource {
     private val queue = ArrayDeque(queue)
 
     val isEmpty: Boolean @Synchronized get() = queue.isEmpty()
 
     @Synchronized
     override fun bytes(count: Int): ByteArray {
-        if (queue.isEmpty()) return SystemRandomSource().bytes(count)
+        if (queue.isEmpty()) {
+            check(thenSystem) { "QueueRandom is empty: asked $count more bytes than the vector queued" }
+            return SystemRandomSource().bytes(count)
+        }
         val v = queue.removeFirst()
         check(v.size == count) { "queued ${v.size} bytes, asked $count" }
         return v

@@ -209,6 +209,8 @@ class HeirService:
                         break
                     except FileExistsError:
                         continue
+                else:  # every name was taken: this shard was not saved
+                    raise FileExistsError(str(directory / f"{base}.lgkheir"))
                 written += 1
         except OSError:
             raise ApiError("invalid", t("heir.saveFailed")) from None
@@ -345,7 +347,8 @@ class HeirService:
         if look:
             if self._looking:
                 return False
-            looked = self._spawn_flag("_looking", lambda: self._look(material))
+            seen = heir.seen_times(session, material[0].plan_id)
+            looked = self._spawn_flag("_looking", lambda: self._look(material, seen, session))
             if target is not None and not self._running:
                 self._start_write(target, controller, profile)
             return looked
@@ -353,9 +356,22 @@ class HeirService:
             return False
         return self._start_write(target, controller, profile, force=force_backup)
 
-    def _look(self, material: Any) -> None:
+    def _look(self, material: Any, seen: dict[str, int] | None = None, session: Any = None) -> None:
         try:
-            self._announce(heir_flow.pending_for(material))
+            pending = heir_flow.pending_for(material, seen=seen)
+        except Exception as exc:  # noqa: BLE001 - a failed look is logged, never shown as a backup error
+            self._log("heir-look", exc)
+            return
+        # The first sights are kept in the vault the look started from, unless it was locked meanwhile (the seen
+        # files in the folder keep them until the next look).
+        try:
+            if pending.seen_changed and session is not None and self._controller.is_unlocked() \
+                    and self._controller.session is session:
+                heir.remember_seen(session, material[0].plan_id, pending.seen)
+        except Exception as exc:  # noqa: BLE001 - not saved now: logged, and the next look saves it
+            self._log("heir-seen", exc)
+        try:
+            self._announce(pending)
         except Exception as exc:  # noqa: BLE001 - a failed look is logged, never shown as a backup error
             self._log("heir-look", exc)
 

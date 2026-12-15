@@ -42,7 +42,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('shareSheet.title')}>
+<div class="sheet glass" role="region" aria-label={t('shareSheet.title')}>
   <header>
     <h2>{pending?.title ? t('shareSheet.titleNamed', { title: pending.title }) : t('shareSheet.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

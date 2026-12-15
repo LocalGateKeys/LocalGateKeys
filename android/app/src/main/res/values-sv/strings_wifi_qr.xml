@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wi-Fi QR and the answer generator (Quick Wins Task 10). -->
+<resources>
+    <string name="detail_wifi_show_qr">Visa QR</string>
+    <string name="detail_wifi_qr_hint">Bilden innehåller Wi-Fi-lösenordet. Visa den bara för personer du vill ska ansluta.</string>
+    <string name="detail_wifi_enterprise_no_qr">Företagsnätverk kan inte delas med en QR-kod.</string>
+    <string name="generator_mode_answer">Svar</string>
+</resources>

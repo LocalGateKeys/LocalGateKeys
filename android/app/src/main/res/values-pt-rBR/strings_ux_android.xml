@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">Esta é uma nova frase de recuperação. Qualquer frase que você imprimiu ou anotou antes não funciona mais: destrua-a e guarde esta.</string>
+    <string name="autofill_password_copied">Senha copiada. Cole-a em um lugar seguro até poder salvá-la.</string>
+    <string name="autofill_copy_password">Copiar senha</string>
+    <string name="autofill_get_pro">Assinar o Pro</string>
+    <string name="autofill_app_website_placeholder">Por exemplo meubanco.com.br</string>
+    <string name="autofill_app_website_help">O site a que este app pertence. O LocalGateKeys o usa para preencher este login aqui e no seu navegador.</string>
+    <string name="setup_autofill_passkeys">Usar o LocalGateKeys também para passkeys</string>
+    <string name="sync_plain_protect">A sincronização foi interrompida para proteger seus itens.</string>
+    <string name="sync_plain_connection">A sincronização não pôde ser concluída com um dos seus dispositivos.</string>
+    <string name="sync_plain_folder">A sincronização não conseguiu usar sua pasta de sincronização.</string>
+    <string name="sync_plain_safe">Seus itens neste telefone estão seguros.</string>
+    <string name="sync_plain_details">Detalhes</string>
+    <string name="sync_plain_hide_details">Ocultar detalhes</string>
+    <string name="sync_plain_copy_details">Copiar detalhes para o suporte</string>
+    <string name="sync_plain_copied">Detalhes copiados</string>
+    <string name="sync_master_password_which">Altere sua senha mestra no LocalGateKeys no seu PC, e também a senha mestra própria deste telefone, se você definiu uma (Configurações).</string>
+    <string name="editor_idn_suggestion">Os navegadores escrevem este endereço como %1$s.</string>
+    <string name="editor_idn_use">Usar este endereço</string>
+    <string name="access_pick_date">Escolher uma data</string>
+    <string name="import_keep_export_note">Alguns itens ainda precisam do Pro. Guarde o arquivo de exportação em um lugar que só você possa acessar (ele não é criptografado), assine o Pro e importe de novo, depois exclua o arquivo.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Seu plano gratuito está cheio (%1$d item). Assine o Pro para salvar este login, ou copie a senha agora para não perdê-la.</item>
+        <item quantity="many">Seu plano gratuito está cheio (%1$d de itens). Assine o Pro para salvar este login, ou copie a senha agora para não perdê-la.</item>
+        <item quantity="other">Seu plano gratuito está cheio (%1$d itens). Assine o Pro para salvar este login, ou copie a senha agora para não perdê-la.</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d hora</item>
+        <item quantity="other">%d horas</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d dia</item>
+        <item quantity="other">%d dias</item>
+    </plurals>
+    <string name="duress_duration_week">1 semana</string>
+</resources>

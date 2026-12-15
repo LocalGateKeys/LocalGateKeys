@@ -5,7 +5,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..browser_ancestry import (ProcessInfo, authenticode_organisation, windows_process_lookup)
+from ..browser_ancestry import ProcessInfo, signer_organisation, windows_process_lookup
 
 # Images that stand for "the window the user typed the command in". Windows Terminal hosts all its tabs in one
 # process, so one Windows Terminal instance is one session. (conhost.exe is the console app's child, never an
@@ -52,11 +52,16 @@ def identify(pid: int, lookup: Callable[[int], ProcessInfo | None] | None = None
     """Walk the parent chain of ``pid``. Fails closed: an unknown process gets an empty image (never remembered).
 
     As in ``verify_browser_ancestry``, a parent created after its child is a recycled PID and ends the chain.
+
+    Limit: the chain is what Windows reports, and a program running as the same user can start a client with
+    a parent of its choosing (PROC_THREAD_ATTRIBUTE_PARENT_PROCESS).  The session key therefore groups
+    prompts for the user; it is not proof that the user started this client in that terminal.  For that
+    reason a client without a signer never gets a remembered approval (see ``ApprovalRequest``).
     """
     try:
         if lookup is None:
             lookup = windows_process_lookup()
-        signer = signer or authenticode_organisation
+        signer = signer or signer_organisation
         current = lookup(int(pid))
     except Exception:  # noqa: BLE001 - unreadable process table: unknown client
         return ClientIdentity(int(pid), "", (), None, (int(pid), 0))

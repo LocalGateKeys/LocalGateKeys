@@ -47,6 +47,8 @@ import app.localgatekeys.android.settings.AutofillStatusModel
 import app.localgatekeys.android.settings.SettingsText
 import app.localgatekeys.android.settings.isDark
 import app.localgatekeys.android.ui.settings.BackupSeams
+import app.localgatekeys.android.ui.settings.MasterPasswordSetup
+import app.localgatekeys.android.ui.settings.SetupPhraseSeams
 import app.localgatekeys.android.ui.settings.SettingsSeams
 import app.localgatekeys.core.primitives.SystemClock
 import app.localgatekeys.core.primitives.SystemRandomSource
@@ -68,6 +70,7 @@ import app.localgatekeys.android.vault.Copier
 import app.localgatekeys.android.vault.VaultListModel
 import app.localgatekeys.android.ui.unlock.UnlockScreen
 import app.localgatekeys.android.ui.sync.LocalProModel
+import app.localgatekeys.android.ui.vault.LocalSiteIcons
 import app.localgatekeys.android.ui.sync.SyncScreenText
 import app.localgatekeys.android.ui.unlock.DeviceErasedNotice
 import app.localgatekeys.android.detail.PasswordHistoryModel
@@ -82,7 +85,10 @@ import app.localgatekeys.android.share.ItemSharing
 import app.localgatekeys.android.ui.share.ShareSeams
 import app.localgatekeys.core.share.Share
 import app.localgatekeys.android.vault.SearchShortcut
+import app.localgatekeys.android.vault.TotpLockState
+import app.localgatekeys.android.vault.TotpLockVault
 import app.localgatekeys.android.backup.BackupPasswordCheck
+import app.localgatekeys.android.pro.LocalWaitingList
 import app.localgatekeys.android.reminders.LegacyReminderFile
 import app.localgatekeys.android.reminders.LocalReminderStore
 import app.localgatekeys.android.reminders.ReminderSystem
@@ -201,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             // Sub-plan 06: pinning a code to the home-screen widget is Pro (the shell adds the Pro sheet).
             pins = CodePinSeams(
                 isPinned = { app.pinnedCodes.isPinned(it) },
-                toggle = { id -> app.pinnedCodes.pin(id, app.pro.isPro).also { app.codesWidget.request() } },
+                toggle = { id -> app.pinnedCodes.pin(id, app.pro.isPro).also { app.codesChanged() } },
                 lockImmediately = { app.settings.autoLockDelay == AutoLockDelay.IMMEDIATELY },
             ),
         )
@@ -211,7 +217,21 @@ class MainActivity : AppCompatActivity() {
         val pro = app.pro
         pro.startObserving(app.appScope)
         app.appScope.launch { pro.refresh() }
-        val autofill = AutofillStatusModel(isEnabled = { autofillEnabled(this) }, open = { openAutofillSettings(this) }, t = txt)
+        // The system autofill picker stops this app: like the setup's passkeys button, it gets the one-trip allowance so
+        // "Immediately" does not lock the vault on return (vault card, Settings, Search and setup all open it here).
+        val autofill = AutofillStatusModel(
+            isEnabled = { autofillEnabled(this) },
+            open = {
+                lock.willOpenSystemScreen()
+                try {
+                    openAutofillSettings(this)
+                } catch (e: Exception) {
+                    lock.systemScreenClosed()
+                    throw e
+                }
+            },
+            t = txt,
+        )
         setContent {
             val chosen by app.appearance.collectAsStateWithLifecycle()
             val appearance = forcedAppearance ?: chosen
@@ -221,6 +241,8 @@ class MainActivity : AppCompatActivity() {
                     val state by lock.state.collectAsStateWithLifecycle()
                     // Unlock and lock: handle a clipboard copy whose expiry passed while the app could not look.
                     LaunchedEffect(state) {
+                        // The licence key text comes from the vault: gone from memory while locked (before the claim effect).
+                        if (state == AppLockModel.State.UNLOCKED) pro.onUnlocked() else pro.onLocked()
                         app.clipboard.checkDue()
                         if (state != AppLockModel.State.UNLOCKED) app.copyOnce.clear()
                         // Task 12: a lock deletes every plain document copy (preview, share, camera).
@@ -228,7 +250,23 @@ class MainActivity : AppCompatActivity() {
                     }
                     val vault by lock.vault.collectAsStateWithLifecycle()
                     val open = vault
-                    if (state == AppLockModel.State.UNLOCKED && open != null) {
+                    val heldForSetup by lock.setupVault.collectAsStateWithLifecycle()
+                    if (state == AppLockModel.State.SETUP && heldForSetup != null) {
+                        // The one-time "Create your master password" (new install, or an install from before it). The
+                        // vault opens only after the password file is written and checked; nothing else reads it before.
+                        val setupSeams = remember(heldForSetup) { app.appPasswordSeams { lock.setupVault.value?.localKey } }
+                        val newInstall = remember(heldForSetup) { !app.settings.setupSeen }
+                        // The kit print does not lock the setup, and a restarted setup says the earlier phrase is void.
+                        val phraseSeams = remember(heldForSetup) {
+                            SetupPhraseSeams(
+                                willPrint = { lock.willPrintSetupKit() },
+                                pageLeft = { lock.setupPrintPageLeft() },
+                                earlierShown = { runCatching { app.settings.setupPhraseShown }.getOrDefault(false) },
+                                shown = { v -> runCatching { app.settings.setupPhraseShown = v } },
+                            )
+                        }
+                        MasterPasswordSetup(setupSeams, newInstall, onDone = { lock.masterPasswordSet() }, phrase = phraseSeams)
+                    } else if (state == AppLockModel.State.UNLOCKED && open != null) {
                         // One list model per unlock: locking drops the vault, and with it every decoded record.
                         // Every load also re-reads the synced licence states for Pro.
                         // Task 12: this unlock's document files; files no record names any more (a delete that came by
@@ -241,7 +279,7 @@ class MainActivity : AppCompatActivity() {
                                 pro.update(snap)
                                 app.appScope.launch(Dispatchers.IO) {
                                     // A duress session offers no autofill: the fill index is never written from it.
-                                    if (!open.decoy) app.fillIndex.rebuild(snap, pro.isPro)
+                                    if (!open.decoy) app.fillIndex.rebuildLatest(snap, pro.isPro)
                                     documentStore.collectGarbage()
                                 }
                             })
@@ -325,7 +363,7 @@ class MainActivity : AppCompatActivity() {
                                             if (!open.decoy) runCatching { app.fillIndex.rebuild(open.store.load(), pro.isPro, setting) }
                                             model.reload()
                                             trash?.relist()
-                                            app.codesWidget.request()
+                                            app.codesChanged()
                                         }
                                     },
                                 )
@@ -348,10 +386,33 @@ class MainActivity : AppCompatActivity() {
                                 trash?.travel = { TravelMode.Setting.OFF }
                             }
                         }
+                        // Contract 2026-12-01 L3: the first time Pro is seen with the vault open, the list of items
+                        // waiting for Pro is deleted for good (a later refund or expiry locks nothing), and every surface
+                        // that left them out is refreshed: the list, the fill index, the widget and the tile.
+                        LaunchedEffect(localData, proState.isPro) {
+                            val l = localData ?: return@LaunchedEffect
+                            if (!proState.isPro) return@LaunchedEffect
+                            val cleared = withContext(Dispatchers.IO) { runCatching { LocalWaitingList(l).clear() }.getOrDefault(false) }
+                            if (cleared) {
+                                withContext(Dispatchers.IO) {
+                                    if (!open.decoy) runCatching { app.fillIndex.rebuild(open.store.load(), pro.isPro, featureSeams?.travel ?: TravelMode.Setting.OFF) }
+                                    model.reload()
+                                }
+                                app.codesChanged()
+                            }
+                        }
                         // Expired Recently deleted rows go at every unlock.
                         LaunchedEffect(trash) { trash?.let { t -> withContext(Dispatchers.IO) { t.purgeExpired() } } }
                         val undo = remember(open) { UndoToast() }
                         DisposableEffect(undo) { onDispose { undo.dismiss() } }
+                        // The store opened an older save than its last one (the newest one's state file was missing):
+                        // said once, so a change that was rolled back can be checked and made again.
+                        LaunchedEffect(undo) {
+                            val store = open.store as? LocalStore ?: return@LaunchedEffect
+                            model.loads.collect { n ->
+                                if (n > 0 && store.takeOlderGenerationNotice()) undo.info(txt.s(R.string.vault_older_generation), 8_000L)
+                            }
+                        }
                         val reminderPrefs = remember { ReminderSystem.prefs(app) }
                         val reminders = remember(localData) {
                             localData?.let { Reminders(LocalReminderStore(it), app.reminderAlarmsFor(open), reminderPrefs, txt) }
@@ -398,6 +459,27 @@ class MainActivity : AppCompatActivity() {
                                 find = { id -> withContext(Dispatchers.IO) { r.itemIdForReminder(id) } },
                                 open = { openRequests.trySend(it) },
                             )
+                        }
+                        // 2FA lock (spec 2026-12-02): this unlock's vault, through the same gated store as the editor; a
+                        // rewrite (turn on / off, change, forget) syncs like an edit and reloads the list.
+                        val totpLockVault = remember(open, sync, localData) {
+                            TotpLockVault(
+                                features, localData, TotpLockState.shared, { app.settings.totpUnlockTime },
+                                SystemClock(), SystemRandomSource(), isMasterPassword = { pw -> app.isMasterPassword(pw) },
+                                onLocalEdit = {
+                                    app.appScope.launch(Dispatchers.Main) { sync.noteLocalEdit() }
+                                    app.appScope.launch(Dispatchers.IO) { model.reload() }
+                                    app.codesChanged()
+                                },
+                            )
+                        }
+                        DisposableEffect(totpLockVault) {
+                            TotpLockVault.current = totpLockVault
+                            onDispose {
+                                if (TotpLockVault.current === totpLockVault) {
+                                    TotpLockVault.current = null
+                                }
+                            }
                         }
                         val editorSeams = remember(open, sync, trash) {
                             EditorSeams(
@@ -479,6 +561,7 @@ class MainActivity : AppCompatActivity() {
                                 },
                                 version = SettingsText(txt).version(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString()),
                                 openUrl = { url -> openLink(url) },
+                                rateApp = { openStoreListing() },
                                 confirmOwner = { app.confirmOwner() },
                                 confirmOwnerFor = { reason -> app.confirmOwner(reason) },
                                 copyKey = { key -> copier.copy(key, SettingsText(txt).keyCopied) },
@@ -506,13 +589,15 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                         // Backups go through this unlock's gated store: after a lock nothing is read or written.
-                        val backupSeams = remember(open, sync) {
+                        val backupSeams = remember(open, sync, localData) {
                             BackupSeams(
                                 exporter = {
                                     BackupExporter(
                                         features, SystemClock(), SystemRandomSource(), BuildConfig.VERSION_NAME,
                                         installId = { open.slots.installId() }, isPro = { pro.isPro },
                                         attachments = attachments,
+                                        // Written to the cache, then streamed to the chosen document (and deleted).
+                                        outputDir = java.io.File(cacheDir, "backup-out"),
                                     )
                                 },
                                 restorer = {
@@ -521,6 +606,7 @@ class MainActivity : AppCompatActivity() {
                                         pairedPeerId = { open.slots.pairedPeer()?.deviceId },
                                         attachments = attachments,
                                         onRestored = { app.removalWatch.delete() },
+                                        waitingList = localData?.let { LocalWaitingList(it) },
                                     )
                                 },
                                 attempts = app.restoreAttempts,
@@ -538,7 +624,9 @@ class MainActivity : AppCompatActivity() {
                                 systemScreenClosed = { lock.systemScreenClosed() },
                                 save = { opened ->
                                     val r = withContext(Dispatchers.IO) {
-                                        ItemSharing.save(opened, features, pro.isPro, SystemClock(), SystemRandomSource())
+                                        ItemSharing.save(opened, features, pro.isPro, SystemClock(), SystemRandomSource()) { t ->
+                                            TotpLockVault.current?.sealForSave(t) ?: t
+                                        }
                                     }
                                     if (r == ItemSharing.SaveOutcome.SAVED) {
                                         sync.noteLocalEdit()
@@ -572,7 +660,7 @@ class MainActivity : AppCompatActivity() {
                                 )
                             }
                             // The Sync screen reads Pro from here (Remove a device is Pro only; it opens the upgrade sheet).
-                            CompositionLocalProvider(LocalProModel provides pro) {
+                            CompositionLocalProvider(LocalProModel provides pro, LocalSiteIcons provides app.siteIcons) {
                                 // The Undo toast floats over every tab and page, above the tab bar.
                                 UndoToastHost(undo) {
                                     RootScaffold(
@@ -592,6 +680,7 @@ class MainActivity : AppCompatActivity() {
                                         shareFolderName = { uri -> app.folderOpener.displayName(uri) },
                                         confirmShare = confirmShare,
                                         featurePack = featureSeams,
+                                        whatsNew = true,
                                     )
                                 }
                             }
@@ -628,8 +717,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Copies a delivered `.lgkshare` (content URI only) into private storage; the Receive page opens after the unlock.
-     * Anything that is not a package is ignored. The delivered file is deleted only when it is this app's own copy (its
-     * FileProvider): a URI another app names is never deleted with this app's rights. A delivery never replaces a
+     * Anything that is not a package is ignored. The delivered file is deleted only when it is a share package this app
+     * handed out itself ([DocumentSeams.takeIssuedPackage]): any other URI is never deleted with this app's rights. A delivery never replaces a
      * package that is still waiting (Receive says so instead).
      */
     private fun receiveShare(intent: Intent?) {
@@ -658,7 +747,9 @@ class MainActivity : AppCompatActivity() {
             val inbox = app.incomingShareInbox()
             try {
                 inbox.accept(bytes, keepFile = true, replacePending = false)
-                if (uri.authority == DocumentSeams.authority(this@MainActivity)) {
+                // Only a copy this app handed out for a share (never any other file of its own provider named by
+                // another app's intent).
+                if (uri.authority == DocumentSeams.authority(this@MainActivity) && DocumentSeams.takeIssuedPackage(uri)) {
                     try { contentResolver.delete(uri, null, null) } catch (e: Exception) { /* already gone: nothing to do */ }
                 }
             } catch (e: app.localgatekeys.core.share.ShareException) {
@@ -673,6 +764,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** A website link (Settings › About) in the browser; nothing happens when no browser is installed. */
+    /** The release app's Play Store listing: the store app when there is one, else its web page. */
+    private fun openStoreListing() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(app.localgatekeys.android.settings.StoreListing.MARKET_URL)))
+        } catch (e: ActivityNotFoundException) {
+            openLink(app.localgatekeys.android.settings.StoreListing.WEB_URL)
+        }
+    }
+
     private fun openLink(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

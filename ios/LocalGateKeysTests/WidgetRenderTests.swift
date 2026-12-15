@@ -75,7 +75,10 @@ final class WidgetRenderTests: XCTestCase {
     func testInlineStatesRender() {
         for locale in ["en", "de"] {
             for (name, content) in states {
-                save(view(content, family: .accessoryInline, locale: locale), size: inline, name: "inline-\(locale)-\(name)")
+                let v = view(content, family: .accessoryInline, locale: locale)
+                let h = idealHeight(v, width: inline.width)
+                XCTAssertTrue(h.isFinite && h > 0, "\(name) in \(locale) does not render inline (\(h) pt)")
+                save(v, size: inline, name: "inline-\(locale)-\(name)")
             }
         }
     }
@@ -95,5 +98,10 @@ final class WidgetRenderTests: XCTestCase {
                        String(describing: TimelineReloadPolicy.after(now.addingTimeInterval(15 * 60))))
         XCTAssertEqual(String(describing: CodesTimelineProvider.policy(for: [CodesEntry(date: now, content: .empty)], now: now)),
                        String(describing: TimelineReloadPolicy.never))
+        // A code timeline ending in a codeless entry reloads at its end, never later.
+        let codes = [CodesEntry(date: now, content: states[0].1),
+                     CodesEntry(date: now.addingTimeInterval(30 * 60), content: .empty)]
+        XCTAssertEqual(String(describing: CodesTimelineProvider.policy(for: codes, now: now)),
+                       String(describing: TimelineReloadPolicy.atEnd))
     }
 }

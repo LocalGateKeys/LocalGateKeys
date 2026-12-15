@@ -8,18 +8,24 @@ as ``toast`` events.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
-from .setting_links import open_settings
 from ..i18n import t
+from .setting_links import open_settings
 
 SKIPPED = "schedule.scheduledBackupSkippedSetA"
-SKIPPED_ACTION = open_settings("backups")
+def skipped_action() -> dict[str, Any]:
+    """Built per toast, so the button follows the current language."""
+    return open_settings("backups")
 # Why a due backup did not run (``BackupKeyService.schedule_record``), said once until settings change.
 SKIPPED_BY_KIND = {"none": SKIPPED, "damaged": "schedule.skippedDamagedKey",
                    "paused": "schedule.skippedPaused", "failed": "schedule.skippedMigration"}
 FAILED = "schedule.scheduledBackupFailedThePrevious"
+# The banner sentence per reason backups are not running (``attention``).
+ATTENTION_TEXT = {"paused": "backupBanner.paused", "damaged": "backupBanner.damaged", "none": "backupBanner.noPassword",
+                  "failed": "backupBanner.notUpgraded", "run_failed": "backupBanner.failed"}
 INTERVAL = 60
 AFTER_UNLOCK = 3
 
@@ -95,6 +101,38 @@ class ScheduleRunner:
 
     def settings_changed(self) -> None:
         self._warned = False
+        self._attention_changed()
+
+    def _attention_changed(self) -> None:
+        """Tell the page to re-read :meth:`attention` (the main window's backup banner)."""
+        try:
+            self._bus.emit("backup.attention", {})
+        except Exception:  # noqa: BLE001, S110 - a banner refresh never breaks a backup or a setting
+            pass
+
+    def attention(self) -> dict[str, Any] | None:
+        """Why scheduled backups are not running, for the banner: ``{kind, message, action}`` or ``None``.
+
+        Only while backups are switched on and the vault is unlocked; a duress session shows nothing.
+        """
+        from ..duress import is_decoy
+
+        controller = self._controller
+        if controller.settings.scheduled_backup_frequency == "off" or not controller.is_unlocked():
+            return None
+        if is_decoy(controller.session):
+            return None
+        try:
+            kind, _record = self.keys.schedule_record()
+        except Exception:  # noqa: BLE001 - a banner only
+            return None
+        if kind == "ok":
+            kind = "run_failed" if self._failed_at is not None else ""
+        key = ATTENTION_TEXT.get(kind)
+        if key is None:
+            return None  # all fine, or "migrating" (finishes by itself)
+        return {"kind": kind, "message": t(key),
+                "action": open_settings("backups", t("backupBanner.fixNow"))}
 
     def check(self) -> bool:
         from ..duress import is_decoy
@@ -130,7 +168,13 @@ class ScheduleRunner:
 
     def _check(self) -> bool:
         from ..backup import without_share_records
-        from ..backup_schedule import RETRY_AFTER, SCHEDULED_DIR_NAME, is_due, profile_tag, read_last_success
+        from ..backup_schedule import (
+            RETRY_AFTER,
+            SCHEDULED_DIR_NAME,
+            is_due,
+            profile_tag,
+            read_last_success,
+        )
 
         controller = self._controller
         settings = controller.settings
@@ -153,7 +197,8 @@ class ScheduleRunner:
         if record is None:
             if not self._warned:
                 self._warned = True
-                self._toast(t(SKIPPED_BY_KIND.get(kind, SKIPPED)), "warning", SKIPPED_ACTION)
+                self._toast(t(SKIPPED_BY_KIND.get(kind, SKIPPED)), "warning", skipped_action())
+                self._attention_changed()
             return False
 
         def current_record() -> Any:
@@ -233,8 +278,12 @@ class ScheduleRunner:
         if result is None:
             self._failed_at = self._now()
             self._toast(t(FAILED), "error")
+            self._attention_changed()
             return
+        was_failing = self._failed_at is not None
         self._failed_at = None
+        if was_failing:
+            self._attention_changed()
         self._record_restore_test(result)
         if result.mirror_warning:
             self._toast(t("schedule.scheduledBackupSavedMirrorCopy", mirror_warning=result.mirror_warning), "warning")

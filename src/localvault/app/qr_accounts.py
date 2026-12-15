@@ -20,10 +20,11 @@ from __future__ import annotations
 import secrets
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote, urlencode
 
 from ..api.result import ApiError
+from ..i18n import t
 from ..password_tools import NEEDS_PASSWORD_TAG
 from ..totp import (
     TotpError,
@@ -32,9 +33,9 @@ from ..totp import (
     parse_migration_uri,
     parse_otpauth_uri,
 )
-from ..vault import ProFeatureRequired
+from ..totp_lock import is_sealed
+from ..vault import ProFeatureRequired, VaultError
 from .licence_view import pro_required
-from ..i18n import t
 
 MAX_MATCHES = 5
 MAX_CHOICES = 256
@@ -49,9 +50,18 @@ _SINGLE = "key"
 _EXPORT = "export"
 
 
-def _secret_of(totp: Any) -> str:
+def _secret_of(totp: Any, session: Any = None) -> str:
+    """The normalized plain secret; a sealed one is opened only while 2FA is unlocked (else "", so it never
+    matches: spec section 4, locked sealed secrets count as different)."""
     if not isinstance(totp, dict):
         return ""
+    if is_sealed(totp):
+        if session is None or not session.totp_unlocked():
+            return ""
+        try:
+            totp = session.totp_plain(totp)
+        except VaultError:
+            return ""
     try:
         return normalize_secret(str(totp.get("secret") or ""))
     except (TotpError, ValueError):
@@ -200,7 +210,7 @@ class QrAccountsService:
                 if len(exact) == 1 and all(m["id"] != exact[0]["id"] for m in matches):
                     matches = [exact[0], *matches][:MAX_MATCHES]
                 secret = _secret_of(account)
-                already = next((str(e.get("label") or "") for e in entries if secret and _secret_of(e.get("totp")) == secret),
+                already = next((str(e.get("label") or "") for e in entries if secret and _secret_of(e.get("totp"), session) == secret),
                                None)
                 rows.append({
                     "index": index, "issuer": str(account.get("issuer") or ""), "label": str(account.get("label") or ""),
@@ -363,9 +373,9 @@ class QrAccountsService:
         except (ImportWorkflowError, ImporterError, VaultError, ValueError) as exc:
             limit = item_limit_cause(exc)
             if limit is not None or isinstance(exc, ItemLimitReached):
-                limit = limit or exc
-                self._port.show_upgrade(limit=limit.limit, message=str(limit), on_enter=lambda: None)
-                raise ApiError("item_limit", str(limit)) from None
+                reached = cast(ItemLimitReached, limit or exc)  # exc is one when limit is None
+                self._port.show_upgrade(limit=reached.limit, message=str(reached), on_enter=lambda: None)
+                raise ApiError("item_limit", str(reached)) from None
             raise ApiError("vault_error", t("qrAccounts.theAccountsCouldNotBe")) from None
         finally:
             if plan is not None:

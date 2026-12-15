@@ -62,7 +62,8 @@
           onextra={() => { call('system_open_url', modal.purchase_url); answer(modal.id, 'cancel'); }}
           onanswer={(yes) => answer(modal.id, yes ? 'enter' : 'cancel')} />
       {:else}
-        <Modal title={modal.title} message={modal.message} guardMs={GUARD_MS} onanswer={(value) => answer(modal.id, value)} />
+        <Modal title={modal.title} message={modal.message} guardMs={GUARD_MS} allowLabel={modal.confirm_label || undefined}
+        denyLabel={modal.cancel_label || undefined} danger={modal.danger === true} onanswer={(value) => answer(modal.id, value)} />
       {/if}
     {/key}
   {:else if vault && vault.state !== 'unlocked'}

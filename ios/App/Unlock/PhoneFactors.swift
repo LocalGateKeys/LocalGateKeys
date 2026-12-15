@@ -50,6 +50,10 @@ enum PhoneFactors {
     static var chooseKeyFileButton: String { String(localized: "factors.prompt.choose", defaultValue: "Choose key file…") }
     static var noKeyFileChosen: String { String(localized: "factors.prompt.noneChosen", defaultValue: "No key file chosen") }
     static func keyFileChosen(_ name: String) -> String { String(localized: "factors.prompt.chosen", defaultValue: "Key file: \(name)") }
+    /// Settings › Key file and YubiKey (Android's switch and wording; on by default).
+    static var rememberLocation: String {
+        String(localized: "factors.phone.rememberLocation", defaultValue: "Remember the key file location on this phone")
+    }
     static var dontRemember: String { String(localized: "factors.phone.dontRemember", defaultValue: "Don't remember this key file") }
     static func yubiKeyNeeded(slot: Int) -> String {
         let s = String(slot)
@@ -57,7 +61,7 @@ enum PhoneFactors {
     }
     static var factorsRemovedByPhrase: String { String(localized: "recovery.factorsRemoved", defaultValue: "Key file / YubiKey removed; add them again.") }
     static var needsAppPassword: String {
-        String(localized: "factors.phone.needsAppPassword", defaultValue: "Turn on the app password to add a key file or YubiKey")
+        String(localized: "factors.phone.needsAppPassword", defaultValue: "Set up the master password to add a key file or YubiKey")
     }
     static var openAppForFactors: String {
         String(localized: "autofill.factorsNeedApp", defaultValue: "Open LocalGateKeys to unlock this vault (it needs a key file or YubiKey).")
@@ -72,16 +76,29 @@ enum PhoneFactors {
                                                       defaultValue: "This vault already has this kind of factor. Remove it first."))
     static let notSet = FactorMessageError(String(localized: "vault.err.factorNotSet", defaultValue: "This vault doesn't use this factor."))
 
-    // Settings › App password › Key file and YubiKey (the Mac's keys where the words are the same).
+    // Settings › Master password › Key file and YubiKey (the Mac's keys where the words are the same).
     static var section: String { String(localized: "factors.page.section", defaultValue: "Key file and YubiKey") }
     static var keyFile: String { String(localized: "factors.keyFile", defaultValue: "Key file") }
     static var yubiKey: String { String(localized: "factors.yubikey", defaultValue: "YubiKey") }
-    static var keyFileOn: String { String(localized: "factors.phone.keyFileOn", defaultValue: "Set: needed with the app password") }
+    static var keyFileOn: String { String(localized: "factors.phone.keyFileOn", defaultValue: "Set: needed with the master password") }
     static func yubiKeyOn(slot: Int) -> String {
         let s = String(slot)
-        return String(localized: "factors.phone.yubikeyOn", defaultValue: "Set (slot \(s)): needed with the app password")
+        return String(localized: "factors.phone.yubikeyOn", defaultValue: "Set (slot \(s)): needed with the master password")
     }
     static var addKeyFile: String { String(localized: "factors.page.addKeyFile", defaultValue: "Add key file…") }
+    static var keyFileNone: String { String(localized: "factors.page.keyFileNone", defaultValue: "No key file") }
+    static var yubiKeyNone: String { String(localized: "factors.page.yubikeyNone", defaultValue: "No YubiKey") }
+    static var createKeyFile: String { String(localized: "factors.page.createKeyFile", defaultValue: "Create key file…") }
+    static var createKeyFileTitle: String { String(localized: "factors.createKeyFileTitle", defaultValue: "Create a key file") }
+    static var slot: String { String(localized: "factors.page.slot", defaultValue: "Slot") }
+    static func keyFileCreated(_ name: String) -> String {
+        String(localized: "factors.keyFileCreated", defaultValue: "Key file \(name) created and added. Keep a copy in a safe place.")
+    }
+    static var keyFileUnwritable: String {
+        String(localized: "factors.keyFileUnwritable", defaultValue: "The key file could not be saved there.")
+    }
+    /// "Create key file…" suggests KeePass's own name for XML 2.0 key files (as Android and the Mac do).
+    static let newKeyFileName = "LocalGateKeys.keyx"
     static var addYubiKey: String { String(localized: "factors.page.addYubikey", defaultValue: "Add YubiKey") }
     static var removeKeyFileTitle: String { String(localized: "factors.removeKeyFileTitle", defaultValue: "Remove the key file") }
     static var removeYubiKeyTitle: String { String(localized: "factors.removeYubikeyTitle", defaultValue: "Remove the YubiKey") }
@@ -89,7 +106,7 @@ enum PhoneFactors {
     static var addYubiKeyTitle: String { String(localized: "factors.addYubikeyTitle", defaultValue: "Add a YubiKey") }
     static var hint: String {
         String(localized: "factors.phone.addHint",
-               defaultValue: "A key file or YubiKey is then needed together with the app password to unlock LocalGateKeys. The recovery phrase still opens it without them.")
+               defaultValue: "A key file or YubiKey is then needed together with the master password to unlock LocalGateKeys. The recovery phrase still opens it without them.")
     }
     static var yubiKeySetup: String {
         String(localized: "factors.yubikeySetup",
@@ -97,17 +114,17 @@ enum PhoneFactors {
     }
     static var addConfirm: String {
         String(localized: "factors.phone.addConfirm",
-               defaultValue: "From now on LocalGateKeys needs the app password and this factor to unlock. The recovery phrase still opens it without the factor.")
+               defaultValue: "From now on LocalGateKeys needs the master password and this factor to unlock. The recovery phrase still opens it without the factor.")
     }
     static var removeConfirm: String { String(localized: "factors.removeConfirm", defaultValue: "After this, the vault no longer needs this factor to unlock.") }
     static var alwaysAskTitle: String { String(localized: "factors.alwaysAskTitle", defaultValue: "Always ask for the key file / YubiKey") }
     static var alwaysAskNote: String {
-        String(localized: "factors.phone.alwaysAskNote", defaultValue: "Turns off Face ID unlock while a key file or YubiKey is set.")
+        String(localized: "factors.phone.alwaysAskNote", defaultValue: "Turns off \(Biometry.current.name) unlock while a key file or YubiKey is set.")
     }
     static var alwaysAskNeedsFactor: String { String(localized: "factors.alwaysAskNeedsFactor", defaultValue: "Add a key file or YubiKey first.") }
     static var faceIDOff: String {
         String(localized: "factors.phone.faceIDOff",
-               defaultValue: "Face ID is off while \u{201C}Always ask for the key file / YubiKey\u{201D} is on.")
+               defaultValue: "\(Biometry.current.name) unlock is off while \u{201C}Always ask for the key file / YubiKey\u{201D} is on.")
     }
     static func keyFileAdded(_ name: String) -> String { String(localized: "factors.keyFileAdded", defaultValue: "Key file \(name) added.") }
     static func yubiKeyAdded(slot: Int) -> String {

@@ -4,7 +4,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from ..i18n import t
 from ..app.catalog import (
     _summary_title,
     kind_label,
@@ -13,6 +12,7 @@ from ..app.catalog import (
     search_fields,
     search_rank,
 )
+from ..i18n import t
 
 GROUP_ORDER = ("Actions", "Items", "Settings", "Help")
 

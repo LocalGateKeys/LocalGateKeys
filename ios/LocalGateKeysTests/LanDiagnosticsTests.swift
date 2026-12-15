@@ -89,17 +89,23 @@ final class LanDiagnosticsTests: XCTestCase {
     // MARK: a real closed port fails fast
 
     func test_closed_local_port_fails_fast_as_refused() async throws {
-        // Bind then close a listener so the port is known to be closed.
-        let port = try Self.closedPort()
-        let endpoint = try LanEndpoint(validating: "127.0.0.1", port: Int(port))
-        let started = Date()
-        do {
-            _ = try await NWLanDialer(browseForPrompt: false).dial(endpoint, waitForNetwork: true)
-            XCTFail("connected to a closed port")
-        } catch let e as LanSocketError {
-            XCTAssertEqual(e.kind, .refused, e.message)
+        // Bind then close a listener so the port is known to be closed. Another process may take the port before the
+        // dial; a connect is then retried on a fresh port, and only connects on every try fail the test.
+        for attempt in 1...3 {
+            let port = try Self.closedPort()
+            let endpoint = try LanEndpoint(validating: "127.0.0.1", port: Int(port))
+            let started = Date()
+            do {
+                let socket = try await NWLanDialer(browseForPrompt: false).dial(endpoint, waitForNetwork: true)
+                socket.close()
+                if attempt == 3 { XCTFail("connected to a closed port on every try") }
+                continue
+            } catch let e as LanSocketError {
+                XCTAssertEqual(e.kind, .refused, e.message)
+            }
+            XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+            return
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
     static func closedPort() throws -> UInt16 {

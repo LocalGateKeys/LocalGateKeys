@@ -12,15 +12,21 @@ The security job (scripts/security_scan.py) fails on any known vulnerability in
 the Python locks, high/critical npm advisories, and bandit HIGH findings, minus
 the accepted ones in scripts/security_ignore.txt.
 
+The supplychain job (scripts/supply_chain_scan.py) runs Gitleaks over the tracked
+files and OSV-Scanner over every lock file, including the Android Gradle
+verification metadata and the CI tool locks. It is not affected by -SkipSecurity,
+so the pre-push hook always runs it. The tools are not downloaded here: install the
+versions security.yml pins into %LOCALAPPDATA%\lgk-tools (or %LGK_TOOLS_DIR%, or
+PATH); see the script's docstring. A missing tool is skipped with a warning.
+
 The Swift job needs the Mac: scripts/ci_local_mac.sh. The pre-push hook in
 .githooks runs this script; enable it once with
   git config core.hooksPath .githooks
-Exit code 0 only when every gating step passed (ruff and mypy stay advisory,
-as in CI).
+Exit code 0 only when every gating step passed (ruff stays advisory, as in CI).
 #>
 [CmdletBinding()]
 param(
-    # Comma-separated jobs: python, node, webui, kotlin, worker, dotnet, security (default: all).
+    # Comma-separated jobs: python, node, webui, kotlin, worker, dotnet, security, supplychain (default: all).
     [string]$Only = "",
     [switch]$Build,
     [switch]$Snapshot,
@@ -37,7 +43,7 @@ $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
 $env:PYTHONUTF8 = "1"
 $results = [System.Collections.Generic.List[object]]::new()
 $Jobs = @($Only -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$unknown = @($Jobs | Where-Object { $_ -notin @("python", "node", "webui", "kotlin", "worker", "dotnet", "security") })
+$unknown = @($Jobs | Where-Object { $_ -notin @("python", "node", "webui", "kotlin", "worker", "dotnet", "security", "supplychain") })
 if ($unknown.Count -gt 0) { throw "Unknown job(s): $($unknown -join ', ')" }
 
 function Want([string]$job) { $Jobs.Count -eq 0 -or $Jobs -contains $job }
@@ -65,7 +71,10 @@ function Step([string]$name, [string]$dir, [scriptblock]$body, [switch]$Advisory
 
 # Always runs (cheap): no browser-profile files may be tracked (a committed Edge profile once leaked cookies).
 Step "repo: no browser-profile files tracked" $Root {
-    $bad = @(git ls-files | Where-Object { ($_ -split '/')[-1] -in @("Local State", "Login Data", "Cookies", "Web Data") })
+    # The same pattern as the security.yml check, so a push cannot pass here and fail there.
+    $pattern = (Get-Content -LiteralPath (Join-Path $Root ".github\browser-profile-paths.regex") -Raw -ErrorAction Stop).Trim()
+    if ([string]::IsNullOrWhiteSpace($pattern)) { throw ".github\browser-profile-paths.regex is empty." }
+    $bad = @(git ls-files | Where-Object { $_ -match $pattern })
     if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host "tracked browser-profile file: $_" -ForegroundColor Red }; $global:LASTEXITCODE = 1 }
 }
 
@@ -80,7 +89,7 @@ if (Want "python") {
         }
     }
     Step "python: ruff (advisory)" $Root { & $Python -m ruff check src tests scripts --quiet --statistics } -Advisory
-    Step "python: mypy (advisory)" $Root { & $Python -m mypy } -Advisory
+    Step "python: mypy" $Root { & $Python -m mypy }
     Step "python: i18n catalogs" $Root { & $Python scripts/i18n_check.py }
     # Parallel when pytest-xdist is installed (dev extra): about 3 minutes instead of 10+.
     $xdist = @(); & $Python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('xdist') is None)"; if ($LASTEXITCODE -eq 0) { $xdist = @("-n", "auto") }
@@ -126,9 +135,21 @@ if (Want "worker") {
 
 if (Want "dotnet") {
     # The Windows passkey provider (windows-passkey-provider/). The .NET 10 SDK may be a per-user install that is
-    # not on PATH; prefer it, since global.json asks for 10.0.x.
+    # not on PATH; prefer it. windows-passkey-provider\global.json pins SDK 10.0.404 (rollForward latestPatch) and
+    # only applies when dotnet runs from that folder, so both steps run there.
+    $providerDir = Join-Path $Root "windows-passkey-provider"
+    # The per-user install is used only when it holds an SDK the pin accepts (same feature band, same or later
+    # patch); otherwise the dotnet on PATH runs and reports a missing SDK itself.
+    $pin = [version]((Get-Content -LiteralPath (Join-Path $providerDir "global.json") -Raw | ConvertFrom-Json).sdk.version)
     $dotnet = Join-Path $env:LOCALAPPDATA "Microsoft\dotnet10\dotnet.exe"
+    $userSdks = @()
     if (Test-Path -LiteralPath $dotnet -PathType Leaf) {
+        $userSdks = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path $dotnet) "sdk") -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { $v = $null; if ([version]::TryParse($_.Name, [ref]$v)) { $v } } |
+            Where-Object { $_.Major -eq $pin.Major -and $_.Minor -eq $pin.Minor -and
+                [math]::Floor($_.Build / 100) -eq [math]::Floor($pin.Build / 100) -and $_.Build -ge $pin.Build })
+    }
+    if ($userSdks.Count -gt 0) {
         $env:DOTNET_ROOT = Split-Path $dotnet
     } else {
         $dotnet = "dotnet"
@@ -136,11 +157,11 @@ if (Want "dotnet") {
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
     $env:DOTNET_NOLOGO = "1"
     # Locked restore, as GitHub CI (CI=true): a drifted packages.lock.json fails here too.
-    Step "dotnet: locked restore" $Root {
-        & $dotnet restore windows-passkey-provider\LocalGateKeys.PasskeyProvider.sln --locked-mode
+    Step "dotnet: locked restore" $providerDir {
+        & $dotnet restore LocalGateKeys.PasskeyProvider.sln --locked-mode
     }
-    Step "dotnet: passkey provider tests" $Root {
-        & $dotnet test windows-passkey-provider\LocalGateKeys.PasskeyProvider.sln -c Release --no-restore
+    Step "dotnet: passkey provider tests" $providerDir {
+        & $dotnet test LocalGateKeys.PasskeyProvider.sln -c Release --no-restore
     }
 }
 
@@ -150,6 +171,13 @@ if ((Want "security") -and -not $SkipSecurity) {
     }
     # pip-audit and bandit come from the hash-pinned dev lock (installed by the python job).
     Step "security: pip-audit, npm audit, bandit" $Root { & $Python -I scripts/security_scan.py }
+}
+
+if (Want "supplychain") {
+    if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+        throw "Virtual environment is missing. Create it with: py -3 -m venv .venv"
+    }
+    Step "supplychain: gitleaks (tracked files), osv-scanner (all locks)" $Root { & $Python -I scripts/supply_chain_scan.py }
 }
 
 if ($Build) {

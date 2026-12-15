@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d login has different passwords</item>
+        <item quantity="other">%1$d logins have different passwords</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Choose which one to keep</string>
+    <string name="import_conflicts_list_title">Needs your choice</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d password</item>
+        <item quantity="other">%1$d passwords</item>
+    </plurals>
+    <string name="import_conflict_heading">Which password is current?</string>
+    <string name="import_conflict_changed">%1$s · changed %2$s</string>
+    <string name="import_conflict_no_date">%1$s · no date in export</string>
+    <string name="import_conflict_and">%1$s and %2$s</string>
+    <string name="import_conflict_your_vault">Your vault</string>
+    <string name="import_conflict_note">The others are kept in password history. Keep both saves the imported password as a secure note instead.</string>
+    <string name="import_conflict_keep_this">Keep this one</string>
+    <string name="import_conflict_use_newest">Use newest for all</string>
+    <string name="import_conflict_position">%1$d of %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d login: kept the password you chose</item>
+        <item quantity="other">%1$d logins: kept the password you chose</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d other password saved in history</item>
+        <item quantity="other">%1$d other passwords saved in history</item>
+    </plurals>
+</resources>

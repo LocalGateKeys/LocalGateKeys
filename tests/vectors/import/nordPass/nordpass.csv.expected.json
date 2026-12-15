@@ -1,0 +1,160 @@
+{
+  "format": "nordPass",
+  "input": "tests/fixtures/imports/nordpass.csv",
+  "python_format": "nordpass-csv",
+  "result": {
+    "diagnostics": [],
+    "records": [
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [
+          {
+            "hidden": true,
+            "name": "Recovery code",
+            "value": "RC-1234"
+          },
+          {
+            "hidden": false,
+            "name": "Plan",
+            "value": "Family"
+          }
+        ],
+        "favorite": false,
+        "folder": "Work",
+        "identity": {},
+        "kind": "login",
+        "modified": null,
+        "notes": "Main account",
+        "password": "Correct-Horse-1",
+        "source_row": 3,
+        "tags": [],
+        "title": "Example mail",
+        "totp_uri": "",
+        "urls": [
+          "https://mail.example.com",
+          "https://login.example.com"
+        ],
+        "username": "alex@example.com"
+      },
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [],
+        "favorite": false,
+        "folder": "",
+        "identity": {},
+        "kind": "login",
+        "modified": null,
+        "notes": "",
+        "password": "s3cret!",
+        "source_row": 4,
+        "tags": [],
+        "title": "https://shop.example.test",
+        "totp_uri": "",
+        "urls": [
+          "https://shop.example.test"
+        ],
+        "username": "shopper"
+      },
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [],
+        "favorite": false,
+        "folder": "",
+        "identity": {},
+        "kind": "note",
+        "modified": null,
+        "notes": "Router: 1234-5678",
+        "password": "",
+        "source_row": 5,
+        "tags": [],
+        "title": "Wi-Fi code",
+        "totp_uri": "",
+        "urls": [],
+        "username": ""
+      },
+      {
+        "card": {
+          "cardholder": "Alex Example",
+          "cvv": "123",
+          "expiry": "08/2027",
+          "number": "4111111111111111",
+          "pin": "9999"
+        },
+        "created": null,
+        "custom_fields": [
+          {
+            "hidden": false,
+            "name": "ZIP code",
+            "value": "EX1 2PL"
+          }
+        ],
+        "favorite": false,
+        "folder": "Finance",
+        "identity": {},
+        "kind": "card",
+        "modified": null,
+        "notes": "Monthly bills",
+        "password": "",
+        "source_row": 6,
+        "tags": [],
+        "title": "Main card",
+        "totp_uri": "",
+        "urls": [],
+        "username": ""
+      },
+      {
+        "card": {},
+        "created": null,
+        "custom_fields": [
+          {
+            "hidden": false,
+            "name": "Full name",
+            "value": "Alex Example"
+          },
+          {
+            "hidden": false,
+            "name": "Email",
+            "value": "alex@example.com"
+          },
+          {
+            "hidden": false,
+            "name": "Phone",
+            "value": "0100 000000"
+          },
+          {
+            "hidden": false,
+            "name": "Address line 1",
+            "value": "1 Example Road"
+          },
+          {
+            "hidden": false,
+            "name": "City",
+            "value": "Exampleton"
+          },
+          {
+            "hidden": false,
+            "name": "Country",
+            "value": "GB"
+          }
+        ],
+        "favorite": false,
+        "folder": "",
+        "identity": {},
+        "kind": "note",
+        "modified": null,
+        "notes": "",
+        "password": "",
+        "source_row": 7,
+        "tags": [],
+        "title": "Home",
+        "totp_uri": "",
+        "urls": [],
+        "username": ""
+      }
+    ],
+    "source_format": "nordpass-csv"
+  }
+}

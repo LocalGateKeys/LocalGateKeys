@@ -6,7 +6,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -26,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.localgatekeys.android.R
 import app.localgatekeys.android.access.AccessRulesModel
+import app.localgatekeys.android.editor.IsoDate
 import app.localgatekeys.android.editor.SaveResult
 import app.localgatekeys.android.vault.VaultItem
 import kotlinx.coroutines.launch
@@ -34,6 +43,7 @@ import kotlinx.coroutines.launch
  * A web login's Access rules (contract section 4.5): the two existing policy switches plus copy once, view only on
  * phones and a lock date. [save] writes off the main thread; NEEDS_PRO opens the upgrade sheet ([onNeedsPro]).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccessRulesDialog(
     item: VaultItem,
@@ -49,6 +59,8 @@ fun AccessRulesDialog(
     var expires by remember(item) { mutableStateOf(start.settings.expires) }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    val pickLabel = stringResource(R.string.access_pick_date)
     val scope = rememberCoroutineScope()
     val needsPro = stringResource(R.string.access_needs_pro)
     val badDate = stringResource(R.string.access_bad_date)
@@ -69,6 +81,12 @@ fun AccessRulesDialog(
                         expires, { expires = it.trim(); error = null }, singleLine = true,
                         label = { Text(stringResource(R.string.access_expires)) },
                         placeholder = { Text("YYYY-MM-DD") },
+                        // Audit L3: pick the date from a calendar instead of typing it.
+                        trailingIcon = {
+                            IconButton({ picking = true }, Modifier.semantics { contentDescription = pickLabel }.testTag("access-expires-pick")) {
+                                Icon(Icons.Filled.CalendarMonth, null)
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().testTag("access-expires"),
                     )
                 }
@@ -104,6 +122,19 @@ fun AccessRulesDialog(
         },
         dismissButton = { TextButton({ onDone(false) }) { Text(stringResource(R.string.common_cancel)) } },
     )
+    if (picking) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = IsoDate.parse(expires)?.let { IsoDate.utcMillis(it) })
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton({
+                    pickerState.selectedDateMillis?.let { expires = IsoDate.fromUtcMillis(it); error = null }
+                    picking = false
+                }) { Text(stringResource(R.string.common_ok)) }
+            },
+            dismissButton = { TextButton({ picking = false }) { Text(stringResource(R.string.common_cancel)) } },
+        ) { DatePicker(pickerState) }
+    }
 }
 
 @Composable

@@ -51,3 +51,31 @@ describe('ItemTile', () => {
     expect(glyphFor('something_new').path).toBe(glyphFor('document').path);
   });
 });
+
+describe('chosen icons', () => {
+  it('finds a logo by slug in the logoFor shape', async () => {
+    const { logoBySlug } = await import('./siteLogos.js');
+    expect(logoBySlug('github')).toEqual(logoFor('https://github.com'));
+    expect(logoBySlug('nope-not-a-logo')).toBeNull();
+    expect(logoBySlug('__proto__')).toBeNull();
+  });
+
+  it('lists every logo sorted by title', async () => {
+    const { allLogos } = await import('./siteLogos.js');
+    const logos = allLogos();
+    expect(logos.length).toBeGreaterThan(10);
+    const titles = logos.map((l) => l.title);
+    expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })));
+    expect(logos[0]).toHaveProperty('slug');
+    expect(logos[0]).toHaveProperty('path');
+    expect(typeof logos[0].light).toBe('boolean');
+  });
+
+  it('lists the 14 glyphs and their paths', async () => {
+    const { GLYPH_NAMES, glyphPath } = await import('./siteLogos.js');
+    expect(GLYPH_NAMES).toHaveLength(14);
+    expect(GLYPH_NAMES).toContain('wifi');
+    expect(glyphPath('key')).toBe(glyphFor('ssh_key').path);
+    expect(glyphPath('nope')).toBeNull();
+  });
+});

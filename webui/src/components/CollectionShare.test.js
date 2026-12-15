@@ -190,13 +190,13 @@ describe('Join a shared collection', () => {
     });
     render(WorkspacePages, { kind: 'collections', onclose: vi.fn() });
     await fireEvent.click(await screen.findByRole('button', { name: 'Join a shared collection' }));
-    const sheet = await screen.findByRole('dialog', { name: 'Join a shared collection' });
+    const sheet = await screen.findByRole('region', { name: 'Join a shared collection' });
     await fireEvent.click(within(sheet).getByRole('button', { name: 'Choose folder' }));
     await within(sheet).findByText('C:\\OneDrive\\Family');
     await fireEvent.input(passwordInputs()[0], { target: { value: 'correct horse battery 7!' } });
     await fireEvent.click(within(sheet).getByRole('button', { name: 'Join' }));
     await waitFor(() => expect(api.collection_share_join).toHaveBeenCalledWith('tok', 'correct horse battery 7!', ''));
-    expect(await screen.findByRole('dialog', { name: 'Share “Family”' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Share “Family”' })).toBeInTheDocument();
     expect(api.collections_list.mock.calls.length).toBeGreaterThan(1); // the list shows the new collection
   });
 
@@ -207,6 +207,6 @@ describe('Join a shared collection', () => {
     });
     render(WorkspacePages, { kind: 'collections', onclose: vi.fn() });
     await fireEvent.click(await screen.findByRole('button', { name: 'Share' }));
-    expect(await screen.findByRole('dialog', { name: 'Share “Family”' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Share “Family”' })).toBeInTheDocument();
   });
 });

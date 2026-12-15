@@ -82,12 +82,18 @@ object RestoreTest {
         val checked = ComputerBackup.check(bytes, password, masterPassword)
         val age = if (checked.createdAt > 0) maxOf(0, now - checked.createdAt) else 0
         Result(true, source, age, checked.items, "", now)
-    } catch (e: ComputerBackup.WrongBackupPassword) {
-        Result(false, source, 0, 0, OLD_PASSWORD, now)
-    } catch (e: ComputerBackup.WrongMasterPassword) {
-        Result(false, source, 0, 0, OLD_PASSWORD, now)
     } catch (e: Exception) {
-        Result(false, source, 0, 0, UNREADABLE, now)
+        Result(false, source, 0, 0, computerReason(e), now)
+    }
+
+    /**
+     * Only a genuinely wrong backup or master password is [OLD_PASSWORD]; a key-file/YubiKey vault
+     * ([ComputerBackup.NeedsFactors]), a damaged or unsupported one and anything else is [UNREADABLE] (Swift
+     * `RestoreTest`: only `DesktopVaultError.wrongPassword` maps to old_password).
+     */
+    internal fun computerReason(e: Exception): String = when (e) {
+        is ComputerBackup.WrongBackupPassword, is ComputerBackup.WrongMasterPassword -> OLD_PASSWORD
+        else -> UNREADABLE
     }
 
     /** Weekly: due when [enabled] and never run or the last run is a week old. */

@@ -145,8 +145,9 @@ def test_cancel_during_apply_writes_nothing(env, monkeypatch):
         return True
 
     env.port.confirm = confirm
-    with pytest.raises(ApiError):
+    with pytest.raises(ApiError) as cancelled:
         env.imports.apply(handle)
+    assert cancelled.value.code in ("import_cancelled", "expired")
     assert env.controller.session.live_item_count() == 0
 
 
@@ -158,15 +159,22 @@ def test_lock_drops_pending_imports(env):
     assert env.imports._pending == {}
 
 
-def test_free_limit_rows_are_not_written(env):
-    env.controller.session.item_limit = 1
+def test_free_limit_rows_are_written_and_wait_for_pro(env):
+    # Spec 2026-12-01 L9 (site 13): rows beyond the free places are imported and wait for Pro.
+    from localvault import waiting_items
+
+    session = env.controller.session
+    session.item_limit = 1
     env.dialogs.open_path = _chrome_csv(env.tmp, rows=3)
     handle = env.imports.open()["handle"]
     review = env.imports.plan(handle, None, None)
-    assert sum(1 for r in review["rows"] if r["decision"] == "needs Pro") == 2
-    env.imports.apply(handle)
-    assert env.controller.session.live_item_count() == 1
-    assert env.port.upgrades
+    assert sum(1 for r in review["rows"] if r["decision"] == "needs Pro") == 0
+    assert [r.get("waiting", False) for r in review["rows"]] == [False, True, True]
+    assert review["waiting"] == 2 and review["rows"][1]["state"] == "Waits for Pro"
+    result = env.imports.apply(handle)
+    assert session.live_item_count() == 3 and session.usable_item_count() == 1
+    assert waiting_items.waiting_count(session) == 2
+    assert "2 items arrived and wait for Pro." in json.dumps(result)
 
 
 def test_export_kdbx_validation_and_write(env):
@@ -299,7 +307,7 @@ def test_import_that_committed_is_never_reported_as_failed(env, monkeypatch, tar
     opened = env.imports.open()
     env.imports.plan(opened["handle"], None, None)
     result = env.imports.apply(opened["handle"])
-    assert result["status"] == "Imported 1 record." or result["status"].startswith("Imported 1")
+    assert result["status"] == "Imported 1 record."
     assert logged
     assert [e["username"] for e in env.controller.session.find_web("https://site0.test")] == ["user0"]
     assert ("items.changed", {}) in env.bus.events

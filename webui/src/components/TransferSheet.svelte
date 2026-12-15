@@ -25,7 +25,7 @@
   $effect(() => { call('transfer_info').then((r) => { if (okOrToast(r)) { info = r; status = r.status; } }); });
   $effect(() => () => { pw = ''; pw2 = ''; call('transfer_cancel'); });
 
-  function reset() { pkg = null; preview = null; lines = []; error = ''; }
+  function reset() { pkg = null; preview = null; lines = []; error = ''; pw = ''; pw2 = ''; }
   function invalidate() { preview = null; }
 
   async function choose() {
@@ -57,7 +57,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('transferSheet.title')}>
+<div class="sheet glass" role="region" aria-label={t('transferSheet.title')}>
   <header>
     <h2>{info?.title ?? t('transferSheet.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

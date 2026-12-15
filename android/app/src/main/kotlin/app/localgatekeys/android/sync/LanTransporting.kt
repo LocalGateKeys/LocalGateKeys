@@ -9,6 +9,7 @@ import app.localgatekeys.core.lan.LanAddress
 import app.localgatekeys.core.lan.LanEndpoint
 import app.localgatekeys.core.lan.LanExchange
 import app.localgatekeys.core.lan.LanPublish
+import app.localgatekeys.core.lan.LanRemovalSession
 import app.localgatekeys.core.lan.PinnedPeer
 
 /**
@@ -47,7 +48,9 @@ interface LanTransporting {
      * [exchangeViewsFindingHost] with rollback witnesses (`LanClient.exchange`): [publish] null sends nothing extra. With
      * [askFeatures] (a peer not yet known to read collection states, sub-plan 07) one `features` message goes after the
      * views and before the witness; its answer is [LanExchange.collections]. The default (test fakes) publishes nothing,
-     * observes nothing and learns nothing.
+     * observes nothing and learns nothing. [removal] (removal v2, 2026-11-26) lets the exchange hand over or take the
+     * group key and swap removal records before the view ([LanExchange.ended], [LanRemovalSession.preIssues]); the
+     * default ignores it.
      */
     fun exchangeWitnessing(
         peer: PinnedPeer,
@@ -57,6 +60,7 @@ interface LanTransporting {
         ownCounter: Long,
         publish: LanPublish?,
         askFeatures: Boolean = false,
+        removal: LanRemovalSession? = null,
         onMoved: (LanEndpoint) -> Unit,
     ): LanExchange = LanExchange(exchangeViewsFindingHost(peer, identity, groupKey, localStates, ownCounter, onMoved))
 
@@ -92,6 +96,12 @@ interface LanTransporting {
      * default (test fakes, older transports) learns nothing.
      */
     fun probeHeir(peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey): Boolean? = null
+
+    /**
+     * Device names: one `name` message after the exchange (`LanClient.exchangeName`); the peer's own name, or null (an
+     * older build, no answer). The default (test fakes, older transports) learns nothing.
+     */
+    fun exchangeName(name: String, peer: PinnedPeer, identity: DeviceIdentity, groupKey: GroupKey): String? = null
 
     companion object {
         /** Until Task 11: nothing can be reached. */

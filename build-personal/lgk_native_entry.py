@@ -11,7 +11,9 @@ NATIVE_MODULES = (
 )
 WINDOWS_MODULES = ("win32api", "win32crypt", "win32file", "win32pipe", "win32security", "pywintypes", "psutil")
 # Must NOT be bundled: the browser starts this process for every message (audit 2026-10-24 L-10).
-TRIMMED = ("tkinter", "_tkinter", "PIL", "ssl", "_ssl", "asyncio", "cv2", "numpy", "webview", "pystray", "win32ui")
+# The host only relays messages to the running app, so the vault and crypto packages stay out too.
+TRIMMED = ("tkinter", "_tkinter", "PIL", "ssl", "_ssl", "asyncio", "cv2", "numpy", "webview", "pystray", "win32ui",
+           "cryptography", "cffi", "argon2", "localvault.vault", "localvault.local_clients")
 
 
 def check_native_build(hardening=None) -> int:

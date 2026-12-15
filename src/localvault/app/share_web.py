@@ -26,6 +26,8 @@ from typing import Any
 from .. import share, share_revoke
 from ..api.result import ApiError
 from ..i18n import t
+from ..travel import hidden_id_set
+from .ui_port import confirm_action
 
 _log = logging.getLogger(__name__)
 
@@ -57,7 +59,8 @@ def preview_fields(item: dict[str, Any]) -> list[dict[str, Any]]:
     kind = str(item.get("kind") or "")
     rows: list[dict[str, Any]] = []
     if kind in CREDENTIAL_KINDS:
-        scope = item.get("scope") if isinstance(item.get("scope"), dict) else {}
+        scope_raw = item.get("scope")
+        scope: dict[str, Any] = scope_raw if isinstance(scope_raw, dict) else {}
         target = scope.get("origin") or scope.get("exe_path") or ""
         if not target and isinstance(item.get("urls"), list) and item["urls"]:
             first = item["urls"][0]
@@ -115,6 +118,35 @@ def _incoming(item: dict[str, Any]) -> dict[str, Any]:
     else:
         rec.pop("revision", None)
     return rec
+
+
+def _kept_on_replace(old: dict[str, Any], new: dict[str, Any], now: int) -> None:
+    """What a received login keeps from the login it replaces: the password history (with the replaced
+    password), this vault's collections and favourite, the owner's access rules and a strict policy.
+
+    The replaced version itself is kept in the login's item history when the vault is saved."""
+    from ..access_policy import ACCESS_SCOPE_KEY, normalized_policy
+    from ..vault import push_password_history
+
+    history = old.get("password_history")
+    previous = old.get("password")
+    if isinstance(previous, str) and previous and previous != new.get("password"):
+        history = push_password_history(history, previous, now)
+    if isinstance(history, list) and history:
+        new["password_history"] = copy.deepcopy(history)
+    for key in ("collection_ids", "favorite"):
+        if key in old:
+            new[key] = copy.deepcopy(old[key])
+    old_scope, new_scope = old.get("scope"), new.get("scope")
+    if isinstance(old_scope, dict) and isinstance(new_scope, dict) and ACCESS_SCOPE_KEY in old_scope:
+        new_scope[ACCESS_SCOPE_KEY] = copy.deepcopy(old_scope[ACCESS_SCOPE_KEY])
+    old_policy, new_policy = normalized_policy(old.get("policy")), new.get("policy")
+    if isinstance(new_policy, dict):
+        # The received policy can only tighten the owner's: strict and "never fill" stay.
+        if old_policy["require_master_password"]:
+            new_policy["require_master_password"] = True
+        if old_policy["fill"] == "never":
+            new_policy["fill"] = "never"
 
 
 def _title(item: dict[str, Any]) -> str:
@@ -208,9 +240,10 @@ class ShareService:
         session, lease = self._session()
         if ref.get("kind") in NOT_SHAREABLE_KINDS:
             raise ApiError("not_shareable", t("share.passkeysAndDocumentsWithFiles"))
-        from .secrets import refuse_travel_hidden
+        from .secrets import refuse_travel_hidden, refuse_waiting
 
         refuse_travel_hidden(session, ref.get("id"))
+        refuse_waiting(session, ref.get("id"))  # an item waiting for Pro is not shared (L4), before any prompt
         self._auth.reauthenticate(t("share.confirmToShareThisItem"), lease, allow_hello=False)
         self._controller.require_lease(lease)
         if ref["source"] == "credential":
@@ -220,9 +253,22 @@ class ShareService:
         if not record:
             raise ApiError("not_found", t("share.thisItemNoLongerExists"))
         outgoing: dict[str, Any] = {}
+        totp_left_out = False
         try:
             if record.get("kind") in NOT_SHAREABLE_KINDS:
                 raise ApiError("not_shareable", t("share.passkeysAndDocumentsWithFiles"))
+            from ..totp_lock import is_sealed, opened_or_left_out
+
+            holder = record if ref["source"] == "credential" else record.get("payload")
+            if isinstance(holder, dict) and is_sealed(holder.get("totp")):
+                # A sealed 2FA key is shared opened while 2FA is unlocked, else left out (spec 2026-12-02 s. 4).
+                opened, totp_left_out = opened_or_left_out(session, holder.get("totp"))
+                if totp_left_out and ref["source"] == "credential":
+                    holder["totp"] = None
+                elif totp_left_out:
+                    holder.pop("totp", None)
+                else:
+                    holder["totp"] = opened
             code = share.generate_code()
             outgoing = _outgoing(record)
             try:
@@ -241,7 +287,8 @@ class ShareService:
         return {"handle": handle, "code": code, "title": title, "size": len(data), "qr": share.fits_qr(data),
                 "qr_limit": share.QR_LIMIT,
                 "expires_hours": min(share.LIFETIME // 3600, int(expires_hours or share.LIFETIME // 3600)),
-                "one_use": bool(one_use)}
+                "one_use": bool(one_use),
+                **({"totp_left_out": True, "warning": t("totpLock.shareLeftOut")} if totp_left_out else {})}
 
     def _sync_channel(self) -> tuple[Path, Any, dict[str, str]] | None:
         """(sync dir, this device's identity, trusted member signing keys) of the personal sync group, or None."""
@@ -352,6 +399,9 @@ class ShareService:
         if not chosen:
             raise ApiError("cancelled", t("recovery.noFileWasChosen"))
         source = Path(chosen)
+        if path and source.suffix.lower() != SUFFIX:
+            # A noted double-clicked file (share_open) is only ever a .lgkshare: anything else is not read or deleted.
+            raise ApiError("malformed", t("share.thisIsNotAShared"))
         try:
             if source.stat().st_size > share.MAX_PACKAGE:
                 raise ApiError("malformed", t("share.thisIsNotAShared"))
@@ -458,14 +508,41 @@ class ShareService:
     def _duplicate(session: Any, item: dict[str, Any]) -> dict[str, Any] | None:
         if item.get("kind") != "web":
             return None
-        scope = item.get("scope") if isinstance(item.get("scope"), dict) else {}
+        scope_raw = item.get("scope")
+        scope: dict[str, Any] = scope_raw if isinstance(scope_raw, dict) else {}
         origin, username = scope.get("origin"), item.get("username")
         if not isinstance(origin, str) or not isinstance(username, str):
             return None
         try:
-            return session._web_login_match(origin, username)
+            match = session._web_login_match(origin, username)
+            # A login travel mode hides on this device is not offered for replacing (nor named as a duplicate).
+            if match is not None and str(match.get("id")) in hidden_id_set(session):
+                return None
+            return match
         except Exception:
             return None
+
+    def _replace_target(self, session: Any, item: dict[str, Any], lease: Any) -> dict[str, Any] | None:
+        """The login ``replace`` overwrites, after the re-authentication its access rules ask for.
+
+        The master password for a strict login, else Windows Hello or the password. The match is looked up
+        again after the prompt and must still be the same login."""
+        from ..access_policy import enforced_policy
+        from .secrets import refuse_travel_hidden, refuse_waiting
+
+        existing = self._duplicate(session, item)
+        if existing is None:
+            return None
+        existing_id = str(existing.get("id"))
+        refuse_travel_hidden(session, existing_id)
+        refuse_waiting(session, existing_id)
+        strict = bool(enforced_policy(existing).get("require_master_password"))
+        self._auth.reauthenticate(t("share.confirmToReplaceLogin"), lease, allow_hello=not strict)
+        self._controller.require_lease(lease)
+        again = self._duplicate(session, item)
+        if again is None or str(again.get("id")) != existing_id:
+            raise ApiError("changed", t("secrets.thisCredentialChangedSelectIt"))
+        return again
 
     def save(self, package_id: str, code: str, mode: str = "keep") -> dict[str, Any]:
         """Add the shared item (``keep`` both, or ``replace`` the matching login) and delete the package."""
@@ -482,8 +559,8 @@ class ShareService:
             item["created_at"] = item["updated_at"] = now
             item.pop("favorite", None)
             if item.get("kind") in CREDENTIAL_KINDS:
-                self._add_credential(session, item, replace=self._duplicate(session, item) if mode == "replace"
-                                     else None)
+                self._add_credential(session, item, replace=self._replace_target(session, item, lease)
+                                     if mode == "replace" else None)
             elif item.get("kind") in NOT_SHAREABLE_KINDS:
                 raise ApiError("not_shareable", t("share.passkeysAndDocumentsWithFiles"))
             else:
@@ -503,7 +580,12 @@ class ShareService:
         return ApiError("item_limit", t("share.theFreePlanHoldsUp", limit=limit))
 
     def _add_credential(self, session: Any, item: dict[str, Any], *, replace: dict[str, Any] | None) -> None:
-        from ..transfer import TransferError, _sanitize_credential, _validate_credential
+        from ..transfer import (
+            TransferError,
+            _sanitize_credential,
+            _sealed_for_store,
+            _validate_credential,
+        )
         from ..vault import ItemLimitReached
 
         try:
@@ -522,12 +604,16 @@ class ShareService:
             if replace is not None:
                 mapped["id"] = replace["id"]
                 target = next((row for row in entries if row.get("id") == replace["id"]), None)
+                if target is not None:
+                    _kept_on_replace(target, mapped, self._now())
+                _sealed_for_store(session, mapped, target)  # 2FA lock on: the received key is sealed
                 if target is None:
                     entries.append(mapped)
                 else:
                     target.clear()
                     target.update(mapped)
             else:
+                _sealed_for_store(session, mapped, None)
                 entries.append(mapped)
             payload["updated_at"] = self._now()
             session.save()
@@ -551,6 +637,9 @@ class ShareService:
 
     def reject(self, package_id: str) -> dict[str, Any]:
         self._session()
+        if not confirm_action(self._port, t("share.rejectTitle"), t("share.rejectText"),
+                              confirm_label=t("incomingSheet.reject"), cancel_label=t("confirm.keep")):
+            raise ApiError("cancelled", t("error.cancelled"))
         state = self._state()
         self._delete(state, str(package_id), opened=True)
         self._write_state(state)

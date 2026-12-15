@@ -188,6 +188,7 @@ def unlock_panel(methods: UnlockMethods, settings: Any) -> Panel:
 
 
 def backup_panel(backup: BackupStatus, now: float) -> Panel:
+    tone: Tone
     if backup.last_at is None:
         meta, tone = t("security.backup.none"), "warning"
     else:

@@ -23,5 +23,5 @@ object VaultGroup {
 object CodesRow {
     fun items(items: List<VaultItem>, showCodesRow: Boolean, t: Txt): List<VaultItem> =
         // A login with access rules shows and copies its code from its detail screen only.
-        if (showCodesRow) VaultSearch.apply(items, "", VaultFilter.All, t).filter { it.hasTotp && app.localgatekeys.android.access.AccessGate.mayQuickCopy(it.record) } else emptyList()
+        if (showCodesRow) VaultSearch.apply(items, "", VaultFilter.All, t).filter { it.hasTotp && !it.locked && app.localgatekeys.android.access.AccessGate.mayQuickCopy(it.record) } else emptyList()
 }

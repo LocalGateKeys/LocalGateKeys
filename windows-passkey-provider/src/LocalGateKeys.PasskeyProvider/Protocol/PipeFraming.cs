@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -28,18 +30,64 @@ public static class PipeFraming
     public static byte[] Encode(JsonObject value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        using var buffer = new MemoryStream();
-        buffer.Write(stackalloc byte[4]);
-        using (var writer = new Utf8JsonWriter(buffer))
-            value.WriteTo(writer);
-        var length = buffer.Length - 4;
-        if (length > MaxPayload)
+        return Frame(writer => value.WriteTo(writer));
+    }
+
+    /// <summary>
+    /// One frame for <paramref name="value"/> with a <c>"token"</c> member whose value is
+    /// <paramref name="tokenUtf8"/>: byte for byte the frame <see cref="Encode(JsonObject)"/> makes for a copy of
+    /// <paramref name="value"/> with <c>value["token"] = token</c> (same place when <paramref name="value"/> already
+    /// has a token member, otherwise last; same escaping). The token never becomes a .NET string, and every
+    /// intermediate buffer is zeroed. <paramref name="value"/> is not changed.
+    /// </summary>
+    public static byte[] Encode(JsonObject value, ReadOnlySpan<byte> tokenUtf8)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var token = new byte[tokenUtf8.Length];
+        tokenUtf8.CopyTo(token);
+        try
         {
-            CryptoClear(buffer);
-            throw new PipeProtocolException("message too large");
+            return Frame(writer =>
+            {
+                writer.WriteStartObject();
+                var wroteToken = false;
+                foreach (var (key, node) in value)
+                {
+                    if (key == TokenMember)
+                    {
+                        writer.WriteString(TokenMemberUtf8, token);
+                        wroteToken = true;
+                        continue;
+                    }
+                    writer.WritePropertyName(key);
+                    if (node is null)
+                        writer.WriteNullValue();
+                    else
+                        node.WriteTo(writer);
+                }
+                if (!wroteToken)
+                    writer.WriteString(TokenMemberUtf8, token);
+                writer.WriteEndObject();
+            });
         }
-        var frame = buffer.ToArray();
-        CryptoClear(buffer);
+        finally
+        {
+            CryptographicOperations.ZeroMemory(token);
+        }
+    }
+
+    private const string TokenMember = "token";
+    private static ReadOnlySpan<byte> TokenMemberUtf8 => "token"u8;
+
+    private static byte[] Frame(Action<Utf8JsonWriter> write)
+    {
+        using var buffer = new ClearingBufferWriter(reserved: 4);
+        using (var writer = new Utf8JsonWriter(buffer))
+            write(writer);
+        var length = buffer.WrittenCount - 4;
+        if (length > MaxPayload)
+            throw new PipeProtocolException("message too large");
+        var frame = buffer.WrittenSpan.ToArray();
         BinaryPrimitives.WriteUInt32BigEndian(frame, (uint)length);
         return frame;
     }
@@ -91,10 +139,52 @@ public static class PipeFraming
         }
     }
 
-    private static void CryptoClear(MemoryStream buffer)
+    /// <summary>
+    /// The request frame holds the agent token: a growable buffer that zeroes every array it lets go of (on growth)
+    /// and its last one on dispose. The first <c>reserved</c> bytes are left for the length header.
+    /// </summary>
+    private sealed class ClearingBufferWriter(int reserved) : IBufferWriter<byte>, IDisposable
     {
-        // The request frame holds the agent token: do not leave it in a growable buffer.
-        if (buffer.TryGetBuffer(out var segment))
-            segment.AsSpan().Clear();
+        private byte[] _buffer = new byte[4096];
+        private int _written = reserved;
+
+        public int WrittenCount => _written;
+
+        public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+
+        public void Advance(int count)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(count, _buffer.Length - _written);
+            _written += count;
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            Grow(sizeHint);
+            return _buffer.AsMemory(_written);
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            Grow(sizeHint);
+            return _buffer.AsSpan(_written);
+        }
+
+        private void Grow(int sizeHint)
+        {
+            var needed = Math.Max(sizeHint, 1);
+            if (_buffer.Length - _written >= needed)
+                return;
+            var size = (int)Math.Min(Array.MaxLength, Math.Max((long)_buffer.Length * 2, (long)_written + needed));
+            if (size - _written < needed)
+                throw new PipeProtocolException("message too large");
+            var next = new byte[size];
+            _buffer.AsSpan(0, _written).CopyTo(next);
+            CryptographicOperations.ZeroMemory(_buffer);
+            _buffer = next;
+        }
+
+        public void Dispose() => CryptographicOperations.ZeroMemory(_buffer);
     }
 }

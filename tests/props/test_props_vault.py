@@ -159,6 +159,16 @@ json_value = st.recursive(json_scalar, lambda inner: st.one_of(st.lists(inner, m
                           max_leaves=8)
 
 
+def _has_non_finite(node):
+    if isinstance(node, float):
+        return node != node or node in (float("inf"), float("-inf"))
+    if isinstance(node, dict):
+        return any(_has_non_finite(v) for v in node.values())
+    if isinstance(node, list):
+        return any(_has_non_finite(v) for v in node)
+    return False
+
+
 def _paths(node, prefix=()):
     yield prefix
     if isinstance(node, dict):
@@ -240,7 +250,10 @@ def test_duplicate_header_keys(scratch, base_vault, key, other, real_last):
     try:
         got = _try_unlock(scratch, dup.encode())
     except VaultError:
-        assert not real_last or fake == genuine or True
+        if _has_non_finite(other):
+            return  # NaN/Infinity anywhere in the header is refused as not JSON, wherever the genuine value is
+        # Refusing is right only when the last (kept) value is the fake one.
+        assert not real_last and fake != genuine, "the genuine value came last but the vault did not open"
         return
     assert got == fp
     if not real_last:

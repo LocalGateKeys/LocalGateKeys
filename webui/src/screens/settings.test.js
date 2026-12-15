@@ -95,9 +95,9 @@ describe('LicencePage', () => {
     const view = { ok: true, headline: 'Free', details: ['Free plan: 3 of 7 items used'], can_remove: false, warning: false,
       pitch: 'LocalGateKeys Pro: unlimited items', purchase_url: '', upgrade: {}, pro: false };
     const api = fakeApi({ licence_view: vi.fn().mockResolvedValue(view),
-      licence_install: vi.fn().mockResolvedValue({ ...view, headline: 'LocalGateKeys Pro', message: 'Licence installed for Ann.' }) });
+      licence_install: vi.fn().mockResolvedValue({ ...view, headline: 'LocalGateKeys Pro', message: 'License installed for Ann.' }) });
     render(LicencePage, { onclose: vi.fn() });
-    await fireEvent.input(await screen.findByLabelText('Paste your licence key'), { target: { value: 'LGK1-abc' } });
+    await fireEvent.input(await screen.findByLabelText('Paste your license key'), { target: { value: 'LGK1-abc' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     await waitFor(() => expect(api.licence_install).toHaveBeenCalledWith('LGK1-abc'));
     expect(await screen.findByText('LocalGateKeys Pro')).toBeInTheDocument();
@@ -129,7 +129,13 @@ describe('App theme and upgrade prompt', () => {
     const api = fakeApi({ vault_state: vi.fn().mockResolvedValue(LOCKED) });
     render(App);
     emit('modal.request', { id: 'u1', kind: 'upgrade', limit: 7, message: 'The free plan holds up to 7 items.' });
-    await fireEvent.click(await screen.findByRole('button', { name: 'Enter licence' }));
+    const enter = await screen.findByRole('button', { name: 'Enter license' });
+    // Guarded like the popup's prompts: Enter license and Buy Pro ignore input at first.
+    expect(enter).toBeDisabled();
+    await fireEvent.click(enter);
+    expect(api.modal_answer).not.toHaveBeenCalled();
+    await waitFor(() => expect(enter).toBeEnabled(), { timeout: 3000 });
+    await fireEvent.click(enter);
     expect(api.modal_answer).toHaveBeenCalledWith('u1', 'enter');
   });
 });

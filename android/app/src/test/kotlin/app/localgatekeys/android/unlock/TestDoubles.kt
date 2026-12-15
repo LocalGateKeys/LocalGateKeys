@@ -53,7 +53,18 @@ class CountingRandom : RandomSource {
     override fun bytes(count: Int): ByteArray = ByteArray(count) { (n++ and 0xff).toByte() }
 }
 
-fun tempDir(prefix: String): File = Files.createTempDirectory(prefix).toFile()
+/** A new temporary folder, deleted with everything in it when the test JVM exits (vault files never stay behind). */
+fun tempDir(prefix: String): File = Files.createTempDirectory(prefix).toFile().also { TempDirs.add(it) }
+
+private object TempDirs {
+    private val dirs = ArrayList<File>()
+
+    init {
+        Runtime.getRuntime().addShutdownHook(Thread { synchronized(dirs) { dirs.forEach { it.deleteRecursively() } } })
+    }
+
+    fun add(dir: File) = synchronized(dirs) { dirs.add(dir) }
+}
 
 /** Port of the Swift FakeUnlocker: returns a vault, or throws [error] (default [Denied]) when [succeed] is false. */
 class FakeUnlocker : Unlocker {

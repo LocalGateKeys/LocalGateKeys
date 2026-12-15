@@ -11,7 +11,7 @@ PLACEHOLDER = re.compile(r"\{\{\s*(lgk://[^\s}]+)\s*\}\}")
 
 
 def _private_dacl():  # pragma: no cover - Windows only
-    import ntsecuritycon as con  # type: ignore[import-not-found]
+    import ntsecuritycon as con  # type: ignore[import-not-found, import-untyped, unused-ignore]
     import win32api  # type: ignore[import-not-found]
     import win32security  # type: ignore[import-not-found]
 

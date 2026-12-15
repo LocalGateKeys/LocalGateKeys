@@ -28,6 +28,8 @@ final class MacClipboard: SecretCopying {
     /// Unix seconds after which our copy is cleared.
     private(set) var expiresAt: Int64?
     private var timer: Task<Void, Never>?
+    /// The willTerminate observer (`clearsAtQuit`), registered once.
+    private var quitObserver: (any NSObjectProtocol)?
     /// A shorter limit for the next concealed copy only (feature pack §4.1 copy once: 10 s, or the user's shorter
     /// setting); used once, then dropped.
     var nextCopyLimit: TimeInterval?
@@ -80,6 +82,16 @@ final class MacClipboard: SecretCopying {
     func clearIfExpired() {
         guard let expiresAt, clock.now >= expiresAt else { return }
         clearIfOurs()
+    }
+
+    /// The timer dies with the process: when the app quits, a pending secret copy is cleared then (only if the
+    /// pasteboard still holds it). AppKit posts willTerminate on the main thread; no queue, so the clear runs before
+    /// the app goes on quitting.
+    func clearsAtQuit(center: NotificationCenter = .default) {
+        guard quitObserver == nil else { return }
+        quitObserver = center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clearIfOurs() }
+        }
     }
 
     private func schedule(after delay: TimeInterval) {

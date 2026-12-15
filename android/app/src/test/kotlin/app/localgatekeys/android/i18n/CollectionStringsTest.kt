@@ -53,7 +53,7 @@ class CollectionStringsTest {
     private fun check(fileName: String) {
         val english = strings(File(res, "values/$fileName"))
         val folders = res.listFiles { f -> f.isDirectory && f.name.startsWith("values-") && File(f, "strings.xml").isFile }!!
-        assertEquals(10, folders.size)
+        assertEquals(12, folders.size)
         for (folder in folders) {
             val file = File(folder, fileName)
             assertTrue("${folder.name} has no $fileName", file.isFile)

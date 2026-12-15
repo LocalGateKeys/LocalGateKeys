@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">Co nowego</string>
+    <string name="settings_rate">Oceń LocalGateKeys</string>
+    <string name="whats_new_title">Co nowego w LocalGateKeys %1$s</string>
+    <string name="whats_new_master_password_title">Hasło główne</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys otwiera się teraz hasłem głównym, które wybierasz, zabezpieczonym 24-wyrazową frazą odzyskiwania. Odblokowanie odciskiem palca lub twarzą zostaje jako skrót.</string>
+    <string name="whats_new_select_title">Zaznaczanie wielu elementów</string>
+    <string name="whats_new_select_detail">Usuwaj, przenoś do kolekcji, dodawaj do ulubionych lub eksportuj wiele elementów naraz: Zaznacz w sejfie.</string>
+    <string name="whats_new_history_title">Historia elementu</string>
+    <string name="whats_new_history_detail">Przeglądaj i przywracaj wcześniejsze wersje elementu.</string>
+    <string name="whats_new_rules_title">Reguły dostępu</string>
+    <string name="whats_new_rules_detail">Dla każdego loginu: potwierdzenie tożsamości przed pokazaniem lub skopiowaniem, kopiowanie tylko raz albo tylko podgląd.</string>
+    <string name="whats_new_travel_title">Tryb podróży</string>
+    <string name="whats_new_travel_detail">Ukrywa wybrane kolekcje i tagi na tym telefonie, dopóki go nie wyłączysz.</string>
+    <string name="whats_new_cleanup_title">Porządkowanie</string>
+    <string name="whats_new_cleanup_detail">Znajduj zduplikowane loginy i scalaj je albo usuwaj wiele naraz.</string>
+    <string name="whats_new_codes_title">Kody 2FA przy wypełnianiu</string>
+    <string name="whats_new_codes_detail">Gdy autouzupełnianie wypełni login, jego kod 2FA zostaje skopiowany, aby można go było wkleić na następnym ekranie.</string>
+    <string name="whats_new_import_title">Lepsze importy</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass i RoboForm, wybór, gdy jeden login ma różne hasła, oraz Cofnij ten import. Do 20 000 elementów, znacznie szybciej.</string>
+    <string name="whats_new_sync_title">Synchronizacja z nazwami</string>
+    <string name="whats_new_sync_detail">Urządzenia widać z nazwy, urządzenie zachowuje swoje miejsce po ponownym dołączeniu, a automatyczną synchronizację można wyłączyć. Zaktualizuj LocalGateKeys na wszystkich urządzeniach.</string>
+    <string name="autofill_setup_title">Skonfiguruj autouzupełnianie</string>
+    <string name="autofill_setup_on">Autouzupełnianie jest włączone</string>
+    <string name="autofill_setup_checking">Sprawdzanie autouzupełniania</string>
+    <string name="autofill_setup_step_open">Stuknij poniżej „Otwórz ustawienia autouzupełniania”.</string>
+    <string name="autofill_setup_step_choose">Wybierz LocalGateKeys jako usługę autouzupełniania. W nowszych telefonach jest to preferowana usługa w sekcji „Hasła, klucze dostępu i konta”.</string>
+    <string name="autofill_setup_step_return">Wróć tutaj. Po włączeniu pojawi się znacznik wyboru.</string>
+    <string name="autofill_setup_done">LocalGateKeys proponuje teraz Twoje dane logowania i klucze dostępu, gdy stukniesz pole logowania.</string>
+    <string name="autofill_setup_chrome_title">Wypełnianie w Chrome</string>
+    <string name="autofill_setup_chrome_step1">W Chrome otwórz Ustawienia › Usługi autouzupełniania.</string>
+    <string name="autofill_setup_chrome_step2">Wybierz „Autouzupełnianie przy użyciu innej usługi”, a gdy Chrome o to poprosi, uruchom go ponownie.</string>
+</resources>

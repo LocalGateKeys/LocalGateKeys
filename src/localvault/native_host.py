@@ -106,7 +106,7 @@ def _log(event: str, exc: BaseException | None = None) -> None:
 def _configure_binary_stdio() -> None:
     if sys.platform != "win32":
         return
-    import msvcrt  # type: ignore[import-not-found]
+    import msvcrt
 
     msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
     msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
@@ -413,7 +413,6 @@ def main() -> None:
         _log("binary_stdio_failed", exc)
         # Continue: stdio is already binary on some launcher/runtime combinations.
 
-    caller = sys.argv[1] if len(sys.argv) > 1 else "<missing>"
     _log("host_started")
 
     if not _verify_caller(sys.argv):

@@ -594,6 +594,34 @@ final class SafariImporterTests: XCTestCase {
         XCTAssertEqual(logins(store).count, 2)
     }
 
+    /// Scan 2026-11-19 H1: the index published at unlock goes through the iPhone's travel filter, so a travel-hidden
+    /// login is left out (the travel setting is injected through `travelIndex`).
+    func test_after_unlock_leaves_travel_hidden_logins_out_of_the_index() async throws {
+        let keychain = InMemoryKeychainVault()
+        let trip = rec([
+            "id": .string("22222222-2222-4222-8222-222222222222"), "kind": .string("web"), "label": .string("Bank"),
+            "username": .string("bo"), "password": .string("Pass-2"),
+            "scope": rec(["origin": .string("https://bank.example.org")]), "created_at": .int(1_700_000_000),
+            "updated_at": .int(1_700_000_000), "favorite": .bool(false), "tags": .array([.string("Trip")]),
+        ])
+        let store = MemoryStore(snapshot([existingLogin(), trip]))
+        // Travel mode comes in through the model's own filter, not the shared box other tests read.
+        let model = SafariImportModel(clock: clock, background: FakeBackgroundTasks(), directory: { [root] in root! },
+                                      show: { _ in }, travelIndex: { base, _ in
+            TravelSafariIndex(base: base, travel: { TravelMode(on: true, tags: ["trip"]) }, locked: { [] })
+        })
+        let pro = ProModel(purchases: FakePurchases(), licenseKeys: [:])
+
+        await model.afterUnlock(store: store, keychain: keychain, pro: pro, isUnlocked: { true })
+
+        let indexKey = try XCTUnwrap(try keychain.read(.safariIndexKey))
+        let index = try SafariIndex.decode(Array(try Data(contentsOf: SafariSaveFiles.indexURL(in: root))))
+        XCTAssertEqual(index.entries.count, 1)
+        XCTAssertEqual(index.classify(origin: SafariFixture.origin, username: "ada@example.com", key: indexKey), .exists)
+        XCTAssertEqual(index.classify(origin: "https://bank.example.org", username: "bo", key: indexKey), .new,
+                       "the travel-hidden login is not in the index")
+    }
+
     /// The vault locks while the entitlement is read: no keys written, nothing committed, inbox kept, no notice.
     func test_after_unlock_stops_if_the_vault_locks_during_refresh() async throws {
         let keychain = InMemoryKeychainVault()

@@ -194,8 +194,9 @@ class PasswordGenerator(
         val requested = buildList {
             if (o.lowercase) add(Triple(GeneratorError.Group.LOWERCASE, LOWERCASE, 1))
             if (o.uppercase) add(Triple(GeneratorError.Group.UPPERCASE, UPPERCASE, 1))
-            if (o.digits) add(Triple(GeneratorError.Group.DIGITS, DIGITS, maxOf(1, o.minDigits)))
-            if (o.symbols) add(Triple(GeneratorError.Group.SYMBOLS, o.symbolSet, maxOf(1, o.minSymbols)))
+            // Saved minimums are bounded like the length: a huge stored value never builds a huge password.
+            if (o.digits) add(Triple(GeneratorError.Group.DIGITS, DIGITS, o.minDigits.coerceIn(1, LENGTH_RANGE.last)))
+            if (o.symbols) add(Triple(GeneratorError.Group.SYMBOLS, o.symbolSet, o.minSymbols.coerceIn(1, LENGTH_RANGE.last)))
         }
         if (requested.isEmpty()) throw GeneratorError.NoGroups
         val groups = requested.map { (name, alphabet, minimum) ->

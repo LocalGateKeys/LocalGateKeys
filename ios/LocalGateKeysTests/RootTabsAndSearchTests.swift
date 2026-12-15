@@ -8,6 +8,12 @@ final class RootTabsAndSearchTests: XCTestCase {
     func testTabsAreVaultSyncSecuritySettings() {
         let all: [RootTab] = [.vault, .sync, .security, .settings]
         XCTAssertEqual(Set(all).count, 4)
+        // Exhaustive on purpose (no default): a tab added to or removed from `RootTab` stops this from compiling.
+        for tab in all {
+            switch tab {
+            case .vault, .sync, .security, .settings: break
+            }
+        }
     }
 
     func testRecentSearchesNewestFirstWithoutDuplicates() {

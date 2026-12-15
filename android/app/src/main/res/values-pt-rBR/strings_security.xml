@@ -10,7 +10,7 @@
     <string name="security_expl_reused">Estas senhas são usadas em mais de um login. Se um site vazar, os outros ficam expostos.</string>
     <string name="security_expl_weak">Estas senhas são curtas ou fáceis de adivinhar.</string>
     <string name="security_expl_old">Estas senhas não mudam há mais de um ano. A idade, por si só, não é motivo para alterá-las.</string>
-    <string name="security_expl_no_2fa">Este site oferece códigos de dois fatores, mas este login não tem nenhum.</string>
+    <string name="security_expl_no_2fa">Este site oferece códigos 2FA, mas este login não tem nenhum.</string>
     <string name="security_blocked_offline">O modo offline estrito está ativado, então as verificações de vazamento estão bloqueadas. Desative-o em Ajustes › Verificação de vazamentos.</string>
     <string name="security_blocked_disabled">As verificações de vazamento estão desativadas. Ative-as em Ajustes › Verificação de vazamentos.</string>
     <string name="security_status_cancelled">Verificação de vazamentos cancelada.</string>

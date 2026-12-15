@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">このキーファイルをこのスマートフォンに記憶する</string>
     <string name="factors_prompt_yubikey">YubiKey をスマートフォンの背面にかざすか、接続して触れてください (スロット %1$d)。</string>
     <string name="factors_sheet_title">ロックを解除するには LocalGateKeys を開いてください</string>
-    <string name="factors_sheet_text">アプリパスワードにはキーファイルまたは YubiKey が必要で、それを求められるのはアプリだけです。</string>
+    <string name="factors_sheet_text">マスターパスワードにはキーファイルまたは YubiKey が必要で、それを求められるのはアプリだけです。</string>
     <string name="factors_sheet_open">LocalGateKeys を開く</string>
-    <string name="factors_needs_app_password">キーファイルまたは YubiKey を追加するには、アプリパスワードをオンにしてください</string>
-    <string name="factors_footer">以後、アプリパスワードに加えてキーファイルまたは YubiKey が必要になります。リカバリーフレーズは、それらがなくてもロックを解除できます。</string>
+    <string name="factors_needs_app_password">キーファイルまたは YubiKey を追加するには、マスターパスワードをオンにしてください</string>
+    <string name="factors_footer">以後、マスターパスワードに加えてキーファイルまたは YubiKey が必要になります。リカバリーフレーズは、それらがなくてもロックを解除できます。</string>
     <string name="factors_always_ask_note">キーファイルまたは YubiKey が設定されている間、指紋または顔によるロック解除をオフにします。</string>
     <string name="factors_remember">キーファイルの場所をこのスマートフォンに記憶する</string>
-    <string name="factors_password_text">アプリパスワードを入力してください。設定済みのキーファイルまたは YubiKey も求められます。</string>
-    <string name="factors_add_confirm">今後、ロック解除にはアプリパスワードとこの要素が必要です。リカバリーフレーズは、これがなくてもロックを解除できます。</string>
+    <string name="factors_password_text">マスターパスワードを入力してください。設定済みのキーファイルまたは YubiKey も求められます。</string>
+    <string name="factors_add_confirm">今後、ロック解除にはマスターパスワードとこの要素が必要です。リカバリーフレーズは、これがなくてもロックを解除できます。</string>
 </resources>

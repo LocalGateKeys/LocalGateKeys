@@ -72,6 +72,10 @@ struct SecurityCheckView: View {
             ScoreRing(score: model.score)
             Text(model.score == nil ? String(localized: "Add logins to see how healthy your passwords are.") : model.label)
                 .font(.headline).foregroundStyle(Palette.text).multilineTextAlignment(.center)
+            if model.notChecked > 0 {
+                Text(WaitingItems.notChecked(model.notChecked))
+                    .font(.footnote).foregroundStyle(Palette.secondaryText).multilineTextAlignment(.center)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
@@ -181,9 +185,16 @@ struct SecurityIssueList: View {
         }
     }
 
-    /// Opens the site in Safari (when the login has one) and the editor, so the new password can be saved.
+    /// Opens the site in Safari (when the login has one) and the editor, so the new password can be saved. The editor
+    /// can reveal the secrets, so the access-rule check of the detail screen's Edit comes first (AccessGate.mayEdit).
     private func changePassword(_ item: VaultItem) {
-        if let url = item.openableURL { openURL(url) }
-        if EditorKind(kind: item.kind) != nil { editingItem = item }
+        Task {
+            if EditorKind(kind: item.kind) != nil {
+                let allowed = await AccessGate.shared.mayEdit(item)
+                guard allowed else { return }
+            }
+            if let url = item.openableURL { openURL(url) }
+            if EditorKind(kind: item.kind) != nil { editingItem = item }
+        }
     }
 }

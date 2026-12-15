@@ -1,5 +1,6 @@
 package app.localgatekeys.android.codes
 
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.android.access.AccessGate
 import app.localgatekeys.android.settings.AppSettings
 import app.localgatekeys.android.vault.TotpState
@@ -68,6 +69,8 @@ class PinnedCodes(
             return PinResult.UNPINNED
         }
         if (!isPro) return PinResult.NEEDS_PRO
+        // An item waiting for Pro cannot be pinned (contract 2026-12-01 L4).
+        if (WaitingItems.isWaiting(id)) return PinResult.NEEDS_PRO
         if (current.size >= MAX_PINS || !valid(id)) return PinResult.FULL
         settings.pinnedCodeIds = current + id
         PinResult.PINNED
@@ -88,7 +91,9 @@ class PinnedCodes(
             null // a store that is closing or unreadable counts as locked; nothing is pruned
         }
         if (snap == null) return pins.map { PinnedCode(it, "", null, 0) }
-        val items = VaultItem.items(snap).associateBy { it.id }
+        // Whether a pin still has a code is read from the record itself (a pin is never dropped because its item waits
+        // for Pro); a waiting item's code is left out below with the other gated ones (AccessGate.mayQuickCopy).
+        val items = VaultItem.items(snap, waiting = { false }).associateBy { it.id }
         val live = pins.filter { items[it]?.hasTotp == true }
         if (live != pins) prune(pins, live)
         val setting = try {
@@ -99,7 +104,9 @@ class PinnedCodes(
         val hidden = TravelMode.hiddenIds(snap, setting)
         val today = AccessGate.today()
         // A login with access rules (re-authenticate, copy once, view only...) keeps its pin but shows no code here.
-        return live.filter { it !in hidden && AccessGate.mayQuickCopy(items.getValue(it).record, today) }.map { id ->
+        // A waiting item is checked by its store key too (the list holds store keys; mayQuickCopy reads the record's
+        // own `id`), as every other surface of the vault does, so a record naming another id is never shown.
+        return live.filter { it !in hidden && !WaitingItems.isWaiting(it) && AccessGate.mayQuickCopy(items.getValue(it).record, today) }.map { id ->
             val item = items.getValue(id)
             val state = TotpState.of(item, now)
             PinnedCode(id, title(item), state?.code ?: "", state?.secondsRemaining ?: 0)

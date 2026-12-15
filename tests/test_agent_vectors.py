@@ -34,7 +34,7 @@ def generated(tmp_path_factory):
 
 @pytest.mark.parametrize("name", ["text.json", "mcp.json", "gate.json"])
 def test_vectors_are_what_the_python_side_does_today(generated, name: str) -> None:
-    assert (VECTORS / name).read_bytes() == generated[name], f"regenerate with scripts/make_agent_gate_vectors.py"
+    assert (VECTORS / name).read_bytes() == generated[name], "regenerate with scripts/make_agent_gate_vectors.py"
 
 
 def test_no_tool_reply_in_the_vectors_carries_a_value() -> None:

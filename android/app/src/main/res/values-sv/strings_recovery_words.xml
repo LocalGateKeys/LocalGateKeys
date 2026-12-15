@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">Återställningsord</string>
+    <string name="recovery_words_ask">Ange ditt huvudlösenord för att se enhetens 24 återställningsord.</string>
+    <string name="recovery_words_show">Skriv ner de här orden eller skriv ut dem. De återställer bara huvudlösenordet på den här enheten.</string>
+    <string name="recovery_words_none">Inga återställningsord är sparade på den här enheten än. Skapa nya ord för att se och spara dem. Dina gamla ord slutar fungera.</string>
+    <string name="recovery_words_new">Skapa nya återställningsord</string>
+    <string name="recovery_words_new_ask">Dina nuvarande återställningsord slutar fungera. Ange ditt huvudlösenord för att skapa nya.</string>
+    <string name="recovery_words_show_button">Visa</string>
+    <string name="recovery_words_make_button">Skapa nya ord</string>
+</resources>

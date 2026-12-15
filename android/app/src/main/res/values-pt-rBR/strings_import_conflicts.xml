@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d login tem senhas diferentes</item>
+        <item quantity="other">%1$d logins têm senhas diferentes</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Escolha qual manter</string>
+    <string name="import_conflicts_list_title">Precisa da sua escolha</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d senha</item>
+        <item quantity="other">%1$d senhas</item>
+    </plurals>
+    <string name="import_conflict_heading">Qual senha é a atual?</string>
+    <string name="import_conflict_changed">%1$s · alterada em %2$s</string>
+    <string name="import_conflict_no_date">%1$s · sem data na exportação</string>
+    <string name="import_conflict_and">%1$s e %2$s</string>
+    <string name="import_conflict_your_vault">Seu cofre</string>
+    <string name="import_conflict_note">As outras ficam no histórico de senhas. “Manter as duas” salva a senha importada como nota segura.</string>
+    <string name="import_conflict_keep_this">Manter esta</string>
+    <string name="import_conflict_use_newest">Usar a mais recente em todos</string>
+    <string name="import_conflict_position">%1$d de %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d login: senha escolhida mantida</item>
+        <item quantity="other">%1$d logins: senha escolhida mantida</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d outra senha salva no histórico</item>
+        <item quantity="other">%1$d outras senhas salvas no histórico</item>
+    </plurals>
+</resources>

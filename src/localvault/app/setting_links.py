@@ -6,15 +6,19 @@ A result or toast that mentions a setting carries ``action`` (see :func:`open_se
 from __future__ import annotations
 
 from typing import Any
+
 from ..i18n import t
 
-SECTION_LABELS = {"privacy": "Privacy", "autofill": "Autofill", "backups": "Backups", "unlocking": "Unlocking"}
+# The Settings page's own section names, so the button says the name the user sees there.
+SECTION_LABELS = {"privacy": "settings.section.privacy", "autofill": "settings.section.autofill",
+                  "backups": "settings.section.backups", "unlocking": "settings.section.unlocking"}
 CLIPBOARD_OFF = "settingLinks.clipboardAutoClearIsOff"
 
 
 def open_settings(section: str, label: str | None = None) -> dict[str, Any]:
     """A ``{label, route, params}`` action that opens one Settings section."""
-    return {"label": label or t("settingLinks.openSettings", v1=SECTION_LABELS.get(section, 'the')), "route": "settings",
+    name = t(SECTION_LABELS[section]) if section in SECTION_LABELS else "the"
+    return {"label": label or t("settingLinks.openSettings", v1=name), "route": "settings",
             "params": {"section": section}}
 
 

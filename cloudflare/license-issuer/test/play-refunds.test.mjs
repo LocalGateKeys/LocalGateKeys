@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 
 import worker, { handle, runVoidedSync } from "../src/index.js";
-import { VOIDED_CURSOR_KEY, VOIDED_RESUME_KEY, syncVoided } from "../src/play.js";
+import { VOIDED_CURSOR_KEY, VOIDED_RESUME_KEY, resetGoogleJwksCache, syncVoided, verifyGoogleOidc } from "../src/play.js";
 import { PURCHASE_URL, SERVICE_ACCOUNT, fakeGoogle, purchased } from "./fake-google.mjs";
 import { NOW, makeStoreEnv, postJson, revokeKeys, verifyLicence } from "./store-helpers.mjs";
 
@@ -19,9 +19,9 @@ const JWK = { ...google.publicKey.export({ format: "jwk" }), kid: "google-kid-1"
 
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
-function oidcToken({ aud = AUDIENCE, iss = "https://accounts.google.com", key = google.privateKey, exp, email = PUSH_ACCOUNT, emailVerified = true } = {}) {
+function oidcToken({ aud = AUDIENCE, iss = "https://accounts.google.com", key = google.privateKey, exp, email = PUSH_ACCOUNT, emailVerified = true, kid = "google-kid-1" } = {}) {
   const now = Math.floor(NOW / 1000);
-  const input = `${b64url({ alg: "RS256", kid: "google-kid-1", typ: "JWT" })}.${b64url({
+  const input = `${b64url({ alg: "RS256", kid, typ: "JWT" })}.${b64url({
     iss,
     aud,
     iat: now,
@@ -163,11 +163,36 @@ test("forged_push_account_401", async () => {
 
 test("missing_push_account_var_401", async () => {
   const fetchImpl = googleWith({ "tok-1": purchased({ purchaseState: 1 }) });
-  for (const value of ["", "  ", undefined]) {
+  for (const value of ["", "  ", undefined, null, 0]) {
     const env = { ...playEnv(), PLAY_PUSH_SERVICE_ACCOUNT: value };
     assert.equal((await push(env, fetchImpl, canceled())).status, 401);
     assert.equal(env.CLAIMS.store.play_claims.size, 0);
   }
+});
+
+test("missing_push_account_var_refuses_before_any_lookup", async () => {
+  // A Google-signed token whose email is empty, or the configured one, still
+  // gets 401 while the var is empty: nothing is fetched, read or written.
+  const inner = googleWith({ "tok-1": purchased({ purchaseState: 1 }) });
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push(String(url));
+    return inner(url, init);
+  };
+  const env = { ...playEnv(), PLAY_PUSH_SERVICE_ACCOUNT: "" };
+  const reads = env.LICENSES.get.bind(env.LICENSES);
+  let kvReads = 0;
+  env.LICENSES.get = async (...args) => {
+    kvReads++;
+    return reads(...args);
+  };
+  for (const token of [oidcToken({ email: "" }), oidcToken(), oidcToken({ email: "  " })]) {
+    assert.equal((await push(env, fetchImpl, canceled(), token)).status, 401);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(kvReads, 0);
+  assert.deepEqual(revokeKeys(env), []);
+  assert.equal(env.CLAIMS.store.play_claims.size, 0);
 });
 
 test("voided_push_unconfirmed_not_revoked", async () => {
@@ -303,4 +328,97 @@ test("voided_cron_stops_on_its_time_budget and restarts a refused page token (sc
   assert.equal(await syncVoided(env, fetchImpl, NOW + 1000), 2);
   assert.equal(env.LICENSES.data.has(VOIDED_RESUME_KEY), false);
   assert.equal(env.LICENSES.data.get(VOIDED_CURSOR_KEY), String(NOW - 100000 + 1));
+});
+
+// --- Pentest L-02: no JWKS fetch for junk pushes, cached keys -----------------
+
+const CERTS = "https://www.googleapis.com/oauth2/v3/certs";
+
+// A fetch that serves the JWKS with `cacheControl` (or `status`) and counts the fetches.
+function jwksFetch({ cacheControl = "public, max-age=19000", status = 200 } = {}) {
+  const fetchImpl = async (url) => {
+    if (url !== CERTS) return new Response("{}", { status: 404 });
+    fetchImpl.count++;
+    return Response.json({ keys: [JWK] }, { status, headers: { "Cache-Control": cacheControl } });
+  };
+  fetchImpl.count = 0;
+  return fetchImpl;
+}
+
+const verify = (token, fetchImpl, now = NOW) => verifyGoogleOidc(`Bearer ${token}`, AUDIENCE, PUSH_ACCOUNT, fetchImpl, now);
+const b64 = (s) => Buffer.from(s).toString("base64url");
+
+test("L-02: malformed or wrongly-claimed push tokens are refused before any JWKS fetch", async () => {
+  resetGoogleJwksCache();
+  const fetchImpl = jwksFetch();
+  const nowSec = Math.floor(NOW / 1000);
+  const good = { iss: "https://accounts.google.com", aud: AUDIENCE, exp: nowSec + 3600, email: PUSH_ACCOUNT, email_verified: true };
+  const junk = [
+    `${b64url({ alg: "RS256", kid: "nope" })}.e30.AAAA`, // the pentest repro: empty claims
+    `${b64("not json")}.${b64url(good)}.AAAA`,
+    `${b64url({ alg: "none", kid: "google-kid-1" })}.${b64url(good)}.AAAA`,
+    `${b64url({ alg: "HS256", kid: "google-kid-1" })}.${b64url(good)}.AAAA`,
+    `${b64url({ alg: "RS256" })}.${b64url(good)}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "bad kid/../" })}.${b64url(good)}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "k".repeat(200) })}.${b64url(good)}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "x" })}.${b64url({ ...good, iss: "https://evil.example" })}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "x" })}.${b64url({ ...good, aud: "https://other.example" })}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "x" })}.${b64url({ ...good, exp: nowSec - 3600 })}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "x" })}.${b64url({ ...good, email: "attacker@evil.iam.gserviceaccount.com" })}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "x" })}.${b64url("a string")}.AAAA`,
+    `${b64url({ alg: "RS256", kid: "x" })}.${b64url(good)}.${"A".repeat(5000)}`,
+  ];
+  for (const token of junk) await assert.rejects(verify(token, fetchImpl), token.slice(0, 60));
+  const env = playEnv();
+  for (let i = 0; i < 25; i++) assert.equal((await push(env, fetchImpl, canceled(), junk[0])).status, 401);
+  assert.equal(fetchImpl.count, 0);
+});
+
+test("L-02: Google's JWKS is cached per isolate for its max-age, capped at an hour", async () => {
+  resetGoogleJwksCache();
+  const longLived = jwksFetch({ cacheControl: "public, max-age=19000, must-revalidate" });
+  for (let i = 0; i < 5; i++) await verify(oidcToken(), longLived);
+  assert.equal(longLived.count, 1);
+  await verify(oidcToken(), longLived, NOW + 3599 * 1000);
+  assert.equal(longLived.count, 1);
+  await verify(oidcToken({ exp: Math.floor(NOW / 1000) + 7200 }), longLived, NOW + 3601 * 1000); // past the 1 h cap
+  assert.equal(longLived.count, 2);
+
+  resetGoogleJwksCache();
+  const short = jwksFetch({ cacheControl: "max-age=10" });
+  await verify(oidcToken(), short);
+  await verify(oidcToken(), short, NOW + 9000);
+  assert.equal(short.count, 1);
+  await verify(oidcToken(), short, NOW + 11000);
+  assert.equal(short.count, 2);
+});
+
+test("L-02: an unknown kid refetches once, at most once a minute; a failed JWKS fetch is not cached", async () => {
+  resetGoogleJwksCache();
+  const fetchImpl = jwksFetch();
+  await verify(oidcToken(), fetchImpl);
+  assert.equal(fetchImpl.count, 1);
+  // Right after a fetch: an unknown kid does not refetch.
+  await assert.rejects(verify(oidcToken({ kid: "rotated-kid" }), fetchImpl, NOW + 1000), /unknown key/);
+  assert.equal(fetchImpl.count, 1);
+  // A minute later: one refetch, then the rate limit holds again.
+  await assert.rejects(verify(oidcToken({ kid: "rotated-kid" }), fetchImpl, NOW + 61000), /unknown key/);
+  assert.equal(fetchImpl.count, 2);
+  for (let i = 0; i < 5; i++) await assert.rejects(verify(oidcToken({ kid: "rotated-kid" }), fetchImpl, NOW + 62000), /unknown key/);
+  assert.equal(fetchImpl.count, 2);
+  // A good token still verifies from the cache.
+  await verify(oidcToken(), fetchImpl, NOW + 62000);
+  assert.equal(fetchImpl.count, 2);
+
+  resetGoogleJwksCache();
+  const down = jwksFetch({ status: 503 });
+  await assert.rejects(verify(oidcToken(), down), /jwks unavailable/);
+  await assert.rejects(verify(oidcToken(), down), /jwks unavailable/);
+  assert.equal(down.count, 2);
+  // Pushes still work once Google answers.
+  resetGoogleJwksCache();
+  const env = playEnv();
+  const fetchImpl2 = googleWith({ "tok-1": purchased() });
+  await claim(env, fetchImpl2);
+  assert.equal((await push(env, fetchImpl2, canceled())).status, 200);
 });

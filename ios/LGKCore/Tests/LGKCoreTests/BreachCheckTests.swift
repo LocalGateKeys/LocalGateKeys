@@ -123,12 +123,24 @@ final class BreachScanCancelTests: XCTestCase {
 }
 
 final class StubProtocol: URLProtocol, @unchecked Sendable {
-    nonisolated(unsafe) static var handler: ((URLRequest) -> (status: Int, headers: [String: String], body: Data))?
-    nonisolated(unsafe) static var seen: [URL] = []
+    typealias Handler = (URLRequest) -> (status: Int, headers: [String: String], body: Data)
+    // URL loading runs on its own threads: every read and write of the shared stub state goes through the lock.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var storedHandler: Handler?
+    nonisolated(unsafe) private static var storedSeen: [URL] = []
+    static var handler: Handler? {
+        get { lock.withLock { storedHandler } }
+        set { lock.withLock { storedHandler = newValue } }
+    }
+    static var seen: [URL] {
+        get { lock.withLock { storedSeen } }
+        set { lock.withLock { storedSeen = newValue } }
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        Self.seen.append(request.url!)
+        let url = request.url!
+        Self.lock.withLock { Self.storedSeen.append(url) }
         let (status, headers, body) = Self.handler!(request)
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: headers)!

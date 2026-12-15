@@ -48,7 +48,7 @@ def test_manifest_is_localized():
         assert value[6:-2] in msgs
 
 
-@pytest.mark.parametrize("name", ["popup.html", "popup-safari.html"])
+@pytest.mark.parametrize("name", ["popup.html", "popup-safari.html", "welcome.html"])
 def test_popup_html_data_i18n_keys_exist(name):
     html = (EXT / name).read_text(encoding="utf-8")
     keys = set(re.findall(r'data-i18n(?:-[a-z-]+)?="([^"]+)"', html))
@@ -65,13 +65,39 @@ def test_tr_keys_in_scripts_exist(name):
 
 def test_every_message_is_used():
     used: set[str] = set()
-    for name in ("popup.js", "popup-generator.js", "popup-logins.js", "content.js", "panel.js", "login-safety.js", "background.js", "background-safari.js", "popup-safari.js"):
+    for name in ("popup.js", "popup-generator.js", "popup-logins.js", "content.js", "panel.js", "login-safety.js", "background.js", "background-safari.js", "popup-safari.js", "welcome.js"):
         used |= _tr_keys((EXT / name).read_text(encoding="utf-8"))
-    for name in ("popup.html", "popup-safari.html"):
+    for name in ("popup.html", "popup-safari.html", "welcome.html"):
         used |= set(re.findall(r'data-i18n(?:-[a-z-]+)?="([^"]+)"', (EXT / name).read_text(encoding="utf-8")))
     used |= {"ext_name", "ext_description", "ext_description_ios", "ext_description_macos"}
     used |= set(re.findall(r"__MSG_([A-Za-z0-9_]+)__", (EXT / "manifest.json").read_text(encoding="utf-8")))
     assert set(_messages()) - used == set()
+
+
+def test_every_locale_has_the_same_keys_and_placeholders():
+    en = _messages()
+    compared = 0
+    for path in sorted((EXT / "_locales").glob("*/messages.json")):
+        msgs = json.loads(path.read_text(encoding="utf-8"))
+        assert set(msgs) == set(en), path.parent.name
+        for key, entry in en.items():
+            want = sorted({p.lower() for p in re.findall(r"\$([A-Za-z0-9_@]+)\$", entry["message"])})
+            got = sorted({p.lower() for p in re.findall(r"\$([A-Za-z0-9_@]+)\$", msgs[key]["message"])})
+            assert got == want, (path.parent.name, key)
+            compared += len(want)
+            assert msgs[key].get("placeholders") == entry.get("placeholders"), (path.parent.name, key)
+    assert compared, "no placeholders were compared"
+
+
+def test_store_description_fits_chrome_limit():
+    for path in sorted((EXT / "_locales").glob("*/messages.json")):
+        assert len(json.loads(path.read_text(encoding="utf-8"))["ext_description"]["message"]) <= 132, path.parent.name
+
+
+def test_no_developer_steps_in_messages():
+    bad = re.compile(r"scripts[/\\]|\.ps1|repository|native host|Python", re.IGNORECASE)
+    for key, entry in _messages().items():
+        assert not bad.search(entry["message"]), key
 
 
 def test_tr_helper_falls_back_to_key():

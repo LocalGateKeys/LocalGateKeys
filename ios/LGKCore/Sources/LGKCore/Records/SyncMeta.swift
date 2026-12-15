@@ -102,8 +102,10 @@ public struct SyncMeta: Equatable, Sendable {
     /// never published or tombstoned, their meta untouched (desktop `local_view(collections=False)`, what every peer
     /// that does not read them gets). With it (every peer of the run reads them) they are added by
     /// `CollectionSync.addStates`; `shares` names the links this device speaks for. Item states are the same either way.
+    /// Custom item icons (`ic:`, contract 2026-11-30) follow the same rule with `icons` (`IconSync.addStates`).
     public static func localView(records: [String: JSONValue], meta: [String: SyncMeta], device: String, now: Int64,
-                                 collections: Bool = false, shares: CollectionShares = .none) throws
+                                 collections: Bool = false, shares: CollectionShares = .none,
+                                 icons: Bool = false) throws
         -> (states: [String: ItemState], meta: [String: SyncMeta], skipped: [String: String]) {
         try checkCall(device: device, now: now)
         var meta = prune(meta, now: now)
@@ -137,7 +139,8 @@ public struct SyncMeta: Equatable, Sendable {
                 states[id] = try ItemState(itemID: id, vv: m!.vv, deleted: false, deletedAt: nil, item: wrapper)
             }
             for (id, m) in meta where records[id] == nil {
-                if Wrapper.isLicenseID(id) || !Identifier.isValid(id) || CollectionStates.isStateID(id) { continue }
+                if Wrapper.isLicenseID(id) || !Identifier.isValid(id) || CollectionStates.isStateID(id)
+                    || IconStates.isStateID(id) { continue }
                 var t = m
                 if !m.deleted {
                     // The delete cannot be recorded without an overflow: publish nothing for it.
@@ -150,6 +153,10 @@ public struct SyncMeta: Equatable, Sendable {
             if collections {
                 meta = try CollectionSync.addStates(records: records, skipped: skipped, meta: meta, states: &states,
                                                     device: device, now: now, shares: shares)
+            }
+            if icons {
+                meta = try IconSync.addStates(records: records, skipped: skipped, meta: meta, states: &states,
+                                              device: device, now: now)
             }
         } catch let e as EngineError {
             throw RecordError(nil, nil, "Vault content cannot be synced: \(e)")
@@ -184,9 +191,13 @@ public struct SyncMeta: Equatable, Sendable {
     /// word. A removed item's membership record goes with it (the host's Recently deleted row keeps its collections).
     /// `shares.readOnly`, in every run: a remote edit or delete of an item in a collection this device holds
     /// read-only is refused and this device's version is republished above it (desktop `_Applier.protected`).
+    ///
+    /// Custom item icons (contract 2026-11-30): icon states (and conflict copies of them) are never stored through the
+    /// record paths either. With `icons` they are applied by `IconSync.Applier` after the items (copies dropped, never
+    /// counted as conflicts); without, they are dropped without a word. A removed item's icon goes with it.
     public static func applyRemote(_ full: MergeOutcome, records: [String: JSONValue], meta: [String: SyncMeta],
                                    device: String, now: Int64, licenseKeys: [String: [UInt8]], collections: Bool = false,
-                                   shares: CollectionShares = .none) throws -> ApplyResult {
+                                   shares: CollectionShares = .none, icons: Bool = false) throws -> ApplyResult {
         try checkCall(device: device, now: now)
         let all = full.upserts + full.deletes + full.copies
         let ids = all.map(\.itemID)
@@ -206,10 +217,22 @@ public struct SyncMeta: Equatable, Sendable {
             }
             colCopies = full.copies.filter(isCol)
         }
-        let conflicts = full.conflicts.filter { !isCol($0.1) }.count
-        let outcome = MergeOutcome(upserts: full.upserts.filter { !isCol($0) },
-                                   deletes: full.deletes.filter { !CollectionStates.isStateID($0.itemID) },
-                                   conflicts: full.conflicts, copies: full.copies.filter { !isCol($0) })
+        // Icon states likewise (their conflict copies are dropped in every run).
+        let isIcon: (ItemState) -> Bool = IconSync.isIconState
+        var iconUpserts: [ItemState] = [], iconDeletes: [(ItemState, Int64)] = []
+        if icons {
+            iconUpserts = full.upserts.filter { IconStates.isStateID($0.itemID) }
+            for s in full.deletes where IconStates.isStateID(s.itemID) {
+                let at = min(s.deletedAt ?? now, now)
+                if at >= cutoff { iconDeletes.append((s, at)) }
+            }
+        }
+        let conflicts = full.conflicts.filter { !isCol($0.1) && !isIcon($0.1) }.count
+        let outcome = MergeOutcome(upserts: full.upserts.filter { !isCol($0) && !isIcon($0) },
+                                   deletes: full.deletes.filter {
+                                       !CollectionStates.isStateID($0.itemID) && !IconStates.isStateID($0.itemID)
+                                   },
+                                   conflicts: full.conflicts, copies: full.copies.filter { !isCol($0) && !isIcon($0) })
         var deletes: [(ItemState, Int64)] = []
         for s in outcome.deletes {
             let at = min(s.deletedAt ?? now, now)
@@ -243,6 +266,12 @@ public struct SyncMeta: Equatable, Sendable {
         for s in colUpserts + colDeletes.map(\.0) where CollectionStates.isStateID(s.itemID) {
             if col.unreadable(s.itemID) { colSkipped.insert(s.itemID) } else { try col.checkFresh(s.itemID) }
         }
+        // A stored icon this device cannot read is left alone too.
+        let iconCheck = IconSync.Applier(records: records, meta: meta, device: device, now: now)
+        var iconSkipped = Set<String>()
+        for s in iconUpserts + iconDeletes.map(\.0) {
+            if iconCheck.unreadable(s.itemID) { iconSkipped.insert(s.itemID) } else { try iconCheck.checkFresh(s.itemID) }
+        }
         var applied = 0, deleted = 0
         var received: [JSONValue] = []
         func blame<T>(_ id: String, _ body: () throws -> T) throws -> T {
@@ -256,6 +285,9 @@ public struct SyncMeta: Equatable, Sendable {
         let catalogPrefix = CollectionStates.catalogPrefix
         func isCatalog(_ s: ItemState) -> Bool { s.itemID.utf8.starts(with: catalogPrefix.utf8) }
         // Catalog rows first: memberships below may name a new collection.
+        let linkPrefix = CollectionStates.linkPrefix
+        col.incomingLinks = Set(colUpserts.filter { $0.itemID.utf8.starts(with: linkPrefix.utf8) }
+            .map { String($0.itemID.dropFirst(linkPrefix.count)) })
         for (s, at) in colDeletes where isCatalog(s) && !colSkipped.contains(s.itemID) {
             if try blame(s.itemID, { try col.catalogDelete(s, at: at) }) { applied += 1 }
         }
@@ -284,6 +316,7 @@ public struct SyncMeta: Equatable, Sendable {
             if records.removeValue(forKey: s.itemID) != nil {
                 deleted += 1
                 records[CollectionStates.membershipPrefix + s.itemID] = nil   // the trash row keeps its collections
+                records[IconStates.prefix + s.itemID] = nil   // a restored item has the automatic icon
             }
             meta[s.itemID] = tomb(vv: s.vv, deletedAt: at)
         }
@@ -407,6 +440,22 @@ public struct SyncMeta: Equatable, Sendable {
             }
             records = col.records
             meta = col.meta
+        }
+        if icons {
+            // After the items: an icon whose item arrives in this outcome is stored with it.
+            var ic = IconSync.Applier(records: records, meta: meta, device: device, now: now)
+            for (s, at) in iconDeletes where !iconSkipped.contains(s.itemID) {
+                if try blame(s.itemID, { try ic.delete(s, at: at) }) { applied += 1 }
+            }
+            for s in iconUpserts where !iconSkipped.contains(s.itemID) {
+                let changed = try blame(s.itemID) { () throws -> Bool in
+                    _ = try IconStates.unwrap(s, isCopy: false)
+                    return try ic.upsert(s)
+                }
+                if changed { applied += 1 }
+            }
+            records = ic.records
+            meta = ic.meta
         }
         // The cap counts items and entries; collection states never push past it (they wait, `Applier.room`).
         if records.lazy.filter({ !CollectionStates.isReserved($0.key, $0.value) }).count > maxRecords {

@@ -50,8 +50,8 @@ public enum AgentFillOffer {
     }
 }
 
-/// Offer tokens for the page's picker: one per offer, bound to the page origin and the offered logins, valid for
-/// `ttl` seconds, and used up by the first pick (right or wrong). Thread-safe.
+/// Offer tokens for the page's picker: one per offer, bound to the page origin, the offered logins and the unlocked
+/// session, valid for `ttl` seconds, and used up by the first pick (right or wrong). Thread-safe.
 public final class AgentReleaseBook: @unchecked Sendable {
     public static let ttl: Double = 60
     public static let maxOffers = 32
@@ -59,6 +59,8 @@ public final class AgentReleaseBook: @unchecked Sendable {
     private struct Offer {
         let origin: String
         let entryIDs: Set<String>
+        let sessionGeneration: Int
+        let revision: UInt64
         let expires: Double
     }
 
@@ -66,6 +68,7 @@ public final class AgentReleaseBook: @unchecked Sendable {
     private let newID: @Sendable () -> String
     private let lock = NSLock()
     private var offers: [String: Offer] = [:]
+    private var revision: UInt64 = 0
 
     public init(clock: @escaping @Sendable () -> Double = { Date().timeIntervalSince1970 },
                 newID: @escaping @Sendable () -> String = { AgentGate.randomID() }) {
@@ -79,28 +82,47 @@ public final class AgentReleaseBook: @unchecked Sendable {
         return value
     }
 
-    /// A new token for these logins on this page; nil for a page that is not https or no logins.
-    public func issue(origin: String, entryIDs: [String]) -> String? {
+    /// Captured before an offer is prepared so an offer racing with revocation cannot be issued afterward.
+    public var currentRevision: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return revision
+    }
+
+    /// Revokes all outstanding offers. An issuance that began before this call is rejected by its captured revision.
+    public func invalidateAll() {
+        lock.lock()
+        revision &+= 1
+        offers.removeAll()
+        lock.unlock()
+    }
+
+    /// A new token for these logins in this unlocked session; nil for a stale preparation, a non-https page or no logins.
+    public func issue(origin: String, entryIDs: [String], sessionGeneration: Int, expectedRevision: UInt64) -> String? {
         guard let origin = Self.canonical(origin), !entryIDs.isEmpty else { return nil }
         lock.lock()
         defer { lock.unlock() }
+        guard expectedRevision == revision else { return nil }
         let now = clock()
         offers = offers.filter { $0.value.expires > now }
         while offers.count >= Self.maxOffers, let oldest = offers.min(by: { $0.value.expires < $1.value.expires }) {
             offers.removeValue(forKey: oldest.key)
         }
         let token = newID()
-        offers[token] = Offer(origin: origin, entryIDs: Set(entryIDs), expires: now + Self.ttl)
+        offers[token] = Offer(origin: origin, entryIDs: Set(entryIDs), sessionGeneration: sessionGeneration,
+                              revision: revision, expires: now + Self.ttl)
         return token
     }
 
     /// The login to release for this pick, or nil. The token is used up either way.
-    public func take(token: String?, entryID: String?, origin: String) -> String? {
+    public func take(token: String?, entryID: String?, origin: String, sessionGeneration: Int) -> String? {
         guard let token, let entryID, !token.isEmpty, !entryID.isEmpty else { return nil }
         lock.lock()
         let offer = offers.removeValue(forKey: token)
+        let currentRevision = revision
         lock.unlock()
-        guard let offer, offer.expires > clock(), let origin = Self.canonical(origin),
+        guard let offer, offer.revision == currentRevision, offer.sessionGeneration == sessionGeneration,
+              offer.expires > clock(), let origin = Self.canonical(origin),
               AgentText.pyEqual(origin, offer.origin), offer.entryIDs.contains(entryID) else { return nil }
         return entryID
     }

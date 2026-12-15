@@ -1,0 +1,4942 @@
+{
+ "cases": [
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Security questions are in the safe.",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [
+         {
+          "changed_at": 1790000200,
+          "password": "Maple-Orbit-7731"
+         }
+        ],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [
+       {
+        "changed_at": 1790000200,
+        "password": "Maple-Orbit-7731"
+       }
+      ],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "clean-password-vs-notes",
+   "note": "PC changed the password (history row added), phone changed the notes: one item, both changes, vector bumped for A.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "New address since May.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000400,
+        "username": "sam.new@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000400
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "New address since May.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000400,
+      "username": "sam.new@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000400
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "same-value-both-sides",
+   "note": "Both set the same username; A also changed the notes and ranks first, so the result equals A's version: merged vector, no bump, no copy.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam.new@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "4b8690e1-dfce-5a88-bbdc-dbb5ed7beaab",
+      "item": {
+       "id": "4b8690e1-dfce-5a88-bbdc-dbb5ed7beaab",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Changed after the breach mail.",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Changed after the breach mail.",
+        "password": "River-Stone-4410",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Changed after the breach mail.",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "clash-password-loser-notes-kept",
+   "note": "Both changed the password: B ranks first (newer), its password stays; A's note change still goes in; A's whole version becomes the conflict copy.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "River-Stone-4410",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "8c4946fc-2d3f-5c04-bc9f-98a2d8a4bdcf",
+      "item": {
+       "id": "8c4946fc-2d3f-5c04-bc9f-98a2d8a4bdcf",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example (work)",
+        "notes": "",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": true,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example (home)",
+        "notes": "",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example (work)",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "clash-winner-has-all",
+   "note": "Both renamed; B ranks first and A changed nothing else: exactly today's result (B with the merged vector, copy of A).",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": true,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example (home)",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal",
+        "old"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "travel",
+         "personal",
+         "work"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal",
+       "old",
+       "work"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "tags-add-and-remove",
+   "note": "A added 'work'; B removed 'old' and added 'travel' (and reordered): tags merge element by element in B's order (rank winner), then A's additions.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "travel",
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "item",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "22222222-aaaa-4000-8000-000000000002",
+       "kind": "wifi",
+       "payload": {
+        "hidden": false,
+        "notes": "",
+        "password": "old-wifi-pass",
+        "security": "wpa2",
+        "ssid": "HomeNet"
+       },
+       "tags": [],
+       "title": "Home Wi-Fi",
+       "updated_at": 1790000100
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "22222222-aaaa-4000-8000-000000000002",
+      "item": {
+       "ns": "item",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "22222222-aaaa-4000-8000-000000000002",
+        "kind": "wifi",
+        "payload": {
+         "fields": [
+          {
+           "hidden": true,
+           "name": "Router admin",
+           "value": "admin-1234"
+          }
+         ],
+         "hidden": false,
+         "notes": "",
+         "password": "new-wifi-pass-2026",
+         "security": "wpa2",
+         "ssid": "HomeNet"
+        },
+        "tags": [],
+        "title": "Home Wi-Fi",
+        "updated_at": 1790000300
+       },
+       "schema": 2,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "22222222-aaaa-4000-8000-000000000002",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "22222222-aaaa-4000-8000-000000000002",
+      "kind": "wifi",
+      "payload": {
+       "fields": [
+        {
+         "hidden": true,
+         "name": "Router admin",
+         "value": "admin-1234"
+        }
+       ],
+       "hidden": false,
+       "notes": "",
+       "password": "old-wifi-pass",
+       "security": "wpa2",
+       "ssid": "HomeNet"
+      },
+      "tags": [],
+      "title": "Home Wi-Fi",
+      "updated_at": 1790000200
+     },
+     "schema": 2,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "item-first-custom-field-vs-password",
+   "note": "Wi-Fi item: A added its first custom field (wrapper schema 1 -> 2), B changed the Wi-Fi password: the merged wrapper is recomputed to schema 2.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "22222222-aaaa-4000-8000-000000000002",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "22222222-aaaa-4000-8000-000000000002",
+      "kind": "wifi",
+      "payload": {
+       "hidden": false,
+       "notes": "",
+       "password": "new-wifi-pass-2026",
+       "security": "wpa2",
+       "ssid": "HomeNet"
+      },
+      "tags": [],
+      "title": "Home Wi-Fi",
+      "updated_at": 1790000300
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "item",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "33333333-aaaa-4000-8000-000000000003",
+       "kind": "note",
+       "payload": {
+        "body": "Gym locker details",
+        "fields": [
+         {
+          "hidden": true,
+          "name": "PIN",
+          "value": "1111"
+         }
+        ]
+       },
+       "tags": [],
+       "title": "Locker",
+       "updated_at": 1790000100
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "33333333-aaaa-4000-8000-000000000003",
+      "item": {
+       "ns": "item",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "33333333-aaaa-4000-8000-000000000003",
+        "kind": "note",
+        "payload": {
+         "body": "Gym locker details",
+         "fields": [
+          {
+           "hidden": true,
+           "name": "PIN",
+           "value": "2222"
+          },
+          {
+           "hidden": false,
+           "name": "Door code",
+           "value": "9876"
+          }
+         ]
+        },
+        "tags": [],
+        "title": "Locker",
+        "updated_at": 1790000300
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "33333333-aaaa-4000-8000-000000000003",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "33333333-aaaa-4000-8000-000000000003",
+      "kind": "note",
+      "payload": {
+       "body": "Gym locker details",
+       "fields": [
+        {
+         "hidden": true,
+         "name": "PIN",
+         "value": "2222"
+        }
+       ]
+      },
+      "tags": [],
+      "title": "Locker",
+      "updated_at": 1790000200
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "note-field-edit-vs-field-add",
+   "note": "The PENDING case: two different custom fields of one note on two phones. A changed PIN, B added 'Door code': one note with both.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "33333333-aaaa-4000-8000-000000000003",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "33333333-aaaa-4000-8000-000000000003",
+      "kind": "note",
+      "payload": {
+       "body": "Gym locker details",
+       "fields": [
+        {
+         "hidden": true,
+         "name": "PIN",
+         "value": "1111"
+        },
+        {
+         "hidden": false,
+         "name": "Door code",
+         "value": "9876"
+        }
+       ]
+      },
+      "tags": [],
+      "title": "Locker",
+      "updated_at": 1790000300
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "item",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "33333333-aaaa-4000-8000-000000000003",
+       "kind": "note",
+       "payload": {
+        "body": "Gym locker details",
+        "fields": [
+         {
+          "hidden": true,
+          "name": "PIN",
+          "value": "1111"
+         }
+        ]
+       },
+       "tags": [],
+       "title": "Locker",
+       "updated_at": 1790000100
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "87f7fee9-2840-546a-b715-0fa7db858936",
+      "item": {
+       "id": "87f7fee9-2840-546a-b715-0fa7db858936",
+       "ns": "item",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "33333333-aaaa-4000-8000-000000000003",
+        "kind": "note",
+        "payload": {
+         "body": "Gym locker details"
+        },
+        "tags": [],
+        "title": "Locker",
+        "updated_at": 1790000200
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "33333333-aaaa-4000-8000-000000000003",
+      "item": {
+       "ns": "item",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "33333333-aaaa-4000-8000-000000000003",
+        "kind": "note",
+        "payload": {
+         "body": "Gym locker details",
+         "fields": [
+          {
+           "hidden": true,
+           "name": "PIN",
+           "value": "3333"
+          }
+         ]
+        },
+        "tags": [],
+        "title": "Locker",
+        "updated_at": 1790000300
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "33333333-aaaa-4000-8000-000000000003",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "33333333-aaaa-4000-8000-000000000003",
+      "kind": "note",
+      "payload": {
+       "body": "Gym locker details"
+      },
+      "tags": [],
+      "title": "Locker",
+      "updated_at": 1790000200
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "field-delete-vs-edit",
+   "note": "A deleted the PIN field, B changed its value: a clash on that row. B ranks first: B's row stays and A's version becomes the copy.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "33333333-aaaa-4000-8000-000000000003",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "33333333-aaaa-4000-8000-000000000003",
+      "kind": "note",
+      "payload": {
+       "body": "Gym locker details",
+       "fields": [
+        {
+         "hidden": true,
+         "name": "PIN",
+         "value": "3333"
+        }
+       ]
+      },
+      "tags": [],
+      "title": "Locker",
+      "updated_at": 1790000300
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "1b68fe15-fc9f-58b8-a5f2-2e0ec3fee404",
+      "item": {
+       "id": "1b68fe15-fc9f-58b8-a5f2-2e0ec3fee404",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Security questions are in the safe.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "no-base-today-rule",
+   "note": "Same edits as case 1 but this device holds no base: today's rule (B wins, copy of A, merged vector, no bump).",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 2,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "1b68fe15-fc9f-58b8-a5f2-2e0ec3fee404",
+      "item": {
+       "id": "1b68fe15-fc9f-58b8-a5f2-2e0ec3fee404",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Security questions are in the safe.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "base-not-at-meet",
+   "note": "A base is held but at {A:2,B:2}, not at the meet {A:3,B:2}: it is not used (exact match only).",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000120,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000120
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 2,
+       "b2222222-0000-4000-8000-00000000000b": 1
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000100,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000100
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 1
+    }
+   },
+   "name": "first-join-timestamps-only",
+   "note": "First join: the same login on both devices, different only in created_at/updated_at, no base: one item, created_at = min, updated_at = max; equals neither side, so A's counter is bumped.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000050,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000120,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000120
+    },
+    "vv": {
+     "b2222222-0000-4000-8000-00000000000b": 1
+    }
+   }
+  },
+  {
+   "base": [],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000150,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000150
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 1,
+       "b2222222-0000-4000-8000-00000000000b": 1
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000100,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000100
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 1
+    }
+   },
+   "name": "first-join-updated-at-only",
+   "note": "Only updated_at differs: the newer one is the result unchanged (merged vector, no bump, no copy).",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000150,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000150
+    },
+    "vv": {
+     "b2222222-0000-4000-8000-00000000000b": 1
+    }
+   }
+  },
+  {
+   "accept": false,
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "1b68fe15-fc9f-58b8-a5f2-2e0ec3fee404",
+      "item": {
+       "id": "1b68fe15-fc9f-58b8-a5f2-2e0ec3fee404",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Security questions are in the safe.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "merged-record-refused",
+   "note": "The bridge refuses the merged record (accept false): today's rule.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "edit-vs-delete",
+   "note": "B deleted while A edited: live wins with the merged vector and a conflict, as today; the base is not used.",
+   "remote": {
+    "deleted": true,
+    "deleted_at": 1790000900,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": null,
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "item",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "44444444-aaaa-4000-8000-000000000004",
+       "kind": "card",
+       "payload": {
+        "billing_address_id": "",
+        "brand": "visa",
+        "cardholder": "Sam Doe",
+        "cvv": "123",
+        "expiry": "12/28",
+        "last4": "1111",
+        "notes": "",
+        "number": "4111111111111111",
+        "pin": "",
+        "template_id": ""
+       },
+       "tags": [],
+       "title": "Visa",
+       "updated_at": 1790000100
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "44444444-aaaa-4000-8000-000000000004",
+      "item": {
+       "ns": "item",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "44444444-aaaa-4000-8000-000000000004",
+        "kind": "card",
+        "payload": {
+         "billing_address_id": "",
+         "brand": "mastercard",
+         "cardholder": "Sam A. Doe",
+         "cvv": "456",
+         "expiry": "12/28",
+         "last4": "4444",
+         "notes": "",
+         "number": "5555555555554444",
+         "pin": "",
+         "template_id": ""
+        },
+        "tags": [],
+        "title": "Visa",
+        "updated_at": 1790000300
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "44444444-aaaa-4000-8000-000000000004",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "44444444-aaaa-4000-8000-000000000004",
+      "kind": "card",
+      "payload": {
+       "billing_address_id": "",
+       "brand": "mastercard",
+       "cardholder": "Sam Doe",
+       "cvv": "456",
+       "expiry": "12/28",
+       "last4": "4444",
+       "notes": "",
+       "number": "5555555555554444",
+       "pin": "",
+       "template_id": ""
+      },
+      "tags": [],
+      "title": "Visa",
+      "updated_at": 1790000200
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "card-number-group-vs-holder",
+   "note": "Card: A replaced the card (number, brand, last4 move together; CVV too), B fixed the cardholder name.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "44444444-aaaa-4000-8000-000000000004",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "44444444-aaaa-4000-8000-000000000004",
+      "kind": "card",
+      "payload": {
+       "billing_address_id": "",
+       "brand": "visa",
+       "cardholder": "Sam A. Doe",
+       "cvv": "123",
+       "expiry": "12/28",
+       "last4": "1111",
+       "notes": "",
+       "number": "4111111111111111",
+       "pin": "",
+       "template_id": ""
+      },
+      "tags": [],
+      "title": "Visa",
+      "updated_at": 1790000300
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "auto",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "ai_agents": true,
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "ai_agents": true,
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "ai-flag-vs-fill-policy",
+   "note": "A turned on 'AI agents may use this login' (scope.ai_agents), B changed the fill choice (policy.fill): both kept.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "auto",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Rotated.",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Rotated.",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "a-vs-a-and-b-same-value",
+   "note": "Both set the same password; A also changed notes; B ranks first: the result equals A's content, which is not the rank winner, so A's counter is bumped.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "88519f32-4e3e-52b6-9c0b-eaa5868c59fb",
+      "item": {
+       "id": "88519f32-4e3e-52b6-9c0b-eaa5868c59fb",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "desktop",
+        "label": "Example account",
+        "notes": "",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "desktop",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "kind-differs",
+   "note": "Kinds differ between the two sides: never field-merged.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Security questions are in the safe.",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [
+         {
+          "changed_at": 1790000200,
+          "password": "Maple-Orbit-7731"
+         }
+        ],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 4
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [
+       {
+        "changed_at": 1790000200,
+        "password": "Maple-Orbit-7731"
+       }
+      ],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 5,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   },
+   "name": "identical-merges-join",
+   "note": "Both devices already hold the same merged content under different vectors: the identical rule joins them, no conflict, not counted as merged.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [
+       {
+        "changed_at": 1790000200,
+        "password": "Maple-Orbit-7731"
+       }
+      ],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 4
+    }
+   }
+  },
+  {
+   "base": [],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 0,
+    "upserts": []
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 2
+    }
+   },
+   "name": "equal-vector-timestamps",
+   "note": "Equal vectors, contents differ only in updated_at and the local side is newer: F4.7 with equal vectors, nothing to write, no copy.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000150,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000150
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 2
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    },
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example (old)",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "fbbd7bad-2df3-51c6-a911-e990998d6457",
+      "item": {
+       "id": "fbbd7bad-2df3-51c6-a911-e990998d6457",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [
+         {
+          "changed_at": 1790000200,
+          "password": "Maple-Orbit-7731"
+         }
+        ],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Security questions are in the safe.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [
+       {
+        "changed_at": 1790000200,
+        "password": "Maple-Orbit-7731"
+       }
+      ],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "two-bases-at-meet",
+   "note": "Two different contents are held at the meet vector: no base (ambiguous), today's rule.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [
+        {
+         "changed_at": 1789990900,
+         "password": "Old-Pass-09"
+        },
+        {
+         "changed_at": 1789990800,
+         "password": "Old-Pass-08"
+        },
+        {
+         "changed_at": 1789990700,
+         "password": "Old-Pass-07"
+        },
+        {
+         "changed_at": 1789990600,
+         "password": "Old-Pass-06"
+        },
+        {
+         "changed_at": 1789990500,
+         "password": "Old-Pass-05"
+        },
+        {
+         "changed_at": 1789990400,
+         "password": "Old-Pass-04"
+        },
+        {
+         "changed_at": 1789990300,
+         "password": "Old-Pass-03"
+        },
+        {
+         "changed_at": 1789990200,
+         "password": "Old-Pass-02"
+        },
+        {
+         "changed_at": 1789990100,
+         "password": "Old-Pass-01"
+        }
+       ],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "8d5eb1cf-65f0-5707-9e34-1f8846d89970",
+      "item": {
+       "id": "8d5eb1cf-65f0-5707-9e34-1f8846d89970",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [
+         {
+          "changed_at": 1790000200,
+          "password": "Maple-Orbit-7731"
+         },
+         {
+          "changed_at": 1789990900,
+          "password": "Old-Pass-09"
+         },
+         {
+          "changed_at": 1789990800,
+          "password": "Old-Pass-08"
+         },
+         {
+          "changed_at": 1789990700,
+          "password": "Old-Pass-07"
+         },
+         {
+          "changed_at": 1789990600,
+          "password": "Old-Pass-06"
+         },
+         {
+          "changed_at": 1789990500,
+          "password": "Old-Pass-05"
+         },
+         {
+          "changed_at": 1789990400,
+          "password": "Old-Pass-04"
+         },
+         {
+          "changed_at": 1789990300,
+          "password": "Old-Pass-03"
+         },
+         {
+          "changed_at": 1789990200,
+          "password": "Old-Pass-02"
+         },
+         {
+          "changed_at": 1789990100,
+          "password": "Old-Pass-01"
+         }
+        ],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Imported from the old manager.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [
+         {
+          "changed_at": 1789999950,
+          "password": "Imported-Old-1"
+         },
+         {
+          "changed_at": 1789990900,
+          "password": "Old-Pass-09"
+         },
+         {
+          "changed_at": 1789990800,
+          "password": "Old-Pass-08"
+         },
+         {
+          "changed_at": 1789990700,
+          "password": "Old-Pass-07"
+         },
+         {
+          "changed_at": 1789990600,
+          "password": "Old-Pass-06"
+         },
+         {
+          "changed_at": 1789990500,
+          "password": "Old-Pass-05"
+         },
+         {
+          "changed_at": 1789990400,
+          "password": "Old-Pass-04"
+         },
+         {
+          "changed_at": 1789990300,
+          "password": "Old-Pass-03"
+         },
+         {
+          "changed_at": 1789990200,
+          "password": "Old-Pass-02"
+         },
+         {
+          "changed_at": 1789990100,
+          "password": "Old-Pass-01"
+         }
+        ],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [
+       {
+        "changed_at": 1790000200,
+        "password": "Maple-Orbit-7731"
+       },
+       {
+        "changed_at": 1789990900,
+        "password": "Old-Pass-09"
+       },
+       {
+        "changed_at": 1789990800,
+        "password": "Old-Pass-08"
+       },
+       {
+        "changed_at": 1789990700,
+        "password": "Old-Pass-07"
+       },
+       {
+        "changed_at": 1789990600,
+        "password": "Old-Pass-06"
+       },
+       {
+        "changed_at": 1789990500,
+        "password": "Old-Pass-05"
+       },
+       {
+        "changed_at": 1789990400,
+        "password": "Old-Pass-04"
+       },
+       {
+        "changed_at": 1789990300,
+        "password": "Old-Pass-03"
+       },
+       {
+        "changed_at": 1789990200,
+        "password": "Old-Pass-02"
+       },
+       {
+        "changed_at": 1789990100,
+        "password": "Old-Pass-01"
+       }
+      ],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "history-overflow-no-clash",
+   "note": "A changed the password (a 10th history row), B changed the notes and gained an imported history row: the union has 11 rows with no clash, so the pair is not mergeable and today's rule applies.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Imported from the old manager.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [
+       {
+        "changed_at": 1789999950,
+        "password": "Imported-Old-1"
+       },
+       {
+        "changed_at": 1789990900,
+        "password": "Old-Pass-09"
+       },
+       {
+        "changed_at": 1789990800,
+        "password": "Old-Pass-08"
+       },
+       {
+        "changed_at": 1789990700,
+        "password": "Old-Pass-07"
+       },
+       {
+        "changed_at": 1789990600,
+        "password": "Old-Pass-06"
+       },
+       {
+        "changed_at": 1789990500,
+        "password": "Old-Pass-05"
+       },
+       {
+        "changed_at": 1789990400,
+        "password": "Old-Pass-04"
+       },
+       {
+        "changed_at": 1789990300,
+        "password": "Old-Pass-03"
+       },
+       {
+        "changed_at": 1789990200,
+        "password": "Old-Pass-02"
+       },
+       {
+        "changed_at": 1789990100,
+        "password": "Old-Pass-01"
+       }
+      ],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "attachment": {
+       "blob": "1111111111111111111111111111111111111111111111111111111111111111",
+       "blob_size": 4140,
+       "id": "d0c00000-0000-4000-8000-000000000001",
+       "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+       "mime_type": "application/pdf",
+       "name": "lease-2026.pdf",
+       "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+       "size": 4096
+      },
+      "ns": "item",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "55555555-aaaa-4000-8000-000000000005",
+       "kind": "document",
+       "payload": {
+        "attachment_id": "d0c00000-0000-4000-8000-000000000001",
+        "description": "",
+        "template_id": null
+       },
+       "tags": [],
+       "title": "Lease",
+       "updated_at": 1790000100
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "55555555-aaaa-4000-8000-000000000005",
+      "item": {
+       "attachment": {
+        "blob": "3333333333333333333333333333333333333333333333333333333333333333",
+        "blob_size": 8236,
+        "id": "d0c00000-0000-4000-8000-000000000002",
+        "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+        "mime_type": "application/pdf",
+        "name": "lease-2026-signed.pdf",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "size": 8192
+       },
+       "ns": "item",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "55555555-aaaa-4000-8000-000000000005",
+        "kind": "document",
+        "payload": {
+         "attachment_id": "d0c00000-0000-4000-8000-000000000002",
+         "description": "",
+         "template_id": null
+        },
+        "tags": [],
+        "title": "Lease (flat 2)",
+        "updated_at": 1790000300
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "55555555-aaaa-4000-8000-000000000005",
+    "item": {
+     "attachment": {
+      "blob": "1111111111111111111111111111111111111111111111111111111111111111",
+      "blob_size": 4140,
+      "id": "d0c00000-0000-4000-8000-000000000001",
+      "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "mime_type": "application/pdf",
+      "name": "lease-2026.pdf",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "size": 4096
+     },
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "55555555-aaaa-4000-8000-000000000005",
+      "kind": "document",
+      "payload": {
+       "attachment_id": "d0c00000-0000-4000-8000-000000000001",
+       "description": "",
+       "template_id": null
+      },
+      "tags": [],
+      "title": "Lease (flat 2)",
+      "updated_at": 1790000200
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "document-title-vs-file",
+   "note": "Document: A renamed it, B replaced the file (attachment_id and the wrapper attachment move together as the file unit): one item with both.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "55555555-aaaa-4000-8000-000000000005",
+    "item": {
+     "attachment": {
+      "blob": "3333333333333333333333333333333333333333333333333333333333333333",
+      "blob_size": 8236,
+      "id": "d0c00000-0000-4000-8000-000000000002",
+      "key": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+      "mime_type": "application/pdf",
+      "name": "lease-2026-signed.pdf",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "size": 8192
+     },
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "55555555-aaaa-4000-8000-000000000005",
+      "kind": "document",
+      "payload": {
+       "attachment_id": "d0c00000-0000-4000-8000-000000000002",
+       "description": "",
+       "template_id": null
+      },
+      "tags": [],
+      "title": "Lease",
+      "updated_at": 1790000300
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "item",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "66666666-aaaa-4000-8000-000000000006",
+       "kind": "passkey",
+       "payload": {
+        "algorithm": -7,
+        "created": "2026-11-01",
+        "credential_id": "Y3JlZC0x",
+        "discoverable": true,
+        "notes": "",
+        "private_key": "pk-one",
+        "relying_party_id": "example.com",
+        "rp_name": "Example",
+        "template_id": null,
+        "user_display_name": "Sam",
+        "user_handle": "dXNlci0x",
+        "user_name": "sam@example.com"
+       },
+       "tags": [],
+       "title": "Example passkey",
+       "updated_at": 1790000100
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "66666666-aaaa-4000-8000-000000000006",
+      "item": {
+       "ns": "item",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "66666666-aaaa-4000-8000-000000000006",
+        "kind": "passkey",
+        "payload": {
+         "algorithm": -7,
+         "created": "2026-11-20",
+         "credential_id": "Y3JlZC0y",
+         "discoverable": true,
+         "notes": "Phone only.",
+         "private_key": "pk-two",
+         "relying_party_id": "example.com",
+         "rp_name": "Example",
+         "template_id": null,
+         "user_display_name": "Sam",
+         "user_handle": "dXNlci0x",
+         "user_name": "sam@example.com"
+        },
+        "tags": [],
+        "title": "Example passkey",
+        "updated_at": 1790000300
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "66666666-aaaa-4000-8000-000000000006",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "66666666-aaaa-4000-8000-000000000006",
+      "kind": "passkey",
+      "payload": {
+       "algorithm": -7,
+       "created": "2026-11-01",
+       "credential_id": "Y3JlZC0x",
+       "discoverable": true,
+       "notes": "Phone only.",
+       "private_key": "pk-one",
+       "relying_party_id": "example.com",
+       "rp_name": "Example",
+       "template_id": null,
+       "user_display_name": "Sam",
+       "user_handle": "dXNlci0x",
+       "user_name": "sam@example.com"
+      },
+      "tags": [],
+      "title": "Example passkey",
+      "updated_at": 1790000200
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "passkey-notes-vs-credential",
+   "note": "Passkey: A wrote a note, B re-registered the credential (one group unit): both kept.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "66666666-aaaa-4000-8000-000000000006",
+    "item": {
+     "ns": "item",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "66666666-aaaa-4000-8000-000000000006",
+      "kind": "passkey",
+      "payload": {
+       "algorithm": -7,
+       "created": "2026-11-20",
+       "credential_id": "Y3JlZC0y",
+       "discoverable": true,
+       "notes": "",
+       "private_key": "pk-two",
+       "relying_party_id": "example.com",
+       "rp_name": "Example",
+       "template_id": null,
+       "user_display_name": "Sam",
+       "user_handle": "dXNlci0x",
+       "user_name": "sam@example.com"
+      },
+      "tags": [],
+      "title": "Example passkey",
+      "updated_at": 1790000300
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "item",
+      "record": {
+       "collection_ids": [
+        "c0000000-0000-4000-8000-0000000000c1"
+       ],
+       "created_at": 1790000000,
+       "id": "77777777-aaaa-4000-8000-000000000007",
+       "kind": "wifi",
+       "payload": {
+        "hidden": false,
+        "notes": "",
+        "password": "office-pass",
+        "security": "wpa2",
+        "ssid": "Office"
+       },
+       "title": "Office Wi-Fi",
+       "updated_at": 1790000100
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "77777777-aaaa-4000-8000-000000000007",
+      "item": {
+       "ns": "item",
+       "record": {
+        "collection_ids": [
+         "c0000000-0000-4000-8000-0000000000c1"
+        ],
+        "created_at": 1790000000,
+        "id": "77777777-aaaa-4000-8000-000000000007",
+        "kind": "wifi",
+        "payload": {
+         "hidden": false,
+         "notes": "",
+         "password": "office-pass-2027",
+         "security": "wpa2",
+         "ssid": "Office"
+        },
+        "title": "Office Wi-Fi (2nd floor)",
+        "updated_at": 1790000300
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "77777777-aaaa-4000-8000-000000000007",
+    "item": {
+     "ns": "item",
+     "record": {
+      "collection_ids": [
+       "c0000000-0000-4000-8000-0000000000c1"
+      ],
+      "created_at": 1790000000,
+      "id": "77777777-aaaa-4000-8000-000000000007",
+      "kind": "wifi",
+      "payload": {
+       "hidden": false,
+       "notes": "",
+       "password": "office-pass",
+       "security": "wpa2",
+       "ssid": "Office"
+      },
+      "title": "Office Wi-Fi (2nd floor)",
+      "updated_at": 1790000200
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "share-view-item",
+   "note": "A shared collection's view of an item (no tags or favorite, collection_ids present): A renamed it, B changed the password.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "77777777-aaaa-4000-8000-000000000007",
+    "item": {
+     "ns": "item",
+     "record": {
+      "collection_ids": [
+       "c0000000-0000-4000-8000-0000000000c1"
+      ],
+      "created_at": 1790000000,
+      "id": "77777777-aaaa-4000-8000-000000000007",
+      "kind": "wifi",
+      "payload": {
+       "hidden": false,
+       "notes": "",
+       "password": "office-pass-2027",
+       "security": "wpa2",
+       "ssid": "Office"
+      },
+      "title": "Office Wi-Fi",
+      "updated_at": 1790000300
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "favorite": false,
+       "id": "88888888-aaaa-4000-8000-000000000008",
+       "kind": "desktop",
+       "label": "Accounting app",
+       "notes": "",
+       "password": "Desk-Pass-1",
+       "password_history": [],
+       "policy": {
+        "fill": "click"
+       },
+       "scope": {
+        "binding_mode": "strict",
+        "control_fingerprint": {
+         "class": "Edit"
+        },
+        "exe_path": "C:\\Program Files\\Books\\books.exe",
+        "exe_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "password_selector": "#pw",
+        "username_selector": "#user",
+        "window_title": "Books 2025"
+       },
+       "tags": [],
+       "updated_at": 1790000100,
+       "username": "sam"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "88888888-aaaa-4000-8000-000000000008",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "desktop",
+        "label": "Accounting (books)",
+        "notes": "",
+        "password": "Desk-Pass-1",
+        "password_history": [],
+        "policy": {
+         "fill": "click"
+        },
+        "scope": {
+         "binding_mode": "strict",
+         "control_fingerprint": {
+          "class": "Edit"
+         },
+         "exe_path": "C:\\Program Files\\Books\\books.exe",
+         "exe_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+         "password_selector": "#pw",
+         "username_selector": "#user",
+         "window_title": "Books 2026"
+        },
+        "tags": [],
+        "updated_at": 1790000300,
+        "username": "sam"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "88888888-aaaa-4000-8000-000000000008",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "88888888-aaaa-4000-8000-000000000008",
+      "kind": "desktop",
+      "label": "Accounting (books)",
+      "notes": "",
+      "password": "Desk-Pass-1",
+      "password_history": [],
+      "policy": {
+       "fill": "click"
+      },
+      "scope": {
+       "binding_mode": "strict",
+       "control_fingerprint": {
+        "class": "Edit"
+       },
+       "exe_path": "C:\\Program Files\\Books\\books.exe",
+       "exe_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+       "password_selector": "#pw",
+       "username_selector": "#user",
+       "window_title": "Books 2025"
+      },
+      "tags": [],
+      "updated_at": 1790000200,
+      "username": "sam"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "desktop-binding-vs-label",
+   "note": "Desktop login: A renamed it, B rebound it (the binding keys of scope are one unit): both kept.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "88888888-aaaa-4000-8000-000000000008",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "88888888-aaaa-4000-8000-000000000008",
+      "kind": "desktop",
+      "label": "Accounting app",
+      "notes": "",
+      "password": "Desk-Pass-1",
+      "password_history": [],
+      "policy": {
+       "fill": "click"
+      },
+      "scope": {
+       "binding_mode": "strict",
+       "control_fingerprint": {
+        "class": "Edit"
+       },
+       "exe_path": "C:\\Program Files\\Books\\books.exe",
+       "exe_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+       "password_selector": "#pw",
+       "username_selector": "#user",
+       "window_title": "Books 2026"
+      },
+      "tags": [],
+      "updated_at": 1790000300,
+      "username": "sam"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "entry",
+      "record": {
+       "created_at": 1790000000,
+       "custom_fields": [
+        {
+         "name": "PIN",
+         "value": "1"
+        }
+       ],
+       "favorite": false,
+       "id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "web",
+       "label": "Example account",
+       "notes": "",
+       "password": "Maple-Orbit-7731",
+       "password_history": [],
+       "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true
+       },
+       "scope": {
+        "origin": "https://accounts.example.com"
+       },
+       "tags": [
+        "personal"
+       ],
+       "updated_at": 1790000100,
+       "username": "sam@example.com"
+      },
+      "schema": 1,
+      "updated_at": 1790000100
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 0,
+    "copies": [],
+    "deletes": [],
+    "merged": 1,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "custom_fields": [
+         {
+          "name": "PIN",
+          "value": "1"
+         },
+         {
+          "name": "PIN",
+          "value": "2"
+         }
+        ],
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Branch code 12.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 5,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "custom_fields": [
+       {
+        "name": "PIN",
+        "value": "1"
+       }
+      ],
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Branch code 12.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "custom-fields-duplicate-names",
+   "note": "B's custom fields have two rows named PIN: rows by name do not apply, the scalar rule on the whole list does (only B changed it), and A's notes are kept.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "custom_fields": [
+       {
+        "name": "PIN",
+        "value": "1"
+       },
+       {
+        "name": "PIN",
+        "value": "2"
+       }
+      ],
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": [
+    {
+     "item": {
+      "ns": "collection",
+      "record": {
+       "collection_ids": [
+        "c0000000-0000-4000-8000-0000000000c1"
+       ],
+       "item_id": "11111111-aaaa-4000-8000-000000000001",
+       "kind": "membership"
+      },
+      "schema": 1,
+      "updated_at": 0
+     },
+     "vv": {
+      "a1111111-0000-4000-8000-00000000000a": 3,
+      "b2222222-0000-4000-8000-00000000000b": 2
+     }
+    }
+   ],
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "88c6650d-dc4e-5fff-a958-9788850a050f",
+      "item": {
+       "id": "88c6650d-dc4e-5fff-a958-9788850a050f",
+       "ns": "collection",
+       "record": {
+        "collection_ids": [
+         "c0000000-0000-4000-8000-0000000000c3"
+        ],
+        "item_id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "membership"
+       },
+       "schema": 1,
+       "updated_at": 0
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 3,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "cm:11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "collection",
+       "record": {
+        "collection_ids": [
+         "c0000000-0000-4000-8000-0000000000c1",
+         "c0000000-0000-4000-8000-0000000000c2"
+        ],
+        "item_id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "membership"
+       },
+       "schema": 1,
+       "updated_at": 0
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "cm:11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "collection",
+     "record": {
+      "collection_ids": [
+       "c0000000-0000-4000-8000-0000000000c1",
+       "c0000000-0000-4000-8000-0000000000c2"
+      ],
+      "item_id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "membership"
+     },
+     "schema": 1,
+     "updated_at": 0
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "ns-collection-untouched",
+   "note": "A collection membership pair (ns collection) keeps today's rule even with a base at the meet.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "cm:11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "collection",
+     "record": {
+      "collection_ids": [
+       "c0000000-0000-4000-8000-0000000000c3"
+      ],
+      "item_id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "membership"
+     },
+     "schema": 1,
+     "updated_at": 0
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  },
+  {
+   "base": null,
+   "expected": {
+    "conflicts": 1,
+    "copies": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "fbbd7bad-2df3-51c6-a911-e990998d6457",
+      "item": {
+       "id": "fbbd7bad-2df3-51c6-a911-e990998d6457",
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "",
+        "password": "Cedar-Lamp-0912",
+        "password_history": [
+         {
+          "changed_at": 1790000200,
+          "password": "Maple-Orbit-7731"
+         }
+        ],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000200,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000200
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 2
+      }
+     }
+    ],
+    "deletes": [],
+    "merged": 0,
+    "upserts": [
+     {
+      "deleted": false,
+      "deleted_at": null,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "item": {
+       "ns": "entry",
+       "record": {
+        "created_at": 1790000000,
+        "favorite": false,
+        "id": "11111111-aaaa-4000-8000-000000000001",
+        "kind": "web",
+        "label": "Example account",
+        "notes": "Security questions are in the safe.",
+        "password": "Maple-Orbit-7731",
+        "password_history": [],
+        "policy": {
+         "fill": "click",
+         "require_master_password": false,
+         "save_prompts": true
+        },
+        "scope": {
+         "origin": "https://accounts.example.com"
+        },
+        "tags": [
+         "personal"
+        ],
+        "updated_at": 1790000300,
+        "username": "sam@example.com"
+       },
+       "schema": 1,
+       "updated_at": 1790000300
+      },
+      "vv": {
+       "a1111111-0000-4000-8000-00000000000a": 4,
+       "b2222222-0000-4000-8000-00000000000b": 3
+      }
+     }
+    ]
+   },
+   "local": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "",
+      "password": "Cedar-Lamp-0912",
+      "password_history": [
+       {
+        "changed_at": 1790000200,
+        "password": "Maple-Orbit-7731"
+       }
+      ],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000200,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000200
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 4,
+     "b2222222-0000-4000-8000-00000000000b": 2
+    }
+   },
+   "name": "bases-none",
+   "note": "Case clean-password-vs-notes with bases=None (field merge off): today's rule, byte for byte.",
+   "remote": {
+    "deleted": false,
+    "deleted_at": null,
+    "id": "11111111-aaaa-4000-8000-000000000001",
+    "item": {
+     "ns": "entry",
+     "record": {
+      "created_at": 1790000000,
+      "favorite": false,
+      "id": "11111111-aaaa-4000-8000-000000000001",
+      "kind": "web",
+      "label": "Example account",
+      "notes": "Security questions are in the safe.",
+      "password": "Maple-Orbit-7731",
+      "password_history": [],
+      "policy": {
+       "fill": "click",
+       "require_master_password": false,
+       "save_prompts": true
+      },
+      "scope": {
+       "origin": "https://accounts.example.com"
+      },
+      "tags": [
+       "personal"
+      ],
+      "updated_at": 1790000300,
+      "username": "sam@example.com"
+     },
+     "schema": 1,
+     "updated_at": 1790000300
+    },
+    "vv": {
+     "a1111111-0000-4000-8000-00000000000a": 3,
+     "b2222222-0000-4000-8000-00000000000b": 3
+    }
+   }
+  }
+ ],
+ "description": "Field-level merge of concurrent edits (contract docs/superpowers/specs/2026-12-01-field-merge.md F8). For each case call merge({local.id: local}, [remote], bases={local.id: [(b.vv, b.item) for b in base]} (bases=None when base is null), device_id=device_id, accept=lambda _: accept (default true)) and compare upserts, deletes and copies state by state (id, vv, deleted, deleted_at, canonical JSON of item), then the number of conflicts and merged pairs. Generated by scripts/make_field_merge_vectors.py.",
+ "device_id": "a1111111-0000-4000-8000-00000000000a"
+}

@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import envelope as _envelope
 from .i18n import t
+from .strict_json import strict_loads
 
 FORMAT = "localgatekeys-share"
 VERSION = 1
@@ -27,7 +28,7 @@ CODE_WORDS = 6
 LIFETIME = 24 * 3600
 CLOCK_SKEW = 300
 #: Argon2id parameters, fixed for v1 (a reader refuses others): about 0.2 s on a phone.
-KDF = {"name": "argon2id", "time_cost": 2, "memory_cost_kib": 19456, "parallelism": 1}
+KDF: dict[str, Any] = {"name": "argon2id", "time_cost": 2, "memory_cost_kib": 19456, "parallelism": 1}
 MAX_PACKAGE = 256 * 1024
 QR_LIMIT = 2048
 SENDER_LIMIT = 64
@@ -129,13 +130,21 @@ def seal(item: Mapping[str, Any], code: str, *, sender: str, now: int, package_i
     return data
 
 
+def _utf8_ok(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def read_header(data: bytes) -> dict[str, Any]:
     """The clear part, for the pop-up before the code is typed: ``id`` and ``sender``."""
     if not isinstance(data, (bytes, bytearray)) or len(data) > MAX_PACKAGE:
         raise ShareError("malformed", t("share.thisIsNotAShared"))
     try:
-        envelope = json.loads(bytes(data).decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+        envelope = strict_loads(bytes(data))  # no duplicate keys, NaN, deep nesting or lone surrogates
+    except (ValueError, RecursionError):
         raise ShareError("malformed", t("share.thisIsNotAShared")) from None
     if not isinstance(envelope, dict) or envelope.get("format") != FORMAT:
         raise ShareError("malformed", t("share.thisIsNotAShared"))
@@ -151,7 +160,7 @@ def read_header(data: bytes) -> dict[str, Any]:
     except ValueError:
         raise ShareError("malformed", t("share.theSharedItemIsDamaged")) from None
     if package_id != envelope["id"] or not isinstance(envelope["sender"], str) \
-            or len(envelope["sender"]) > SENDER_LIMIT:
+            or len(envelope["sender"]) > SENDER_LIMIT or not _utf8_ok(envelope["sender"]):
         raise ShareError("malformed", t("share.theSharedItemIsDamaged"))
     _b64d(kdf["salt"], 16)
     _b64d(envelope["nonce"], 12)

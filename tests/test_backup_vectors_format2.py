@@ -12,7 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from localvault.phone_backup import PhoneBackupError, inspect_phone_backup, read_phone_backup, write_phone_backup
+from localvault.phone_backup import (
+    PhoneBackupError,
+    inspect_phone_backup,
+    read_phone_backup,
+    write_phone_backup,
+)
 from localvault.sync.attachment_sync import AttachmentRef, open_blob
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 /** The Worker's answer to a claim: the licence text, try again at the next launch, or never again (revoked). */
 sealed interface ClaimResult {
     data class Licence(val text: String) : ClaimResult {
-        override fun toString(): String = "Licence(…)"
+        override fun toString(): String = "License(…)"
     }
 
     data object RetryLater : ClaimResult
@@ -81,7 +81,7 @@ object LicenceText {
 }
 
 /** The Worker over plain [HttpURLConnection] (no network library, no telemetry: the token and product id only). */
-class HttpLicenceClaim(private val url: String = URL) : LicenceClaiming {
+class HttpLicenceClaim(private val appVersion: String, private val url: String = URL) : LicenceClaiming {
     override suspend fun claim(purchaseToken: String): ClaimResult = withContext(Dispatchers.IO) {
         val c = try {
             JavaUrl(url).openConnection() as HttpURLConnection
@@ -96,6 +96,8 @@ class HttpLicenceClaim(private val url: String = URL) : LicenceClaiming {
             c.useCaches = false
             c.instanceFollowRedirects = false
             c.setRequestProperty("Content-Type", "application/json")
+            // Our own name, not the platform default (Dalvik/... with the Android version and device model).
+            c.setRequestProperty("User-Agent", userAgent(appVersion))
             c.outputStream.use { it.write(requestBody(purchaseToken)) }
             val code = c.responseCode
             val body = if (code == 200) c.inputStream.use { it.readBytes() } else ByteArray(0)
@@ -110,6 +112,9 @@ class HttpLicenceClaim(private val url: String = URL) : LicenceClaiming {
     companion object {
         const val URL = "https://licenses.localgatekeys.app/play/claim"
         private const val TIMEOUT_MS = 15_000
+
+        /** The same form security/BreachCheck sends. */
+        fun userAgent(appVersion: String): String = "LocalGateKeys/$appVersion"
 
         /** `{"purchaseToken": "...", "productId": "pro_unlimited"}` (spec 4b). */
         fun requestBody(purchaseToken: String): ByteArray = CanonicalJson.encode(

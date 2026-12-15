@@ -1,36 +1,61 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 
 namespace LocalGateKeys.PasskeyProvider.Provider;
 
+/// <summary>What <see cref="ReplayCache.Check"/> decided for one request signature.</summary>
+public enum ReplayVerdict
+{
+    /// <summary>Not seen before: the request may go on.</summary>
+    Accepted,
+
+    /// <summary>Seen within the lifetime, by this process or by another provider process of this user.</summary>
+    Replay,
+
+    /// <summary>The shared store could not be read or written: refused, and the store is rebuilt.</summary>
+    StoreUnavailable,
+}
+
 /// <summary>
-/// Refuses a replay of a request signature already accepted by this process. ECDSA and PSS signatures are
-/// randomized, so Windows never produces the same bytes twice for two genuine requests. The key is the signature in
-/// canonical form (<see cref="Canonical"/>): an ECDSA signature (r, s) and its malleated twin (r, n - s) both
-/// verify, so both map to the low-s form (n of the curve the signature length names: P-256, P-384 or P-521) and a
-/// twin counts as a replay. The request bytes are deliberately not the
-/// key: a page that retries with the same options (same challenge) after the user closed the Windows dialog sends the
-/// same encoded request with a fresh signature, and must work. Short-lived and bounded: entries expire after
+/// Refuses a replay of a request signature already accepted by this or by any other provider process of the same
+/// user. ECDSA and PSS signatures are randomized, so Windows never produces the same bytes twice for two genuine
+/// requests. The key is the signature in canonical form (<see cref="Canonical"/>): an ECDSA signature (r, s) and its
+/// malleated twin (r, n - s) both verify, so both map to the low-s form (n of the curve the signature length names:
+/// P-256, P-384 or P-521) and a twin counts as a replay. The request bytes are deliberately not the key: a page that
+/// retries with the same options (same challenge) after the user closed the Windows dialog sends the same encoded
+/// request with a fresh signature, and must work. Short-lived and bounded: entries expire after
 /// <see cref="DefaultLifetime"/>, and at most <see cref="DefaultCapacity"/> are kept (oldest dropped first). Only
-/// SHA-256 digests are held.
+/// SHA-256 digests are held. The in-process list uses the monotonic clock; the <see cref="SharedReplayStore"/> (when
+/// given) carries the same digests across provider processes for the same lifetime.
 /// </summary>
 public sealed class ReplayCache
 {
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(10);
     public const int DefaultCapacity = 1024;
 
-    private readonly Func<TimeSpan> _clock;
+    private readonly TimeProvider _time;
+    private readonly long _start;
     private readonly TimeSpan _lifetime;
     private readonly int _capacity;
+    private readonly SharedReplayStore? _shared;
     private readonly Dictionary<string, TimeSpan> _seen = new(StringComparer.Ordinal);
     private readonly Queue<(string Digest, TimeSpan At)> _order = new();
     private readonly object _gate = new();
 
-    public ReplayCache(Func<TimeSpan>? clock = null, TimeSpan? lifetime = null, int capacity = DefaultCapacity)
+    public ReplayCache(TimeProvider? time = null, TimeSpan? lifetime = null, int capacity = DefaultCapacity,
+                       SharedReplayStore? shared = null)
     {
-        _clock = clock ?? Clock.Monotonic();
+        _time = time ?? TimeProvider.System;
+        _start = _time.GetTimestamp();
         _lifetime = lifetime ?? DefaultLifetime;
         _capacity = capacity;
+        _shared = shared;
+    }
+
+    /// <summary>The cache a provider process uses: in memory plus the user's shared store.</summary>
+    public static ReplayCache ForCurrentUser(TimeProvider? time = null)
+    {
+        time ??= TimeProvider.System;
+        return new ReplayCache(time, shared: new SharedReplayStore(SharedReplayStore.DefaultDirectory(), time));
     }
 
     /// <summary>
@@ -53,13 +78,20 @@ public sealed class ReplayCache
         return copy;
     }
 
-    /// <summary>True the first time a signature (canonical form) is offered; false for a replay within the lifetime.</summary>
-    public bool TryAccept(ReadOnlySpan<byte> signature)
+    /// <summary>True only the first time a signature (canonical form) is offered within the lifetime.</summary>
+    public bool TryAccept(ReadOnlySpan<byte> signature) => Check(signature) == ReplayVerdict.Accepted;
+
+    /// <summary>
+    /// Records the signature and says whether it was new. A signature this process saw is a replay without asking
+    /// the shared store; otherwise the shared store decides, and a store that cannot be used refuses it.
+    /// </summary>
+    public ReplayVerdict Check(ReadOnlySpan<byte> signature)
     {
-        var digest = Convert.ToHexString(SHA256.HashData(Canonical(signature)));
+        var digestBytes = SHA256.HashData(Canonical(signature));
+        var digest = Convert.ToHexString(digestBytes);
         lock (_gate)
         {
-            var now = _clock();
+            var now = _time.GetElapsedTime(_start);
             while (_order.Count > 0 && (now - _order.Peek().At >= _lifetime || _order.Count >= _capacity))
             {
                 var (old, at) = _order.Dequeue();
@@ -67,10 +99,10 @@ public sealed class ReplayCache
                     _seen.Remove(old);
             }
             if (_seen.ContainsKey(digest))
-                return false;
+                return ReplayVerdict.Replay;
             _seen[digest] = now;
             _order.Enqueue((digest, now));
-            return true;
+            return _shared?.CheckAndRecord(digestBytes) ?? ReplayVerdict.Accepted;
         }
     }
 }
@@ -84,14 +116,14 @@ public sealed class PendingCancels
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromSeconds(30);
     public const int Capacity = 64;
 
-    private readonly Func<TimeSpan> _clock;
+    private readonly TimeProvider _time;
     private readonly TimeSpan _lifetime;
-    private readonly Dictionary<Guid, (byte[] Signature, TimeSpan At)> _pending = [];
+    private readonly Dictionary<Guid, (byte[] Signature, long At)> _pending = [];
     private readonly object _gate = new();
 
-    public PendingCancels(Func<TimeSpan>? clock = null, TimeSpan? lifetime = null)
+    public PendingCancels(TimeProvider? time = null, TimeSpan? lifetime = null)
     {
-        _clock = clock ?? Clock.Monotonic();
+        _time = time ?? TimeProvider.System;
         _lifetime = lifetime ?? DefaultLifetime;
     }
 
@@ -102,7 +134,7 @@ public sealed class PendingCancels
             Expire();
             if (_pending.Count >= Capacity && !_pending.ContainsKey(transactionId))
                 _pending.Remove(_pending.MinBy(p => p.Value.At).Key);
-            _pending[transactionId] = (signature, _clock());
+            _pending[transactionId] = (signature, _time.GetTimestamp());
         }
     }
 
@@ -118,17 +150,7 @@ public sealed class PendingCancels
 
     private void Expire()
     {
-        var now = _clock();
-        foreach (var id in _pending.Where(p => now - p.Value.At >= _lifetime).Select(p => p.Key).ToArray())
+        foreach (var id in _pending.Where(p => _time.GetElapsedTime(p.Value.At) >= _lifetime).Select(p => p.Key).ToArray())
             _pending.Remove(id);
-    }
-}
-
-internal static class Clock
-{
-    public static Func<TimeSpan> Monotonic()
-    {
-        var watch = Stopwatch.StartNew();
-        return () => watch.Elapsed;
     }
 }

@@ -2,7 +2,10 @@ package app.localgatekeys.android.collections
 
 import android.util.Log
 import app.localgatekeys.android.R
+import app.localgatekeys.android.vault.TotpLockVault
+import app.localgatekeys.android.vault.TotpLockVaultException
 import app.localgatekeys.android.i18n.Txt
+import app.localgatekeys.android.pro.WaitingItems
 import app.localgatekeys.android.trash.LocalData
 import app.localgatekeys.android.trash.LocalDataHosting
 import app.localgatekeys.core.json.JsonValue
@@ -246,14 +249,22 @@ class CollectionsModel(
     }
 
     /**
-     * Sets the collections of the item [itemId] (of [kind]); false (and a message) when refused: a login or a document,
-     * more than 20, or an item in a view-only collection (moved neither in nor out).
+     * Sets the collections of the item [itemId] (of [kind]); false (and a message) when refused: more than 20,
+     * an unknown collection, or an item in a view-only collection (moved neither in nor out).
      */
     fun setMemberships(itemId: String, kind: String, ids: Set<String>): Boolean {
         _state.update { it.copy(message = null) }
         return try {
             val snapshot = store.load()
-            CollectionCatalog.setMemberships(itemId, kind, ids.toList(), snapshot, readOnlyCollectionIds(snapshot))?.let { store.commit(it) }
+            if (refusesWaiting(itemId, ids, snapshot)) {
+                _state.update { it.copy(message = t.s(R.string.locked_item_waits)) }
+                return false
+            }
+            CollectionCatalog.setMemberships(itemId, kind, ids.toList(), snapshot, readOnlyCollectionIds(snapshot))?.let {
+                // 2FA lock (spec 2026-12-02 section 2): a sealed secret joining a shared collection is unsealed first.
+                val now = clock.now
+                store.commit(TotpLockVault.current?.regovern(it, snapshot, listOf(itemId), now) ?: TotpLockVault.regovern(it, snapshot, listOf(itemId), now))
+            }
             reload()
             true
         } catch (e: Exception) {
@@ -265,9 +276,6 @@ class CollectionsModel(
 
     companion object {
         private const val TAG = "Collections"
-
-        /** Whether an item of [kind] gets the collection picker: typed items only, never logins or documents. */
-        fun offersPicker(kind: String): Boolean = kind !in CollectionCatalog.NON_MEMBER_KINDS
 
         /** Live items per collection id, in one pass over the store ([skip]: items travel mode hides). */
         fun counts(snapshot: StoreSnapshot, skip: Set<String> = emptySet()): Map<String, Int> {
@@ -297,6 +305,24 @@ class CollectionsModel(
         fun readOnlyCollectionIds(snapshot: StoreSnapshot): Set<String> =
             ShareGroups.readOnlyCollectionIds(snapshot) + CollectionCatalog.linkedReadOnlyIds(snapshot)
 
+        /**
+         * Collections shared on this device, by another of this person's devices (a `csl:` link, any mode), or held
+         * view only: their members reach other vaults (desktop `_shared_here`). Unreadable share groups: every
+         * collection they might name counts ([ShareGroups.protectedCollectionIds] fails closed).
+         */
+        fun sharedCollectionIds(snapshot: StoreSnapshot): Set<String> =
+            ShareGroups.protectedCollectionIds(snapshot) + CollectionCatalog.linkedIds(snapshot)
+
+        /**
+         * Contract 2026-12-01 L4: an item waiting for Pro may move between personal collections, never into a shared
+         * one (its secrets would reach another vault where they are usable).
+         */
+        fun refusesWaiting(itemId: String, ids: Collection<String>, snapshot: StoreSnapshot): Boolean {
+            if (!WaitingItems.isWaiting(itemId)) return false
+            val added = ids.toSet() - CollectionCatalog.memberships(itemId, snapshot).toSet()
+            return added.isNotEmpty() && added.any { it in sharedCollectionIds(snapshot) }
+        }
+
         /** Whether the item [itemId] is in a view-only collection: it is neither edited, deleted nor moved here. */
         fun itemIsReadOnly(itemId: String, snapshot: StoreSnapshot): Boolean {
             val readOnly = readOnlyCollectionIds(snapshot)
@@ -307,6 +333,9 @@ class CollectionsModel(
         /** The line shown for a refused collection change. */
         fun text(error: Throwable, t: Txt): String {
             if (error is ReadOnlyCollectionException) return t.s(R.string.collections_read_only)
+            if (error is TotpLockVaultException) {
+                return t.s(if (error.kind == TotpLockVaultException.Kind.SHARE_MULTI) R.string.totp_lock_share_multi else R.string.totp_lock_move_needs_unlock)
+            }
             val failure = (error as? CollectionCatalogException)?.failure ?: return t.s(R.string.collections_failed)
             return t.s(
                 when (failure) {
@@ -317,7 +346,6 @@ class CollectionsModel(
                     CollectionCatalog.Failure.TOO_MANY -> R.string.collections_too_many
                     CollectionCatalog.Failure.INVALID_TEXT -> R.string.collections_bad_name
                     CollectionCatalog.Failure.NOT_FOUND -> R.string.collections_gone
-                    CollectionCatalog.Failure.NOT_MEMBER -> R.string.collections_not_member
                     CollectionCatalog.Failure.SHARED -> R.string.collections_shared_delete
                     CollectionCatalog.Failure.LONG_DESCRIPTION, CollectionCatalog.Failure.INVALID_ID,
                     CollectionCatalog.Failure.UNKNOWN_COLLECTION, CollectionCatalog.Failure.RESERVED,

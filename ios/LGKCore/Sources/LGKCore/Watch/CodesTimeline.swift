@@ -15,19 +15,21 @@ public enum CodesTimeline {
         url.scheme?.lowercased() == "localgatekeys" && url.host?.lowercased() == "codes"
     }
 
-    /// `count` entries from `now`: each entry's date and the codes (title and digits) valid from that date until
-    /// the next entry. Codes with invalid parameters are left out; with no valid code there is one empty entry.
-    public static func entries(from codes: [WatchCode], now: Date, count: Int) -> [(date: Date, codes: [(title: String, code: String)])] {
+    /// `count` entries from `now`: each entry's date and the codes (title, digits and the end of their period) valid
+    /// from that date until the next entry. Codes with invalid parameters are left out; with no valid code there is
+    /// one empty entry.
+    public static func entries(from codes: [WatchCode], now: Date, count: Int) -> [(date: Date, codes: [(title: String, code: String, end: Date)])] {
         let start = now.timeIntervalSince1970
         guard count > 0, start.isFinite, start >= 0, start < 1e15 else { return [] }
         var t = Int64(start.rounded(.down))
         let valid = codes.filter { $0.period > 0 && $0.current(at: t) != nil }
         var date = now
-        var out: [(date: Date, codes: [(title: String, code: String)])] = []
+        var out: [(date: Date, codes: [(title: String, code: String, end: Date)])] = []
         while out.count < count {
-            let shown = valid.compactMap { (c: WatchCode) -> (title: String, code: String)? in
+            let shown = valid.compactMap { (c: WatchCode) -> (title: String, code: String, end: Date)? in
                 guard let current = c.current(at: t) else { return nil }
-                return (title: c.title, code: current.code)
+                let end = Date(timeIntervalSince1970: TimeInterval((t / Int64(c.period) + 1) * Int64(c.period)))
+                return (title: c.title, code: current.code, end: end)
             }
             out.append((date: date, codes: shown))
             guard let next = valid.map({ (t / Int64($0.period) + 1) * Int64($0.period) }).min() else { break }
@@ -77,7 +79,7 @@ public enum CodesTimeline {
         var out: [CodesWidgetEntry] = []
         for e in all.prefix(n) {
             if let expiresAt, e.date >= expiresAt { break }
-            let codes = e.codes.map { CodesWidgetEntry.Code(title: $0.title, code: $0.code) }
+            let codes = e.codes.map { CodesWidgetEntry.Code(title: $0.title, code: $0.code, end: $0.end) }
             out.append(CodesWidgetEntry(date: e.date, content: codes.isEmpty ? .openApp : .codes(codes)))
         }
         var end: Date? = all.count > n ? all[n].date : nil
@@ -107,7 +109,10 @@ public struct CodesWidgetEntry: Equatable, Sendable {
     public struct Code: Equatable, Sendable {
         public let title: String
         public let code: String
-        public init(title: String, code: String) { self.title = title; self.code = code }
+        /// When these digits stop being valid (the code's period boundary); the widget counts down to it (UX audit
+        /// 2026-11-18 #21). Nil: no countdown.
+        public let end: Date?
+        public init(title: String, code: String, end: Date? = nil) { self.title = title; self.code = code; self.end = end }
     }
 
     public enum Content: Equatable, Sendable {

@@ -13,9 +13,9 @@ This policy explains what personal data {{COMPANY_NAME}}, {{COMPANY_ADDRESS}} ("
 ## 1. Summary
 
 - **The apps collect nothing from your vault.** The LocalGateKeys apps, browser extension and local browser helper do not send us your vault, usage data, crash reports or analytics. There is no account. The only exception is a Pro purchase made in the App Store or Google Play: the app sends the store's purchase record to our licence server (section 7).
-- **The website uses cookieless Cloudflare Web Analytics** to count page visits. It loads no advertising or tracking scripts and sets no cookies (the checkout page is the one exception, see section 4).
+- **The website uses only cookieless Cloudflare Web Analytics** and its own download-button counter, as described in section 4. It sets no analytics cookies and loads no advertising trackers.
 - **Payments are handled by {{MERCHANT_OF_RECORD}}**, our merchant of record. We never see your card details.
-- **Our servers only see ordinary connection data** when the app checks for updates or downloads the licence revocation list, and you can turn both off with Strict offline mode.
+- **Our servers only see ordinary connection data** when you choose Check for updates in the Windows app (section 3), and once when the app claims a Pro licence for an App Store or Google Play purchase (section 7).
 
 ## 2. The apps
 
@@ -29,7 +29,7 @@ The apps contain no telemetry, analytics, advertising identifiers or automatic c
 
 ### 2.3 Browser extension
 
-The extension communicates only with the LocalGateKeys app on the same computer, through a local helper program. It does not send page content, browsing history or logins to us or to anyone else. The Chrome Web Store and Microsoft Edge Add-ons may process data about installations under their own privacy policies.
+The extension communicates only with the LocalGateKeys app on the same computer, through a local helper program. It does not send page content, browsing history or logins to us or to anyone else. The Chrome Web Store, Microsoft Edge Add-ons and Firefox Add-ons may process data about installations under their own privacy policies.
 
 ### 2.4 Sync (Pro)
 
@@ -38,7 +38,7 @@ The extension communicates only with the LocalGateKeys app on the same computer,
 
 ### 2.5 Requests to other websites, only if you turn them on
 
-Two optional features make the apps contact services other than ours. Both are off by default, and strict offline mode in the Windows app blocks both.
+Two optional features make the apps contact services other than ours. Both are off by default, and strict offline mode blocks both.
 
 - **Website icons.** With "Show website icons" turned on, the app downloads each saved website's icon from that website's own address. No username, password or vault data is sent, but each download tells that website, and anyone who can watch your network, that your vault has an account there. The website sees your IP address and the time, under its own privacy policy.
 - **Breach checks.** When you start a breach check, the app sends the first five characters of each password's SHA-1 hash to Have I Been Pwned. The service sees your IP address, never the password, the full hash, the username or the website.
@@ -47,7 +47,7 @@ We do not receive any of this data.
 
 ## 3. Network requests the app makes to us
 
-The app contacts our update service at {{UPDATE_HOST}} in only two cases. Strict offline mode in Settings stops both.
+The Windows app contacts our update service at {{UPDATE_HOST}} only when you choose Check for updates. The Microsoft Store app then downloads only the licence revocation list (section 3.2), and only while strict offline mode is off. The retired installer builds (up to version 0.4.11) also download the update description (section 3.1); with strict offline mode on, they ask you first.
 
 ### 3.1 Update checks
 
@@ -62,7 +62,7 @@ It contains no account, licence, device or vault identifier, and no cookie. The 
 
 ### 3.2 Licence revocation list
 
-Together with each update check, the app downloads a signed list of revoked licences and checks your licence against it on your device. The request contains the same connection data as an update check and nothing about your licence. We therefore cannot tell from it which licence, or which customer, made the request.
+With each update check, the app downloads a signed list of revoked licences and checks your licence against it on your device. The request contains the same connection data as an update check and nothing about your licence. We therefore cannot tell from it which licence, or which customer, made the request.
 
 ### 3.3 Who processes this data and for how long
 
@@ -72,7 +72,7 @@ Legal basis (where the GDPR applies): our legitimate interest in delivering upda
 
 ## 4. This website
 
-The website is a set of static pages hosted on Cloudflare Pages. To count page visits it uses Cloudflare Web Analytics, a small Cloudflare script that reports the page address, referrer, browser type, approximate country and page load timing. It sets no cookies, uses no browser storage and does not track you across sites, and we see only aggregate counts. The site loads no advertising or other tracking scripts. Where applicable, our legal basis is our legitimate interests in understanding site use and improving the website (Article 6(1)(f) GDPR); you may object as described in section 9, or block the script with a content blocker. Cloudflare also processes your IP address and request details to deliver the pages and protect the site; we do not receive or keep these logs.
+The website is a set of static pages hosted on Cloudflare Pages. To count page visits it uses Cloudflare Web Analytics, a small Cloudflare script that reports the page address, referrer, browser type, approximate country and page load timing. It sets no cookies, uses no browser storage and does not track you across sites, and we see only aggregate counts. The site also counts clicks on its download buttons itself: for each click it stores only the time, which store button was clicked, the button text, the page and the visitor's country (as reported by Cloudflare), with no IP address or cookie, and deletes each record after 13 months. If you reached the site by clicking one of our Google Ads ads, the page address contains a click code that Google adds (gclid); when you then click a download button we also store that code and send it to Google Ads, so Google can count that the ad led to a store visit. We send only that code and the time of the click, by uploading them to Google Ads as offline conversions. The site reads the code from the page address only; it does not store it in your browser. We erase the code from our records after 90 days, and Google processes it under its own privacy policy. The site sets no analytics cookies and loads no advertising scripts. Where applicable, our legal basis is our legitimate interests in understanding site use and improving the website (Article 6(1)(f) GDPR); you may object as described in section 10, or block the script with a content blocker. Cloudflare also processes your IP address and request details to deliver the pages and protect the site; we do not receive or keep these logs.
 
 The one exception is the checkout page (`/buy`). It loads {{MERCHANT_OF_RECORD}}'s checkout script and payment form from {{MERCHANT_OF_RECORD}}'s servers, so that you can pay. {{MERCHANT_OF_RECORD}} processes what you enter there, and may use cookies or similar technology needed for the payment and to prevent fraud, under its own privacy policy: {{MERCHANT_PRIVACY_URL}}. The page also creates a random code in your browser that links your payment to your licence page (section 5.4). It is kept only in that browser tab and sent only to {{MERCHANT_OF_RECORD}} and our licence service.
 
@@ -106,7 +106,9 @@ Your licence contains a random licence ID, the edition, your name, your email ad
 
 ### 5.4 Issuing and retrieving your licence
 
-After payment, {{MERCHANT_OF_RECORD}} notifies our licence service, which runs on Cloudflare Workers. The service asks {{MERCHANT_OF_RECORD}} for your name and email address, creates your licence, and stores it in Cloudflare's key-value storage under a random link that only your browser knows, so the page you are sent to after checkout can show it. We keep issued licences there for {{LICENCE_RETENTION}} so we can show or resend them, and an index from your order number to the licence so the same order is never issued twice. A separate record in Cloudflare's D1 database links that random link to your order number and licence ID, so one link can only ever show one order's licence; it holds no name, email or payment details and is kept as long as the licence.
+After payment, {{MERCHANT_OF_RECORD}} notifies our licence service, which runs on Cloudflare Workers. The service asks {{MERCHANT_OF_RECORD}} for your name and email address, creates your licence, and stores it in Cloudflare's key-value storage under a random link that only your browser knows, so the page you are sent to after checkout can show it. We keep issued licences there for as long as the licence is valid, so we can show or resend them. If a licence is revoked after a refund or chargeback, its record, including your name and email address, is deleted automatically 30 days later; the delay lets us restore the licence if the refund is reversed. We also keep an index from your order number to the licence so the same order is never issued twice. A separate record in Cloudflare's D1 database links that random link to your order number and licence ID, so one link can only ever show one order's licence; it holds no name, email or payment details and is kept as long as the licence.
+
+The licence service keeps short error logs at Cloudflare to help us fix problems. They may contain an order number or licence ID, never card details, and Cloudflare deletes them after at most 7 days.
 
 ### 5.5 Retention
 
@@ -124,22 +126,26 @@ Legal basis: legitimate interests in answering your request (Article 6(1)(f) GDP
 
 7.2 Apple processes data about your App Store download and purchases under Apple's privacy policy. We receive only aggregated, non-identifying download and sales reports from Apple.
 
-7.3 The purchase record contains the product, the App Store's transaction identifiers and dates; it has no name, email or Apple Account details. We keep the original transaction identifier and the licence issued for it for as long as the licence can be used, so a reinstall gets the same licence and a refund can revoke it. The Android app does the same with the Google Play purchase token (Play Data safety: "Purchase history", app functionality). To limit abuse, the licence server keeps a keyed hash of your IP address for up to one hour.
+7.3 The purchase record contains the product, the App Store's transaction identifiers, dates, the store country, the price and currency, and a device verification value that Apple generates for the purchase; it has no name, email or Apple Account details. The app sends it once, the next time you unlock after buying, even with strict offline mode on, because the licence it returns is what unlocks Pro on your other devices. We keep the original transaction identifier and the licence issued for it for as long as the licence can be used, so a reinstall gets the same licence and a refund can revoke it. The Android app does the same with the Google Play purchase token and product ID, identifying itself only as `LocalGateKeys/<version>` (Play Data safety: "Purchase history", app functionality). To limit abuse, the licence server keeps a keyed hash of your IP address for up to one hour.
 
 7.4 If you choose to share analytics with app developers in your iPhone settings, Apple may provide us with crash reports that do not identify you. We use them only to fix bugs.
 
+7.5 If you use the LocalGateKeys Wear OS tile, the Android app sends the titles and current codes of the two-factor codes you pinned, never their secrets, to your paired watch through Google Play services' Wearable Data Layer, directly over Bluetooth or Wi-Fi while the watch is nearby. Nothing of this reaches us. Google Play services provides this connection under Google's privacy policy and, like any app that uses it, may send Google its own diagnostic data about the service. Without a paired watch running the tile, nothing is sent.
+
 ## 8. Sharing
 
-We do not sell or rent personal data, and we do not share it for advertising. We share it only with:
+We do not sell or rent personal data, and apart from the ad click code described in section 4 we do not share it for advertising. We share it only with:
 
 - {{MERCHANT_OF_RECORD}}, for orders and refunds;
 - Cloudflare, Inc., which hosts the website, the update service and the licence service;
 - our email provider, for support;
+- Google (Google Ireland Limited, and Google LLC), only the Google Ads click code (gclid) and the time of the click from a visit that came from one of our ads, so Google Ads can count ad conversions (section 4);
+- ntfy.sh, a push-notification service that tells us about each sale and refund. The notification contains the price, currency and store country, never your name, email address or order number;
 - professional advisers and authorities, where required by law.
 
 ## 9. International transfers
 
-Cloudflare, {{MERCHANT_OF_RECORD}} and our email provider may process data outside your country, including in the United States. Where the GDPR applies, these transfers are protected by an adequacy decision (such as the EU-US Data Privacy Framework, where the recipient is certified) or by the European Commission's standard contractual clauses.
+Cloudflare, {{MERCHANT_OF_RECORD}}, Google, ntfy.sh and our email provider may process data outside your country, including in the United States. Where the GDPR applies, these transfers are protected by an adequacy decision (such as the EU-US Data Privacy Framework, where the recipient is certified) or by the European Commission's standard contractual clauses.
 
 ## 10. Your rights
 

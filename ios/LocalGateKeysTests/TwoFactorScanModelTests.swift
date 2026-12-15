@@ -16,6 +16,12 @@ private final class ScanPurchases: ProPurchasing {
     func entitlementChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
 }
 
+/// The logins the access check was asked about.
+@MainActor
+private final class ScanGateLog {
+    var asked: [String] = []
+}
+
 /// The 2FA QR scan shared by the iPhone and the Mac (compiled into both test bundles): one key goes to a
 /// matching login or a new one, an authenticator export becomes a checklist imported through ImportReviewModel.
 @MainActor
@@ -30,9 +36,27 @@ final class TwoFactorScanModelTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("lgk-scan-\(UUID().uuidString)", isDirectory: true)
         store = try LocalStore.bootstrap(directory: dir, vault: InMemoryKeychainVault())
         store.limitHints = nil
+        // The 2FA lock records live in the app's shared settings: a lock left on in this simulator's app (a UI test,
+        // say) would seal every new key and refuse these saves. These tests run with no lock of their own.
+        savedPrefs = TwoFactorLock.shared.prefs
+        TwoFactorLock.shared.prefs = DefaultsTwoFactorPrefs(defaults: scratchDefaults("lgk-scan-tests"))
+    }
+    private var savedPrefs: (any TwoFactorLockPrefs)?
+
+    /// The checklist's result line: "2FA code added to N logins." stands as its own sentence, never after "Added".
+    func testSummaryWordsUpdatedLoginsOnce() {
+        XCTAssertEqual(TwoFactorScanModel.summary(ImportOutcome(created: 0, updated: 2, skipped: 0, limited: 0)),
+                       "2FA code added to 2 logins.")
+        XCTAssertEqual(TwoFactorScanModel.summary(ImportOutcome(created: 0, updated: 1, skipped: 0, limited: 0)),
+                       "2FA code added to 1 login.")
+        let both = TwoFactorScanModel.summary(ImportOutcome(created: 1, updated: 2, skipped: 0, limited: 0))
+        XCTAssertTrue(both.hasPrefix("Added 1 new login with a 2FA code. 2FA code added to 2 logins."), both)
     }
 
-    override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
+    override func tearDown() async throws {
+        if let savedPrefs { TwoFactorLock.shared.prefs = savedPrefs }
+        try? FileManager.default.removeItem(at: dir)
+    }
 
     private func pro(_ on: Bool = true) -> ProModel { ProModel(purchases: ScanPurchases(), purchased: on) }
 
@@ -71,6 +95,25 @@ final class TwoFactorScanModelTests: XCTestCase {
         XCTAssertEqual(saved.record["totp"]?.objectValue?["secret"]?.stringValue, "GAYTEMZUGU3DOOBZ")
         XCTAssertEqual(saved.record["password"]?.stringValue, "pw-1")
         guard case .finished = m.step else { return XCTFail("\(m.step)") }
+    }
+
+    /// Scan 2026-11-19 L3: the iPhone runs its editor's access check on the stored login before a scanned key is
+    /// written; a refusal writes nothing.
+    func testCheckedAddKeyWritesNothingWhenRefused() async throws {
+        let id = try addLogin("GitHub", "github.com", "octo@example.com")
+        let m = model()
+        m.scanned([key])
+        let log = ScanGateLog()
+        let refused = await m.addKey(to: id, ifAllowed: { log.asked.append($0.id); return false })
+        XCTAssertEqual(refused, .failed)
+        XCTAssertEqual(log.asked, [id])
+        XCTAssertNil(try items().first { $0.id == id }?.record["totp"]?.objectValue)
+        guard case .chooseLogin = m.step else { return XCTFail("\(m.step)") }
+
+        let allowed = await m.addKey(to: id, ifAllowed: { log.asked.append($0.id); return true })
+        XCTAssertEqual(allowed, .saved)
+        XCTAssertEqual(log.asked, [id, id])
+        XCTAssertEqual(try items().first { $0.id == id }?.record["totp"]?.objectValue?["secret"]?.stringValue, "GAYTEMZUGU3DOOBZ")
     }
 
     func testSingleKeyWithoutAMatchOpensANewPrefilledLogin() throws {
@@ -225,6 +268,16 @@ final class TwoFactorScanModelTests: XCTestCase {
         XCTAssertEqual(try items().first { $0.id == gh }?.record["totp"]?.objectValue?["secret"]?.stringValue, "GAYTEMZUGU3DOOBZ")
     }
 
+    /// The same key scanned again (case and padding aside) asks no Replace question and reports it is already there.
+    func testSameKeyAgainNeedsNoReplaceQuestion() throws {
+        let gh = try addLogin("GitHub", "github.com", "octo@example.com", totp: "gaytemzugu3doobz")
+        let m = model()
+        m.scanned([key])
+        XCTAssertEqual(m.addKey(to: gh), .unchanged)
+        XCTAssertNil(m.confirmReplaceID)
+        if case .finished(let text) = m.step { XCTAssertTrue(text.contains("already has this 2FA key"), text) } else { XCTFail("finished") }
+    }
+
     func testMultiPartTotalIsCappedAt256() {
         let m = model()
         let first = (0..<200).map { entry(alpha, "a\($0)", "A") }
@@ -258,8 +311,12 @@ final class TwoFactorScanModelTests: XCTestCase {
     func testImportingTheSameExportTwiceAddsNothingNew() async throws {
         try addLogin("GitHub", "github.com", "octo@example.com")
         let uri = OTPMigration.encode([entry(alpha, "octo@example.com", "GitHub"), entry(beta, "bob", "Beta")])
-        let first = model(); first.scanned([uri]); first.rows[1].website = "beta.example"; _ = await first.importSelected()
+        let start = try items().count
+        let first = model(); first.scanned([uri]); first.rows[1].website = "beta.example"
+        let summary = await first.importSelected()
+        XCTAssertNotNil(summary, "the first import ran")
         let before = try items().count
+        XCTAssertGreaterThan(before, start, "the first import added the new account")
         let again = model(); again.scanned([uri]); again.rows[1].website = "beta.example"; _ = await again.importSelected()
         XCTAssertEqual(try items().count, before)
     }
@@ -289,4 +346,13 @@ final class NoBackgroundTasks: BackgroundTasking {
     private var next = 0
     func begin(_ name: String, expiration: @escaping @MainActor () -> Void) -> Int { next += 1; return next }
     func end(_ token: Int) {}
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
 }

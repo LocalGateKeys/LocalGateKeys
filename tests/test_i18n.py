@@ -11,7 +11,9 @@ def test_resolve_maps_os_locales():
     assert i18n.resolve("system", "zh-TW") == "zh-Hans"
     assert i18n.resolve("system", "pt-PT") == "pt-BR"
     assert i18n.resolve("system", "es-MX") == "es"
-    assert i18n.resolve("system", "nb-NO") == "en"
+    assert i18n.resolve("system", "nb-NO") == "nb"
+    assert i18n.resolve("system", "no") == "nb"
+    assert i18n.resolve("system", "sv-SE") == "sv"
     assert i18n.resolve("system", None) == "en"
     assert i18n.resolve("de", "ja-JP") == "de"
 

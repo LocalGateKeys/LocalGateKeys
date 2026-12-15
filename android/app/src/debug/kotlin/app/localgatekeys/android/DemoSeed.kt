@@ -68,6 +68,7 @@ object DemoSeed {
         item(14, "identity", "Alex Morgan", rec("name" to s("Alex Morgan")), 1_790_000_300),
         item(15, "wifi", "Home Wi-Fi", rec("ssid" to s("Morgan-Home"), "password" to s("demo-wifi"), "security" to s("wpa2")), 1_790_000_250),
         item(16, "api_key", "Deploy service token", rec("service" to s("api.example.com"), "key" to s("demo-key")), 1_790_000_200),
+        item(17, "app_login", "Banking app", rec("app" to s("Northwind Bank"), "username" to s("alex"), "password" to s("demo-app-pass")), 1_790_000_150),
     )
 
     /** The seed as the store holds it: id to wrapper, phone kinds normalised. */

@@ -51,7 +51,7 @@ describe('Scan QR code entry points', () => {
       { label: 'Scan QR code', icon: 'nav.tools', token: null, count: null, action: 'scan_qr_clicked' }] }] }) });
     const { container } = render(Home, {});
     await fireEvent.click(await screen.findByRole('button', { name: 'Scan QR code' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Scan QR code' });
+    const dialog = await screen.findByRole('region', { name: 'Scan QR code' });
     expect(container.querySelector('.pane').contains(dialog)).toBe(true);
     expect(document.querySelector('.trash-host')).toBeNull(); // not a full-window overlay
   });
@@ -66,7 +66,7 @@ describe('Scan QR code entry points', () => {
     await screen.findByText('All items', { selector: 'h1' });
     await fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     await fireEvent.click(await screen.findByRole('option', { name: /Scan QR code/ }));
-    expect(await screen.findByRole('dialog', { name: 'Scan QR code' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Scan QR code' })).toBeInTheDocument();
   });
 
   it('the New item menu offers it', async () => {
@@ -82,7 +82,7 @@ describe('Scan QR code entry points', () => {
     await screen.findByText('All items', { selector: 'h1' });
     await fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
     await fireEvent.click(await screen.findByRole('button', { name: /Scan QR code/ }));
-    expect(await screen.findByRole('dialog', { name: 'Scan QR code' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Scan QR code' })).toBeInTheDocument();
   });
 });
 
@@ -112,7 +112,7 @@ describe('Scan sheet ways in', () => {
 
   it('a dropped picture is scanned', async () => {
     const { api } = sheet();
-    const dialog = screen.getByRole('dialog', { name: 'Scan QR code' });
+    const dialog = screen.getByRole('region', { name: 'Scan QR code' });
     await fireEvent.dragOver(dialog, { dataTransfer: { files: [PNG()], types: ['Files'] } });
     await fireEvent.drop(dialog, { dataTransfer: { files: [PNG()], types: ['Files'] } });
     await waitFor(() => expect(api.qr_sheet_scan_image).toHaveBeenCalledWith(DATA_URL, null));
@@ -120,7 +120,7 @@ describe('Scan sheet ways in', () => {
 
   it('a pasted screenshot is scanned; a text paste is ignored', async () => {
     const { api } = sheet();
-    const dialog = screen.getByRole('dialog', { name: 'Scan QR code' });
+    const dialog = screen.getByRole('region', { name: 'Scan QR code' });
     await fireEvent.paste(dialog, { clipboardData: { items: [{ kind: 'string', type: 'text/plain' }] } });
     expect(api.qr_sheet_scan_image).not.toHaveBeenCalled();
     await fireEvent.paste(dialog, { clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: PNG }] } });
@@ -283,15 +283,25 @@ describe('Scan sheet fix round 1', () => {
 
   it('replacing a 2FA code asks first and sends replace only after a yes', async () => {
     const { api } = sheet({ qr_sheet_scan_image: vi.fn().mockResolvedValue(WITH_TOTP) });
-    window.confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const confirm = vi.fn();
+    window.confirm = confirm;
     await fireEvent.change(screen.getByLabelText('Choose image…'), { target: { files: [PNG()] } });
     const boxes = await screen.findAllByRole('checkbox');
     await fireEvent.click(boxes[1]); // untick the ambiguous one
     await fireEvent.click(screen.getByRole('button', { name: 'Add 1 account' }));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/Alpha already has a 2FA code/));
+    // The app's own dialog, with Cancel focused; a second Add while it is open does not stack another.
+    const ask = await screen.findByRole('dialog', { name: /Alpha already has a 2FA code/ });
+    await waitFor(() => expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' })));
+    await fireEvent.click(screen.getByRole('button', { name: 'Add 1 account' }));
+    expect(screen.getAllByRole('dialog', { name: /Alpha already has a 2FA code/ })).toHaveLength(1);
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Alpha already has a 2FA code/ })).toBeNull());
     expect(api.qr_sheet_add).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Add 1 account' }));
+    await fireEvent.click(within(await screen.findByRole('dialog', { name: /Alpha already has a 2FA code/ })).getByRole('button', { name: 'Replace' }));
     await waitFor(() => expect(api.qr_sheet_add).toHaveBeenCalledWith('e1', [{ index: 0, target: 'a1', website: '', replace: true }]));
+    expect(api.qr_sheet_add).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('discards the scan when the sheet unmounts and when a new scan starts', async () => {

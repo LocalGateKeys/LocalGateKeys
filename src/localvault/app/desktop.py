@@ -15,13 +15,14 @@ import os
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..api.result import ApiError
+from ..i18n import t
 from ..session_guard import StaleSession
 from .setting_links import open_settings
-from ..i18n import t
 
 SCAN_MAX_AGE = 120.0  # seconds a scanned window may wait for the binding sheet
 
@@ -247,10 +248,13 @@ class DesktopService:
 
     def _fill_entry(self, entry_id: str, snapshot: Any) -> str | None:
         """Fill one login; returns why nothing was filled (also shown as status), None once filled."""
+        from .. import waiting_items
         from ..access_policy import enforced_policy, may_sign_in
 
         uia = self._uia
         lease = self._lease()
+        if self._serialise(lambda: waiting_items.is_waiting(self._session, entry_id)):
+            return self._refused(t("locked.itemWaits"), "warning")  # never filled while it waits for Pro (L4)
         entry = self._serialise(lambda: self._session.get_entry(entry_id))
         if not entry:
             return self._refused(t("desktop.theEntryWasRemoved"), "error")

@@ -26,7 +26,7 @@
   let confirm = $state(null); // {id, name, code, fingerprint, seconds, message, adding}: a device waits for Accept
   let firewall = $state(null); // {supported, allowed, profile, advice}
   let firewallBusy = $state(false);
-  let checklist = $state(null); // [text]: what to do after "I lost a device"
+  let checklist = $state(null); // [text]: what to do after removing a lost or stolen device
   let qrTimer = null;
   let viewportWidth = $state(typeof window === 'undefined' ? 1024 : window.innerWidth);
   // Whole CSS pixels per module: at most the size Python chose (≤ 260px) and about 60% of a narrow window.
@@ -86,21 +86,12 @@
     } else if (action === 'change-password') {
       const r = await call('sync_rotation_text');
       if (okOrToast(r)) form = { kind: 'rotate', title: r.title, intro: r.intro, folder: false, twice: true };
-    } else if (action === 'remove-device') {
-      const info = await call('sync_remove_info', card);
-      if (okOrToast(info)) form = { kind: 'remove', card, title: t('syncPage.removeTitle'), devices: info.devices,
-        twice: info.needs_password, folder: false, intro: info.needs_password ? t('syncPage.removeNeedsPassword') : '' };
-    } else if (action === 'lost-device') {
-      const info = await call('sync_remove_info', card);
-      if (okOrToast(info)) form = { kind: 'lost', card, title: t('syncPage.lostTitle'), devices: info.devices,
-        twice: info.needs_password, folder: false,
-        intro: info.needs_password ? `${t('syncPage.lostIntroFolder')}\n\n${t('syncPage.removeNeedsPassword')}`
-          : t('syncPage.lostIntroWifi') };
     } else if (action === 'show-orphans') {
       const r = await call('sync_orphans');
       if (!okOrToast(r)) return;
       if (!r.devices.length) { toast(r.message); return; }
-      form = { kind: 'orphans', title: t('syncPage.removeDevicesTitle'), devices: r.devices, twice: true, folder: false, intro: r.intro };
+      // Unused members go without a new sync password (plain removal); Python confirms the names.
+      form = { kind: 'orphans', title: t('syncPage.removeDevicesTitle'), devices: r.devices, twice: false, folder: false, intro: r.intro ?? '' };
     } else if (action === 'ack-members') {
       done(await call('sync_acknowledge_members'));
     } else if (action === 'leave') {
@@ -115,10 +106,69 @@
       form = { kind: 'qrtext', title: t('syncPage.joinQrTitle'), intro: t('syncPage.joinQrIntro') };
     } else if (action === 'wifi-enable') {
       const r = await call('sync_wifi_suggest');
-      if (okOrToast(r)) { text = r.value; form = { kind: 'wifi', title: t('syncPage.wifiTitle'), intro: r.intro, choices: r.choices ?? [] }; }
+      if (okOrToast(r)) {
+        const choices = r.choices ?? [];
+        // Advanced starts open only when no found address matches the value (none found, or one typed earlier).
+        text = r.value;
+        form = { kind: 'wifi', title: t('syncPage.wifiTitle'), intro: r.intro, choices, advanced: !choices.some((c) => c.value === r.value) };
+      }
     } else if (action === 'wifi-disable') {
       const r = await call('sync_wifi_disable');
       if (okOrToast(r)) view = r;
+    }
+  }
+
+  // Names: this PC's own "Device name" (the Settings value), and a nickname for another device kept on this PC only.
+  function startOwnName() {
+    error = '';
+    const d = view?.device_name ?? { value: '', default: '' };
+    text = d.value;
+    form = { kind: 'ownname', title: t('syncPage.deviceNameTitle'), intro: t('syncPage.deviceNameIntro'),
+      placeholder: d.default, clearLabel: d.value ? t('syncPage.useComputerName') : '', submit: t('common.save') };
+  }
+  function startRename(device) {
+    error = '';
+    text = device.nickname ?? '';
+    form = { kind: 'nickname', device, title: t('syncPage.renameTitle'), intro: t('syncPage.renameIntro'),
+      placeholder: device.nickname ? '' : device.name, clearLabel: device.nickname ? t('syncPage.useDeviceOwnName') : '',
+      submit: t('common.save') };
+  }
+  async function saveName(value) {
+    if (working) return;
+    working = true; error = '';
+    const f = form;
+    done(f.kind === 'ownname' ? await call('sync_set_device_name', value) : await call('sync_rename_device', f.device.id, value));
+  }
+
+  // Remove… on one device: first "Do you still have it?" (spec 2026-11-26, section A).
+  async function startRemove(card, device) {
+    error = '';
+    const info = await call('sync_remove_info', card);
+    if (!okOrToast(info)) return;
+    const d = info.devices.find((x) => x.id === device.id);
+    if (!d) { toast(t('sync.thatDeviceIsNoLonger')); load('sync_refresh'); return; }
+    form = { kind: 'still', card, device: d, lostPassword: !!info.lost_needs_password,
+      title: t('sync.stillHaveQuestion', { name: d.name }) };
+  }
+  function stillHave(yes) {
+    const { card, device, lostPassword } = form;
+    const name = device.name;
+    // A Wi-Fi-only group (no cloud folder) has no sync password: no password sentence, no folder hint.
+    const plainText = lostPassword ? t('sync.removeKeepPasswordText', { name }) : t('sync.removeWifiOnlyText', { name });
+    if (yes) {
+      // Plain removal: no password, the key stays; the hint points to the lost choice (cloud-folder groups).
+      form = { kind: 'remove', card, device, folder: false, twice: false, submit: t('confirm.remove'),
+        title: t('sync.removeKeepPasswordTitle', { name }), intro: plainText,
+        hint: lostPassword ? t('sync.removeKeepPasswordHint', { name }) : '' };
+    } else if (lostPassword) {
+      // Lost or stolen in a cloud-folder group: a new sync password, typed twice; then the checklist.
+      form = { kind: 'lost', card, device, folder: false, twice: true, title: t('syncPage.lostTitle'),
+        submit: t('sync.removeAndChangePassword'),
+        intro: `${t('sync.removeDeviceFromSync', { name })}\n\n${t('syncPage.removeNeedsPassword')}` };
+    } else {
+      // Wi-Fi-only: removed without a password, then the checklist.
+      form = { kind: 'lost', card, device, folder: false, twice: false, submit: t('confirm.remove'),
+        title: t('sync.removeKeepPasswordTitle', { name }), intro: plainText };
     }
   }
 
@@ -130,6 +180,7 @@
 
   async function submit(event) {
     event.preventDefault();
+    if (form?.kind === 'ownname' || form?.kind === 'nickname') { await saveName(text.trim()); return; }
     if (working) return;
     working = true; error = '';
     const f = form;
@@ -138,9 +189,10 @@
     else if (f.kind === 'join') result = await call('sync_join', folder?.token ?? '', pw);
     else if (f.kind === 'setup') result = await call('sync_folder_setup', f.action, folder?.token ?? '', pw, pw2);
     else if (f.kind === 'rotate') result = await call('sync_change_password', pw, pw2);
-    else if (f.kind === 'remove') result = await call('sync_remove_device', f.card, picked[0] ?? '', pw, pw2);
-    else if (f.kind === 'lost') result = await call('sync_lost_device', f.card, picked[0] ?? '', pw, pw2);
-    else if (f.kind === 'orphans') result = await call('sync_remove_orphans', picked, pw, pw2);
+    else if (f.kind === 'remove') result = await call('sync_remove_device', f.card, f.device.id, false);
+    else if (f.kind === 'lost') result = f.twice ? await call('sync_remove_device', f.card, f.device.id, true, pw, pw2)
+      : await call('sync_remove_device', f.card, f.device.id, true);
+    else if (f.kind === 'orphans') result = await call('sync_remove_orphans', picked);
     else if (f.kind === 'qrtext') result = await call('sync_join_qr', text);
     else if (f.kind === 'refind') result = await call('sync_find_again_qr', text);
     else if (f.kind === 'wifi') result = await call('sync_wifi_enable', text);
@@ -183,8 +235,9 @@
     stopQr();
     qrTimer = setInterval(async () => {
       if (!qr) return;
-      const r = await call('sync_qr_poll', qr.offer_id);
-      showQrState(r);
+      const id = qr.offer_id;
+      const r = await call('sync_qr_poll', id);
+      if (qr?.offer_id === id) showQrState(r); // closed (or replaced) while the poll was out: ignore the reply
     }, 1000);
   }
   function showQrState(r) {
@@ -223,13 +276,12 @@
   }
 
   async function undoPairing() {
-    // Undo = Remove a device on the Wi-Fi card with the new device chosen (a cloud-folder group also changes the
-    // sync password there, because the new device already received the group key).
+    // Undo = Remove… on the new device in the Wi-Fi card (Do you still have it? then the chosen removal).
     const id = paired?.id;
+    const name = paired?.name ?? '';
     paired = null;
     await load('sync_refresh');
-    await act('remove-device', 'wifi');
-    if (form?.kind === 'remove' && form.devices.some((d) => d.id === id)) picked = [id];
+    if (id) await startRemove('wifi', { id, name });
   }
 
   // Rollback witnesses: "This was me" asks and re-authenticates in Python; Dismiss accepts a peer's older copy.
@@ -245,15 +297,19 @@
   }
 
   function toggle(id) { picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]; }
-  const removing = $derived(form && (form.kind === 'remove' || form.kind === 'lost'));
-  const needsPick = $derived(form && (removing || form.kind === 'orphans' || form.kind === 'pick'));
+  const needsPick = $derived(form && (form.kind === 'orphans' || form.kind === 'pick'));
+  // Removals without a new sync password: plain Remove…, unused members, a lost device in a Wi-Fi-only group.
+  const noPassword = $derived(form && ['remove', 'lost', 'orphans', 'ownname', 'nickname'].includes(form.kind) && !form.twice);
   const canSubmit = $derived(form && (!form.folder || folder) && (!needsPick || picked.length)
-    && (['qrtext', 'refind', 'wifi'].includes(form.kind) ? text.trim() : (removing && !form.twice) || form.kind === 'pick' || pw));
+    && (['qrtext', 'refind', 'wifi'].includes(form.kind) ? text.trim() : noPassword || form.kind === 'pick' || pw));
+  // The card's own buttons; removing a device is the Remove… button on its row.
+  const cardActions = (c) => c.actions.filter((a) => a.id !== 'remove-device' && a.id !== 'lost-device');
+  const canRemove = (c, m) => m.removable && !m.is_self && c.actions.some((a) => a.id === 'remove-device');
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />
 
-<div class="sheet glass" role="dialog" aria-label={t('syncPage.title')}>
+<div class="sheet glass" role="region" aria-label={t('syncPage.title')}>
   <header>
     <h2>{t('syncPage.title')}</h2>
     {#if onconnections}<Button label={t('nav.tool.connections')} onclick={onconnections} />{/if}
@@ -272,7 +328,14 @@
   {#if view && (view.pro !== false || view.licence_only)}
     <p class="muted">{view.intro}</p>
     {#if view.status_line}<p class="status" role="status">{view.status_line}<ErrorLogLink text={view.status_line} /></p>{/if}
+    {#if view.merged_text}<p class="muted small" data-testid="sync-merged">{view.merged_text}</p>{/if}
     {#if view.own_id}<p class="muted small">{view.own_id}</p>{/if}
+    {#if view.device_name}
+      <div class="member own-name">
+        <span>{t('syncPage.deviceNameLine', { name: view.device_name.value || view.device_name.default })}</span>
+        <Button label={t('syncPage.renameButton')} disabled={view.busy || working} onclick={startOwnName} />
+      </div>
+    {/if}
     {#if view.rollback?.own}
       <div class="banner {view.rollback.own.severity}" role="alert" aria-label={view.rollback.own.title}>
         <strong>{view.rollback.own.title}</strong>
@@ -300,7 +363,19 @@
         {#if c.banner}<p class="banner {c.banner.severity}">{c.banner.text}</p>{/if}
         {#if c.members.length}
           <div class="label">{c.members_heading}</div>
-          {#each c.members as m (m.id)}<div class="member">{m.name}{m.detail ? `  ·  ${m.detail}` : ''}</div>{/each}
+          {#each c.members as m (m.id)}
+            <div class="member" role="group" aria-label={m.name}>
+              <span>{m.name}{m.detail ? `  ·  ${m.detail}` : ''}</span>
+              <span class="row-actions">
+                {#if m.renamable && !m.is_self}
+                  <Button label={t('syncPage.renameButton')} disabled={view.busy || working} onclick={() => startRename(m)} />
+                {/if}
+                {#if canRemove(c, m)}
+                  <Button label={t('syncPage.removeButton')} disabled={view.busy || working} onclick={() => startRemove(c.key, m)} />
+                {/if}
+              </span>
+            </div>
+          {/each}
         {/if}
         {#if c.key !== 'folder' && [c.banner, ...c.issues].some((i) => i?.kind === 'unreachable')}
           <div class="refind" role="status"><strong>{t('syncPage.cantFindPc')}</strong>
@@ -309,7 +384,7 @@
         {#each c.issues as i, n (n)}<p class="issue {i.severity}">• {i.text}<ErrorLogLink text={i.text} /></p>{/each}
         {#if c.hint}<p class="muted small">{c.hint}</p>{/if}
         <div class="actions">
-          {#each c.actions as a (a.id)}
+          {#each cardActions(c) as a (a.id)}
             <Button label={a.label} variant={a.primary ? 'primary' : undefined} disabled={view.busy || working} onclick={() => act(a.id, c.key)} />
           {/each}
         </div>
@@ -319,11 +394,23 @@
   {/if}
 </div>
 
-{#if form}
-  <div class="scrim" role="dialog" aria-modal="true" use:dialog={{ onescape: () => (form = null) }} aria-label={form.title}>
+{#if form?.kind === 'still'}
+  <div class="scrim" role="dialog" aria-modal="true" use:dialog={{ onescape: closeForm }} aria-label={form.title}>
+    <div class="sheet-form glass">
+      <h2>{form.title}</h2>
+      <div class="still">
+        <Button label={t('sync.stillHaveYes')} variant="primary" onclick={() => stillHave(true)} />
+        <Button label={t('sync.stillHaveNoLost')} onclick={() => stillHave(false)} />
+      </div>
+      <footer><Button label={t('common.cancel')} onclick={closeForm} /></footer>
+    </div>
+  </div>
+{:else if form}
+  <div class="scrim" role="dialog" aria-modal="true" use:dialog={{ onescape: closeForm }} aria-label={form.title}>
     <form class="sheet-form glass" onsubmit={submit}>
       <h2>{form.title}</h2>
       {#if form.intro}<p class="muted pre">{form.intro}</p>{/if}
+      {#if form.hint}<p class="muted small">{form.hint}</p>{/if}
       {#if form.folder}
         <div class="row">
           <span class="path">{folder?.path ?? t('syncPage.noFolder')}</span>
@@ -338,18 +425,25 @@
           {/each}
         </div>
       {/if}
-      {#if form.kind === 'qrtext' || form.kind === 'refind'}
+      {#if form.kind === 'ownname' || form.kind === 'nickname'}
+        <div class="group"><Field label={t('syncPage.nameField')} bind:value={text} placeholder={form.placeholder} autofocus /></div>
+        {#if form.clearLabel}<div><Button label={form.clearLabel} disabled={working} onclick={() => saveName('')} /></div>{/if}
+      {:else if form.kind === 'qrtext' || form.kind === 'refind'}
         <textarea aria-label={t('syncPage.codeText')} bind:value={text} spellcheck="false"></textarea>
       {:else if form.kind === 'wifi'}
-        <div class="group"><Field label={t('syncPage.addressAndPort')} bind:value={text} /></div>
-        {#if form.choices?.length > 1}
+        <!-- The address LocalGateKeys found comes first; typing an address and port is under Advanced (audit M8). -->
+        {#if form.choices?.length}
           <div class="choices" aria-label={t('syncPage.thisPcAddresses')}>
-            {#each form.choices as c (c.value)}<button type="button" class="chip" class:on={text === c.value} onclick={() => (text = c.value)}>{c.label}</button>{/each}
+            {#each form.choices as c (c.value)}<button type="button" class="chip" class:on={text === c.value} aria-pressed={text === c.value} onclick={() => (text = c.value)}>{c.label}</button>{/each}
           </div>
         {/if}
+        <details class="advanced" open={form.advanced}>
+          <summary>{t('syncPage.advanced')}</summary>
+          <div class="group"><Field label={t('syncPage.addressAndPort')} bind:value={text} /></div>
+        </details>
       {:else if form.kind === 'pick'}
         <!-- the address list above is the whole form -->
-      {:else if !removing || form.twice}
+      {:else if !noPassword}
         <div class="group">
           <Field label={t('syncPage.syncPassword')} type="password" bind:value={pw} autocomplete="new-password" oninput={check} />
           {#if form.twice}<Field label={t('syncPage.enterAgain')} type="password" bind:value={pw2} autocomplete="new-password" oninput={check} />{/if}
@@ -362,7 +456,7 @@
       {#if error}<p class="error" role="alert">{error}<ErrorLogLink text={error} /></p>{/if}
       <footer>
         <Button label={t('common.cancel')} onclick={closeForm} />
-        <Button type="submit" variant="primary" label={t('common.continue')} busy={working} busyLabel={t('syncPage.working')} disabled={!canSubmit} />
+        <Button type="submit" variant="primary" label={form.submit ?? t('common.continue')} busy={working} busyLabel={t('syncPage.working')} disabled={!canSubmit} />
       </footer>
     </form>
   </div>
@@ -473,7 +567,9 @@
   .banner.warning { color: var(--warning); }
   .card { padding: 14px; margin: 10px 0; }
   .label { font-weight: 600; margin-top: 8px; font-size: 13px; }
-  .member { padding: 2px 10px; font-size: 13px; }
+  .member { padding: 2px 10px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+  .still { display: grid; gap: 8px; }
+  .row-actions { display: flex; gap: 6px; }
   .refind { display: flex; align-items: center; gap: 10px; margin: 6px 10px; }
   .issue { margin: 2px 10px; font-size: 12px; color: var(--warning); }
   .issue.notice { color: var(--text-muted); }
@@ -507,4 +603,6 @@
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { background: var(--group); color: var(--text); border: 1px solid var(--separator); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
   .chip.on { border-color: var(--accent, var(--text)); font-weight: 600; }
+  .advanced summary { cursor: pointer; color: var(--text-muted); font-size: 12.5px; padding: 4px 0; }
+  .advanced[open] summary { margin-bottom: 6px; }
 </style>

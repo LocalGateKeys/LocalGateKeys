@@ -3,6 +3,8 @@ package app.localgatekeys.core.sync
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.keyring.Keyring
 import app.localgatekeys.core.lan.DeviceIdentity
+import app.localgatekeys.core.lan.LanPeer
+import app.localgatekeys.core.lan.LanPeers
 import app.localgatekeys.core.records.Namespace
 import app.localgatekeys.core.records.Normalise
 import app.localgatekeys.core.records.Wrapper
@@ -203,6 +205,26 @@ class RejoinFolderTest {
         phone.join(kept)
         assertNotEquals(kept.deviceId, phone.state.deviceId)
         assertEquals(1, members(folder).count { it == phone.state.deviceId })
+    }
+
+    @Test fun a_rejoin_from_the_same_group_keeps_the_wifi_peers_and_the_generation() {
+        val (_, _, phone) = setup()
+        val revoked = LanPeer("gone-1", GROUP_ID, signingPublic = ByteArray(32) { 1 }, exchangePublic = ByteArray(32) { 2 }, revoked = true)
+        val paired = LanPeer("wifi-1", GROUP_ID, signingPublic = ByteArray(32) { 3 }, exchangePublic = ByteArray(32) { 4 })
+        val snap = phone.store.load()
+        phone.store.commit(
+            StoreChange(
+                snap.revision, snap.records, snap.meta,
+                phone.state.copy(hasFolder = false, lanPeers = listOf(revoked, paired), generationOffset = 5),
+            ),
+        )
+        phone.join()
+        // Desktop `join`: the same group keeps its Wi-Fi peers, revoked markers included (their ids stay reserved).
+        assertEquals(listOf("gone-1", "wifi-1"), phone.state.lanPeers.map { it.deviceId }.sorted())
+        assertTrue(phone.state.lanPeers.single { it.deviceId == "gone-1" }.revoked)
+        assertTrue("gone-1" in LanPeers.reservedIds(phone.state))
+        // A re-join never lowers the published generation (peers would report a rollback).
+        assertEquals(5, phone.state.generationOffset)
     }
 
     @Test fun the_kept_identity_round_trips_and_refuses_anything_else() {

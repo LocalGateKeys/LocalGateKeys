@@ -9,8 +9,10 @@
   --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
 
   --text: #f4f6fb;
-  --text-muted: rgba(244, 246, 251, 0.6);
-  --text-faint: rgba(244, 246, 251, 0.5);
+  /* 0.7 / 0.68 and wash-1 0.45: secondary text stays at least 4.5:1 on glass over the brightest wash blob
+     (was 3.5-3.7:1 with 0.6 / 0.56 and wash-1 0.55). */
+  --text-muted: rgba(244, 246, 251, 0.7);
+  --text-faint: rgba(244, 246, 251, 0.68);
   --link: #8fbaff;
   --accent: #2b6fe0;
   --brand-text: #22c3f0;
@@ -21,7 +23,7 @@
   --warning: #ffcf80;
 
   /* Layer 2: the page's own colour wash over the OS backdrop (Mica). */
-  --wash-1: rgba(52, 102, 180, 0.55);
+  --wash-1: rgba(52, 102, 180, 0.45);
   --wash-2: rgba(138, 78, 42, 0.45);
   --wash-3: rgba(31, 122, 108, 0.45);
   --wash-base: rgba(12, 20, 36, 0.72);
@@ -48,8 +50,8 @@
   :root:not([data-theme="dark"]) {
     color-scheme: light;
     --text: #13203a;
-    --text-muted: rgba(19, 32, 58, 0.7);
-    --text-faint: rgba(19, 32, 58, 0.64);
+    --text-muted: rgba(19, 32, 58, 0.72);
+    --text-faint: rgba(19, 32, 58, 0.7);
     --link: #0b5bd3;
     --accent: #0b5bd3;
     --brand-text: #0a86c2;
@@ -83,8 +85,8 @@ select option, select optgroup {
 :root[data-theme="light"] {
   color-scheme: light;
   --text: #13203a;
-  --text-muted: rgba(19, 32, 58, 0.7);
-  --text-faint: rgba(19, 32, 58, 0.64);
+  --text-muted: rgba(19, 32, 58, 0.72);
+  --text-faint: rgba(19, 32, 58, 0.7);
   --link: #0b5bd3;
   --accent: #0b5bd3;
   --brand-text: #0a86c2;

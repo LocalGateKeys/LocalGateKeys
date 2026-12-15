@@ -235,3 +235,24 @@ def test_unlock_backoff_reads_retry_after_only_from_throttled_errors() -> None:
 # The real Tk card: words shown, challenge answered, phrase scrubbed
 # --------------------------------------------------------------------------
 
+
+def test_recovery_phrase_card_shows_the_phrase_once_and_keeps_none_of_it(tmp_path: Path, caplog) -> None:
+    session = create_vault(tmp_path / "vault.json", MASTER, kdf_overrides=TEST_KDF)
+    center = RecoveryCenter(SimpleNamespace(binding=SimpleNamespace(current=lambda: session),
+                                            service=SimpleNamespace()))
+    with caplog.at_level("DEBUG"):
+        phrase = center.create_recovery_phrase(MASTER)
+    words = phrase.split()
+    assert len(words) == 24
+    # Returned once: not in the result the UI reads back, nor in the log.
+    kept = json.dumps(center.last_result, default=str)
+    assert center.last_result["recovery_phrase_enrolled"] is True
+    assert not any(word in kept.split('"') for word in words) and phrase not in kept
+    assert phrase not in caplog.text
+    assert center.recovery_phrase_status() == {"operation": "recovery-phrase", "recovery_phrase_enrolled": True}
+    # The card's challenge must be answered with the right words.
+    challenge = recovery_center.RecoveryPhraseChallenge(phrase)
+    assert challenge.verify([words[p - 1] for p in challenge.positions])
+    assert not challenge.verify(["wrong"] * len(challenge.positions))
+    session.lock()
+    unlock_with_recovery_phrase(tmp_path / "vault.json", phrase).lock()

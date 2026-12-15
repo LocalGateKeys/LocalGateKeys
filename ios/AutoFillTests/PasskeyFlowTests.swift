@@ -147,6 +147,32 @@ final class PasskeyFlowTests: XCTestCase {
         catch { XCTAssertEqual(error as? PasskeyFlow.Failure, .notFound) }
     }
 
+    func withPolicy(_ s: inout StoreSnapshot, _ id: String, _ policy: JSONValue) {
+        guard case .object(var w)? = s.records[id], case .object(var r)? = w["record"] else { return XCTFail(id) }
+        r["policy"] = policy
+        w["record"] = .object(r); s.records[id] = .object(w)
+    }
+
+    /// On the iPhone the strict rule is a fresh system check, which every request's unlock already is: a passkey that
+    /// is strict (its own policy, or a strict login for the same site) is signed after it, like any other. The Mac
+    /// asks for the master password instead (`AutoFillMacPasskeyTests`).
+    func test_strict_passkeys_sign_after_the_requests_own_unlock() async throws {
+        let strict: JSONValue = .object(["require_master_password": .bool(true)])
+        let hash = Data(repeating: 2, count: 32)
+        var loginStrict = Fixture.snapshotWithPasskeys(.generate())
+        withPolicy(&loginStrict, "w1", strict)   // w1 is saved for https://example.com, p1's relying party
+        var ownStrict = Fixture.snapshotWithPasskeys(.generate())
+        withPolicy(&ownStrict, "p1", strict)
+        for (name, s) in [("login", loginStrict), ("own", ownStrict)] {
+            XCTAssertTrue(PasskeyVault.isStrict(s, recordID: "p1", matcher: .bundled(Bundle(for: PasskeyFlowTests.self)).matcher), name)
+            let (f, auth, _, store) = make(s)
+            let a = try await f.assert(recordID: "p1", rpID: "example.com", clientDataHash: hash, userVerified: true)
+            XCTAssertEqual(a.rpID, "example.com", name)
+            XCTAssertEqual(auth.calls, 1, name)
+            XCTAssertEqual(store.commits, 0, name)
+        }
+    }
+
     func test_assertion_never_writes_store() async throws {
         let (f, _, _, store) = make(Fixture.snapshotWithPasskeys(.generate()))
         _ = try await f.candidates(rpID: "example.com", allowed: [])

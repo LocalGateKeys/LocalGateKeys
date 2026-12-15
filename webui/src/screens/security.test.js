@@ -214,7 +214,7 @@ describe('RecoveryPage', () => {
     await fireEvent.click((await screen.findAllByRole('button', { name: 'Create…' }))[0]);
     await fireEvent.input(screen.getByLabelText('Backup password'), { target: { value: 'backup pw 12345' } });
     await fireEvent.input(screen.getByLabelText('Confirm backup password'), { target: { value: 'backup pw 12345' } });
-    await fireEvent.input(screen.getByLabelText('Vault password'), { target: { value: 'vault pw 12345' } });
+    await fireEvent.input(screen.getByLabelText('Master password'), { target: { value: 'vault pw 12345' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(api.backup_create).toHaveBeenCalledWith('backup pw 12345', 'backup pw 12345', 'vault pw 12345'));
     expect(await screen.findByText(/Encrypted backup created/)).toBeInTheDocument();
@@ -229,7 +229,7 @@ describe('RecoveryPage', () => {
     render(RecoveryPage, { onclose: vi.fn() });
     await screen.findAllByRole('button', { name: 'Create…' });
     await fireEvent.click(screen.getAllByRole('button', { name: 'Create…' })[1]);
-    await fireEvent.input(screen.getByLabelText('Vault password'), { target: { value: 'vault pw 12345' } });
+    await fireEvent.input(screen.getByLabelText('Master password'), { target: { value: 'vault pw 12345' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('word24')).toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText('Word #2'), { target: { value: 'word2' } });
@@ -252,7 +252,7 @@ describe('RecoveryPage', () => {
     });
     render(RecoveryPage, { onclose: vi.fn() });
     await fireEvent.click(await screen.findByRole('button', { name: 'Replace…' }));
-    await fireEvent.input(screen.getByLabelText('Vault password'), { target: { value: 'vault pw 12345' } });
+    await fireEvent.input(screen.getByLabelText('Master password'), { target: { value: 'vault pw 12345' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText(/previous recovery phrase no longer opens/)).toBeInTheDocument();
     expect(screen.getByText(/Set up Windows Hello and camera verification again/)).toBeInTheDocument();
@@ -269,7 +269,7 @@ describe('RecoveryPage', () => {
     render(RecoveryPage, { onclose: vi.fn() });
     await screen.findAllByRole('button', { name: 'Create…' });
     await fireEvent.click(screen.getAllByRole('button', { name: 'Create…' })[1]);
-    await fireEvent.input(screen.getByLabelText('Vault password'), { target: { value: 'vault pw 12345' } });
+    await fireEvent.input(screen.getByLabelText('Master password'), { target: { value: 'vault pw 12345' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('word24')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: /What changed/ })).not.toBeInTheDocument();
@@ -284,11 +284,31 @@ describe('Unlock extras', () => {
     expect(screen.getByText('Locked 2 minutes ago')).toBeInTheDocument();
     expect(screen.getByText(/Emergency lock/)).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('button', { name: 'Forgot it? Use recovery phrase' }));
-    await fireEvent.input(screen.getByLabelText('Recovery phrase'), { target: { value: 'a b c' } });
+    // Pasted with numbering, capitals and line breaks: sent as 24 plain lowercase words.
+    const messy = Array.from({ length: 23 }, (_, i) => `${i + 1}. Abandon`).join('\n') + '\n  24. ART  ';
+    await fireEvent.input(screen.getByLabelText('Recovery phrase'), { target: { value: messy } });
+    expect(screen.getByText('24 of 24 words')).toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText('New master password (at least 12 characters)'), { target: { value: 'new password 12' } });
     await fireEvent.input(screen.getByLabelText('Enter the new master password again'), { target: { value: 'new password 12' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Recover vault' }));
-    await waitFor(() => expect(api.vault_recover).toHaveBeenCalledWith('a b c', 'new password 12', 'new password 12'));
+    await waitFor(() => expect(api.vault_recover).toHaveBeenCalledWith(`${'abandon '.repeat(23)}art`, 'new password 12', 'new password 12'));
+  });
+
+  it.each([
+    ['a b c', /A recovery phrase has 24 words, but you typed 3/],
+    [`${'abandon '.repeat(23)}abandn`, /not on the recovery word list \(word number 24\)/],
+    ['abandon '.repeat(24), /the words do not fit together/],
+  ])('checks the recovery phrase before sending it: %s', async (value, message) => {
+    const api = fakeApi({ vault_recover: vi.fn().mockResolvedValue({ ok: true }) });
+    render(Unlock, { vault: { ...LOCKED, recovery_phrase: true, backoff: 0, chips: [] } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Forgot it? Use recovery phrase' }));
+    await fireEvent.input(screen.getByLabelText('Recovery phrase'), { target: { value } });
+    await fireEvent.input(screen.getByLabelText('New master password (at least 12 characters)'), { target: { value: 'new password 12' } });
+    await fireEvent.input(screen.getByLabelText('Enter the new master password again'), { target: { value: 'new password 12' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Recover vault' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(api.vault_recover).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Recovery phrase')).toHaveValue(value); // kept so the user can fix it
   });
 
   it('disables unlock during the backoff', () => {

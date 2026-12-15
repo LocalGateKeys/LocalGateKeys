@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Ricorda questo file chiave su questo telefono</string>
     <string name="factors_prompt_yubikey">Avvicina la YubiKey al retro del telefono, oppure collegala e toccala (slot %1$d).</string>
     <string name="factors_sheet_title">Apri LocalGateKeys per sbloccare</string>
-    <string name="factors_sheet_text">La password dell\'app richiede il suo file chiave o la sua YubiKey, che solo l\'app può chiedere.</string>
+    <string name="factors_sheet_text">La password principale richiede il suo file chiave o la sua YubiKey, che solo l\'app può chiedere.</string>
     <string name="factors_sheet_open">Apri LocalGateKeys</string>
-    <string name="factors_needs_app_password">Attiva la password dell\'app per aggiungere un file chiave o una YubiKey</string>
-    <string name="factors_footer">Servirà allora un file chiave o una YubiKey insieme alla password dell\'app. La frase di recupero sblocca comunque senza di essi.</string>
+    <string name="factors_needs_app_password">Attiva la password principale per aggiungere un file chiave o una YubiKey</string>
+    <string name="factors_footer">Servirà allora un file chiave o una YubiKey insieme alla password principale. La frase di recupero sblocca comunque senza di essi.</string>
     <string name="factors_always_ask_note">Disattiva lo sblocco con impronta o volto finché è impostato un file chiave o una YubiKey.</string>
     <string name="factors_remember">Ricorda la posizione del file chiave su questo telefono</string>
-    <string name="factors_password_text">Inserisci la password dell\'app. Verranno chiesti anche il file chiave o la YubiKey già impostati.</string>
-    <string name="factors_add_confirm">Da ora servono la password dell\'app e questo fattore per sbloccare. La frase di recupero sblocca comunque senza di esso.</string>
+    <string name="factors_password_text">Inserisci la password principale. Verranno chiesti anche il file chiave o la YubiKey già impostati.</string>
+    <string name="factors_add_confirm">Da ora servono la password principale e questo fattore per sbloccare. La frase di recupero sblocca comunque senza di esso.</string>
 </resources>

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "localgatekeys"
-version = "0.4.12"
+version = "1.6.0"
 description = "Local-first encrypted credential manager for browsers and desktop applications"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -82,6 +82,7 @@ markers = [
   "min_screen(width, height): skip unless the primary screen is at least this many pixels (window-geometry tests)",
   "free_features: run with the real free plan, where sync, two-factor codes and attachments are Pro-only",
   "kdf_upgrade: let a password unlock upgrade the vault KDF (off elsewhere so fast test vaults stay fast)",
+  "integration: uses the real network stack of this PC (adapters, Windows networking APIs)",
 ]
 
 # --------------------------------------------------------------------------
@@ -119,7 +120,8 @@ known-first-party = ["localvault"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests assert, use fixed test passwords, and spawn the native host / Node on purpose.
-"tests/**" = ["S101", "S105", "S106", "S108", "S603", "S607"]
+# F811: pytest fixtures imported from another test module are "redefined" as test parameters.
+"tests/**" = ["S101", "S105", "S106", "S108", "S603", "S607", "F811"]
 # Seeded `random` is the point of the fuzz harness; it is not used for secrets.
 "tests/fuzz/**" = ["S311"]
 # Build/maintenance scripts invoke pip, PyInstaller, PowerShell and Node deliberately.
@@ -158,6 +160,18 @@ follow_imports = "normal"
 [[tool.mypy.overrides]]
 module = [
   "localvault.vault",
+  "localvault.vault_constants",
+  "localvault.vault_crypto",
+  "localvault.vault_entries",
+  "localvault.vault_errors",
+  "localvault.vault_factors",
+  "localvault.vault_migration",
+  "localvault.vault_prefs",
+  "localvault.vault_recovery",
+  "localvault.vault_rollback",
+  "localvault.vault_schema",
+  "localvault.vault_session_typing",
+  "localvault.vault_throttle",
   "localvault.protocol",
   "localvault.native_host",
   "localvault.origin",

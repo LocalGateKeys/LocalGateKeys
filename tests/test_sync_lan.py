@@ -34,7 +34,7 @@ from localvault.vault import create_vault
 
 TEST_KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
 MASTER = "synthetic master"
-NOW = int(time.time())
+NOW = 1_796_000_000  # fixed clock: sync calls take it explicitly, never the real time
 CHEAP = (1024, 1, 1)
 PW = "correct horse battery staple 7!"
 PW2 = "another very long passphrase 42?"
@@ -145,6 +145,16 @@ def _pair(inviter: Dev, invitee: Dev, *, listen: bool = True) -> None:
                        endpoint=invitee.endpoint if listen else None, now=NOW)
     if listen:
         invitee.relisten()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_seen_times():
+    """seen keeps module-wide last-seen times: start and end every test with none, whatever the run order."""
+    from localvault.sync import seen as _seen
+
+    _seen.clear()
+    yield
+    _seen.clear()
 
 
 @pytest.fixture
@@ -369,13 +379,13 @@ def _custom_request(offer: pairing.PairingOffer, body: dict) -> bytes:
         {**header, "nonce": pairing._b64e(nonce), "ct": pairing._b64e(ct)})
 
 
-def _enroll(host, sender: SyncTransport, raw: bytes) -> bytes:
+def _enroll(host, sender: SyncTransport, raw: bytes, **kw) -> bytes:
     """One enrollment request, sent once the host has released the previous connection: its listener takes only
     ``MAX_INBOUND_PER_ADDRESS`` at once from one address, and frees a slot just after the reply is sent."""
     limit = time.monotonic() + 5
     while host.transport._inbound and time.monotonic() < limit:
         time.sleep(0.01)
-    return sender.enroll(host.endpoint, raw)
+    return sender.enroll(host.endpoint, raw, **kw)
 
 
 def test_forged_or_missing_mac_is_rejected_and_counted(devs) -> None:
@@ -424,7 +434,7 @@ def test_attempts_are_exhausted_after_five_failures(devs) -> None:
     forged = dataclasses.replace(offer, pairing_secret=os.urandom(32))
     sender = SyncTransport()
     for _ in range(pairing.PAIRING_MAX_ATTEMPTS):
-        reply = sender.enroll(a.endpoint, pairing.build_enrollment_request(
+        reply = _enroll(a, sender, pairing.build_enrollment_request(
             forged, pairing.DeviceIdentity.generate(), now=NOW))
         assert reply.startswith(pairing.ENROLL_REFUSED_MAGIC)
     assert a.responder.pairing.exhausted
@@ -493,11 +503,11 @@ def test_unpinned_device_gets_nothing_but_enrollment(devs) -> None:
     assert kinds(c.sync_with(a)) == ["not-accepted"]
     assert a.labels() == before
     # The used offer only yields a refusal; with no offer armed, enrollment frames get no reply.
-    assert (SyncTransport().enroll(a.endpoint, pairing.ENROLL_REQUEST_MAGIC + b"{}")
+    assert (_enroll(a, SyncTransport(), pairing.ENROLL_REQUEST_MAGIC + b"{}")
             == pairing.enrollment_refusal("used-or-expired"))
     a.responder.stop_enrollment()
     with pytest.raises(TransportError):
-        SyncTransport().enroll(a.endpoint, pairing.ENROLL_REQUEST_MAGIC + b"{}")
+        _enroll(a, SyncTransport(), pairing.ENROLL_REQUEST_MAGIC + b"{}")
 
 
 def test_unlisted_or_mismatched_peer_is_refused_by_the_vault(devs) -> None:
@@ -592,7 +602,7 @@ def test_oversized_frames_are_refused(devs) -> None:
     with pytest.raises(FrameTooLarge):
         a.transport.request(b.endpoint, b"x" * (MAX_MESSAGE_BYTES + 1), peer_id=b.device_id)
     with pytest.raises(TransportError):  # an oversized enrollment is not even sent
-        SyncTransport().enroll(a.endpoint, pairing.ENROLL_REQUEST_MAGIC + b"x" * pairing.MAX_ENROLL_BYTES)
+        _enroll(a, SyncTransport(), pairing.ENROLL_REQUEST_MAGIC + b"x" * pairing.MAX_ENROLL_BYTES)
     assert kinds(a.sync_with(b)) == []
 
 
@@ -624,7 +634,8 @@ def test_malformed_messages_get_an_error(devs) -> None:
 def test_epoch_behind_does_not_merge(devs) -> None:
     a, b = _group_ab(devs)
     a.sync_with(b)
-    save_sync_state(a.session, dataclasses.replace(a.state, epoch=2, key=os.urandom(32)))
+    # Two epochs apart: a peer one epoch behind gets the key over Wi-Fi (removal v2, test_lan_removal_v2.py).
+    save_sync_state(a.session, dataclasses.replace(a.state, epoch=3, key=os.urandom(32)))
     on_a, on_b = _web(a, "after-rotation"), _web(b, "old-epoch")
 
     assert kinds(b.sync_with(a)) == ["epoch-behind"]
@@ -822,7 +833,7 @@ def test_enrollment_cannot_take_over_an_existing_device_id(devs) -> None:
             raw = _custom_request(offer, _body(offer, thief))  # the client library refuses this itself
         else:
             raw = pairing.build_enrollment_request(offer, thief, now=NOW)
-        assert sender.enroll(a.endpoint, raw) == pairing.enrollment_refusal()
+        assert _enroll(a, sender, raw) == pairing.enrollment_refusal()
     assert session.attempts == 3 and not session.exhausted
     assert lan.peer_entry(a.state, b.device_id) == pinned
     assert a.transport.state.trusted_peers[b.device_id].fingerprint == pinned["fingerprint"]
@@ -1261,7 +1272,7 @@ def test_a_version_one_enrollment_request_gets_update_needed(devs) -> None:
     ident = pairing.DeviceIdentity.generate()
     body = dict(_body(offer, ident), version=1)
     del body["name"]
-    reply = SyncTransport().enroll(a.endpoint, _custom_request(offer, body))
+    reply = _enroll(a, SyncTransport(), _custom_request(offer, body))
     assert reply == pairing.enrollment_refusal("update-needed")
     assert a.state.lan_peers == ()
 
@@ -1315,18 +1326,18 @@ def test_grinding_the_code_fails_because_the_reveal_comes_after_the_request(devs
     interims: list[bytes] = []
     sender = SyncTransport()
     forged = dataclasses.replace(scanned, pairing_secret=os.urandom(32))
-    reply = sender.enroll(a.endpoint, pairing.build_enrollment_request(forged, ident, now=NOW),
+    reply = _enroll(a, sender, pairing.build_enrollment_request(forged, ident, now=NOW),
                           on_interim=interims.append)
     assert reply.startswith(pairing.ENROLL_REFUSED_MAGIC) and interims == []
     # The first request that verifies consumes the offer and gets the reveal once, before the reply.
     a.accept = False
-    reply = sender.enroll(a.endpoint, pairing.build_enrollment_request(scanned, ident, now=NOW),
+    reply = _enroll(a, sender, pairing.build_enrollment_request(scanned, ident, now=NOW),
                           on_interim=interims.append)
     assert reply == pairing.enrollment_refusal("declined")
     assert len(interims) == 1 and pairing.open_enrollment_reveal(scanned, interims[0]) == offer.reveal
     # Every later request (another identity, so another code) gets no reveal.
     other = pairing.DeviceIdentity.generate()
-    reply = sender.enroll(a.endpoint, pairing.build_enrollment_request(scanned, other, now=NOW),
+    reply = _enroll(a, sender, pairing.build_enrollment_request(scanned, other, now=NOW),
                           on_interim=interims.append)
     assert reply == pairing.enrollment_refusal("used-or-expired") and len(interims) == 1
 
@@ -1404,7 +1415,7 @@ def test_an_older_body_on_a_new_offer_gets_update_needed_and_no_reveal(devs, mon
     raw = pairing.build_enrollment_request(scanned, pairing.DeviceIdentity.generate(), now=NOW)
     monkeypatch.undo()
     interims: list[bytes] = []
-    reply = SyncTransport().enroll(a.endpoint, raw, on_interim=interims.append)
+    reply = _enroll(a, SyncTransport(), raw, on_interim=interims.append)
     assert reply == pairing.enrollment_refusal("update-needed") and interims == []
     assert a.state.lan_peers == ()
 
@@ -1479,14 +1490,17 @@ def test_lan_sync_learns_support_then_uses_format2(devs) -> None:
     a, b = _group_ab(devs)
     rec = _Recorder(a)
     assert kinds(b.sync_with(a)) == []
-    # The first exchange also probes attachment support once (blob-get of the probe id), the emergency
-    # access feature once (heir-hello, sub-plan 08) and the collections feature (features, sub-plan 07).
-    assert rec.types == ["view", "blob-get", "heir-hello", "features", "witness"] and rec.formats == [1]
+    # The first exchange also asks the collections and removal-v2 features (features, sub-plan 07) and
+    # exchanges removal records, both before the view (LAN_SYNC_V3.md section 7), probes attachment support
+    # once (blob-get of the probe id), the emergency access feature once (heir-hello, sub-plan 08), and sends
+    # its name (every exchange, section 5).
+    assert rec.types == ["features", "removals", "view", "blob-get", "heir-hello", "name", "witness"]
+    assert rec.formats == [1]
     assert b.device_id in a.state.heir_peers and a.device_id in b.state.heir_peers
     assert b.device_id in a.state.attachment_peers and a.device_id in b.state.attachment_peers
     assert b.device_id in a.state.witness_peers and a.device_id in b.state.witness_peers
     assert kinds(b.sync_with(a)) == []
-    assert rec.formats == [1, 2] and rec.types[-1] == "view"  # no witness message once inline
+    assert rec.formats == [1, 2] and rec.types[-3:] == ["removals", "view", "name"]  # no witness once inline
     assert b.state.peer_generations[a.device_id] > 0 and a.state.peer_generations[b.device_id] > 0
 
 
@@ -1619,6 +1633,9 @@ def test_lan_rollback_of_a_few_saves_is_detected(devs) -> None:
 def test_lan_witness_saves_are_throttled(devs, monkeypatch) -> None:
     a, b = _group_ab(devs)
     b.sync_with(a)
+    # The throttle's clock stands still during the 100 syncs, however slow the machine is.
+    clock = [lan.witness_memory.monotonic()]
+    monkeypatch.setattr(lan.witness_memory, "monotonic", lambda: clock[0])
     saves = []
     real = lan.save_sync_state
     monkeypatch.setattr(lan, "save_sync_state", lambda s, st: (saves.append(st), real(s, st))[1])
@@ -1626,9 +1643,10 @@ def test_lan_witness_saves_are_throttled(devs, monkeypatch) -> None:
         if i % 10 == 0:
             _web(a, f"edit{i}")
         b.sync_with(a)
-    assert len(saves) <= 4, len(saves)
-    clock = [lan.witness_memory.monotonic() + lan.witness_memory.SAVE_INTERVAL_SECONDS + 1]
-    monkeypatch.setattr(lan.witness_memory, "monotonic", lambda: clock[0])
+    # Counter blocks and peer bookkeeping only (the `name` and `removals` messages are one more request each,
+    # so one more hello counter each, per exchange): no witness save in between.
+    assert len(saves) <= 9, len(saves)
+    clock[0] += lan.witness_memory.SAVE_INTERVAL_SECONDS + 1
     _web(a, "late")
     before = len(saves)
     b.sync_with(a)

@@ -41,13 +41,27 @@ internal sealed class ProviderHarness : IDisposable
 
     public RecordingLog Log { get; } = new();
 
+    public TimeProvider Time { get; }
+
+    /// <summary>The shared replay store's folder (a fresh temporary one unless given); stands for one user.</summary>
+    public string ReplayDirectory { get; }
+
+    private readonly bool _ownsReplayDirectory;
+
+    /// <param name="time">The provider's clock; the system clock unless a test drives time itself.</param>
+    /// <param name="replayDirectory">Shared with another harness to stand for a second provider process.</param>
     public ProviderHarness(FakeConnector pipe, ProviderTimings? timings = null, IProviderLog? log = null,
-                           ECCurve? curve = null)
+                           ECCurve? curve = null, TimeProvider? time = null, string? replayDirectory = null,
+                           FakeWebAuthnApi? api = null)
     {
-        Api = new FakeWebAuthnApi(curve);
+        Api = api ?? new FakeWebAuthnApi(curve);
         Pipe = pipe;
+        Time = time ?? TimeProvider.System;
+        _ownsReplayDirectory = replayDirectory is null;
+        ReplayDirectory = replayDirectory ?? NewReplayDirectory();
+        var replays = new ReplayCache(Time, shared: new SharedReplayStore(ReplayDirectory, Time));
         Provider = new PluginAuthenticator(TestClsid, Api, Pipe, Launcher, new FakeCallerHints(), Foreground, Idle,
-                                           timings ?? ShortTimings, log ?? Log);
+                                           timings ?? ShortTimings, log ?? Log, Time, replays);
         Api.MakeCredential = MakeInput();
         Api.GetAssertion = GetInput();
     }
@@ -143,7 +157,26 @@ internal sealed class ProviderHarness : IDisposable
         return (hr, status);
     }
 
-    public void Dispose() => Api.Dispose();
+    public static string NewReplayDirectory() =>
+        Path.Join(Path.GetTempPath(), "lgk-provider-tests", Guid.NewGuid().ToString("N"));
+
+    public static void DeleteReplayDirectory(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (DirectoryNotFoundException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        Api.Dispose();
+        if (_ownsReplayDirectory)
+            DeleteReplayDirectory(ReplayDirectory);
+    }
 }
 
 internal sealed class RecordingLog : IProviderLog

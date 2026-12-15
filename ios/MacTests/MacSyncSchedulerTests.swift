@@ -277,7 +277,7 @@ final class MacSyncSchedulerTests: XCTestCase {
         var current = [LanInterfaceAddress(interface: "en0", address: "127.0.0.1")]
         var made: LanHost?
         settings.wifiSyncOn = true
-        let port = Int.random(in: 40_000...60_000)
+        let port = try freeLoopbackPort()
         settings.wifiSyncEndpoint = "127.0.0.1:\(port)"
         let s = MacSyncScheduler(lock: lock, settings: settings, now: { [clock] in clock.date },
                                  makeCoordinator: { [unowned self] in self.coordinator($0) },
@@ -332,7 +332,7 @@ final class MacSyncSchedulerTests: XCTestCase {
         lock.lock()
         var made: LanHost?
         settings.wifiSyncOn = true
-        let port = Int.random(in: 40_000...60_000)
+        let port = try freeLoopbackPort()
         settings.wifiSyncEndpoint = "127.0.0.1:\(port)"
         let s = MacSyncScheduler(lock: lock, settings: settings, now: { [clock] in clock.date },
                                  makeCoordinator: { [unowned self] in self.coordinator($0) },
@@ -399,4 +399,23 @@ final class MacSyncSchedulerTests: XCTestCase {
         XCTAssertFalse(host.isListening)
         lock.lock()
     }
+}
+
+/// A loopback TCP port the kernel reports free right now (bound to port 0, read back, closed), so the listener tests
+/// do not collide with a port another run or a running app already holds.
+private func freeLoopbackPort() throws -> Int {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    guard fd >= 0 else { throw POSIXError(.EBADF) }
+    defer { close(fd) }
+    var addr = sockaddr_in()
+    addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = 0
+    addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let ok = withUnsafeMutablePointer(to: &addr) { ptr in
+        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, len) == 0 && getsockname(fd, $0, &len) == 0 }
+    }
+    guard ok else { throw POSIXError(.EADDRINUSE) }
+    return Int(UInt16(bigEndian: addr.sin_port))
 }

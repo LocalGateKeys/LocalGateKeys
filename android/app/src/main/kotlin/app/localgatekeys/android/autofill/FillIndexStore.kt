@@ -5,6 +5,9 @@ import android.security.keystore.KeyProperties
 import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.core.sync.TravelMode
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -56,12 +59,15 @@ class FillIndexStore(private val file: File) {
             c.updateAAD(AAD)
             val sealed = c.iv + c.doFinal(index.encode())
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeBytes(sealed)
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
+            FileOutputStream(tmp).use { out ->
+                out.write(sealed)
+                out.flush()
+                out.fd.sync()
             }
+            // One atomic replace: the old index stays until the new one is in place (never deleted first).
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } catch (e: Exception) {
+            File(file.parentFile, file.name + ".tmp").delete()
             // Best effort: without an index the service offers "Unlock LocalGateKeys" only.
         }
     }
@@ -76,6 +82,14 @@ class FillIndexStore(private val file: File) {
         next(read(), s, isPro, travel)?.let { write(it) }
         Unit
     }
+
+    private val latest = LatestOnly<Pair<StoreSnapshot, Boolean>> { (s, pro) -> rebuild(s, pro) }
+
+    /**
+     * [rebuild] for a list load: only the newest snapshot is indexed. A load that arrives while a rebuild runs does not
+     * wait holding its snapshot (several 20,000-item snapshots at once ran the app out of memory).
+     */
+    fun rebuildLatest(s: StoreSnapshot, isPro: Boolean) = latest.submit(s to isPro)
 
     /**
      * Pairs [packageName] with [itemId] (the person chose that login for that app). [isPro] null keeps the stored

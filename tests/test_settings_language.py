@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import pytest
+from test_app_settings import env  # noqa: F401 - pytest fixture
 
 from localvault import i18n
 from localvault.api.result import ApiError
 from localvault.settings_ui import choice_options
-from test_app_settings import env  # noqa: F401 - pytest fixture
 
 
 @pytest.fixture(autouse=True)

@@ -290,10 +290,15 @@ internal object BitwardenEncrypted {
                     ) {
                         throw ImportException.malformed("Encrypted export Argon2 parameters are outside the supported range")
                     }
-                    Argon2.default.derive(
-                        secret, MessageDigest.getInstance("SHA-256").digest(saltBytes),
-                        (memory * 1024).toInt(), iterations.toInt(), parallelism.toInt(), 32,
-                    )
+                    try {
+                        Argon2.default.derive(
+                            secret, MessageDigest.getInstance("SHA-256").digest(saltBytes),
+                            (memory * 1024).toInt(), iterations.toInt(), parallelism.toInt(), 32,
+                        )
+                    } catch (e: OutOfMemoryError) {
+                        // The memory cost comes from the export: one this device cannot afford is refused, not a crash.
+                        throw ImportException.malformed("Encrypted export needs more memory than this device has")
+                    }
                 }
                 else -> throw ImportException.malformed("Unsupported Bitwarden KDF type")
             }

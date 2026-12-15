@@ -134,4 +134,36 @@ final class RestoreTestTests: XCTestCase {
         XCTAssertEqual(wrongBackup.failure, .oldPassword)
         assertScratchRemoved()
     }
+
+    /// A Windows profile with a key file or YubiKey (vault format 4) cannot be opened with the master password or the
+    /// stored key alone: that is `unreadable`, never `old_password` (the password is current).
+    func testFactorVaultBackupIsNotOldPassword() throws {
+        let vault = try Data(contentsOf: Vectors.shared("composite_key").appendingPathComponent("windows_v4_vault.json"))
+        let backupPassword = "a long enough backup password"
+        let full = try FullBackupV2.write(vault: vault, settings: Data("{}".utf8), attachments: [], password: backupPassword,
+                                          random: SystemRandomSource(), progress: { _, _, _ in }, cancel: { false },
+                                          profileName: "Fixture profile",
+                                          kdf: FullBackupV2.KDF(timeCost: 1, memoryKiB: 8192, parallelism: 1))
+        let file = root.appendingPathComponent("factors.lgkfull")
+        try full.write(to: file)
+        let key = DesktopVaultFile.PasswordKey(kdf: .init(timeCost: 1, memoryKiB: 8192, parallelism: 1),
+                                               salt: [UInt8](repeating: 2, count: 16), key: [UInt8](repeating: 1, count: 32))
+        // The chain reaches the branch under test (scan 2026-11-19 L4): the backup opens, and both ways of opening the
+        // vault inside ask for its factors. Without this, an earlier failure would also read as `unreadable`.
+        let contents = try FullBackup.open(try Data(contentsOf: file), password: backupPassword)
+        XCTAssertThrowsError(try DesktopVaultFile.open(contents.vault, password: "correct horse battery staple 42")) {
+            XCTAssertTrue($0 is FactorError, "\($0)")
+        }
+        XCTAssertThrowsError(try DesktopVaultFile.openPayload(contents.vault, passwordKey: key)) {
+            XCTAssertTrue($0 is FactorError, "\($0)")
+        }
+        let computer = RestoreTest.run(backup: file, scratchRoot: scratchRoot, now: Self.now,
+                                       restore: RestoreTest.computerBackup(password: backupPassword,
+                                                                           masterPassword: "correct horse battery staple 42"))
+        XCTAssertEqual(computer.failure, .unreadable)
+        let stored = RestoreTest.run(backup: file, scratchRoot: scratchRoot, now: Self.now,
+                                     restore: RestoreTest.fullBackup(password: backupPassword, passwordKey: key))
+        XCTAssertEqual(stored.failure, .unreadable)
+        assertScratchRemoved()
+    }
 }

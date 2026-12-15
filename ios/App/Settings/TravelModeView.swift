@@ -96,7 +96,7 @@ struct TravelModeView: View {
             } header: {
                 Text("Tags")
             } footer: {
-                Text("Logins are hidden by tag; other items by collection or tag.")
+                Text("Items are hidden by collection or tag.")
             }
             .listRowBackground(Palette.groupSurface)
             if draft != saved && draft.on {

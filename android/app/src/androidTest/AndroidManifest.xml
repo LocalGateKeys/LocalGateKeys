@@ -2,7 +2,8 @@
 <!--
   Device tests only (the test APK, never the app): a local document tree for the cloud-folder tests. Both providers live
   in the test package, so they run in its own process and uid: the app reaches the tree only through a real URI grant,
-  as with a cloud app's provider. The control provider seeds files, grants and revokes (test setup only).
+  as with a cloud app's provider. The control provider seeds files, grants and revokes (test setup only); it answers
+  only callers signed like the test package. The documents provider needs MANAGE_DOCUMENTS (the system only).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>

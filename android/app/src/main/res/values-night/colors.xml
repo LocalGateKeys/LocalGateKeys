@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="lgk_window_background">#0F1727</color>
+    <!-- Autofill dropdown row: its own surface and text, so the pair never depends on the host popup. -->
+    <color name="lgk_autofill_row_background">#1F2937</color>
+    <color name="lgk_autofill_title">#F9FAFB</color>
+    <color name="lgk_autofill_subtitle">#D1D5DB</color>
 </resources>

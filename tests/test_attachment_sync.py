@@ -4,7 +4,6 @@ import base64
 import hashlib
 import json
 import os
-import shutil
 import uuid
 from pathlib import Path
 
@@ -21,13 +20,10 @@ AID = "6f1c2d3e-4b5a-4c6d-8e7f-90a1b2c3d4e5"
 
 
 @pytest.fixture
-def case_dir(request: pytest.FixtureRequest) -> Path:
-    root = Path(__file__).parents[1] / ".m3-focused" / f"attsync-{request.node.name}-{uuid.uuid4().hex}"
-    root.mkdir(parents=True)
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def case_dir(tmp_path: Path) -> Path:
+    root = tmp_path / "attsync-case"
+    root.mkdir()
+    return root
 
 
 def _ref(data: bytes, blob: bytes, **over) -> a.AttachmentRef:

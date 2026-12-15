@@ -1,0 +1,2 @@
+<!doctype html><meta charset="utf-8"><title>dos hash</title><h1>Any page: hash changes in a loop (no login form, no user input)</h1>
+<script>let n=0;window.__start=Date.now();window.__iv=setInterval(()=>{location.hash="x"+(n++);if(Date.now()-__start>20000)clearInterval(__iv);},250);</script>

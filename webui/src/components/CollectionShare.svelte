@@ -10,6 +10,8 @@
   import { t } from '../lib/i18n.svelte.js';
   import { okOrToast, toast } from '../lib/toast.js';
   import Button from './Button.svelte';
+  import TotpLockSheet from './TotpLockSheet.svelte';
+  import TotpUnlockPrompt from './TotpUnlockPrompt.svelte';
 
   let { collectionId = null, collectionName = '', onclose, onchanged = () => {} } = $props();
 
@@ -24,6 +26,33 @@
   let busy = $state(false);
   let removing = $state(null);
   let chosen = $state([]);
+  // This collection's 2FA lock: the owner opens the lock sheet; a member unlocks it here.
+  let totpLock = $state(null);
+  let totpSheet = $state(false);
+  let totpUnlocking = $state(false);
+  const shareName = $derived(view?.collection?.name ?? collectionName);
+
+  async function loadTotpLock() {
+    const r = await call('totp_share_lock_status', id);
+    totpLock = r?.ok ? r : null; // an older app without share locks: no row
+  }
+  $effect(() => { if (id && view?.shared) loadTotpLock(); });
+  // Leaving (or forgetting the link) with locked 2FA codes here loses them: confirm first, Unlock offered.
+  let confirmLeave = $state(null); // 'leave' | 'forget'
+  const leaveLocked = $derived(Number(totpLock?.leave_locked ?? view?.totp_lock?.leave_locked ?? 0));
+  function askLeave(kind) {
+    if (leaveLocked > 0) { confirmLeave = kind; return; }
+    doLeave(kind);
+  }
+  function doLeave(kind) {
+    confirmLeave = null;
+    run(kind === 'forget' ? 'collection_share_forget_link' : 'collection_share_leave', id);
+  }
+  async function refreshLocked() {
+    await loadTotpLock();
+    const r = await call('collection_share_members', id);
+    if (r?.ok) view = r;
+  }
 
   const title = $derived(id ? t('collectionShare.shareTitle', { name: view?.collection?.name ?? collectionName })
     : t('collectionShare.joinTitle'));
@@ -74,7 +103,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={title}>
+<div class="sheet glass" role="region" aria-label={title}>
   <header>
     <h2>{title}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>
@@ -110,7 +139,7 @@
       <p class="muted">{view.linked.forget_hint}</p>
       <footer>
         <Button label={t('collectionShare.forgetLink')} variant="danger" {busy}
-          onclick={() => run('collection_share_forget_link', id)} />
+          onclick={() => askLeave('forget')} />
       </footer>
     {:else if !view.shared}
       <p class="muted">{view.intro}</p>
@@ -130,6 +159,27 @@
     {:else}
       <p class="mode"><strong>{view.mode_text}</strong> <span class="muted">{view.mode_hint}</span></p>
       {#if view.folder}<p class="muted">{t('collectionShare.folderLabel', { path: view.folder })}</p>{/if}
+
+      {#if totpLock}
+        {@const lockOwner = totpLock.owner ?? view.is_owner}
+        <div class="group rows" role="group" aria-label={t('totpLock.shareRow')}>
+          {#if lockOwner}
+            <div class="row">
+              <span class="grow">{totpLock.enabled ? (totpLock.unlocked ? t('totpLock.shareOn') : t('totpLock.shareLockedHere')) : t('totpLock.off')}</span>
+              <Button label={t('totpLock.shareRow')}
+                onclick={() => (totpSheet = true)} />
+            </div>
+          {:else if totpLock.enabled && !totpLock.unlocked}
+            <div class="row">
+              <span class="grow">{t('totpLock.shareLockedHere')}</span>
+              <Button label={t('totpLock.unlockBtn')} variant="primary" onclick={() => (totpUnlocking = true)} />
+            </div>
+          {:else if totpLock.enabled}
+            <div class="row"><span class="grow">{t('totpLock.shareOn')}</span>
+              <Button label={t('totpLock.lockNow')} onclick={async () => { okOrToast(await call('totp_share_lock_lock', id)); loadTotpLock(); }} /></div>
+          {/if}
+        </div>
+      {/if}
 
       {#if view.upgrade && !removing}
         <form class="form panel" aria-label={view.upgrade.title}
@@ -187,12 +237,26 @@
 
       <footer>
         <Button label={view.is_owner ? t('collectionShare.stopSharing') : t('collectionShare.leave')} {busy}
-          onclick={() => run('collection_share_leave', id)} />
+          onclick={() => (view.is_owner ? run('collection_share_leave', id) : askLeave('leave'))} />
       </footer>
+    {/if}
+    {#if confirmLeave}
+      <div class="panel form" role="alert">
+        {#if leaveLocked > 0}<p class="banner warning">{t('totpLock.leaveLocked', { count: leaveLocked })}</p>{/if}
+        <footer>
+          {#if leaveLocked > 0}<Button label={t('totpLock.unlockBtn')} onclick={() => (totpUnlocking = true)} />{/if}
+          <Button label={t('common.cancel')} onclick={() => (confirmLeave = null)} />
+          <Button variant="danger" {busy} label={confirmLeave === 'forget' ? t('collectionShare.forgetLink') : t('collectionShare.leave')}
+            onclick={() => doLeave(confirmLeave)} />
+        </footer>
+      </div>
     {/if}
     <p class="muted help">{view.help} {view.owner_loss}</p>
   {/if}
 </div>
+
+{#if totpSheet}<TotpLockSheet collectionId={id} collectionName={shareName} onclose={() => { totpSheet = false; loadTotpLock(); }} />{/if}
+{#if totpUnlocking}<TotpUnlockPrompt collectionId={id} collectionName={shareName} onclose={() => { totpUnlocking = false; refreshLocked(); }} />{/if}
 
 <style>
   .sheet { position: absolute; inset: 10px; z-index: 33; border-radius: 18px; padding: 16px 18px; overflow-y: auto;

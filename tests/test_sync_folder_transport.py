@@ -5,7 +5,6 @@ import base64
 import dataclasses
 import hashlib
 import os
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,7 +32,7 @@ CHEAP = (1024, 1, 1)
 MASTER = "synthetic master"
 PW = "correct horse battery staple 7!"
 PW2 = "another very long passphrase 42?"
-NOW = int(time.time())
+NOW = 1_796_000_000  # fixed clock: every sync call and file age below is relative to it
 DAY = 86400
 
 
@@ -91,6 +90,16 @@ def _device(tmp_path: Path, name: str, root: Path) -> Dev:
 
 def kinds(report: runner.RunReport) -> list[str]:
     return [i.kind for i in report.issues]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_seen_times():
+    """seen keeps module-wide last-seen times: start and end every test with none, whatever the run order."""
+    from localvault.sync import seen as _seen
+
+    _seen.clear()
+    yield
+    _seen.clear()
 
 
 @pytest.fixture
@@ -512,13 +521,32 @@ def test_rolled_back_keyring_stops_sync(tmp_path: Path, root: Path) -> None:
     old = _ring_path(root).read_bytes()
     ft.rotate_folder_group(root, a.session, a.lease, PW2, install_id=a.install, now=NOW, _kdf_override=CHEAP)
     _ring_path(root).write_bytes(old)  # attacker (or provider history) replays an older keyring
-    report = a.sync()
-    assert kinds(report)[0] == "keyring-restored" and report.issues[0].detail.startswith("rollback")
-    assert set(kinds(report)[1:]) <= {"epoch-mismatch"}  # B has not adopted epoch 2 yet
+    report = a.sync()  # the direct predecessor: may be cloud lag, so nothing is written for a day
+    assert kinds(report) == [] and _ring_path(root).read_bytes() == old
+    report = a.sync(NOW + DAY + 1)  # then restored with the notice, as any rollback
+    assert kinds(report)[0] == "keyring-restored"
     restored = _ring_path(root).read_bytes()
     assert restored == a.state.keyring and kr.parse_keyring(restored)["epoch"] == 2
     assert kinds(b.sync()) == []
     assert b.state.epoch == 2
+
+
+def test_older_or_tampered_key_file_still_gives_the_notice(tmp_path: Path, root: Path) -> None:
+    a, b = _group(tmp_path, root, 2)
+    first = _ring_path(root).read_bytes()
+    ft.rotate_folder_group(root, a.session, a.lease, PW2, install_id=a.install, now=NOW, _kdf_override=CHEAP)
+    second = _ring_path(root).read_bytes()
+    ft.rotate_folder_group(root, a.session, a.lease, PW, install_id=a.install, now=NOW, _kdf_override=CHEAP)
+    _ring_path(root).write_bytes(first)  # two epochs behind: not the direct predecessor
+    report = a.sync()
+    assert kinds(report)[0] == "keyring-restored" and report.issues[0].detail.startswith("rollback")
+    assert _ring_path(root).read_bytes() == a.state.keyring
+    ring = kr.parse_keyring(second)
+    ring["mac"] = base64.b64encode(bytes(32)).decode()  # epoch 2 (held - 1) but not authentic
+    _ring_path(root).write_bytes(kr.canonical_json(ring))
+    report = a.sync()
+    assert kinds(report)[0] == "keyring-restored"
+    assert _ring_path(root).read_bytes() == a.state.keyring and a.state.epoch == 3
 
 
 def test_foreign_keyring_stops_without_writing(tmp_path: Path, root: Path) -> None:
@@ -829,11 +857,14 @@ def test_join_racing_rotation_is_undone_by_restore(tmp_path: Path, root: Path, m
     monkeypatch.undo()
     assert kr.parse_keyring(_ring_path(root).read_bytes())["epoch"] == 1  # J's stale write won
     report = a.sync()
-    assert kinds(report)[0] == "keyring-restored" and "rollback" in report.issues[0].detail
+    assert kinds(report) == []  # an epoch-1 file under the old key: as cloud lag, nothing written for a day
+    assert kr.parse_keyring(_ring_path(root).read_bytes())["epoch"] == 1
+    report = a.sync(NOW + DAY + 1)
+    assert kinds(report)[0] == "keyring-restored"
     ring = kr.parse_keyring(_ring_path(root).read_bytes())
     assert ring["epoch"] == 2 and c.device_id not in {m["device_id"] for m in ring["members"]}
     _web(a, "after")
-    a.sync()
+    a.sync(NOW + DAY + 2)
     assert kinds(j.sync()) == ["rejoin-required"]
     assert kinds(c.sync()) == ["rejoin-required", "removal-notice"]
     b.sync()
@@ -1033,8 +1064,9 @@ def test_old_keyring_temp_files_are_swept(tmp_path: Path, root: Path) -> None:
     fresh = sync_dir / ".keyring.lgkkeys.bbbb.tmp"
     old.write_bytes(b"x")
     fresh.write_bytes(b"x")
-    os.utime(old, (time.time() - 7200, time.time() - 7200))
-    a.sync()
+    os.utime(old, (NOW - 7200, NOW - 7200))  # ages measured against the clock the sync is given
+    os.utime(fresh, (NOW, NOW))
+    a.sync(NOW)
     assert not old.exists() and fresh.exists()
 
 
@@ -1149,6 +1181,23 @@ def test_one_unreadable_record_is_quarantined_and_the_peer_s_other_records_merge
     monkeypatch.setattr(vb, "ENTRY_FIELDS", newer_fields)
     assert kinds(b.sync()) == []
     assert b.entry(known)["passkey"] == {"rp": "x"} and b.entry(new_bad)["passkey"] == {"rp": "x"}
+
+
+def test_member_renaming_itself_is_accepted_quietly(tmp_path: Path, root: Path) -> None:
+    """An iPhone renamed in Settings re-seals only its own ``name_ct`` at the same epoch (Swift
+    ``Keyring.renamed``): the others take the new name on their next run with no member warning."""
+    a, b, c = _group(tmp_path, root)
+    path = _ring_path(root)
+    ring = kr.parse_keyring(path.read_bytes())
+    idx = next(i for i, m in enumerate(ring["members"]) if m["device_id"] == c.device_id)
+    ring["members"][idx]["name_ct"] = kr._seal_name(c.gk(), c.device_id, "Alex's iPhone")
+    path.write_bytes(kr.canonical_json(kr._finish(ring, c.gk(), None, ring["prev_mac"])))
+    for dev in (a, b):
+        report = dev.sync()
+        assert kinds(report) == []
+        assert dev.state.keyring == path.read_bytes()
+        names = kr.member_names(kr.parse_keyring(dev.state.keyring), dev.gk())
+        assert names[c.device_id] == "Alex's iPhone" and names[a.device_id] == "PC A"
 
 
 def test_undecryptable_name_is_reported_not_fatal(tmp_path: Path, root: Path) -> None:

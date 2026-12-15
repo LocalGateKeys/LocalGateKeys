@@ -69,7 +69,9 @@ class VaultUnlockerTest {
         val t0 = System.nanoTime()
         u.lock()
         val ms = (System.nanoTime() - t0) / 1_000_000
-        assertTrue("lock() returned in $ms ms while the commit held the lock", ms < 500)
+        // A lock() that waited for the commit would wait until [release] below, i.e. for ever: any bound shows that, and
+        // a generous one never fails on a loaded machine.
+        assertTrue("lock() returned in $ms ms while the commit held the lock", ms < 5_000)
         assertTrue("the vault's key copy is zeroed at once", v.localKey.all { it == 0.toByte() })
         assertEquals(1, cancels)
 

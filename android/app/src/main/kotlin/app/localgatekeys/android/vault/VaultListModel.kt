@@ -83,9 +83,16 @@ class VaultListModel(private val store: ItemStore, private val t: Txt, private v
     private val _loadError = MutableStateFlow<String?>(null)
     val loadError: StateFlow<String?> = _loadError.asStateFlow()
 
-    /** Live synced items, for the free plan's limit. */
+    /**
+     * Items that use free places, for the free plan's limit: live synced items not waiting for Pro (contract 2026-12-01
+     * L2 `usable`; with none waiting, every live item).
+     */
     private val _liveCount = MutableStateFlow(0)
     val liveCount: StateFlow<Int> = _liveCount.asStateFlow()
+
+    /** Listed items waiting for Pro (the "N items are waiting" line at the top of the list); 0 on Pro. */
+    private val _waitingCount = MutableStateFlow(0)
+    val waitingCount: StateFlow<Int> = _waitingCount.asStateFlow()
 
     // Loads run one at a time and each applies its result before the next starts, so a slow older load can never
     // overwrite a newer one: the last load to run is the freshest.
@@ -137,6 +144,12 @@ class VaultListModel(private val store: ItemStore, private val t: Txt, private v
      */
     fun setFavorite(id: String, favorite: Boolean, clock: UnixClock): SaveResult = setFavorite(store, id, favorite, clock)
 
+    /**
+     * The selection mode's star: [setFavorite] for each of [ids] (same rules per item), written in ONE store commit
+     * ([StoreBatch]). One result per id; every SAVED becomes FAILED when that commit fails (nothing was written then).
+     */
+    fun setFavorites(ids: List<String>, favorite: Boolean, clock: UnixClock): List<SaveResult> = setFavorites(store, ids, favorite, clock)
+
     /** Reads the store (decrypts it: call off the main thread). A failure keeps the old list and sets [loadError]. */
     fun reload() {
         synchronized(loadLock) { loadLocked() }
@@ -157,7 +170,8 @@ class VaultListModel(private val store: ItemStore, private val t: Txt, private v
             }
             updateCollectionItems(snap)
             _items.value = decoded
-            _liveCount.value = ItemLimit.liveCount(snap)
+            _liveCount.value = ItemLimit.usableCount(snap)
+            _waitingCount.value = decoded.count { it.locked }
             _loadError.value = null
             onLoad(snap)
             _loads.value++
@@ -217,6 +231,11 @@ class VaultListModel(private val store: ItemStore, private val t: Txt, private v
         } catch (_: Exception) {
             SaveResult.FAILED
         }
+
+        /** [VaultListModel.setFavorites] over any store. */
+        fun setFavorites(store: ItemStore, ids: List<String>, favorite: Boolean, clock: UnixClock): List<SaveResult> =
+            StoreBatch.run(store) { batch -> ids.map { setFavorite(batch, it, favorite, clock) } }
+                ?: ids.map { SaveResult.FAILED }
 
         /** [VaultListModel.setFavorite] over any store. */
         fun setFavorite(store: ItemStore, id: String, favorite: Boolean, clock: UnixClock): SaveResult = try {

@@ -9,6 +9,7 @@ import app.localgatekeys.core.primitives.Base64Url
 import app.localgatekeys.core.primitives.RandomSource
 import app.localgatekeys.core.records.Namespace
 import app.localgatekeys.core.sync.StoreSnapshot
+import app.localgatekeys.core.totp.TotpLock
 import java.net.URLDecoder
 import java.time.Instant
 import java.time.LocalDate
@@ -16,7 +17,12 @@ import java.time.ZoneOffset
 
 /** Something the export left out, named so the person knows ([title] is the item's title; "" for an item that is gone). */
 data class CxfDiagnostic(val kind: Kind, val title: String) {
-    enum class Kind { FIELDS_LEFT_OUT, KIND_SKIPPED, PASSKEY_NOTES_LEFT_OUT }
+    enum class Kind {
+        FIELDS_LEFT_OUT, KIND_SKIPPED, PASSKEY_NOTES_LEFT_OUT,
+
+        /** The login's 2FA secret is locked behind the 2FA password, so it was left out (spec 2026-12-02 section 4). */
+        TOTP_LEFT_OUT,
+    }
 }
 
 /** An export that wrote nothing. */
@@ -211,19 +217,32 @@ object CxfExport {
         return if (origin.isNotEmpty()) listOf(origin) else emptyList()
     }
 
-    /** The login as a record, and whether it held data CXF has no place for (custom fields, recovery codes). */
-    private fun loginRecord(r: Map<String, JsonValue>, includeTotp: Boolean): Pair<ImportCandidate, Boolean> {
+    /**
+     * The login as a record, whether it held data CXF has no place for (custom fields, recovery codes), and whether
+     * its 2FA secret was left out because it is sealed and [unseal] could not open it.
+     */
+    private fun loginRecord(
+        r: Map<String, JsonValue>,
+        includeTotp: Boolean,
+        unseal: (Map<String, JsonValue>) -> String?,
+    ): Triple<ImportCandidate, Boolean, Boolean> {
         val web = r["kind"] == s("web")
         val label = str(r["label"])
         val origin = str(obj(r["scope"])["origin"])
         val username = str(r["username"])
         var totp = ""
         val t = obj(r["totp"])
-        if (includeTotp && str(t["secret"]).isNotEmpty()) {
+        var secret = str(t["secret"])
+        var totpLocked = false
+        if (includeTotp && secret.isEmpty() && TotpLock.isSealed(t)) {
+            secret = unseal(t).orEmpty()
+            totpLocked = secret.isEmpty()
+        }
+        if (includeTotp && secret.isNotEmpty()) {
             val issuer = str(t["issuer"])
             val name = if (issuer.isNotEmpty() && username.isNotEmpty()) "$issuer:$username" else username.ifEmpty { issuer }
             totp = CxfImport.totpUri(
-                str(t["secret"]), label = name, issuer = issuer,
+                secret, label = name, issuer = issuer,
                 digits = (t["digits"] as? JsonValue.Int)?.v?.toInt()?.takeIf { it != 0 } ?: 6,
                 period = (t["period"] as? JsonValue.Int)?.v?.toInt()?.takeIf { it != 0 } ?: 30,
                 algorithm = str(t["algorithm"]).ifEmpty { "SHA1" },
@@ -238,7 +257,7 @@ object CxfExport {
             username = username, password = str(r["password"]), urls = if (web) entryUrls(r) else emptyList(),
             notes = str(r["notes"]), totp = totp, created = stamp(r["created_at"]), modified = stamp(r["updated_at"]),
         )
-        return record to dropped
+        return Triple(record, dropped, totpLocked)
     }
 
     /** The passkey without its private key (added once released). */
@@ -257,7 +276,16 @@ object CxfExport {
     }
 
     /** Collects the selected items ([ids], in order, repeats dropped); throws [CxfExportException] for none. */
-    fun plan(snapshot: StoreSnapshot, ids: List<String>, includeTotp: Boolean = true): CxfExportPlan {
+    /**
+     * [unseal] opens a 2FA-locked `totp` dict (the plain secret, or null while 2FA is locked: the secret is left out
+     * with a [CxfDiagnostic.Kind.TOTP_LEFT_OUT]).
+     */
+    fun plan(
+        snapshot: StoreSnapshot,
+        ids: List<String>,
+        includeTotp: Boolean = true,
+        unseal: (Map<String, JsonValue>) -> String? = { null },
+    ): CxfExportPlan {
         val wanted = ids.distinct()
         if (wanted.isEmpty()) throw CxfExportException(CxfExportException.Kind.CHOOSE_ITEMS)
         val records = ArrayList<Pair<String, ImportCandidate>>()
@@ -271,9 +299,10 @@ object CxfExport {
             val kind = str(r["kind"])
             when {
                 ns == Namespace.ENTRY.wire && (kind == "web" || kind == "desktop") -> {
-                    val (record, dropped) = loginRecord(r, includeTotp)
+                    val (record, dropped, totpLocked) = loginRecord(r, includeTotp, unseal)
                     records.add(id to record)
                     if (dropped) diagnostics.add(CxfDiagnostic(CxfDiagnostic.Kind.FIELDS_LEFT_OUT, record.title))
+                    if (totpLocked) diagnostics.add(CxfDiagnostic(CxfDiagnostic.Kind.TOTP_LEFT_OUT, record.title))
                 }
                 ns == Namespace.ITEM.wire && kind == "passkey" -> {
                     val record = passkeyRecord(r)
@@ -341,8 +370,9 @@ object CxfExport {
         now: Long,
         random: RandomSource,
         includeTotp: Boolean = true,
+        unseal: (Map<String, JsonValue>) -> String? = { null },
     ): CxfExportResult {
-        val plan = plan(snapshot, ids, includeTotp)
+        val plan = plan(snapshot, ids, includeTotp, unseal)
         val released = if (plan.passkeys.isEmpty()) emptyMap() else release(plan.passkeys.keys.toList())
         return finish(plan, released, now, random)
     }

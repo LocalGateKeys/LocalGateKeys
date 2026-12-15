@@ -4,14 +4,17 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
+from localvault.i18n import t
 from localvault.local_clients import Approvals, ClientIdentity
 from localvault.ssh_agent.service import SshAgentService
 from localvault.ssh_keys import load_private_key, ssh_string
@@ -20,7 +23,7 @@ VECTORS = Path(__file__).parent / "vectors" / "ssh"
 EXPECTED = json.loads((VECTORS / "expected.json").read_text(encoding="utf-8"))
 PASS = EXPECTED["passphrase"]
 DATA = base64.b64decode(EXPECTED["sign_data_b64"])
-CLIENT = ClientIdentity(4242, r"C:\Windows\System32\OpenSSH\ssh.exe", (), None, (10, 100))
+CLIENT = ClientIdentity(4242, r"C:\Windows\System32\OpenSSH\ssh.exe", (), "Microsoft Windows", (10, 100))
 
 
 def _text(name: str) -> str:
@@ -62,7 +65,7 @@ class FakeHost:
     def __init__(self, *, unlocked=True, allow=("ed", "rsa"), approve=True) -> None:
         self.unlocked = unlocked
         self.vault_lock = threading.RLock()
-        self.settings = NS(developer_ssh_keys=list(allow))
+        self.settings = NS(developer_ssh_agent=True, developer_ssh_keys=list(allow))
         self.items = FakeItems([_item("ed", "ed25519.key", "ed25519"),
                                 _item("rsa", "rsa3072_enc.key", "rsa3072", PASS),
                                 _item("ec", "ecdsa256.key", "ecdsa256"),
@@ -93,7 +96,9 @@ class FakeHost:
 
 
 def _service(host, tmp_path=None, **kw) -> SshAgentService:
-    known = (tmp_path / "known_hosts") if tmp_path is not None else Path("Z:/nonexistent/known_hosts")
+    # A local path that does not exist (never a drive letter that may be a mapped network share).
+    missing = Path(tempfile.gettempdir()) / f"lgk-test-no-known-hosts-{uuid.uuid4().hex}" / "known_hosts"
+    known = (tmp_path / "known_hosts") if tmp_path is not None else missing
     return SshAgentService(host, known_hosts=known, **kw)
 
 
@@ -120,7 +125,10 @@ def test_sign_after_approval():
     assert request.client is CLIENT and "github.com" in request.detail
     rsa = _service(host).sign(_blob("rsa3072"), DATA, 2, CLIENT, None)
     assert rsa == load_private_key(_text("rsa3072.key"), None).sign(DATA, 2)
-    assert host.asked[1].detail == ""
+    assert request.scope == "github.com" and request.rememberable is True
+    unbound = host.asked[1]
+    assert unbound.detail == t("ssh_agent.detail.unknownHost") and unbound.detail
+    assert unbound.scope == "" and unbound.rememberable is False
 
 
 def test_sign_denied_returns_none():
@@ -174,7 +182,7 @@ def test_sign_refused_when_locked_or_removed_during_prompt():
     assert _service(host).sign(_blob("ed25519"), DATA, 0, CLIENT, None) is None
 
 
-def _two_parallel_signs(remember: bool) -> tuple[int, int, list]:
+def _two_parallel_signs(remember: bool, bound_host: str | None = "github.com") -> tuple[int, int, list]:
     """Two signatures at once through a real Approvals queue: (peak prompts open at once, prompts, results)."""
     host = FakeHost()
     approvals = Approvals()
@@ -199,7 +207,7 @@ def _two_parallel_signs(remember: bool) -> tuple[int, int, list]:
     results: list = []
 
     def sign():
-        results.append(service.sign(_blob("ed25519"), DATA, 0, CLIENT, None))
+        results.append(service.sign(_blob("ed25519"), DATA, 0, CLIENT, bound_host))
     threads = [threading.Thread(target=sign) for _ in range(2)]
     for thread in threads:
         thread.start()
@@ -213,6 +221,58 @@ def test_parallel_sign_requests_queue():
     assert len(results) == 2 and all(results) and peak == 1 and asks == 2  # two prompts, one after the other
     peak, asks, results = _two_parallel_signs(remember=True)
     assert len(results) == 2 and all(results) and peak == 1 and asks == 1  # "remember" covers the second
+
+
+def test_unbound_connection_never_remembered():
+    """No session-bind (Windows inbox ssh, maybe a forwarded agent): every signature asks, "remember" is ignored."""
+    peak, asks, results = _two_parallel_signs(remember=True, bound_host=None)
+    assert len(results) == 2 and all(results) and peak == 1 and asks == 2
+
+
+def test_remembered_approval_is_per_host():
+    host = FakeHost()
+    approvals = Approvals()
+    asks: list = []
+    host.approve = lambda req: approvals.check_or_ask(req, lambda r: asks.append(r) or (True, True), time.monotonic())
+    service = _service(host)
+    assert service.sign(_blob("ed25519"), DATA, 0, CLIENT, "github.com")
+    assert service.sign(_blob("ed25519"), DATA, 0, CLIENT, "github.com")
+    assert len(asks) == 1  # remembered for github.com
+    assert service.sign(_blob("ed25519"), DATA, 0, CLIENT, "evil.example")
+    assert len(asks) == 2  # approving one host never approves another
+    assert service.sign(_blob("ed25519"), DATA, 0, CLIENT, None)
+    assert len(asks) == 3  # an unbound connection never uses a remembered approval
+
+
+class TravelHost(FakeHost):
+    """Travel mode on in the session (the real ``travel.hidden_id_set`` rule): items tagged "work" are hidden."""
+
+    travel = {"on": True, "collections": [], "tags": ["work"], "since": 1}
+    rows = [{"id": "ed", "kind": "ssh_key", "tags": ["work"]}, {"id": "rsa", "kind": "ssh_key", "tags": []}]
+
+    @property
+    def session(self):
+        if not self.unlocked:
+            return None
+        return NS(item_service=self.items, _read_prefs=lambda: {"travel_mode": self.travel},
+                  _require_payload=lambda: {"entries": [], "items": self.rows})
+
+
+def test_travel_hidden_key_not_listed_nor_signed():
+    host = TravelHost()
+    service = _service(host)
+    assert [blob for blob, _ in service.identities()] == [_blob("rsa3072")]
+    assert service.sign(_blob("ed25519"), DATA, 0, CLIENT, "github.com") is None
+    assert host.asked == []  # the hidden key's title never reaches a prompt
+    assert service.sign(_blob("rsa3072"), DATA, 2, CLIENT, "github.com") is not None
+
+
+def test_travel_turned_on_while_prompt_open_refused():
+    host = TravelHost()
+    host.travel = {**TravelHost.travel, "on": False}
+    host.approve = lambda req: setattr(host, "travel", TravelHost.travel) or True
+    assert _service(host).sign(_blob("ed25519"), DATA, 0, CLIENT, "github.com") is None
+    assert len(host.asked) == 1
 
 
 def test_sha1_flag_refused():

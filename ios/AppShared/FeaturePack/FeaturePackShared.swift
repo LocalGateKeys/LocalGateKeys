@@ -61,6 +61,12 @@ public enum PhoneLocalDataFile {
         guard FileManager.default.fileExists(atPath: url.path) else { return missing }
         return read(for: store)?.travel ?? .unreadableSetting
     }
+
+    /// The ids waiting for Pro in `store` (contract 2026-12-01 L3: the extension does not decide Pro, so every listed
+    /// id is waiting); empty when the file is missing or can't be read (`travel` then hides everything anyway).
+    public static func lockedIDs(for store: LocalStore) -> Set<String> {
+        read(for: store)?.lockedItems.idSet ?? []
+    }
 }
 
 /// Read-only access to the Mac's `local-data.bin` (the Mac app's `MacLocalStore` writes it) for the Mac AutoFill
@@ -91,6 +97,12 @@ public enum MacLocalDataFile {
         guard FileManager.default.fileExists(atPath: url.path) else { return missing }
         return read(for: store)?.travel ?? .unreadableSetting
     }
+
+    /// The ids waiting for Pro in `store` (contract 2026-12-01 L3: the extension does not decide Pro, so every listed
+    /// id is waiting); empty when the file is missing or can't be read (`travel` then hides everything anyway).
+    public static func lockedIDs(for store: LocalStore) -> Set<String> {
+        read(for: store)?.lockedItems.idSet ?? []
+    }
 }
 
 /// The app's current travel mode, readable from any thread (the AutoFill identity publisher runs off the main actor).
@@ -107,11 +119,15 @@ public final class TravelModeBox: @unchecked Sendable {
 }
 
 /// What travel mode and access rules take out of AutoFill on a phone (§2, §4): travel-hidden items, and logins whose
-/// effective rules refuse autofill (`policy.fill`, view only on phones, expired, unknown rule).
+/// effective rules refuse autofill (`policy.fill`, view only on phones, expired, unknown rule). Items waiting for Pro
+/// (`locked`, contract 2026-12-01 L4; by default the list of the vault open now, empty on Pro) are left out of every
+/// set: AutoFill passwords, one-time codes, passkeys, the published identities, the Mac menu bar and agents.
 public enum AutoFillGate {
     /// The ids AutoFill must neither publish nor offer.
-    public static func omitted(_ snapshot: StoreSnapshot, travel: TravelMode, today: String) -> Set<String> {
+    public static func omitted(_ snapshot: StoreSnapshot, travel: TravelMode, today: String,
+                               locked: Set<String> = LockedItemsBox.shared.current) -> Set<String> {
         var out = travel.hiddenIDs(in: snapshot)
+        out.formUnion(locked)
         for (id, wrapper) in snapshot.itemRecords where snapshot.meta[id]?.deleted != true {
             guard case .object(let w) = wrapper, w["ns"] == .string(Namespace.entry.rawValue),
                   case .object(let record)? = w["record"] else { continue }
@@ -123,8 +139,10 @@ public enum AutoFillGate {
     /// `omitted` for another device class (the Mac app and its AutoFill extension pass `.computer`: view only on
     /// phones does not apply there, `policy.fill`, an expired rule and a rule from a newer version do).
     public static func omitted(_ snapshot: StoreSnapshot, travel: TravelMode, today: String,
-                               device: AccessRules.DeviceClass) -> Set<String> {
+                               device: AccessRules.DeviceClass,
+                               locked: Set<String> = LockedItemsBox.shared.current) -> Set<String> {
         var out = travel.hiddenIDs(in: snapshot)
+        out.formUnion(locked)
         for (id, wrapper) in snapshot.itemRecords where snapshot.meta[id]?.deleted != true {
             guard case .object(let w) = wrapper, w["ns"] == .string(Namespace.entry.rawValue),
                   case .object(let record)? = w["record"] else { continue }
@@ -136,8 +154,10 @@ public enum AutoFillGate {
     /// The ids the widgets, the Apple Watch and the Shortcuts "Copy code" action leave out (scan 2026-11-15 S-L2):
     /// travel-hidden items, and logins whose rules need an owner check those surfaces cannot ask for (view only on
     /// phones, re-authenticate every use, expired, or a rule from a newer version). They stay pinned.
-    public static func codesOmitted(_ snapshot: StoreSnapshot, travel: TravelMode, today: String) -> Set<String> {
+    public static func codesOmitted(_ snapshot: StoreSnapshot, travel: TravelMode, today: String,
+                                    locked: Set<String> = LockedItemsBox.shared.current) -> Set<String> {
         var out = travel.hiddenIDs(in: snapshot)
+        out.formUnion(locked)
         for (id, wrapper) in snapshot.itemRecords where snapshot.meta[id]?.deleted != true {
             guard case .object(let w) = wrapper, w["ns"] == .string(Namespace.entry.rawValue),
                   case .object(let record)? = w["record"] else { continue }

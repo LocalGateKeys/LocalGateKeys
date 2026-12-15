@@ -31,7 +31,7 @@
   }
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('securityPage.title')}>
+<div class="sheet glass" role="region" aria-label={t('securityPage.title')}>
   <header>
     <h2>{t('securityPage.title')}</h2>
     <Button label={t('securityPage.checkAll')} onclick={() => onroute('health', { scan_all: true })} />
@@ -46,6 +46,7 @@
         <div class="ring" aria-label={data.score == null ? t('securityPage.scoreNone') : t('securityPage.score', { score: data.score })}>{data.score ?? '–'}</div>
         <div><div class="label">{data.label}</div><p class="headline">{data.headline}</p></div>
       </section>
+      {#if data.waiting_line}<p class="meta waiting">{data.waiting_line}</p>{/if}
       <div class="section-label">{t('securityPage.fixFirst')}</div>
       {#if data.issues.length}
         <div class="group">

@@ -8,12 +8,15 @@
   import CodesCard from '../components/CodesCard.svelte';
   import ItemList from '../components/ItemList.svelte';
   import ItemMenu from '../components/ItemMenu.svelte';
+  import ItemCollectionsSheet from '../components/ItemCollectionsSheet.svelte';
   import LoginEditor from '../components/LoginEditor.svelte';
   import NewItem from '../components/NewItem.svelte';
   import Overview from '../components/Overview.svelte';
   import Palette from '../components/Palette.svelte';
   import Sidebar from '../components/Sidebar.svelte';
   import StatusLine from '../components/StatusLine.svelte';
+  import BackupBanner from '../components/BackupBanner.svelte';
+  import PhraseReminder from '../components/PhraseReminder.svelte';
   import TopBar from '../components/TopBar.svelte';
   import TrashPage from '../components/TrashPage.svelte';
   import TypedEditor from '../components/TypedEditor.svelte';
@@ -32,6 +35,7 @@
   import DeveloperPage from '../components/DeveloperPage.svelte';
   import ProfilesPage from '../components/ProfilesPage.svelte';
   import BackupPasswordSheet from '../components/BackupPasswordSheet.svelte';
+  import TotpLockSheet from '../components/TotpLockSheet.svelte';
   import SyncPage from '../components/SyncPage.svelte';
   import SyncStatusPage from '../components/SyncStatusPage.svelte';
   import SyncPill from '../components/SyncPill.svelte';
@@ -47,6 +51,8 @@
   import DesktopSheet from '../components/DesktopSheet.svelte';
   import QuickAccess from '../components/QuickAccess.svelte';
   import ScanSheet from '../components/ScanSheet.svelte';
+  import BulkBar from '../components/BulkBar.svelte';
+  import BulkCollectionsSheet from '../components/BulkCollectionsSheet.svelte';
   import { call, on } from '../lib/api.js';
   import { notice, okOrToast, toast } from '../lib/toast.js';
 
@@ -64,9 +70,19 @@
   let quick = $state(false);
   let sheet = $state(null); // {kind: 'editor', ref, draft?} | {kind: 'scan'} | {kind: 'generator'} | {kind: 'palette'} | {kind: 'new'}
   let menu = $state(null);
+  let collectionsFor = $state(null); // the item menu's Collections picker (items waiting for Pro)
   let searchInput = $state();
   let searchTimer = null;
   let seq = 0;
+  // Select mode: ticked rows by "source:id", the anchor row for Shift-click ranges, and the open bulk dialogs.
+  let selecting = $state(false);
+  let checked = $state(new Set());
+  let anchor = $state(null);
+  let bulkConfirm = $state(null); // { kind: 'delete' | 'favorite' | 'unfavorite' | 'export', count }
+  let bulkMove = $state(null);
+  let bulkBusy = false;
+  const refKey = (ref) => `${ref.source}:${ref.id}`;
+  const checkedItems = $derived((list?.items ?? []).filter((item) => checked.has(refKey(item.ref))));
 
   async function refresh() {
     const mine = ++seq;
@@ -75,13 +91,27 @@
     if (items.ok) {
       list = items;
       if (selected && !items.items.some((i) => i.ref.id === selected.id)) selected = null;
+      if (checked.size) {
+        const shown = new Set(items.items.map((i) => refKey(i.ref)));
+        checked = new Set([...checked].filter((key) => shown.has(key)));
+      }
     }
     if (navResult.ok) nav = navResult;
   }
 
+  // The overview (and the codes grid) folded to one summary line; remembered on this device by the bridge.
+  let overviewCollapsed = $state(false);
+  async function toggleOverview(next) {
+    overviewCollapsed = next;
+    await call('overview_collapsed_set', next); // a failed save still applies until the app closes
+  }
+
   async function refreshOverview() {
     const [result, setup] = await Promise.all([call('overview_get'), call('onboarding_card')]);
-    if (result.ok) overview = result;
+    if (result.ok) {
+      overview = result;
+      if (typeof result.collapsed === 'boolean') overviewCollapsed = result.collapsed;
+    }
     setupCard = setup.ok && setup.card ? setup : null;
   }
 
@@ -128,6 +158,8 @@
     const offs = [
       on('items.changed', () => { refresh(); refreshOverview(); }),
       on('autolock.tick', refreshStatus),
+      // Sidebar names and status text are built in Python, in the language at fetch time: fetch them again.
+      on('language_changed', () => { refresh(); refreshStatus(); refreshOverview(); }),
     ];
     return () => offs.forEach((off) => off());
   });
@@ -147,13 +179,25 @@
 
   function emptyAction(action) {
     if (action === 'clear_filters') clearAll();
-    else if (action === 'new_item') sheet = { kind: 'new' };
+    else if (action === 'new_item') replaceSheet({ kind: 'new' });
+    else if (action === 'import') route('import');
+  }
+
+  // An editor belongs to one item (keyed on its sheet below). Replacing it asks before unsaved changes are
+  // dropped and closes its draft, so the next item never gets the old form or a leftover draft.
+  let editor = $state();
+  async function replaceSheet(next) {
+    if ((sheet?.kind === 'editor' || sheet?.kind === 'typed') && editor && !(await editor.release())) return false;
+    sheet = next;
+    return true;
   }
 
   function openItem(ref) {
     selected = ref;
-    if (ref.source === 'credential') sheet = { kind: 'editor', ref };
-    else if (ref.source === 'typed') sheet = { kind: 'typed', ref, itemKind: ref.kind };
+    const open = sheet?.kind === 'editor' || sheet?.kind === 'typed' ? sheet.ref : null;
+    if (open && open.source === ref.source && open.id === ref.id) return; // already open: keep its edits
+    if (ref.source === 'credential') replaceSheet({ kind: 'editor', ref });
+    else if (ref.source === 'typed') replaceSheet({ kind: 'typed', ref, itemKind: ref.kind });
   }
 
   // Pages open in the content pane, right of the sidebar (which stays visible). Pages opened from a page stack:
@@ -182,7 +226,7 @@
     pages = [...pages, { ...next, id: ++pageIds }];
   }
   // Password prompts stay real dialogs over the window; every other page fills the content pane.
-  const OVERLAYS = new Set(['master', 'backup-password']);
+  const OVERLAYS = new Set(['master', 'backup-password', 'totp-lock']);
   const panePages = $derived(pages.filter((p) => !OVERLAYS.has(p.kind)));
   const PAGE_OPEN = Symbol('page open'); // no filter entry is current while a page fills the pane
   const panePage = $derived(panePages.length ? panePages[panePages.length - 1] : null);
@@ -307,12 +351,14 @@
     else if (target === 'profiles' || target === 'switch-profile') push({ kind: 'profiles' }, refresh);
     else if (target === 'updates' || target === 'check-updates') checkUpdates();
     else if (target === 'backup_password') backupPassword(params, refresh);
+    else if (target === 'totp_lock') push({ kind: 'totp-lock', collectionId: null, collectionName: '', initial: params.initial ?? null }, refresh);
+    else if (target === 'totp_share_lock') push({ kind: 'totp-lock', collectionId: params.collection_id ?? null, collectionName: params.name ?? '', initial: params.initial ?? null }, refresh);
     else if (target === 'sync') push({ kind: 'sync' }, refresh);
     else if (target === 'sync-status') push({ kind: 'sync-status' }, refresh);
     else if (['reminders', 'activity', 'shortcuts', 'collections'].includes(target)) push({ kind: 'workspace', which: target }, refresh);
     else if (target === 'onboarding') push({ kind: 'onboarding' }, () => { refreshOverview(); if (refresh) refresh(); });
     else if (target === 'desktop-bind') push({ kind: 'desktop', token: params.token ?? null }, refresh);
-    else if (target === 'new-item') sheet = { kind: 'new' };
+    else if (target === 'new-item') replaceSheet({ kind: 'new' });
     else if (target === 'scan-qr') push({ kind: 'scan' }, refresh);
     else if (target === 'quick-access') quick = true;
     else if (target === 'import-menu') push({ kind: 'import-menu' }, refresh);
@@ -334,7 +380,7 @@
 
   function navAction(action) {
     if (action === 'trash_clicked') { route('trash'); return; }
-    if (action === 'password_generator_clicked') { sheet = { kind: 'generator' }; return; }
+    if (action === 'password_generator_clicked') { replaceSheet({ kind: 'generator' }); return; }
     if (NAV_ROUTES[action]) { route(NAV_ROUTES[action]); return; }
     toast(t('home.comingTitle'), t('home.comingText'));
   }
@@ -343,8 +389,8 @@
     if (['security', 'health', 'master', 'recovery', 'settings', 'licence', 'connections', 'profiles',
       'switch-profile', 'check-updates', 'updates', 'sync', 'import', 'export', 'encrypted-transfer', 'reminders',
       'activity', 'onboarding', 'shortcuts', 'collections', 'sync-status'].includes(target)) route(target, params);
-    else if (target === 'generator') sheet = { kind: 'generator' };
-    else if (target === 'new-item') sheet = { kind: 'new' };
+    else if (target === 'generator') replaceSheet({ kind: 'generator' });
+    else if (target === 'new-item') replaceSheet({ kind: 'new' });
     else if (target === 'scan-qr') route('scan-qr');
     else if (target === 'trash') route('trash');
     else if (target === 'quick-access') quick = true;
@@ -381,7 +427,9 @@
     else if (action === 'favorite') {
       const result = await call('item_favorite', ref, !item.favorite);
       if (okOrToast(result)) toast(result.message);
-    } else if (action === 'trash') {
+    } else if (action === 'collections') collectionsFor = ref;
+    else if (action === 'export') push({ kind: 'export', ids: [ref.id] }, refresh);
+    else if (action === 'trash') {
       const result = await call('item_trash', ref);
       if (okOrToast(result, t('home.notTrashed'))) notice(result);
     }
@@ -401,7 +449,116 @@
     sheet = { kind: 'typed', ref: null, itemKind: kind };
   }
 
+  // ----- select mode
+  function startSelect() { selecting = true; anchor = null; }
+  function exitSelect() { selecting = false; checked = new Set(); anchor = null; bulkConfirm = null; bulkMove = null; }
+  function selectAll() { selecting = true; checked = new Set((list?.items ?? []).map((i) => refKey(i.ref))); }
+  function deselectAll() { checked = new Set(); anchor = null; }
+  // A plain or Ctrl-click toggles one row; Shift-click ticks the range from the last clicked row.
+  function check(item, { shift }) {
+    const items = list?.items ?? [];
+    const index = items.findIndex((i) => refKey(i.ref) === refKey(item.ref));
+    if (index < 0) return;
+    selecting = true;
+    const next = new Set(checked);
+    if (shift && anchor !== null && anchor < items.length) {
+      const [from, to] = anchor < index ? [anchor, index] : [index, anchor];
+      for (const i of items.slice(from, to + 1)) next.add(refKey(i.ref));
+    } else {
+      const key = refKey(item.ref);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      anchor = index;
+    }
+    checked = next;
+    selected = item.ref;
+  }
+
+  // One bridge call and one vault save per bulk action; per-item refusals come back in result.results.
+  async function bulkCall(method, items, ...args) {
+    const result = await call(method, items.map((item) => item.ref), ...args);
+    if (!result?.ok) {
+      if (result?.error?.code !== 'cancelled') toast(result?.error?.message ?? '', '', 'error');
+      return null;
+    }
+    const errors = result.results.filter((row) => !row.ok).map((row) => row.error ?? '');
+    if (errors.length) toast(t('bulk.failed', { count: errors.length, number: formatNumber(errors.length) }), errors[0], 'error');
+    return result;
+  }
+
+  // The bridge asks the one "Delete N items?" question itself, so the page does not ask first.
+  async function bulkTrash() {
+    bulkConfirm = null;
+    if (bulkBusy) return;
+    bulkBusy = true;
+    const result = await bulkCall('items_trash', checkedItems);
+    bulkBusy = false;
+    if (!result) return;
+    if (result.done) {
+      const ids = result.undo?.ids ?? [];
+      notice({ message: t('bulk.deleted', { count: result.done, number: formatNumber(result.done) }), undo: ids.length ? { ids } : null });
+    }
+    checked = new Set();
+    refresh();
+  }
+
+  async function bulkFavorite(value) {
+    if (bulkBusy) return;
+    const items = checkedItems.filter((item) => !!item.favorite !== value);
+    let n = 0;
+    if (items.length) {
+      bulkBusy = true;
+      const result = await bulkCall('items_favorite', items, value);
+      bulkBusy = false;
+      if (!result) return;
+      n = result.done;
+    }
+    toast(t(value ? 'bulk.favorited' : 'bulk.unfavorited', { count: n, number: formatNumber(n) }));
+    refresh();
+  }
+
+  function bulkAction(action) {
+    const items = checkedItems;
+    if (!items.length) return;
+    if (action === 'move') { bulkMove = items.map((item) => item.ref); return; }
+    if (action === 'delete') { bulkTrash(); return; }
+    let count = items.length;
+    if (action === 'favorite' || action === 'unfavorite') {
+      count = items.filter((item) => !!item.favorite !== (action === 'favorite')).length;
+      if (!count) { bulkFavorite(action === 'favorite'); return; }
+    }
+    if (['favorite', 'unfavorite', 'export'].includes(action)) bulkConfirm = { kind: action, count };
+  }
+
+  // Every bulk action asks first: Delete through the bridge, Move inside its sheet once a collection is chosen.
+  const BULK_CONFIRM = {
+    favorite: { title: 'bulk.favoriteConfirm', label: 'bulk.favorite' },
+    unfavorite: { title: 'bulk.unfavoriteConfirm', label: 'bulk.unfavorite' },
+    export: { title: 'bulk.exportConfirm', label: 'bulk.export' },
+  };
+
+  function bulkAnswer(yes) {
+    const ask = bulkConfirm;
+    if (!yes || !ask) { bulkConfirm = null; return; }
+    bulkConfirm = null;
+    if (ask.kind === 'favorite') bulkFavorite(true);
+    else if (ask.kind === 'unfavorite') bulkFavorite(false);
+    else if (ask.kind === 'export') push({ kind: 'export', ids: checkedItems.map((item) => item.ref.id) });
+  }
+
+  // Esc leaves select mode; Ctrl+A ticks every row (outside text fields, from the list or the page).
+  function selectKeys(event) {
+    if (event.ctrlKey && !event.altKey && (event.key === 'a' || event.key === 'A') && !inTextField(event.target)
+        && (selecting || event.target?.closest?.('[role="listbox"]')) && list?.items?.length) {
+      event.preventDefault(); selectAll(); return true;
+    }
+    if (selecting && event.key === 'Escape' && !event.ctrlKey && !event.altKey && !(event.target === searchInput && query)) {
+      event.preventDefault(); exitSelect(); return true;
+    }
+    return false;
+  }
+
   async function trash(ref) {
+    if (selecting && checked.size) { bulkAction('delete'); return; }
     const result = await call('item_trash', ref);
     if (okOrToast(result, t('home.notTrashed'))) notice(result);
   }
@@ -464,9 +621,10 @@
     if (sheet && sheet.kind !== 'editor' && sheet.kind !== 'typed') return;
     // An open editor may hold unsaved changes: only the lock shortcuts reach past it (its own Esc asks first).
     if (sheet && !(event.ctrlKey && (event.key === 'l' || event.key === 'L'))) return;
+    if (!sheet && !pages.length && !update && !offer && !menu && !document.querySelector('.scrim') && selectKeys(event)) return;
     if (!sheet && !pages.length && !update && !offer && !document.querySelector('.scrim') && listKeys(event)) return;
-    if (event.ctrlKey && (event.key === 'k' || event.key === 'K')) { event.preventDefault(); sheet = { kind: 'palette' }; }
-    else if (event.ctrlKey && (event.key === 'n' || event.key === 'N')) { event.preventDefault(); sheet = { kind: 'new' }; }
+    if (event.ctrlKey && (event.key === 'k' || event.key === 'K')) { event.preventDefault(); replaceSheet({ kind: 'palette' }); }
+    else if (event.ctrlKey && (event.key === 'n' || event.key === 'N')) { event.preventDefault(); replaceSheet({ kind: 'new' }); }
     else if (event.ctrlKey && event.altKey && (event.key === 'l' || event.key === 'L')) { event.preventDefault(); okOrToast(await call('lock_emergency'), t('home.lockFailed')); }
     else if (event.ctrlKey && (event.key === 'l' || event.key === 'L')) { event.preventDefault(); okOrToast(await call('vault_lock'), t('home.lockFailed')); }
     else if (event.ctrlKey && (event.key === 'f' || event.key === 'F')) { event.preventDefault(); searchInput?.focus(); }
@@ -477,10 +635,14 @@
 
 {#snippet itemSheets()}
 {#if sheet?.kind === 'editor'}
-    <LoginEditor ref={sheet.ref} draft={sheet.draft ?? null} newPassword={!!sheet.newPassword} onclose={(saved) => { sheet = null; if (saved) { selected = saved; refresh(); } }}
+  {#key sheet}
+    <LoginEditor bind:this={editor} ref={sheet.ref} draft={sheet.draft ?? null} newPassword={!!sheet.newPassword} onclose={(saved) => { sheet = null; if (saved) { selected = saved; refresh(); } }}
       onbinding={(entryId) => { sheet = null; push({ kind: 'desktop', entryId }); }} />
+  {/key}
   {:else if sheet?.kind === 'typed'}
-    <TypedEditor kind={sheet.itemKind} ref={sheet.ref} onclose={(saved) => { sheet = null; if (saved) { selected = saved; refresh(); } }} />
+  {#key sheet}
+    <TypedEditor bind:this={editor} kind={sheet.itemKind} ref={sheet.ref} onclose={(saved) => { sheet = null; if (saved) { selected = saved; refresh(); } }} />
+  {/key}
   {:else if sheet?.kind === 'generator'}
     <Generator onclose={() => (sheet = null)} />
   {/if}
@@ -494,6 +656,7 @@
         onopen={(id, kind = 'web') => { closePages(); openItem(kind === 'web' ? { source: 'credential', id, kind }
           : { source: 'typed', id, kind }); }}
         onchangepassword={async (id) => {
+          if (!(await replaceSheet(null))) return;
           const page = await call('change_password_open', id);
           if (page.ok && page.note) toast(page.note);
           sheet = { kind: 'editor', ref: { source: 'credential', id, kind: 'web' }, newPassword: true };
@@ -527,7 +690,7 @@
     {:else if pg.kind === 'import'}
       <ImportSheet onclose={() => { pop(); refresh(); }} />
     {:else if pg.kind === 'export'}
-      <ExportSheet onclose={pop} />
+      <ExportSheet ids={pg.ids ?? null} onclose={pop} />
     {:else if pg.kind === 'transfer'}
       <TransferSheet onclose={() => { pop(); refresh(); }} />
     {:else if pg.kind === 'share'}
@@ -546,7 +709,10 @@
       <ImportExportMenu page onclose={pop} onpick={(target) => route(target)} />
     {:else if pg.kind === 'scan'}
       <ScanSheet onclose={pop} ondone={refresh}
-        onedit={(draft, ref) => { pop(); sheet = { kind: 'editor', ref, draft }; }} />
+        onedit={async (draft, ref) => {
+          pop();
+          if (!(await replaceSheet({ kind: 'editor', ref, draft }))) call('login_close', draft.draft_id);
+        }} />
     {/if}
 {/snippet}
 
@@ -556,9 +722,10 @@
     <SyncPill onopen={() => { replacing = true; push({ kind: 'sync-status' }); replacing = false; }} /></aside>
   <section class="center" hidden={!!panePage}>
     <TopBar bind:query bind:searchInput oninput={searched} onlock={() => call('vault_lock')}
-      onnew={() => (sheet = { kind: 'new' })} onpalette={() => (sheet = { kind: 'palette' })} />
-    {#if !filter && !query && !chip}<Overview {overview} onreminders={() => { replacing = true; route('reminders'); replacing = false; }} />{/if}
-    {#if !filter && !query && !chip}<CodesCard />{/if}
+      onnew={() => replaceSheet({ kind: 'new' })} onpalette={() => replaceSheet({ kind: 'palette' })} />
+    {#if !filter && !query && !chip}<Overview {overview} collapsed={overviewCollapsed} ontoggle={toggleOverview}
+      onreminders={() => { replacing = true; route('reminders'); replacing = false; }} />{/if}
+    {#if !filter && !query && !chip && !overviewCollapsed}<CodesCard />{/if}
     {#if list?.import_card && !filter && !query && !chip}
       <section class="import-card" aria-label={t('home.importTitle')}>
         <h2>{t('home.importTitle')}</h2>
@@ -573,16 +740,24 @@
       <h1>{list?.context.title ?? t('home.allItems')}</h1>
       <span class="count">{list ? t('home.itemCount', { count: list.count, number: formatNumber(list.count) }) : ''}</span>
       <SortMenu sort={list?.sort ?? null} searching={!!query.trim()} onchange={setSort} />
+      {#if !selecting && list?.items?.length}<button type="button" class="select-btn" onclick={startSelect}>{t('bulk.select')}</button>{/if}
     </div>
+    {#if selecting}
+      <BulkBar count={checkedItems.length} total={list?.items?.length ?? 0} onselectall={selectAll}
+        ondeselectall={deselectAll} ondone={exitSelect} onaction={bulkAction} />
+    {/if}
     <Chips counts={list?.chips ?? {}} active={chip} onselect={setChip}
       setup={setupCard && !filter && !query ? setupCard.progress : null} onsetup={openSetup} onsetuphide={hideSetupCard} />
     <ItemList bind:this={itemList} items={list?.items ?? []} {selected} empty={list?.empty}
       onselect={(ref) => (selected = ref)} onopen={openItem} onemptyaction={emptyAction}
-      onmenu={openMenu} ontrash={trash} oncopy={copyPassword} oncopyfield={copyField} />
+      onmenu={openMenu} ontrash={trash} oncopy={copyPassword} oncopyfield={copyField}
+      {selecting} {checked} oncheck={check} waitingLine={list?.waiting_line ?? ''} onwaiting={() => route('licence')} />
   </section>
   <section class="right" hidden={!!panePage}>
-    <DetailPane {selected} icon={list?.items?.find((i) => i.ref.id === selected?.id)?.icon ?? null} onedit={openItem} onchanged={refresh}
-      onshare={shareItem} />
+    <DetailPane {selected} icon={list?.items?.find((i) => i.ref.id === selected?.id)?.icon ?? null}
+      iconChoice={list?.items?.find((i) => i.ref.id === selected?.id)?.icon_choice ?? null} onedit={openItem} onchanged={refresh}
+      onshare={shareItem} onmanagecollections={() => route('collections', {}, refresh)}
+      onexport={(ref) => push({ kind: 'export', ids: [ref.id] }, refresh)} />
     {#if reminder}<Modal title={reminder.title} message={reminder.text} allowLabel={t('home.checkNow')} denyLabel={t('common.notNow')} onanswer={reminderAnswer} />{/if}
     {#if storeMove}<Modal title={storeMove.title} message={storeMove.text} allowLabel={t('storeMove.open')} denyLabel={t('storeMove.later')} onanswer={storeMoveAnswer} />{/if}
     {#if ratePrompt}<Modal title={ratePrompt.title} message={ratePrompt.text} allowLabel={t('home.rateNow')} denyLabel={t('home.noThanks')} onanswer={rateAnswer} />{/if}
@@ -597,7 +772,11 @@
       {@render itemSheets()}
     </section>
   {/if}
-  <div class="status-row"><StatusLine {status} /></div>
+  <div class="status-row">
+    <PhraseReminder stamp={pages.length} onroute={(target, params) => { replacing = true; route(target, params); replacing = false; }} />
+    <BackupBanner onroute={(target, params) => { replacing = true; route(target, params); replacing = false; }} />
+    <StatusLine {status} />
+  </div>
 </div>
 
 {#if sheet?.kind === 'palette'}
@@ -610,6 +789,8 @@
     <div class="dialog-host"><MasterSheet onclose={pop} /></div>
   {:else if pg.kind === 'backup-password'}
     <div class="dialog-host"><BackupPasswordSheet mode={pg.mode} onclose={pop} /></div>
+  {:else if pg.kind === 'totp-lock'}
+    <div class="dialog-host"><TotpLockSheet collectionId={pg.collectionId} collectionName={pg.collectionName} initial={pg.initial} onclose={pop} /></div>
   {/if}
 {/each}
 {#if update}
@@ -618,8 +799,21 @@
 {#if offer}
   <Modal title={offer.title} message={offer.text} allowLabel={t('home.setUp')} denyLabel={t('common.notNow')} onanswer={answerOffer} />
 {/if}
+{#if bulkConfirm}
+  {@const ask = BULK_CONFIRM[bulkConfirm.kind]}
+  <Modal title={t(ask.title, { count: bulkConfirm.count, number: formatNumber(bulkConfirm.count) })}
+    message={ask.text ? t(ask.text) : ''} allowLabel={t(ask.label)} denyLabel={t('common.cancel')} danger={!!ask.danger}
+    onanswer={bulkAnswer} />
+{/if}
+{#if bulkMove}
+  <BulkCollectionsSheet refs={bulkMove} onclose={() => (bulkMove = null)} ondone={refresh} />
+{/if}
 {#if menu}
   <ItemMenu item={menu.item} at={menu.at} cli={menu.cli} onpick={menuPick} onclose={() => (menu = null)} />
+{/if}
+{#if collectionsFor}
+  <ItemCollectionsSheet selected={collectionsFor} onclose={() => (collectionsFor = null)} onsaved={() => refresh()}
+    onmanage={() => route('collections', {}, refresh)} />
 {/if}
 
 <style>
@@ -654,6 +848,7 @@
   .list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 16px 6px; min-width: 0; }
   h1 { margin: 0; font: 600 20px var(--font-display); }
   .count { color: var(--text-faint); font-size: 12.5px; }
+  .select-btn { margin-left: auto; align-self: center; background: none; border: none; color: var(--link); cursor: pointer; font: inherit; font-size: 13px; padding: 2px 4px; }
   .center :global(.list) { flex: 1; }
   .status-row { grid-column: 1 / -1; }
   .pane { grid-column: 2 / -1; grid-row: 1; }

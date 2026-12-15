@@ -29,7 +29,7 @@ final class MacCleanUpModel {
 
     init(store: any ItemStore, trash: TrashModel?, local: (any LocalDataHosting)?, isPro: @escaping () -> Bool,
          onNeedsPro: @escaping (ProReason) -> Void,
-         hidden: @escaping @MainActor (StoreSnapshot) -> Set<String> = { MacAccess.travelHidden($0) },
+         hidden: @escaping @MainActor (StoreSnapshot) -> Set<String> = { MacAccess.leftOutOfUse($0) },
          now: @escaping () -> Int64 = { SystemClock().now }) {
         self.store = store; self.trash = trash; self.local = local; self.isPro = isPro; self.onNeedsPro = onNeedsPro
         self.hidden = hidden; self.now = now
@@ -38,6 +38,9 @@ final class MacCleanUpModel {
     var summary: Hygiene.Summary { Hygiene.summary(findings) }
     /// Merging and deleting need Recently deleted (local data).
     var canChange: Bool { trash != nil }
+
+    /// How long deleted items can be restored (Recently deleted's retention), for the bulk delete confirmation.
+    var restoreManyHint: String { trash?.restoreManyHint ?? "" }
 
     /// Recomputes the findings (no network; travel-hidden items left out).
     func reload() {
@@ -96,6 +99,12 @@ final class MacCleanUpModel {
         finished(actions.deleteMany(selected.sorted(), isPro: isPro()), done: String(localized: "Moved to Recently deleted"))
     }
 
+    /// The copies "Merge all same logins" moves to Recently deleted (one keeper per group), for its confirmation
+    /// (the iPhone's `HygieneView.mergeAllCount`).
+    var mergeAllCount: Int {
+        findings.filter { $0.type == .sameLogin }.reduce(0) { $0 + max($1.ids.count - 1, 0) }
+    }
+
     func mergeAllSameLogins() {
         guard let actions else { return }
         finished(actions.mergeAllSameLogins(findings, isPro: isPro()),
@@ -149,6 +158,7 @@ struct MacCleanUpPage: View {
     @Environment(\.macTheme) private var theme
     @State private var reviewing: Hygiene.Finding?
     @State private var confirmingBulk = false
+    @State private var confirmingMergeAll = false
 
     var body: some View {
         let summary = model.summary
@@ -199,7 +209,14 @@ struct MacCleanUpPage: View {
             Button(String(localized: "Delete \(model.selected.count) items"), role: .destructive, action: model.deleteSelected)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("They go to Recently deleted. You can undo this until the vault locks.")
+            Text(String(localized: "They move to Recently deleted.") + " " + model.restoreManyHint)
+        }
+        // Merging every group at once asks first, like the bulk delete (the iPhone's confirmation, same strings).
+        .alert(String(localized: "Merge all same logins"), isPresented: $confirmingMergeAll) {
+            Button(String(localized: "Merge"), role: .destructive, action: model.mergeAllSameLogins)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(String(localized: "\(model.mergeAllCount) copies are merged into their newest login and moved to Recently deleted. You can undo this until the app locks."))
         }
         .sheet(item: $reviewing) { finding in
             MacMergeReviewSheet(finding: finding, model: model) { outcome in
@@ -215,7 +232,7 @@ struct MacCleanUpPage: View {
             Button(String(localized: "Delete \(model.selected.count) items"), role: .destructive) { confirmingBulk = true }
                 .buttonStyle(PillButtonStyle(primary: true)).disabled(model.selected.isEmpty)
             if model.findings.contains(where: { $0.type == .sameLogin }) {
-                Button(String(localized: "Merge all same logins"), action: model.mergeAllSameLogins)
+                Button(String(localized: "Merge all same logins")) { confirmingMergeAll = true }
                     .buttonStyle(PillButtonStyle(primary: false))
             }
         }

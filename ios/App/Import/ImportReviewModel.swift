@@ -24,7 +24,8 @@ enum ImportRowStatus: Equatable, Sendable {
     case duplicate
     /// The vault has this account or item with different data.
     case conflict
-    /// No free slot left on the free plan ("Needs Pro").
+    /// No free place left on the free plan: the row is imported and waits for Pro (contract 2026-12-01), or, where no
+    /// waiting list is wired (the 2FA scan), it is not imported ("Needs Pro"). The name is kept from before.
     case limited
     /// The source row could not be imported; the reason is the Windows message.
     case skipped(String)
@@ -49,6 +50,63 @@ struct ImportDraft: Sendable, Equatable {
     var identity: [String: String] = [:]
     var card: [String: String] = [:]
     var passkey: PasskeyFields?
+    /// When the source last changed the record (Unix seconds), nil when the export has no date.
+    var modified: Int64?
+}
+
+/// What the person chose for one login with different passwords (spec 2026-11-21-import-conflicts, rule 5).
+enum ImportConflictDecision: Hashable, Sendable {
+    /// Keep the option with this id as the password; the other passwords go to its history.
+    case pick(Int)
+    /// Today's per-row behaviour: the vault is untouched and each other password becomes an "(imported copy)" note.
+    case keepBoth
+    /// Only with a vault entry: the vault is untouched and the import rows are dropped.
+    case skip
+}
+
+/// One distinct password of a conflict group, with where it came from and its date.
+struct ImportConflictOption: Identifiable, Sendable, Equatable {
+    /// Its position in `ImportConflictGroup.options` (newest first).
+    var id: Int
+    let password: String
+    /// The vault entry's current password.
+    var fromVault: Bool
+    /// The import rows carrying this password, in file order.
+    var rowIDs: [Int]
+    /// Unix seconds: the newest date of its rows, or when the vault's password was set; nil when undated.
+    var date: Int64?
+}
+
+/// Login rows of one review with the same (canonical origin, username) and different passwords, together with the
+/// matching vault login if any (spec 2026-11-21-import-conflicts, rules 1-4). One decision covers the whole group.
+struct ImportConflictGroup: Identifiable, Sendable {
+    let id: Int
+    let origin: String
+    let username: String
+    let title: String
+    /// The vault login of the group, nil when the group is only rows of the file.
+    let targetID: String?
+    /// The vault login as reviewed; a pick refuses a login that changed since.
+    let targetRecord: JSONValue?
+    /// Newest first (undated last; ties: the vault's, then file order). `options[0]` is the default pick.
+    let options: [ImportConflictOption]
+    /// Every import row of the group (ids), in file order.
+    let rowIDs: [Int]
+    var decision: ImportConflictDecision = .pick(0)
+    /// The person made a choice for this group (the check mark in the list).
+    var decided = false
+
+    var hasVault: Bool { targetID != nil }
+    /// The vault plus each row of the file.
+    var places: Int { rowIDs.count + (hasVault ? 1 : 0) }
+}
+
+/// What the picks of an import did, for the report line (rule 9).
+struct ImportPickSummary: Equatable, Sendable {
+    /// Logins kept with one password.
+    var logins = 0
+    /// Older passwords saved in those logins' history.
+    var saved = 0
 }
 
 struct ImportRow: Identifiable, Sendable {
@@ -65,10 +123,18 @@ struct ImportRow: Identifiable, Sendable {
     var targetID: String?
     /// The target record as reviewed; the commit refuses a target that changed since.
     var targetRecord: JSONValue?
+    /// Past the free places (see `ImportRowStatus.limited`): the row arrives waiting for Pro.
     var limited = false
+    /// The draft as it came, before the free plan's two-factor rule moved a login's key into a hidden field
+    /// (`keepTOTPAsFields`): a row that arrives waiting for Pro keeps its key as a two-factor key, as Windows and
+    /// the phone do (contract 2026-12-01); nil when the rule changed nothing.
+    var keptDraft: ImportDraft?
     /// The target is in a collection shared with this vault as view only (sub-plan 07, 5l review): it is never
     /// replaced or merged, as on Windows (`check_writable`); Skip or Keep both only.
     var readOnly = false
+    /// The conflict group this login belongs to (`ImportReviewModel.conflicts`); its decision is set per group, and
+    /// the row is not shown on its own.
+    var conflictGroup: Int?
 
     var kind: ImportDraft.Kind { draft.kind }
     var title: String { draft.title }
@@ -107,7 +173,11 @@ struct ImportOutcome: Equatable, Sendable {
     var created: Int
     var updated: Int
     var skipped: Int
+    /// Rows past the free places: imported and waiting for Pro (contract 2026-12-01) when the review writes a waiting
+    /// list, else not imported. The name is kept from before.
     var limited: Int
+    /// Items created waiting for Pro (a card's extra details note counts too); 0 when none were written.
+    var waiting: Int = 0
 }
 
 enum ImportReviewError: Error, Equatable {
@@ -118,6 +188,8 @@ enum ImportReviewError: Error, Equatable {
     /// A Replace or Merge target is in a collection shared with this vault as view only (also when it became so after
     /// the review).
     case readOnly
+    /// 2FA lock: the import brings 2FA secrets, which are sealed while the lock is on, and the codes are locked.
+    case totpLocked
 
     /// The Windows (`import_workflow.py`, `vault.ItemLimitReached`) wording.
     var message: String {
@@ -128,16 +200,19 @@ enum ImportReviewError: Error, Equatable {
             return String(localized: "The free plan holds up to \(ItemLimit.freeItems) items. Upgrade to LocalGateKeys Pro for unlimited items.")
         case .invalid(let row, let m): return String(localized: "Row \(row): \(m)")
         case .readOnly: return String(localized: "This item is in a collection shared with you as view only, so it can't be changed on this device.")
+        case .totpLocked: return TwoFactorLock.lockedMessage
         }
     }
 }
 
 /// The review step of an import, shared by the Mac and the iPhone: a port of Windows `import_workflow.py`
 /// (`normalise_records`, `classify_rows`, `ImportPlan.set_decision`/`recompute_limits`/`limit_note`,
-/// `apply_import_plan`). Rows already in the vault default to Skip, repeats inside the import too (a repeat
-/// with another password is kept as a secure-note copy), and on the free plan rows beyond the free slots
-/// left are "Needs Pro" and imported two-factor keys are kept as hidden custom fields. `commit` writes the
-/// reviewed rows in one store commit, through the store it is given (the app's `PublishingItemStore`).
+/// `apply_import_plan`). Rows already in the vault default to Skip, repeats inside the import too, and on the free
+/// plan rows beyond the free slots left are "Needs Pro" and imported two-factor keys are kept as hidden custom
+/// fields. Logins with the same website and username but different passwords (in the file, or the file and the
+/// vault) form a conflict group with one decision: by default the newest password is kept and the others go to
+/// its password history (spec 2026-11-21-import-conflicts). `commit` writes the reviewed rows in one store commit,
+/// through the store it is given (the app's `PublishingItemStore`).
 @MainActor
 final class ImportReviewModel: ObservableObject {
     nonisolated static let maxWebURLs = 20
@@ -154,68 +229,184 @@ final class ImportReviewModel: ObservableObject {
     nonisolated static let identityMaxTotal = 8192
 
     @Published private(set) var rows: [ImportRow]
+    /// Logins with different passwords, one decision each (ids are positions in this list).
+    @Published private(set) var conflicts: [ImportConflictGroup] = []
     /// Windows review messages (capped at 50 plus an "...and N more" line).
     private(set) var issues: [String]
+    /// `issues` without the free plan's two-factor line, which follows the rows imported usable.
+    private var baseIssues: [String] = []
     /// Free slots left on the free plan; nil on Pro.
     let freeSlots: Int?
+    /// Where the ids of the items that arrive waiting for Pro are written, before the records (contract 2026-12-01
+    /// L9: the list first, so a crash can only leave an item waiting, never make an arrival usable). Nil (the 2FA
+    /// scan, and any caller that does not wire it): rows past the free places are not imported, as before.
+    var writeWaiting: (@MainActor ([String]) throws -> Void)?
+    /// The ids the last commit created waiting for Pro.
+    private(set) var waitingIDs: [String] = []
+    /// Ids created by the commit running now, in order (`create` appends).
+    private var createdIDs: [String] = []
     /// The source's name for the import journal (feature pack §6.1), e.g. "bitwarden".
     var source = ""
+    /// The file's format: names the source in conflict options and gives the `from-<slug>` tag of every item the
+    /// import creates or updates (rule 6). Nil (a phone backup, a scan) adds no tag.
+    var format: ImportFormat?
     /// The journal of the last commit (what it created and replaced), nil when nothing was written.
     private(set) var journal: ImportJournal?
+    /// What the picks of the last commit did (the report line).
+    private(set) var pickSummary = ImportPickSummary()
     private let now: () -> Date
     private let random: any RandomSource
 
-    init(result: LGKCore.ImportResult, snapshot: StoreSnapshot, freeSlots: Int?, now: @escaping () -> Date = Date.init,
-         random: any RandomSource = SystemRandomSource()) {
+    convenience init(result: LGKCore.ImportResult, snapshot: StoreSnapshot, freeSlots: Int?, now: @escaping () -> Date = Date.init,
+                     random: any RandomSource = SystemRandomSource(), conflictGroups: Bool = true) {
+        self.init(prepared: ImportReviewModel.prepare(result: result, snapshot: snapshot, freeSlots: freeSlots, conflictGroups: conflictGroups),
+                  snapshot: snapshot, freeSlots: freeSlots, now: now, random: random)
+    }
+
+    /// The review of `result` with its rows worked out off the main actor (large files: the rows are normalised,
+    /// matched against the vault and grouped there); the model itself is made on the main actor.
+    static func make(result: LGKCore.ImportResult, snapshot: StoreSnapshot, freeSlots: Int?,
+                     now: @escaping () -> Date = Date.init, random: any RandomSource = SystemRandomSource()) async -> ImportReviewModel {
+        let prepared = await Task.detached(priority: .userInitiated) {
+            ImportReviewModel.prepare(result: result, snapshot: snapshot, freeSlots: freeSlots, conflictGroups: true)
+        }.value
+        return ImportReviewModel(prepared: prepared, snapshot: snapshot, freeSlots: freeSlots, now: now, random: random)
+    }
+
+    private init(prepared: Prepared, snapshot: StoreSnapshot, freeSlots: Int?, now: @escaping () -> Date,
+                 random: any RandomSource) {
         self.freeSlots = freeSlots; self.now = now; self.random = random
-        var (rows, issues) = Self.normalise(result.candidates)
-        issues = Self.cap(issues)
-        if freeSlots != nil { issues += Self.keepTOTPAsFields(&rows) }
-        Self.classify(&rows, against: snapshot)
+        self.usedPlaces = ItemLimit.usableCount(snapshot)
+        self.rows = prepared.rows
+        self.conflicts = prepared.groups
+        self.baseIssues = prepared.issues
+        self.issues = prepared.issues
+        recomputeLimits()
+    }
+
+    /// The review's starting rows, conflict groups and messages (no model state is read).
+    struct Prepared: Sendable {
+        let rows: [ImportRow]
+        let groups: [ImportConflictGroup]
+        let issues: [String]
+    }
+
+    nonisolated static func prepare(result: LGKCore.ImportResult, snapshot: StoreSnapshot, freeSlots: Int?,
+                                    conflictGroups: Bool) -> Prepared {
+        var (rows, issues) = normalise(result.candidates)
+        if freeSlots != nil { _ = keepTOTPAsFields(&rows) }
+        classify(&rows, against: snapshot)
+        // `conflictGroups: false` (the 2FA scan, which sets every row itself) keeps the per-row review.
+        let (groups, resolved) = conflictGroups ? groupConflicts(&rows) : ([], [])
+        issues = cap(issues.filter { !resolved.contains($0) })
         for skip in result.skipped {
             let row = skip.row ?? 0
             rows.append(ImportRow(id: rows.count, sourceRow: row, draft: ImportDraft(kind: .note, title: "Row \(row)"),
                                   base: .skipped(skip.message), decision: .skip))
         }
-        self.rows = rows
-        self.issues = Self.cap(result.skipped.map(\.message)) + issues
-        recomputeLimits()
+        return Prepared(rows: rows, groups: groups, issues: cap(result.skipped.map(\.message)) + issues)
     }
 
-    /// Free slots left on the free plan (Windows `free_item_slots`); nil on Pro.
-    nonisolated static func freeSlots(snapshot: StoreSnapshot, isPro: Bool) -> Int? {
-        isPro ? nil : max(0, ItemLimit.freeItems - ItemLimit.liveCount(snapshot))
+    /// Usable items in the vault when the review opened (the free plan's "{used} of {limit}" header).
+    let usedPlaces: Int
+
+    /// Rows past the free places are imported and wait for Pro (a waiting list is wired).
+    var importsWaiting: Bool { writeWaiting != nil }
+
+    /// Free slots left on the free plan (Windows `free_item_slots`); nil on Pro. Items waiting for Pro do not count
+    /// (contract 2026-12-01; by default the waiting list of the vault open now).
+    nonisolated static func freeSlots(snapshot: StoreSnapshot, isPro: Bool,
+                                      locked: Set<String> = LockedItemsBox.shared.current) -> Int? {
+        ItemLimit.freePlaces(snapshot, isPro: isPro, locked: locked)
     }
 
     // MARK: decisions
 
     /// Windows `ImportPlan.set_decision`: a decision the row cannot take is ignored.
     func set(_ d: ImportDecision, for id: ImportRow.ID) {
-        guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
-        let row = rows[i]
-        let allowed: Bool
-        switch d {
-        case .skip: allowed = true
-        case .create: allowed = row.base == .new
-        case .replace(let t), .merge(let t):
-            allowed = !row.isSkippedSource && row.base != .new && !row.inImportDuplicate && row.kind != .passkey
-                && row.targetID == t && !row.readOnly
-        case .keepBoth: allowed = !row.isSkippedSource && row.base != .new && row.kind != .passkey
-        }
-        guard allowed else { return }
+        guard let i = rows.firstIndex(where: { $0.id == id }), Self.allows(d, rows[i]) else { return }
         rows[i].decision = d
         recomputeLimits()
     }
 
-    /// Windows `recompute_limits`: rows beyond the free slots left are limited, in review order.
-    private func recomputeLimits() {
-        var remaining = freeSlots
-        for i in rows.indices {
-            let needed = rows[i].newItems
-            let limited = remaining.map { needed > 0 && needed > $0 } ?? false
-            rows[i].limited = limited
-            if !limited, let r = remaining { remaining = r - needed }
+    /// "Change all": one pass over the rows and one update (a `set` per row took minutes for 20,000 rows).
+    func setAll(_ pick: (ImportRow) -> ImportDecision?) {
+        var updated = rows
+        for i in updated.indices {
+            if let d = pick(updated[i]), Self.allows(d, updated[i]) { updated[i].decision = d }
         }
+        rows = updated
+        recomputeLimits()
+    }
+
+    /// Whether a row may take a decision. A conflict group's rows follow its decision (`setConflict`).
+    nonisolated static func allows(_ d: ImportDecision, _ row: ImportRow) -> Bool {
+        if row.conflictGroup != nil { return false }
+        switch d {
+        case .skip: return true
+        case .create: return row.base == .new
+        case .replace(let t), .merge(let t):
+            return !row.isSkippedSource && row.base != .new && !row.inImportDuplicate && row.kind != .passkey
+                && row.targetID == t && !row.readOnly
+        case .keepBoth: return !row.isSkippedSource && row.base != .new && row.kind != .passkey
+        }
+    }
+
+    /// The decision of a conflict group (rule 5); a decision the group cannot take (Skip without a vault login, an
+    /// unknown option) is ignored. The group's rows follow it.
+    func setConflict(_ d: ImportConflictDecision, for groupID: ImportConflictGroup.ID) {
+        guard conflicts.indices.contains(groupID) else { return }
+        var g = conflicts[groupID]
+        switch d {
+        case .pick(let o): guard g.options.indices.contains(o) else { return }
+        case .skip: guard g.hasVault else { return }
+        case .keepBoth: break
+        }
+        g.decision = d
+        g.decided = true
+        conflicts[groupID] = g
+        Self.mirror(g, into: &rows)
+        recomputeLimits()
+    }
+
+    /// "Use newest for all" (rule 8): every conflict group back to its default pick, the newest password.
+    func useNewestForAll() {
+        for i in conflicts.indices {
+            conflicts[i].decision = .pick(0)
+            conflicts[i].decided = true
+            Self.mirror(conflicts[i], into: &rows)
+        }
+        recomputeLimits()
+    }
+
+    /// The rows shown one by one in the review (a conflict group's rows are reviewed as a group).
+    var listedRows: [ImportRow] { rows.filter { $0.conflictGroup == nil } }
+
+    /// Windows `recompute_limits`: rows beyond the free slots left are limited, in review order.
+    /// Works on a copy and assigns once: each write to the published `rows` copies the whole array and notifies, so
+    /// a write per row took minutes for 20,000 rows on the main actor.
+    /// The walk is `LockedItems.placeArrivals` (contract 2026-12-01 L2): greedy, and a whole row is usable or waiting.
+    private func recomputeLimits() {
+        var updated = rows
+        if let slots = freeSlots {
+            let places = LockedItems.placeArrivals(costs: updated.map(\.newItems),
+                                                   usable: ItemLimit.freeItems - slots, isPro: false)
+            for i in updated.indices { updated[i].limited = places[i] == .locked }
+        } else {
+            for i in updated.indices { updated[i].limited = false }
+        }
+        rows = updated
+        issues = baseIssues + totpIssues(updated)
+    }
+
+    /// The free plan's two-factor line: keys moved into hidden fields on the rows imported usable (a row that waits
+    /// for Pro keeps its key, and a row that is not imported moves nothing).
+    private func totpIssues(_ rows: [ImportRow]) -> [String] {
+        guard freeSlots != nil else { return [] }
+        var kept = 0
+        for row in rows where row.keptDraft != nil && !row.limited && row.decision != .skip { kept += 1 }
+        guard kept > 0 else { return [] }
+        return [String(localized: "2FA codes need LocalGateKeys Pro: \(kept) keys kept as hidden custom fields.")]
     }
 
     private var importedCount: Int { rows.filter { $0.decision != .skip && !$0.limited }.count }
@@ -226,6 +417,7 @@ final class ImportReviewModel: ObservableObject {
         let limited = rows.filter(\.limited).count
         if limited == 0 { return String(localized: "\(slots) free slots left on the free plan") }
         let imported = importedCount
+        if importsWaiting { return Self.willBeImportedWaiting(imported, limited) }
         return String(localized: "\(imported) will be imported on the free plan; \(limited) need Pro")
     }
 
@@ -240,9 +432,65 @@ final class ImportReviewModel: ObservableObject {
         return parts.joined(separator: " · ")
     }
 
+    /// Whether Import writes anything (contract 2026-12-01 L9: a row that waits for Pro is imported too).
+    var writesAnything: Bool {
+        let waiting = importsWaiting
+        return rows.contains { $0.decision != .skip && (!$0.limited || waiting) }
+    }
+
+    /// A row's state in the review list: a row past the free places "Waits for Pro" when it is imported waiting,
+    /// else "Not imported".
+    func stateText(_ row: ImportRow) -> String {
+        guard row.limited else { return row.stateLabel }
+        return importsWaiting ? Self.waitsForProLabel : String(localized: "Not imported")
+    }
+
+    /// The review header on the free plan (contract 2026-12-01 L9); nil on Pro, without a waiting list, or when
+    /// every row fits.
+    var freePlanHeader: String? {
+        guard importsWaiting, let slots = freeSlots, rows.contains(where: \.limited) else { return nil }
+        if slots == 0 { return Self.freeFullWaiting(used: usedPlaces) }
+        return Self.freeRoomWaiting(used: usedPlaces, count: slots)
+    }
+
+    // MARK: waiting for Pro wording (contract 2026-12-01 L8; shared by the iPhone, iPad and Mac screens)
+
+    nonisolated static var waitsForProLabel: String {
+        String(localized: "importExport.waitsForPro", defaultValue: "Waits for Pro")
+    }
+
+    nonisolated static func willBeImportedWaiting(_ imported: Int, _ waiting: Int) -> String {
+        String(localized: "importWorkflow.willBeImportedWaiting",
+               defaultValue: "\(imported) will be ready to use on the free plan; \(waiting) will be imported and wait for Pro")
+    }
+
+    nonisolated static func freeRoomWaiting(used: Int, count: Int) -> String {
+        let limit = ItemLimit.freeItems
+        if count == 1 {
+            return String(localized: "importSheet.freeRoomWaiting.one",
+                          defaultValue: "Free plan: \(used) of \(limit) items used, so 1 more item can be ready to use. Everything else in the file is imported too and waits for Pro: it stays in your vault, and you can delete or export it at any time. Nothing is written until you choose Import.")
+        }
+        return String(localized: "importSheet.freeRoomWaiting.other",
+                      defaultValue: "Free plan: \(used) of \(limit) items used, so \(count) more items can be ready to use. Everything else in the file is imported too and waits for Pro: it stays in your vault, and you can delete or export it at any time. Nothing is written until you choose Import.")
+    }
+
+    nonisolated static func freeFullWaiting(used: Int) -> String {
+        let limit = ItemLimit.freeItems
+        return String(localized: "importSheet.freeFullWaiting",
+                      defaultValue: "The free plan is full (\(used) of \(limit) items). You can still import: new items are kept in your vault and wait for Pro.")
+    }
+
     // MARK: format messages
 
     /// Windows `detect.SUPPORTED_FORMATS` labels.
+    /// As `formatLabel(_:)`, but a Bitwarden CSV export (read by the Bitwarden reader) is called "Bitwarden CSV", as on
+    /// Android (`ImportText.label`).
+    nonisolated static func formatLabel(_ f: ImportFormat, data: Data) -> String {
+        guard f == .bitwarden, let first = data.first(where: { ![0x20, 0x09, 0x0A, 0x0D, 0xEF, 0xBB, 0xBF].contains($0) }),
+              first != UInt8(ascii: "{") else { return formatLabel(f) }
+        return String(localized: "Bitwarden CSV")
+    }
+
     nonisolated static func formatLabel(_ f: ImportFormat) -> String {
         switch f {
         case .appleCSV: return String(localized: "Safari passwords CSV")
@@ -260,6 +508,10 @@ final class ImportReviewModel: ObservableObject {
         case .dashlane: return String(localized: "Dashlane export (.zip of CSV files)")
         case .cxf: return String(localized: "Apple Passwords export")
         case .generic: return String(localized: "Generic CSV (choose columns)")
+        case .nordPass: return String(localized: "NordPass CSV")
+        case .keeper: return String(localized: "Keeper export (JSON / CSV)")
+        case .enpass: return String(localized: "Enpass JSON")
+        case .roboForm: return String(localized: "RoboForm CSV")
         }
     }
 
@@ -283,30 +535,62 @@ final class ImportReviewModel: ObservableObject {
     /// Applies the reviewed rows in one commit (none when nothing changes), re-checking every target and the
     /// free slots against the store as it is now; a stale commit is planned again once.
     func commit(to store: any ItemStore) async throws -> ImportOutcome {
-        do { return try apply(to: store) } catch LocalStoreError.stale { return try apply(to: store) }
+        do { return try await apply(to: store) } catch LocalStoreError.stale { return try await apply(to: store) }
     }
 
-    private func apply(to store: any ItemStore) throws -> ImportOutcome {
+    /// Plans on the main actor (the reviewed rows, the 2FA lock seal and the waiting list stay here, in this order);
+    /// the store commit and the read-back for the journal, which encrypt and write the whole vault, run off it.
+    private func apply(to store: any ItemStore) async throws -> ImportOutcome {
         journal = nil
+        pickSummary = ImportPickSummary()
+        waitingIDs = []
+        createdIDs = []
         let base = try store.load()
         var snap = base
         let date = now()
         let stamp = Int64(date.timeIntervalSince1970)
         if freeSlots != nil {
+            // Items waiting for Pro do not count (contract 2026-12-01): the free places left now.
             let needed = rows.filter { !$0.limited }.reduce(0) { $0 + $1.newItems }
-            if needed > max(0, ItemLimit.freeItems - ItemLimit.liveCount(snap)) { throw ImportReviewError.itemLimit }
+            if needed > max(0, ItemLimit.freeItems - ItemLimit.usableCount(snap)) { throw ImportReviewError.itemLimit }
         }
+        let waits = importsWaiting
+        var waiting: [String] = []
         var out = ImportOutcome(created: 0, updated: 0, skipped: 0, limited: 0)
-        for row in rows {
-            if row.limited { out.limited += 1; continue }
+        // `match` for every created login, without scanning the vault once per row (20,000-row imports, owner
+        // decision 2026-11-19, B): the live logins' (origin, username), kept current as logins are created here
+        // (an update never changes either).
+        var logins = Self.loginKeys(in: snap)
+        for listed in rows {
+            if listed.limited && !waits { out.limited += 1; continue }
+            // A row past the free places is imported waiting for Pro, with its two-factor key as it came.
+            var row = listed
+            if row.limited {
+                out.limited += 1
+                if let kept = row.keptDraft { row.draft = kept }
+            }
+            let mark = createdIDs.count
+            defer { if listed.limited { waiting.append(contentsOf: createdIDs[mark...]) } }
+            // A picked conflict group is written once, at its carrying row; its other rows are consumed (`.skip`).
+            if let g = row.conflictGroup, case .pick(let o) = conflicts[g].decision, row.decision != .skip {
+                switch try applyPick(conflicts[g], option: o, carrier: row, into: &snap, logins: &logins, at: stamp, date: date) {
+                case .created: out.created += 1
+                case .updated: out.updated += 1
+                case .unchanged: out.skipped += 1
+                }
+                continue
+            }
             switch row.decision {
             case .skip: out.skipped += 1
             case .create:
-                if row.kind == .login, Self.match(origin: row.origin, username: row.username, in: snap) != nil {
+                if row.kind == .login, logins.contains([Array(row.origin.utf8), Array(row.username.utf8)]) {
                     throw ImportReviewError.targetChanged
                 }
                 if row.kind == .passkey, let p = row.draft.passkey, Self.hasPasskey(p, in: snap) { throw ImportReviewError.targetChanged }
-                try create(row.draft, row: row, into: &snap, at: stamp, date: date)
+                try create(row.draft, row: row, into: &snap, at: stamp, date: date, sourceDate: row.draft.modified)
+                if row.draft.kind == .login, let origin = try? Origin.canonicalize(row.origin) {
+                    logins.insert([Array(origin.utf8), Array(row.draft.username.utf8)])
+                }
                 out.created += 1
                 if let e = row.extra { try create(e, row: row, into: &snap, at: stamp, date: date); out.created += 1 }
             case .keepBoth:
@@ -333,12 +617,24 @@ final class ImportReviewModel: ObservableObject {
         }
         if out.created + out.updated > 0 {
             let ids = ImportUndo.changedIDs(before: base, planned: snap)
-            // Versions an import replaces are kept as `import` history (feature pack §1.3).
-            try HistoryContext.$changeType.withValue(.`import`) {
-                try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync))
+            // 2FA lock (spec 2026-12-02 §2): imported 2FA secrets are sealed like any new secret while the lock is on.
+            try Self.sealImportedTOTP(in: &snap, ids: ids, random: random)
+            // The waiting list is written before the records (contract 2026-12-01 L9). A failed commit leaves ids of
+            // items that were never written: they are pruned when the local data next opens.
+            if !waiting.isEmpty, let write = writeWaiting {
+                try write(waiting)
+                waitingIDs = waiting
+                out.waiting = waiting.count
             }
-            // The journal is read back from what was committed; a failure to read it only loses the undo.
-            if let committed = try? store.load() {
+            // Versions an import replaces are kept as `import` history (feature pack §1.3). The task-local is set inside
+            // the detached task: a detached task does not inherit it.
+            let change = StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync)
+            let committed = try await Task.detached(priority: .userInitiated) { () throws -> StoreSnapshot? in
+                try HistoryContext.$changeType.withValue(.`import`) { try store.commit(change) }
+                // The journal is read back from what was committed; a failure to read it only loses the undo.
+                return try? store.load()
+            }.value
+            if let committed {
                 journal = ImportUndo.journal(before: base, committed: committed, ids: ids, source: source, at: stamp,
                                              random: random)
             }
@@ -346,7 +642,21 @@ final class ImportReviewModel: ObservableObject {
         return out
     }
 
-    private func create(_ d: ImportDraft, row: ImportRow, into snap: inout StoreSnapshot, at stamp: Int64, date: Date) throws {
+    /// Seals the plain 2FA secrets of the changed records under the lock that governs each (contract 8: the personal
+    /// lock, or a shared collection's share lock); throws `totpLocked` when one needs a locked key (nothing is
+    /// written). Shared with `VaultImporter`.
+    static func sealImportedTOTP(in snap: inout StoreSnapshot, ids: [String], random: any RandomSource) throws {
+        do {
+            try TwoFactorLock.shared.sealImported(in: &snap, ids: ids, random: random)
+        } catch TOTPLockError.locked {
+            throw ImportReviewError.totpLocked
+        }
+    }
+
+    /// `history`: older passwords a picked login keeps (newest first, at most `historyLimit`). A login's `created_at`
+    /// is `sourceDate`, the source date of its password (rule 10), else `stamp`.
+    private func create(_ d: ImportDraft, row: ImportRow, into snap: inout StoreSnapshot, at stamp: Int64, date: Date,
+                        history: [String] = [], sourceDate: Int64? = nil) throws {
         let record: [String: JSONValue]
         let ns: Namespace
         switch d.kind {
@@ -355,6 +665,7 @@ final class ImportReviewModel: ObservableObject {
             r["label"] = .string(d.title)
             r["username"] = .string(d.username)
             r["password"] = .string(d.password)
+            r["created_at"] = .int(Self.sourceCreatedAt(sourceDate, now: stamp))
             var scope: [String: JSONValue] = ["origin": .string(row.origin)]
             let pages = Self.webPages(d.urls, origins: row.webURLs)
             if row.webURLs.count > 1 || !pages.isEmpty { scope["urls"] = Self.urlRows(row.webURLs, pages: pages) }
@@ -362,7 +673,12 @@ final class ImportReviewModel: ObservableObject {
             if !d.notes.isEmpty { r["notes"] = .string(d.notes) }
             if let t = Self.totpValue(d.totp) { r["totp"] = t }
             if !d.customFields.isEmpty { r["custom_fields"] = Self.fieldsJSON(d.customFields) }
-            r["tags"] = .array(d.tags.map(JSONValue.string))
+            if !history.isEmpty {
+                r["password_history"] = .array(history.prefix(Self.historyLimit).map {
+                    JSONValue.object(["password": .string($0), "changed_at": .int(stamp)])
+                })
+            }
+            r["tags"] = .array(sourceTagged(d.tags).map(JSONValue.string))
             r["favorite"] = .bool(d.favourite)
             record = r; ns = .entry
         case .passkey:
@@ -374,7 +690,8 @@ final class ImportReviewModel: ObservableObject {
                                                 credentialID: Array(p.credentialID), key: key, today: Self.day(date))
             record = ["id": .string(EditorModel.uuid4(random)), "kind": .string("passkey"),
                       "title": .string(d.title.isEmpty ? made.title : d.title), "payload": made.fields,
-                      "created_at": .int(stamp), "updated_at": .int(stamp), "favorite": .bool(false), "tags": .array([])]
+                      "created_at": .int(stamp), "updated_at": .int(stamp), "favorite": .bool(false),
+                      "tags": .array(sourceTagged([]).map(JSONValue.string))]
             ns = .item
         case .note, .card, .identity:
             var r = EditorModel.newRecord(kind: EditorKind(rawValue: d.kind.rawValue)!, now: stamp, random: random)
@@ -382,14 +699,15 @@ final class ImportReviewModel: ObservableObject {
             var tags = d.tags
             // The phone and the Mac have no collections: the folder becomes a tag (Windows' fallback).
             if !d.folder.isEmpty { tags = Self.cleanTags(tags + [Self.folderTag(d.folder)]) }
-            r["tags"] = .array(tags.map(JSONValue.string))
+            r["tags"] = .array(sourceTagged(tags).map(JSONValue.string))
             r["favorite"] = .bool(d.favourite)
             r["payload"] = .object(Self.payload(d))
             record = r; ns = .item
         }
-        guard Self.put(record, ns: ns, into: &snap, isNew: true) != nil else {
+        guard let id = Self.put(record, ns: ns, into: &snap, isNew: true) else {
             throw ImportReviewError.invalid(row: row.sourceRow, String(localized: "the item could not be saved"))
         }
+        createdIDs.append(id)
     }
 
     private func update(_ row: ImportRow, target id: String, title: Bool, in snap: inout StoreSnapshot, at stamp: Int64) throws {
@@ -399,7 +717,7 @@ final class ImportReviewModel: ObservableObject {
             throw ImportReviewError.targetRevisionChanged
         }
         let d = row.draft
-        let tags = Self.cleanTags((rec["tags"]?.arrayValue ?? []).compactMap(\.stringValue) + d.tags)
+        let tags = sourceTagged(Self.cleanTags((rec["tags"]?.arrayValue ?? []).compactMap(\.stringValue) + d.tags))
         rec["tags"] = .array(tags.map(JSONValue.string))
         rec["favorite"] = .bool(d.favourite || rec["favorite"] == .bool(true))
         let ns: Namespace
@@ -432,6 +750,296 @@ final class ImportReviewModel: ObservableObject {
         guard Self.put(rec, ns: ns, into: &snap) != nil else {
             throw ImportReviewError.invalid(row: row.sourceRow, String(localized: "the item could not be saved"))
         }
+    }
+
+    // MARK: conflicts (spec 2026-11-21-import-conflicts)
+
+    private enum PickResult { case created, updated, unchanged }
+
+    /// Writes a picked conflict group (rule 5, Keep this one). With a vault login: it is updated (refused when it
+    /// changed since the review), the picked password becomes its password and the other passwords go to its history;
+    /// its username, addresses and notes are kept. Without one: one login is created from the row carrying the picked
+    /// password, with the other passwords in its history.
+    private func applyPick(_ g: ImportConflictGroup, option o: Int, carrier: ImportRow, into snap: inout StoreSnapshot,
+                           logins: inout Set<[[UInt8]]>, at stamp: Int64, date: Date) throws -> PickResult {
+        let picked = g.options[o]
+        let others = g.options.filter { $0.id != picked.id }.map(\.password)
+        if let id = g.targetID {
+            // A view-only item is never changed here, also when it became view-only after the review.
+            if Self.isReadOnly(id, in: snap) { throw ImportReviewError.readOnly }
+            guard snap.meta[id]?.deleted != true, case .object(let w)? = snap.records[id],
+                  case .object(let stored)? = w["record"] else { throw ImportReviewError.targetChanged }
+            guard let reviewed = g.targetRecord, EditorModel.same(.object(stored), reviewed) else {
+                throw ImportReviewError.targetRevisionChanged
+            }
+            let (pickedRecord, saved) = Self.withPicked(stored, picked.password, others: others, at: stamp)
+            var rec = pickedRecord
+            let rowTags = picked.rowIDs.first.map { rows[$0].draft.tags } ?? []
+            let tags = sourceTagged(Self.cleanTags((rec["tags"]?.arrayValue ?? []).compactMap(\.stringValue) + rowTags))
+            rec["tags"] = .array(tags.map(JSONValue.string))
+            // Rule 10: an imported password made current keeps its source date; keeping the vault's own leaves it alone.
+            if !picked.fromVault { rec["created_at"] = .int(Self.sourceCreatedAt(picked.date, now: stamp)) }
+            if rec == stored { return .unchanged }
+            rec["updated_at"] = .int(stamp)
+            guard Self.put(rec, ns: .entry, into: &snap) != nil else {
+                throw ImportReviewError.invalid(row: carrier.sourceRow, String(localized: "the item could not be saved"))
+            }
+            pickSummary.logins += 1
+            pickSummary.saved += saved
+            return .updated
+        }
+        if logins.contains([Array(carrier.origin.utf8), Array(carrier.username.utf8)]) { throw ImportReviewError.targetChanged }
+        let history = Array(others.filter { !$0.isEmpty }.prefix(Self.historyLimit))
+        try create(carrier.draft, row: carrier, into: &snap, at: stamp, date: date, history: history, sourceDate: picked.date)
+        if let origin = try? Origin.canonicalize(carrier.origin) {
+            logins.insert([Array(origin.utf8), Array(carrier.draft.username.utf8)])
+        }
+        pickSummary.logins += 1
+        pickSummary.saved += history.count
+        return .created
+    }
+
+    /// `stored` with `picked` as its password and `others` (newest first) pushed to the front of its history with
+    /// `changed_at = now`, skipping passwords already there; at most `historyLimit` kept (the oldest dropped). Also
+    /// returns how many passwords were saved. Unchanged when there is nothing to do.
+    nonisolated static func withPicked(_ stored: [String: JSONValue], _ picked: String, others: [String],
+                                       at now: Int64) -> ([String: JSONValue], Int) {
+        let current = stored["password"]?.stringValue ?? ""
+        let history = stored["password_history"]?.arrayValue ?? []
+        let held = history.compactMap { $0.objectValue?["password"]?.stringValue }
+        var pushed: [String] = []
+        for p in others where !p.isEmpty && !samePassword(p, picked) && !held.contains(where: { samePassword($0, p) })
+            && !pushed.contains(where: { samePassword($0, p) }) {
+            pushed.append(p)
+        }
+        if pushed.isEmpty && samePassword(current, picked) { return (stored, 0) }
+        var record = stored
+        let entries = pushed.map { JSONValue.object(["password": .string($0), "changed_at": .int(now)]) }
+        record["password_history"] = .array(Array((entries + history).prefix(historyLimit)))
+        if !samePassword(current, picked) {
+            record["password"] = .string(picked)
+            if case .int(let created)? = record["created_at"], created > now { record["created_at"] = .int(now) }
+        }
+        return (record, min(pushed.count, historyLimit))
+    }
+
+    /// Passwords compare as bytes, as everywhere in the import.
+    nonisolated static func samePassword(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
+
+    /// Rule 10: a `created_at` (seconds) from a source date; none (or not positive) is `now`, never later than `now`.
+    nonisolated static func sourceCreatedAt(_ date: Int64?, now: Int64) -> Int64 {
+        guard let date, date > 0 else { return now }
+        return min(date, now)
+    }
+
+    /// When the vault login's current password was set (rule 2). A login that came from an import (a `from-*` tag)
+    /// keeps the source date of its password in `created_at` (rule 10); any other: its newest history entry's
+    /// `changed_at`, else its `created_at`, else its `updated_at`.
+    nonisolated static func vaultDate(_ r: [String: JSONValue]) -> Int64? {
+        let tags = (r["tags"]?.arrayValue ?? []).compactMap(\.stringValue)
+        if tags.contains(where: { $0.hasPrefix("from-") }), case .int(let t)? = r["created_at"], t > 0 { return t }
+        if case .int(let t)? = r["password_history"]?.arrayValue?.first?.objectValue?["changed_at"] { return t }
+        if case .int(let t)? = r["created_at"] { return t }
+        if case .int(let t)? = r["updated_at"] { return t }
+        return nil
+    }
+
+    /// The message `normalise` gives a repeat with another password; a conflict group replaces it.
+    nonisolated static func differentPasswordIssue(_ number: Int, first: Int) -> String {
+        String(localized: "Row \(number): same website and username as row \(first) but a different password; it will be kept as a secure note copy (choose Skip to drop it).")
+    }
+
+    /// Groups the login rows by (canonical origin, username) with the vault login `classify` found (rules 1-4). A group
+    /// with two or more distinct passwords is a conflict, its rows follow its default pick; a group whose other
+    /// passwords are all in the vault login's history already (an earlier run of the same import) is skipped. Groups
+    /// on a view-only vault login keep today's per-row review. Also returns the row messages the groups replace.
+    nonisolated static func groupConflicts(_ rows: inout [ImportRow]) -> ([ImportConflictGroup], Set<String>) {
+        var order: [[[UInt8]]] = []
+        var members: [[[UInt8]]: [Int]] = [:]
+        for i in rows.indices where rows[i].kind == .login && !rows[i].isSkippedSource && !rows[i].origin.isEmpty {
+            let key = [Array(rows[i].origin.utf8), Array(rows[i].username.utf8)]
+            if members[key] == nil { order.append(key) }
+            members[key, default: []].append(i)
+        }
+        var groups: [ImportConflictGroup] = []
+        var resolved = Set<String>()
+        for key in order {
+            guard let ids = members[key], let first = ids.first else { continue }
+            let head = rows[first]
+            if head.targetID != nil && head.readOnly { continue }
+            var options: [ImportConflictOption] = []
+            var vault: [String: JSONValue]?
+            if head.targetID != nil, let rec = head.targetRecord?.objectValue {
+                vault = rec
+                options.append(ImportConflictOption(id: 0, password: rec["password"]?.stringValue ?? "", fromVault: true,
+                                                    rowIDs: [], date: vaultDate(rec)))
+            }
+            for i in ids {
+                let d = rows[i].draft
+                if let k = options.firstIndex(where: { samePassword($0.password, d.password) }) {
+                    options[k].rowIDs.append(rows[i].id)
+                    if let m = d.modified { options[k].date = max(options[k].date ?? m, m) }
+                } else {
+                    options.append(ImportConflictOption(id: 0, password: d.password, fromVault: false,
+                                                        rowIDs: [rows[i].id], date: d.modified))
+                }
+            }
+            guard options.count > 1 else { continue }
+            if let vault {
+                let held = (vault["password_history"]?.arrayValue ?? []).compactMap { $0.objectValue?["password"]?.stringValue }
+                if options.allSatisfy({ o in o.fromVault || held.contains { samePassword($0, o.password) } }) {
+                    for i in ids { rows[i].decision = .skip }
+                    continue
+                }
+            }
+            // Newest first, undated last; ties: the vault's password, then file order (the order built above).
+            let sorted = options.enumerated().sorted { a, b in
+                let da = a.element.date ?? Int64.min, db = b.element.date ?? Int64.min
+                if da != db { return da > db }
+                if a.element.fromVault != b.element.fromVault { return a.element.fromVault }
+                return a.offset < b.offset
+            }
+            let ranked = sorted.enumerated().map { (n, pair) -> ImportConflictOption in
+                var o = pair.element
+                o.id = n
+                return o
+            }
+            let group = ImportConflictGroup(id: groups.count, origin: head.origin, username: head.username, title: head.title,
+                                            targetID: head.targetID, targetRecord: vault.map { JSONValue.object($0) },
+                                            options: ranked, rowIDs: ids.map { rows[$0].id })
+            for i in ids {
+                rows[i].conflictGroup = group.id
+                if i != first { resolved.insert(differentPasswordIssue(rows[i].sourceRow, first: head.sourceRow)) }
+            }
+            mirror(group, into: &rows)
+            groups.append(group)
+        }
+        return (groups, resolved)
+    }
+
+    /// Sets the decisions of a group's rows from the group's decision (row ids are positions in `rows`), so the
+    /// counts, the free-plan limit and the per-row apply follow it. Pick: one carrying row (Merge into the vault
+    /// login, or Add for the row with the picked password), the others consumed. Keep both: today's per-row
+    /// behaviour (the first row added when there is no vault login, one "(imported copy)" note per other password).
+    nonisolated static func mirror(_ g: ImportConflictGroup, into rows: inout [ImportRow]) {
+        var out: [Int: ImportDecision] = [:]
+        switch g.decision {
+        case .skip: break
+        case .pick(let o):
+            if let t = g.targetID {
+                if let r = g.rowIDs.first { out[r] = .merge(t) }
+            } else if g.options.indices.contains(o), let r = g.options[o].rowIDs.first {
+                out[r] = .create
+            }
+        case .keepBoth:
+            if !g.hasVault, let r = g.rowIDs.first { out[r] = .create }
+            for option in g.options where !option.fromVault {
+                guard let r = option.rowIDs.first, !option.rowIDs.contains(where: { out[$0] != nil }) else { continue }
+                out[r] = .keepBoth
+            }
+        }
+        for id in g.rowIDs where rows.indices.contains(id) { rows[id].decision = out[id] ?? .skip }
+    }
+
+    // MARK: source label (rule 6)
+
+    /// The `from-<slug>` slug of a format.
+    nonisolated static func sourceSlug(_ f: ImportFormat) -> String {
+        switch f {
+        case .bitwarden, .bitwardenEncrypted: return "bitwarden"
+        case .onePassword1PUX, .onePasswordCSV: return "1password"
+        case .lastPass: return "lastpass"
+        case .dashlane: return "dashlane"
+        case .keePassKDBX, .keePassXML, .keePassCSV: return "keepass"
+        case .protonPass: return "protonpass"
+        case .nordPass: return "nordpass"
+        case .keeper: return "keeper"
+        case .enpass: return "enpass"
+        case .roboForm: return "roboform"
+        case .chrome, .edge, .brave: return "chrome"
+        case .firefox: return "firefox"
+        case .appleCSV: return "safari"
+        case .cxf: return "apple-passwords"
+        case .generic: return "csv"
+        }
+    }
+
+    /// The app a format comes from, as a conflict option names it.
+    nonisolated static func sourceName(_ f: ImportFormat?) -> String {
+        guard let f else { return String(localized: "Import file") }
+        switch f {
+        case .bitwarden, .bitwardenEncrypted: return "Bitwarden"
+        case .onePassword1PUX, .onePasswordCSV: return "1Password"
+        case .lastPass: return "LastPass"
+        case .dashlane: return "Dashlane"
+        case .keePassKDBX, .keePassXML, .keePassCSV: return "KeePass"
+        case .protonPass: return "Proton Pass"
+        case .nordPass: return "NordPass"
+        case .keeper: return "Keeper"
+        case .enpass: return "Enpass"
+        case .roboForm: return "RoboForm"
+        case .chrome: return "Chrome"
+        case .edge: return "Edge"
+        case .brave: return "Brave"
+        case .firefox: return "Firefox"
+        case .appleCSV: return "Safari"
+        case .cxf: return "Apple Passwords"
+        case .generic: return String(localized: "CSV file")
+        }
+    }
+
+    /// `tags` with `tag` added, unless it is there already or the 20-tag cap is reached (never fails).
+    nonisolated static func adding(_ tag: String?, to tags: [String]) -> [String] {
+        guard let tag, !tag.isEmpty, len(tag) <= maxTagLength, tags.count < maxTags,
+              !tags.contains(where: { $0.unicodeScalars.elementsEqual(tag.unicodeScalars) }) else { return tags }
+        return tags + [tag]
+    }
+
+    /// The tag of this import's source, nil without a format.
+    var sourceTag: String? { format.map { "from-" + Self.sourceSlug($0) } }
+
+    private func sourceTagged(_ tags: [String]) -> [String] { Self.adding(sourceTag, to: tags) }
+
+    // MARK: conflict wording (shared by the iPhone, iPad and Mac screens)
+
+    nonisolated static let conflictSubtitle = String(localized: "Choose which one to keep")
+    nonisolated static let chooserHeading = String(localized: "Which password is current?")
+    nonisolated static let historyNote = String(localized: "The others are kept in password history. Keep both saves the imported password as a secure note instead.")
+    nonisolated static let keepThisOne = String(localized: "Keep this one")
+    nonisolated static let keepBothLabel = String(localized: "Keep both")
+    nonisolated static let skipLabel = String(localized: "Skip")
+    nonisolated static let useNewestForAllLabel = String(localized: "Use newest for all")
+    nonisolated static let needsYourChoice = String(localized: "Needs your choice")
+
+    /// "3 logins have different passwords" / "1 login has different passwords".
+    nonisolated static func conflictTitle(_ n: Int) -> String { String(localized: "\(n) logins have different passwords") }
+    /// "3 passwords".
+    nonisolated static func passwordCount(_ n: Int) -> String { String(localized: "\(n) passwords") }
+    /// "Found in 2 places".
+    nonisolated static func foundIn(_ n: Int) -> String { String(localized: "Found in \(n) places") }
+    /// "1 of 4".
+    nonisolated static func position(_ i: Int, of n: Int) -> String { String(localized: "\(i) of \(n)") }
+
+    /// A password as the chooser shows it until Show: dots and its last 4 characters (only dots when it is that short).
+    nonisolated static func masked(_ password: String) -> String {
+        let dots = "••••••••"
+        return password.count > 4 ? dots + " " + String(password.suffix(4)) : dots
+    }
+
+    /// "Your vault and Bitwarden".
+    func sources(of o: ImportConflictOption) -> String {
+        var names: [String] = []
+        if o.fromVault { names.append(String(localized: "Your vault")) }
+        if !o.rowIDs.isEmpty { names.append(Self.sourceName(format)) }
+        return ListFormatter.localizedString(byJoining: names)
+    }
+
+    /// "Bitwarden · changed 3 Mar 2026" or "Bitwarden · no date in export".
+    func optionLine(_ o: ImportConflictOption) -> String {
+        let names = sources(of: o)
+        guard let t = o.date else { return String(localized: "\(names) · no date in export") }
+        let day = Date(timeIntervalSince1970: TimeInterval(t)).formatted(date: .abbreviated, time: .omitted)
+        return String(localized: "\(names) · changed \(day)")
     }
 
     // MARK: normalise (Windows normalise_records)
@@ -504,7 +1112,7 @@ final class ImportReviewModel: ObservableObject {
                         issues.append(String(localized: "Row \(number): same account as row \(first); skipped."))
                         add(number, d, web: web, base: .duplicate, decision: .skip)
                     } else {
-                        issues.append(String(localized: "Row \(number): same website and username as row \(first) but a different password; it will be kept as a secure note copy (choose Skip to drop it)."))
+                        issues.append(differentPasswordIssue(number, first: first))
                         add(number, d, web: web, base: .duplicate, decision: .keepBoth)
                     }
                 } else {
@@ -576,6 +1184,7 @@ final class ImportReviewModel: ObservableObject {
         switch c.kind {
         case .login(let f):
             d.kind = .login; d.username = f.username; d.password = f.password; d.notes = f.notes; d.totp = f.otpauth ?? ""
+            d.modified = c.modified
         case .passkey(let p): d.kind = .passkey; d.passkey = p
         case .note(let f): d.kind = .note; d.notes = f.notes
         case .card(let f): d.kind = .card; d.notes = f.notes; d.card = f.values
@@ -588,15 +1197,20 @@ final class ImportReviewModel: ObservableObject {
     }
 
     /// Windows `_keep_totp_as_fields`: on the free plan a login's two-factor key becomes a hidden custom field.
+    /// Ruling B (owner decision 2026-11-19, C): a login with 50 custom fields already, or whose link is longer than a
+    /// field holds, is left exactly as it came, with its key as the login's two-factor key (no cut-off field).
     nonisolated static func keepTOTPAsFields(_ rows: inout [ImportRow]) -> [String] {
         var kept = 0
         for i in rows.indices where rows[i].kind == .login && !rows[i].draft.totp.isEmpty {
+            if rows[i].draft.customFields.count >= maxFields || len(rows[i].draft.totp) > maxFieldValue { continue }
+            let original = rows[i].draft
             if addField(&rows[i].draft, "Two-factor key (needs Pro)", rows[i].draft.totp, hidden: true) {
                 rows[i].draft.totp = ""; kept += 1
+                rows[i].keptDraft = original
             }
         }
         guard kept > 0 else { return [] }
-        return [String(localized: "Two-factor codes need LocalGateKeys Pro: \(kept) keys kept as hidden custom fields.")]
+        return [String(localized: "2FA codes need LocalGateKeys Pro: \(kept) keys kept as hidden custom fields.")]
     }
 
     // MARK: classify (Windows classify_rows)
@@ -922,6 +1536,20 @@ final class ImportReviewModel: ObservableObject {
     }
 
     // MARK: shared with VaultImporter and SafariImporter
+
+    /// The (canonical origin, username) of every live web login in `snapshot`, as UTF-8 (what `match` compares).
+    nonisolated static func loginKeys(in snapshot: StoreSnapshot) -> Set<[[UInt8]]> {
+        var keys = Set<[[UInt8]]>()
+        for (id, record) in snapshot.itemRecords where snapshot.meta[id]?.deleted != true {
+            guard case .object(let w) = record, w["ns"] == .string(Namespace.entry.rawValue),
+                  case .object(let r)? = w["record"], r["kind"] == .string("web"),
+                  case .string(let raw)? = r["scope"]?.objectValue?["origin"],
+                  let canonical = try? Origin.canonicalize(raw),
+                  case .string(let user)? = r["username"] else { continue }
+            keys.insert([Array(canonical.utf8), Array(user.utf8)])
+        }
+        return keys
+    }
 
     /// The live web login with this canonical origin and exactly this username (desktop `_web_login_match`).
     /// Deleted items are not matched.

@@ -18,12 +18,12 @@ from typing import Any
 
 from .. import licensing
 from ..api.result import ApiError
+from ..i18n import t
 from ..phone_backup import MAX_FILE_BYTES, PhoneBackupError, inspect_phone_backup, read_phone_backup
 from ..session_guard import StaleSession
 from ..sync.phone_restore import QUARANTINE_KINDS, PhoneRestoreError, plan_restore, restore
 from ..sync.vault_bridge import BridgeError, published_licenses
 from ..vault import VaultLockedError
-from ..i18n import t
 
 _log = logging.getLogger(__name__)
 
@@ -55,6 +55,11 @@ def _deleted_text(count: int) -> str:
     return t("phoneBackupWeb.itemsMovedToTheTrash", count=count)
 
 
+def _waiting_text(count: int) -> str:
+    """Contract 2026-12-01 L9: new items past the free places are restored and wait for Pro."""
+    return t("phoneBackupWeb.itemsWaiting", count=count, limit=licensing.FREE_ITEM_LIMIT)
+
+
 class PhoneBackupService:
     def __init__(self, controller: Any, port: Any, dialogs: Any,
                  on_licence: Any = None) -> None:
@@ -66,12 +71,14 @@ class PhoneBackupService:
         self._plans: dict[str, tuple[str, Any]] = {}
         self._wrong = 0
         self._blocked_until = 0.0
+        # Guards the attempt counter and the chosen files and plans (page calls run on worker threads).
         self._lock = threading.Lock()
         controller.on_lock.append(self._drop)
 
     def _drop(self) -> None:
-        self._paths.clear()
-        self._plans.clear()
+        with self._lock:
+            self._paths.clear()
+            self._plans.clear()
 
     def _lease(self) -> Any:
         controller = self._controller
@@ -105,13 +112,15 @@ class PhoneBackupService:
         except PhoneBackupError as exc:
             raise ApiError("invalid", str(exc)) from None
         handle = secrets.token_urlsafe(12)
-        self._paths[handle] = path
+        with self._lock:
+            self._paths[handle] = path
         created = datetime.fromtimestamp(header.created_at, tz=UTC).strftime("%Y-%m-%d")
         return {"handle": handle, "name": path.name, "platform": header.platform, "created": created}
 
     def preview(self, handle: str, password: str) -> dict[str, Any]:
         lease = self._lease()
-        path = self._paths.get(str(handle or ""))
+        with self._lock:
+            path = self._paths.get(str(handle or ""))
         if path is None:
             raise ApiError("invalid", t("phoneBackupWeb.chooseABackupFileFirst"))
         if not password:
@@ -142,8 +151,9 @@ class PhoneBackupService:
         except BridgeError:
             raise ApiError("invalid", t(UNREADABLE)) from None
         token = secrets.token_urlsafe(12)
-        self._plans.clear()  # only the latest preview can be restored
-        self._plans[token] = (str(handle), plan)
+        with self._lock:
+            self._plans.clear()  # only the latest preview can be restored
+            self._plans[token] = (str(handle), plan)
         lines = [t("phoneBackupWeb.newItems", new=plan.new), t("phoneBackupWeb.itemsUpdatedFromTheBackup", updated=plan.updated),
                  t("phoneBackupWeb.alreadyUpToDate", unchanged=plan.unchanged)]
         if plan.deleted:
@@ -154,19 +164,23 @@ class PhoneBackupService:
             lines.append(_missing_text(plan.files_missing, "will be"))
         if plan.skipped:
             lines.append(_skipped_text(plan.skipped, "will be"))
-        if plan.held_back:
+        if plan.waiting:
+            lines.append(_waiting_text(plan.waiting))
+        if plan.held_back:  # conflict copies and documents past the free places (they never wait)
             lines.append(t("phoneBackupWeb.itemsHeldBackByThe", held_back=plan.held_back, limit=licensing.FREE_ITEM_LIMIT))
         if plan.totp_as_field:
             lines.append(t("phoneBackupWeb.twoFactorKeysKeptAs", totp_as_field=plan.totp_as_field))
-        return {"token": token, "lines": lines, "status": t("phoneBackupWeb.previewIsReadyReviewIt")}
+        return {"token": token, "lines": lines, "status": t("phoneBackupWeb.previewIsReadyReviewIt"),
+                "ready": plan.ready, "waiting": plan.waiting}
 
     def commit(self, token: str, handle: str) -> dict[str, Any]:
         lease = self._lease()
-        entry = self._plans.pop(str(token or ""), None)
-        if entry is None or entry[0] != str(handle or "") or str(handle) not in self._paths:
-            raise ApiError("invalid", t(STALE))
+        with self._lock:
+            entry = self._plans.pop(str(token or ""), None)
+            if entry is None or entry[0] != str(handle or "") or str(handle) not in self._paths:
+                raise ApiError("invalid", t(STALE))
+            self._paths.pop(str(handle), None)
         plan = entry[1]
-        self._paths.pop(str(handle), None)
         try:
             report = restore(self._controller.session, lease, plan, now=int(time.time()))
         except (StaleSession, VaultLockedError):
@@ -178,6 +192,8 @@ class PhoneBackupService:
             reason = t(FATAL_REASONS.get(fatal[0], "phoneBackupWeb.theVaultCouldNotBeUpdated"))
             return {"lines": [], "status": t("phoneBackupWeb.nothingWasRestored2", reason=reason), "changed": False}
         adopted = self._adopt_licences(lease, report.licenses)
+        # A Pro licence restored with the backup makes every waiting item usable at once (L3, ``after_unlock``).
+        waiting = report.waiting if getattr(self._controller.session, "item_limit", None) is not None else 0
         changed = bool(report.new or report.updated or report.deleted)
         lines = [t("phoneBackupWeb.newItems", new=report.new), t("phoneBackupWeb.itemsUpdatedFromTheBackup", updated=report.updated)]
         if report.deleted:
@@ -189,6 +205,8 @@ class PhoneBackupService:
             lines.append(t("phoneBackupWeb.documentFilesWereDamagedAnd", refused=refused))
         if report.files_missing:
             lines.append(_missing_text(report.files_missing, "were"))
+        if waiting:
+            lines.append(_waiting_text(waiting))
         if report.held_back:
             lines.append(t("phoneBackupWeb.itemsHeldBackByThe", held_back=report.held_back, limit=licensing.FREE_ITEM_LIMIT))
         if report.totp_as_field:
@@ -201,12 +219,13 @@ class PhoneBackupService:
                 status += f" {_skipped_text(report.skipped, 'were')}."
             if adopted:
                 status += " " + t("phoneBackupWeb.yourProLicenceWasRestored")
-                if report.held_back:
+                if report.held_back:  # only conflict copies and documents are still held back
                     status += " " + t("phoneBackupWeb.restoreAgainToBringBack", held_back=report.held_back)
         changed = changed or adopted
         if changed:
             self._controller.touch()
-        return {"lines": lines, "status": status, "changed": changed}
+        return {"lines": lines, "status": status, "changed": changed,
+                "ready": report.new - waiting, "waiting": waiting}
 
     def _adopt_licences(self, lease: Any, received: tuple[dict[str, Any], ...]) -> bool:
         """Offer the restored licences, and every verified one the vault keeps, to the licence store.
@@ -239,6 +258,5 @@ class PhoneBackupService:
         return True
 
     def cancel(self) -> dict[str, Any]:
-        self._plans.clear()
-        self._paths.clear()
+        self._drop()
         return {}

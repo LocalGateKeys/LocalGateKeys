@@ -253,3 +253,33 @@ extension Keyring {
         return (try finish(body, key: newKey, prev: gk), newKey)
     }
 }
+
+extension Keyring {
+    // MARK: plain removal
+
+    /// `ring` at the SAME epoch without the `remove` members and their wraps (plain removal, no key change; desktop
+    /// `drop_members`, removal v2). `ring` must authenticate under `trusted` at its epoch (`stale-trust` if the epochs
+    /// differ, `tampered` if the MAC does not verify); `prev_mac` is carried over and `mac` recomputed, as `renamed`
+    /// does. Refuses `cannot-remove-self`, `not-member` and a share group (`share-group`: its owner signature covers
+    /// the members; a share removes members by rotating). Check order is the desktop's.
+    public static func dropMembers(_ ring: JSONValue, trusted: GroupKey, identity: DeviceIdentity,
+                                   remove: [String]) throws -> JSONValue {
+        let share = isShare(ring)
+        try verifyStructure(ring, share: share)
+        guard int(obj(ring)["epoch"]) == trusted.epoch else {
+            throw KeyringError("stale-trust", "adopt the current keyring before removing a device")
+        }
+        let gk = try accept(ring, trusted: trusted, identity: identity, share: share)
+        if share { throw KeyringError("share-group", "a share group removes members by rotating") }
+        _ = try member(ring, identity)
+        let drop = Set(remove)
+        if drop.contains(identity.deviceID) { throw KeyringError("cannot-remove-self", "a device cannot remove itself") }
+        var body = obj(ring)
+        let members = arr(body["members"])
+        let have = Set(members.compactMap { str(obj($0)["device_id"]) })
+        guard drop.isSubset(of: have) else { throw KeyringError("not-member", "device to remove is not a member") }
+        body["members"] = .array(members.filter { !drop.contains(str(obj($0)["device_id"]) ?? "") })
+        body["device_wraps"] = .object(obj(body["device_wraps"]).filter { !drop.contains($0.key) })
+        return try finish(body, key: gk)
+    }
+}

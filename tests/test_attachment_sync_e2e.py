@@ -5,6 +5,11 @@ import json
 from pathlib import Path
 
 import pytest
+import test_sync_folder_transport as folder_tests
+import test_sync_lan as lan_tests
+from test_sync_folder_transport import kinds
+from test_sync_lan import _group_ab
+from test_sync_lan import kinds as lan_kinds
 
 from localvault.attachments import AttachmentStore
 from localvault.item_schema import new_item
@@ -13,12 +18,6 @@ from localvault.sync import attachment_sync as asy
 from localvault.sync import folder_transport as ft
 from localvault.sync import lan_sync as lan
 from localvault.sync.group import decode_view
-
-import test_sync_folder_transport as folder_tests
-import test_sync_lan as lan_tests
-from test_sync_folder_transport import kinds
-from test_sync_lan import _group_ab
-from test_sync_lan import kinds as lan_kinds
 from localvault.vault import create_vault
 
 DATA = b"synthetic passport scan\n" * 400
@@ -168,6 +167,8 @@ def test_forged_capability_file_does_not_count(tmp_path, root, monkeypatch) -> N
                         False if device_id == b.device_id else real(sync_dir, gk, device_id, *args, **kw))
     a.sync()
     folder = _blob_dir(root)
+    for path in folder.glob(f"{b.device_id}.lgkcap2*"):  # B's own second-kind file from _group: B as an older app
+        path.unlink()
     # A capability for B signed by A's key: B's trusted key does not match, so B counts as older.
     (folder / f"{b.device_id}.lgkcap").write_bytes((folder / f"{a.device_id}.lgkcap").read_bytes())
     (folder / f"{b.device_id}.lgkcap.lgksig").write_bytes((folder / f"{a.device_id}.lgkcap.lgksig").read_bytes())

@@ -147,7 +147,7 @@ object Share {
     }
 
     /** Python `str.strip()` on the ends: whitespace as Python sees it. */
-    private fun pyStrip(s: String): String = s.trim { Character.isWhitespace(it) || Character.isSpaceChar(it) }
+    private fun pyStrip(s: String): String = app.localgatekeys.core.records.PyStrip.strip(s)
 
     private fun randomUuid(random: RandomSource): String {
         val b = random.bytes(16)

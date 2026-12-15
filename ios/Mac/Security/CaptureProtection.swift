@@ -43,6 +43,15 @@ final class CaptureProtection {
         }
     }
 
+    /// True between `start()` and `stop()`.
+    var isRunning: Bool { observer != nil }
+
+    /// Stops covering windows that open later (the windows keep the sharing type they have).
+    func stop() {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+    }
+
     func apply() {
         let sharing: NSWindow.SharingType = Self.isOn ? .none : .readOnly
         for window in NSApplication.shared.windows where window.sharingType != sharing {

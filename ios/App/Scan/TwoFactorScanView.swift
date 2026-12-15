@@ -43,6 +43,8 @@ struct TwoFactorScanView: View {
                     ToolbarItem(placement: .cancellationAction) { Button(isFinished ? String(localized: "Done") : String(localized: "Cancel")) { close() } }
                 }
         }
+        // The refusal toast (view only on phones) is shown by the root, under this sheet: show it here too.
+        .copyToastHost()
         .sheet(isPresented: $model.showUpgrade) { UpgradeView(pro: model.pro) }
         .onChange(of: photo) { _, item in read(item) }
         .onChange(of: model.step) { _, step in
@@ -54,7 +56,9 @@ struct TwoFactorScanView: View {
         // unlock, as when a 2FA link opens the app): the model is reset only once no copy of this view is left.
         .onAppear { model.viewAppeared() }
         .onDisappear { decoding?.cancel(); model.viewDisappeared() }
-        .alert("Replace the 2FA code?", isPresented: Binding(get: { model.confirmReplaceID != nil }, set: { if !$0 { model.cancelReplacements() } })) {
+        // Closing the alert clears the question one main-queue turn later: SwiftUI may close it before running Replace,
+        // and clearing at once left Replace with no login to write to (the sheet closed and no key was saved).
+        .alert("Replace the 2FA code?", isPresented: Binding(get: { model.confirmReplaceID != nil }, set: { if !$0 { DispatchQueue.main.async { model.cancelReplacements() } } })) {
             Button("Replace", role: .destructive) {
                 if let id = model.confirmReplaceID, model.addKey(to: id, confirmed: true) == .saved { onSaved() }
             }
@@ -123,7 +127,11 @@ struct TwoFactorScanView: View {
             .listRowBackground(Palette.groupSurface)
             Section("Matching logins") {
                 ForEach(matches) { m in
-                    Button { if model.addKey(to: m.id) == .saved { onSaved() } } label: {
+                    // The editor's access check first (view only refuses, a protected login asks the owner); the
+                    // "Replace" answer below follows this same checked tap for the same login.
+                    Button {
+                        Task { if await model.addKey(to: m.id, ifAllowed: { await AccessGate.shared.mayEdit($0) }) == .saved { onSaved() } }
+                    } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(m.title.isEmpty ? m.site : m.title).foregroundStyle(Palette.text)
                             Text([m.username, m.site].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -211,7 +219,8 @@ struct TwoFactorScanView: View {
     private func runImport() {
         importing = true
         Task {
-            if await model.importSelected() != nil { onSaved() }
+            // The editor's access check for every chosen existing login, as the single-key tap above.
+            if await model.importSelected(ifAllowed: { await AccessGate.shared.mayEdit($0) }) != nil { onSaved() }
             importing = false
         }
     }

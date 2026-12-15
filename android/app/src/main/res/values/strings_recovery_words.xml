@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings > Security > Recovery words (owner decision 2026-11-27): the kept words shown again after the master password. -->
+<resources>
+    <string name="recovery_words_button">Recovery words</string>
+    <string name="recovery_words_ask">Enter your master password to see this device\'s 24 recovery words.</string>
+    <string name="recovery_words_show">Write these words down or print them. They reset the master password on this device only.</string>
+    <string name="recovery_words_none">No recovery words are kept on this device yet. Make new words to see and save them. Your old words will stop working.</string>
+    <string name="recovery_words_new">Make new recovery words</string>
+    <string name="recovery_words_new_ask">Your current recovery words will stop working. Enter your master password to make new ones.</string>
+    <string name="recovery_words_show_button">Show</string>
+    <string name="recovery_words_make_button">Make new words</string>
+</resources>

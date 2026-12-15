@@ -59,6 +59,28 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(steps.keys.sorted(), ["ABC", "CBA"])
     }
 
+    func test_three_device_live_clash_matches_shared_legacy_observations() throws {
+        guard case .object(let vector) = try CanonicalJSON.parse(Array(try Data(contentsOf: Vectors.fixture("sync/siblings/live_clash_delete.json")))) else {
+            throw JSONError.syntax
+        }
+        let snapshots = obj(vector["snapshots"])
+        let observed = obj(vector["observed_legacy_by_order"])
+        for order in ["abc", "acb", "bac", "bca", "cab", "cba"] {
+            let views = try order.map { device in try arr(snapshots[String(device)]).map(state) }
+            var local = Dictionary(uniqueKeysWithValues: views[0].map { ($0.itemID, $0) })
+            for remote in views.dropFirst() {
+                let out = try Engine.merge(local: local, remote: remote)
+                // Legacy persisted states have no in-memory projection or generated-copy evidence.
+                for s in out.upserts + out.deletes + out.copies {
+                    local[s.itemID] = try ItemState(itemID: s.itemID, vv: s.vv, deleted: s.deleted,
+                                                   deletedAt: s.deletedAt, item: s.item)
+                }
+            }
+            let expected = try arr(observed[order]).map(state).sorted { $0.itemID < $1.itemID }
+            XCTAssertEqual(local.values.sorted { $0.itemID < $1.itemID }, expected, "legacy observation for order \(order)")
+        }
+    }
+
     func test_fold_matches_expected_engine_states_in_any_view_order() throws {
         let expected = try arr(try expectedMerge()["engine_states"]).map(state)
         let views = try deviceStates()

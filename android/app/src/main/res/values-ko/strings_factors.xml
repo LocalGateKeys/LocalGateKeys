@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">이 휴대폰에 이 키 파일 기억</string>
     <string name="factors_prompt_yubikey">YubiKey를 휴대폰 뒷면에 대거나 연결한 후 터치하세요(슬롯 %1$d).</string>
     <string name="factors_sheet_title">잠금을 해제하려면 LocalGateKeys를 여세요</string>
-    <string name="factors_sheet_text">앱 비밀번호에는 키 파일 또는 YubiKey가 필요하며, 이를 요청할 수 있는 것은 앱뿐입니다.</string>
+    <string name="factors_sheet_text">마스터 비밀번호에는 키 파일 또는 YubiKey가 필요하며, 이를 요청할 수 있는 것은 앱뿐입니다.</string>
     <string name="factors_sheet_open">LocalGateKeys 열기</string>
-    <string name="factors_needs_app_password">키 파일 또는 YubiKey를 추가하려면 앱 비밀번호를 켜세요</string>
-    <string name="factors_footer">이후 앱 비밀번호와 함께 키 파일 또는 YubiKey가 필요합니다. 복구 문구는 이것들 없이도 잠금을 해제합니다.</string>
+    <string name="factors_needs_app_password">키 파일 또는 YubiKey를 추가하려면 마스터 비밀번호를 켜세요</string>
+    <string name="factors_footer">이후 마스터 비밀번호와 함께 키 파일 또는 YubiKey가 필요합니다. 복구 문구는 이것들 없이도 잠금을 해제합니다.</string>
     <string name="factors_always_ask_note">키 파일 또는 YubiKey가 설정된 동안 지문 또는 얼굴 잠금 해제를 끕니다.</string>
     <string name="factors_remember">이 휴대폰에 키 파일 위치 기억</string>
-    <string name="factors_password_text">앱 비밀번호를 입력하세요. 이미 설정된 키 파일 또는 YubiKey도 요청됩니다.</string>
-    <string name="factors_add_confirm">이제부터 잠금 해제에는 앱 비밀번호와 이 요소가 필요합니다. 복구 문구는 이것 없이도 잠금을 해제합니다.</string>
+    <string name="factors_password_text">마스터 비밀번호를 입력하세요. 이미 설정된 키 파일 또는 YubiKey도 요청됩니다.</string>
+    <string name="factors_add_confirm">이제부터 잠금 해제에는 마스터 비밀번호와 이 요소가 필요합니다. 복구 문구는 이것 없이도 잠금을 해제합니다.</string>
 </resources>

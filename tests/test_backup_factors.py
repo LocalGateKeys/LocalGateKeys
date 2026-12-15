@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from localvault import vault as vault_module
 from localvault import keyfile
+from localvault import vault as vault_module
 from localvault.api.result import ApiError
 from localvault.app.controller import WebController
 from localvault.app.recovery import RecoveryWebService
@@ -457,6 +457,19 @@ def test_page_creates_a_backup_of_a_v4_vault_with_the_unlocked_factors(env):
     dialogs.save_to = tmp / "b.lgk"
     created = service.create_backup(BACKUP_PASSWORD, BACKUP_PASSWORD, MASTER)
     assert "created" in created["message"]
+    backup = tmp / "b.lgk"
+    assert backup.exists()
+    factors = FactorSecrets(keyfile=KEYFILE_BYTES)
+    destination = tmp / "restored"
+    info = restore_full_backup(backup, profile_dir=destination, backup_password=BACKUP_PASSWORD,
+                               vault_password=MASTER, validate_vault_password=True, factors=factors)
+    assert info["verified_vault"]
+    assert _header(destination / "vault.json")["version"] == 4
+    session = unlock_vault(destination / "vault.json", MASTER, factors=factors)
+    try:
+        assert [s.label for s in session.summaries()] == ["Alpha"]
+    finally:
+        session.lock()
 
 
 def test_page_asks_for_the_key_file_then_restores(env):

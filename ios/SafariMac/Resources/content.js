@@ -22,6 +22,9 @@
   // the site's URL, so location.origin names the site, but it is not the site:
   // self.origin is "null" there. No fill, save or picker in such a document.
   if (self.origin !== location.origin) return;
+  // "bank.test." is a separate browser origin from "bank.test"; the app and the
+  // service worker refuse it, so no icons there either (EXT-1).
+  if (location.hostname.endsWith(".")) return;
   const S=typeof globalThis.LGKLoginSafety?.snapshot==="function"?globalThis.LGKLoginSafety:null;
   const H=typeof globalThis.LGKHeuristics?.isSignInLabel==="function"?globalThis.LGKHeuristics:null;
   if (!S || !H) return;
@@ -558,12 +561,13 @@
         b.append(label);
         if(row.action){const pill=document.createElement("span");pill.className="fill-pill";pill.setAttribute("aria-hidden","true");pill.textContent=row.action;b.append(pill);}
       } else if(row.kind==="check"){
-        b.className="account check";b.setAttribute("role","checkbox");b.dataset.token=row.key||"";
+        // Rows of one group are a choice of one (which saved login to update).
+        b.className="account check";b.setAttribute("role",row.group?"radio":"checkbox");b.dataset.token=row.key||"";
         const tick=document.createElement("span");tick.className="tick";const label=document.createElement("span");label.textContent=text(row.label);
         const paint=()=>{b.setAttribute("aria-checked",String(!!row.checked));tick.textContent=row.checked?"✓":"";};
         paint();b.append(tick,label);
         b.addEventListener("click",e=>{if(!uiClick(e,panelHost))return;e.preventDefault();e.stopPropagation();
-          if(row.group){for(const other of view.rows)if(other.kind==="check" && other.group===row.group)other.checked=other===row;for(const x of box.querySelectorAll("button[role=checkbox]"))x.dispatchEvent(new Event("lgk-paint"));}
+          if(row.group){for(const other of view.rows)if(other.kind==="check" && other.group===row.group)other.checked=other===row;for(const x of box.querySelectorAll("button[role=checkbox],button[role=radio]"))x.dispatchEvent(new Event("lgk-paint"));}
           else row.checked=!row.checked;paint();});
         b.addEventListener("lgk-paint",paint);
         box.append(b);continue;
@@ -664,7 +668,7 @@
     const known=errorText(response), message=response?.message;
     return typeof message==="string" && message && message!==known?secret(message,known):known;
   }
-  function errorText(response){return (response?.error==="item_limit"?itemLimitText(response.limit):"") || ({user_cancelled:tr("content_err_user_cancelled"),gesture_nonce_invalid:tr("content_err_nonce_invalid"),gesture_nonce_required:tr("content_err_nonce_required"),user_gesture_required:tr("content_err_gesture_required"),not_found:tr("content_err_not_found"),session_changed:tr("content_err_session_changed"),fill_disabled:tr("content_err_fill_disabled"),totp_not_found:tr("content_err_totp_not_found"),card_not_found:tr("content_err_card_not_found"),invalid_card_fields:tr("content_err_invalid_card_fields"),invalid_approval:tr("content_err_invalid_approval"),entry_required:tr("content_err_entry_required"),entry_not_for_site:tr("content_err_entry_not_for_site")}[response?.error] || tr("content_err_generic"));}
+  function errorText(response){return (response?.error==="item_limit"?itemLimitText(response.limit):"") || ({user_cancelled:tr("content_err_user_cancelled"),gesture_nonce_invalid:tr("content_err_nonce_invalid"),gesture_nonce_required:tr("content_err_nonce_required"),user_gesture_required:tr("content_err_gesture_required"),not_found:tr("content_err_not_found"),session_changed:tr("content_err_session_changed"),fill_disabled:tr("content_err_fill_disabled"),totp_not_found:tr("content_err_totp_not_found"),totp_locked:tr("content_err_totp_locked"),card_not_found:tr("content_err_card_not_found"),invalid_card_fields:tr("content_err_invalid_card_fields"),invalid_approval:tr("content_err_invalid_approval"),entry_required:tr("content_err_entry_required"),entry_not_for_site:tr("content_err_entry_not_for_site")}[response?.error] || tr("content_err_generic"));}
   function valueset(field,value){
     const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set;
     setter.call(field,value);
@@ -674,10 +678,25 @@
   // Open shadow roots are included in every field scan; the form scope stays
   // the field's own form when it has one.
   const q=(selector,root=document)=>S.queryAll(selector,root);
+  // The field the user name goes into for this password field: a field marked
+  // autocomplete=username, else the closest fillable text field before the
+  // password (an email field first). Search boxes, code boxes and read-only or
+  // disabled fields are never written. A field after the password is used only
+  // inside the password's own form, or when it reads as a user name.
+  const searchLike=el=>/^(combobox|searchbox)$/i.test(el.getAttribute("role")||"") || !!el.closest('[role="search"]') ||
+    /(^|[^a-z])(search|szukaj|suche|query|q)($|[^a-z])/i.test(`${el.name} ${el.id} ${el.getAttribute("placeholder")||""} ${el.getAttribute("aria-label")||""}`.slice(0,512));
+  const userLike=el=>el.type==="email" || /user|e-?mail|login|account|identifier/i.test(`${el.name} ${el.id}`.slice(0,256));
   function usernameFor(field) {
     const root=field.form || field.getRootNode();
-    const candidates=q('input',root).filter(el=>el!==field && ["text","email","tel"].includes(el.type) && S.onTop(el));
-    return candidates.find(el=>el.autocomplete==="username" || el.type==="email") || candidates[0] || null;
+    const all=q('input',root);
+    const at=all.indexOf(field);
+    const candidates=all.filter(el=>el!==field && ["text","email","tel"].includes(el.type) && !el.disabled && !el.readOnly &&
+      S.onTop(el) && !S.splitBoxes(el) && !S.otpField(el) && !searchLike(el));
+    const marked=candidates.find(el=>el.autocomplete==="username");
+    if(marked)return marked;
+    const before=candidates.filter(el=>all.indexOf(el)<at).reverse();
+    const after=candidates.filter(el=>all.indexOf(el)>at);
+    return before.find(userLike) || before[0] || after.find(userLike) || (field.form?after[0]:null) || null;
   }
   function finish(op){if(active===op){active=null;clearInterval(statusTimer);statusTimer=null;hidePanel();}for(const {button} of icons.values()){button.disabled=false;button.setAttribute("aria-busy","false");}}
   const identityAutocomplete={
@@ -689,11 +708,27 @@
   };
   function identityFieldName(field){
     if(!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || field.type==="password" || !S.visible(field))return null;
+    if(field instanceof HTMLInputElement && (S.splitBoxes(field) || S.otpField(field)))return null;
     const tokens=String(field.autocomplete||"").toLowerCase().split(/\s+/).filter(Boolean);
     for(const token of tokens){if(identityAutocomplete[token])return identityAutocomplete[token];}
     if(field instanceof HTMLInputElement && field.type==="email")return "email";
-    if(field instanceof HTMLInputElement && field.type==="tel")return "phone";
+    if(field instanceof HTMLInputElement && field.type==="tel")return telIsPhone(field)?"phone":null;
     return identityHint(field);
+  }
+  // type=tel is also how pages ask for a numeric keypad: quantity steppers,
+  // code and PIN boxes, postcodes. Only a tel field that reads as a phone
+  // number counts as one.
+  const phoneHint=/phone|mobile|telefon|tel[eé]fon|t[eé]l[eé]phon|telefoon|handy|kom[oó]rk|m[oó]vil|cellul|τηλ|(^|[^a-z])(tel|cell|gsm|msisdn)($|[^a-z])/i;
+  const notPhoneHint=/qty|quant|ilo[sś][cć]|sztuk|menge|anzahl|cantidad|aantal|amount|kwot|count|code|kod|otp|pin|cvv|cvc|card|zip|postal|plz|nip|pesel|regon|iban|year|month|day|age|search|szukaj|price|cena|weight|size|page/i;
+  function telIsPhone(field){
+    const labels=Array.from(field.labels||[]).slice(0,4).map(l=>String(l.textContent||"").slice(0,256)).join(" ");
+    const hint=[field.name,field.id,field.placeholder,field.getAttribute("aria-label"),labels].map(v=>String(v??"").slice(0,256)).join(" ");
+    if(phoneHint.test(hint))return true;
+    if(notPhoneHint.test(hint) || field.getAttribute("role")==="spinbutton")return false;
+    if(field.maxLength>0 && field.maxLength<=6)return false;
+    if(/^(numeric|decimal)$/i.test(field.inputMode||""))return false;
+    // A short number already in the box (a cart's "1") is a count, not a phone.
+    return !(/^\d{1,4}$/.test(field.value) && field.getRootNode().activeElement!==field);
   }
   // Name/id/label guesses: single-line text inputs only (never textareas,
   // search boxes, rich editors or combo boxes), and only when the same form
@@ -771,7 +806,8 @@
       if(!fields.length||!identityUnchanged(op.ctx))return resetIdentity();
       op.approving=true;op.fields=fields;
       const response=await msg("approve_identity_browser",{identity_protocol:1,entry_id:op.entryId,revision:op.revision,fields:op.fields,session_id:op.sessionId,user_gesture:true},op);
-      if(identityActive!==op||!identityUnchanged(op.ctx))return resetIdentity();if(!response.ok){resetIdentity();return panel("LocalGateKeys",error(response),[{label:tr("content_close"),run:hidePanel}],op.ctx.field);}
+      if(identityActive!==op||!identityUnchanged(op.ctx)){if(response.ok && validText(response.approval))msg("cancel_identity_browser",{approval:response.approval,identity_protocol:1},op);return resetIdentity();}
+      if(!response.ok){resetIdentity();return panel("LocalGateKeys",error(response),[{label:tr("content_close"),run:hidePanel}],op.ctx.field);}
       op.approval=response.approval;void releaseIdentity(op);}});
     view.add({label:tr("content_cancel"),run:()=>resetIdentity()});
     view.focus=true;
@@ -887,7 +923,9 @@
       if(!chosen.size||!cardValid(op))return resetCard();
       op.approving=true;op.fields=offered.filter(token=>chosen.has(token));
       const response=await msg("approve_card_browser",{card_protocol:CARD_PROTOCOL,entry_id:op.entryId,revision:op.revision,fields:op.fields,session_id:op.sessionId,user_gesture:true},op);
-      if(!cardValid(op))return resetCard();if(!response.ok){const text=error(response);return cardFail(op,text);}
+      // An approval the app issued for a flow that is no longer valid is revoked, never left usable.
+      if(!cardValid(op)){if(response.ok && validText(response.approval))msg("cancel_card_browser",{approval:response.approval,card_protocol:CARD_PROTOCOL},op);return resetCard();}
+      if(!response.ok){const text=error(response);return cardFail(op,text);}
       if(!validText(response.approval))return cardFail(op,tr("content_card_approval_invalid"));
       op.approval=response.approval;rememberNonce(op,response);void releaseCard(op);}});
     view.add({label:tr("content_cancel"),run:()=>{resetCard();hidePanel();}});
@@ -963,6 +1001,8 @@
         return panel("LocalGateKeys",tr("content_autosignin_skipped"),[{label:tr("content_close"),run:hidePanel}],field);
       }
       finish(op);
+      // Leave the caret in the filled field, so Enter signs in.
+      try{if(field.isConnected && S.onTop(field))field.focus({preventScroll:true});}catch{}
     } catch(e) {c.password="";reset();panel("LocalGateKeys",e.message,[{label:tr("content_close"),run:hidePanel}],op.ctx.field);}
   }
   // The site's logo (background.js adds site_logo from the bundled set for
@@ -1001,11 +1041,22 @@
   // click in the picker. The toolbar popup is browser UI and fills directly.
   // entryId: a login the user picked in the toolbar popup; filled only if
   // the app lists it for this page, through the same checks as any fill.
+  // Forms that post to another host of this site (login-safety.js setSite).
+  // The background is asked for this page's registrable domain once, and
+  // never on page load: at the user's first focus of a field, or when a fill
+  // meets a form it would otherwise refuse.
+  let siteAsked=null;
+  function ensureSite(){
+    if(location.protocol!=="https:")return Promise.resolve(false);
+    if(!siteAsked)siteAsked=msg("site_scope").then(r=>{const ok=r?.ok===true && S.setSite(r.site);if(ok)schedule();return ok;});
+    return siteAsked;
+  }
   async function begin(field, fromIcon=false, entryId=null) {
     logoutInProgress=false;
     recentFilledCredential=null;
     reset();
     const usernameOnly=field.type!=="password";
+    if(field.form && !siteAsked && !S.safeForm(field.form)){await ensureSite();reset();}
     let ctx;try{ctx=S.snapshot(field,usernameOnly);}catch(e){panel("LocalGateKeys",e.message,[{label:tr("content_close"),run:hidePanel}]);return;}
     const op={id:newId(),generation,ctx,grant:null,sessionId:null};active=op;
     const icon=icons.get(field);if(icon){icon.button.setAttribute("aria-busy","true");icon.button.title=tr("content_waiting_title");icon.button.disabled=true;}
@@ -1094,11 +1145,16 @@
   }
   // A value handed over by the popup generator: printable, no control characters.
   const validGenerated=v=>typeof v==="string" && v.length>=8 && v.length<=256 && !/[\u0000-\u001f\u007f]/.test(v);
+  // A value the user was shown is filled as given or not at all: swapping in
+  // another one would leave the user with a password they never saw.
   function fillGenerated(fields,given){
+    if(given!=null && !validGenerated(given))return false;
     if(!fields.length || fields.length>2 || fields.some(f=>f.form!==fields[0].form) || (fields[0].form&&!S.safeForm(fields[0].form)))return false;
-    const value=validGenerated(given)?given:strongPassword();
+    const value=given==null?strongPassword():given;
     fields.forEach(f=>valueset(f,value));
-    panel(tr("content_pw_generated"),tr("content_pw_generated_body"),[{label:tr("content_save_in_vault"),primary:true,run:()=>offerSave(fields[0],true)},{label:tr("content_close"),run:hidePanel}],fields[0]);
+    // With save offers on, the submit capture offers to save the new password
+    // after sign-up; with them off (or popup-only), nothing will, so say so.
+    panel(tr("content_pw_generated"),automaticPanels()?tr("content_pw_generated_body"):tr("content_pw_generated_save_now"),[{label:tr("content_save_in_vault"),primary:true,run:()=>offerSave(fields[0],true)},{label:tr("content_close"),run:hidePanel}],fields[0]);
     return true;
   }
   // Inline menu of a new-password field (sign-up or the new field of a
@@ -1112,8 +1168,12 @@
       {label:tr("gen_fill"),primary:true,run:({value}={})=>{
         hidePanel();
         // The suggestion the frame showed; the in-page fallback shows none and fills a fresh one.
-        const chosen=validGenerated(value)?value:strongPassword(opts);
-        if(!field.isConnected || !fillGenerated(newPasswordFields(field).filter(S.onTop),chosen))panel("LocalGateKeys",tr("content_no_new_password"),[{label:tr("content_close"),run:hidePanel}],field);
+        const chosen=value==null?strongPassword(opts):value;
+        if(!validGenerated(chosen)){panel("LocalGateKeys",tr("content_generated_not_filled"),[{label:tr("content_close"),run:hidePanel}],field);return;}
+        if(!field.isConnected || !fillGenerated(newPasswordFields(field).filter(S.onTop),chosen)){panel("LocalGateKeys",tr("content_no_new_password"),[{label:tr("content_close"),run:hidePanel}],field);return;}
+        // Taken: the app keeps it in its "Recently generated" list (the
+        // service worker checks this frame and the click again; no reply is shown).
+        void msg("record_generated",{value:chosen,via:"fill",user_gesture:true});
       }},
       {label:tr("content_cancel"),run:hidePanel}
     ],field);
@@ -1176,7 +1236,7 @@
     const r=field.getBoundingClientRect();
     place(host,{width:24,height:24,left:Math.round(r.right-30),top:Math.round(r.top+(r.height-24)/2)});
   }
-  // The vault-dial mark (assets/brand/localgatekeys-icon-small.svg) drawn as
+  // The vault-dial mark (assets/brand/localgatekeys-icon.svg) drawn as
   // inline SVG inside the closed shadow root: no extension URL is ever
   // referenced from a web page, so pages cannot probe for the extension
   // through web_accessible_resources, and no page CSP can block the image.
@@ -1194,14 +1254,17 @@
       svgEl("defs",{},[
         svgEl("linearGradient",{id:"lgk-tile",...diagonal},stops([["0","#173A6E"],["1","#050B18"]])),
         svgEl("linearGradient",{id:"lgk-arc",...diagonal},stops([["0","#67E8F9"],[".55","#3B82F6"],["1","#1D3FBF"]])),
+        svgEl("linearGradient",{id:"lgk-silver",...diagonal},stops([["0","#FFFFFF"],["1","#A9B6C8"]])),
         svgEl("radialGradient",{id:"lgk-face",cx:".4",cy:".35",r:".75"},stops([["0","#2A4E8C"],["1","#0A1630"]])),
       ]),
       svgEl("rect",{width:"256",height:"256",rx:"58",fill:"url(#lgk-tile)"}),
       svgEl("rect",{x:"1.5",y:"1.5",width:"253",height:"253",rx:"56.5",fill:"none",stroke:"#FFFFFF","stroke-opacity":".09","stroke-width":"3"}),
-      svgEl("circle",{cx:"128",cy:"128",r:"84",fill:"none",stroke:"#1B3566","stroke-width":"28"}),
-      svgEl("circle",{cx:"128",cy:"128",r:"84",fill:"none",stroke:"url(#lgk-arc)","stroke-width":"28","stroke-linecap":"round","stroke-dasharray":"180 400",transform:"rotate(-200 128 128)"}),
-      svgEl("circle",{cx:"128",cy:"128",r:"62",fill:"url(#lgk-face)"}),
-      svgEl("g",{transform:"translate(128 125) scale(.48)",fill:"#F4F8FF"},[svgEl("circle",{cx:"0",cy:"-36",r:"40"}),svgEl("path",{d:"M-24 -8 H24 L40 94 H-40 Z"})]),
+      svgEl("circle",{cx:"128",cy:"128",r:"90",fill:"none",stroke:"#1B3566","stroke-width":"16"}),
+      svgEl("circle",{cx:"128",cy:"128",r:"90",fill:"none",stroke:"url(#lgk-arc)","stroke-width":"16","stroke-linecap":"round","stroke-dasharray":"190 400",transform:"rotate(-200 128 128)"}),
+      svgEl("path",{d:"M194.00 128.00L204.00 128.00 M197.40 137.14L203.35 137.92 M195.61 146.12L201.41 147.67 M192.67 154.79L198.21 157.08 M185.16 161.00L193.82 166.00 M183.53 170.61L188.29 174.27 M177.50 177.50L181.74 181.74 M170.61 183.53L174.27 188.29 M161.00 185.16L166.00 193.82 M154.79 192.67L157.08 198.21 M146.12 195.61L147.67 201.41 M137.14 197.40L137.92 203.35 M128.00 194.00L128.00 204.00 M118.86 197.40L118.08 203.35 M109.88 195.61L108.33 201.41 M101.21 192.67L98.92 198.21 M95.00 185.16L90.00 193.82 M85.39 183.53L81.73 188.29 M78.50 177.50L74.26 181.74 M72.47 170.61L67.71 174.27 M70.84 161.00L62.18 166.00 M63.33 154.79L57.79 157.08 M60.39 146.12L54.59 147.67 M58.60 137.14L52.65 137.92 M62.00 128.00L52.00 128.00 M58.60 118.86L52.65 118.08 M60.39 109.88L54.59 108.33 M63.33 101.21L57.79 98.92 M70.84 95.00L62.18 90.00 M72.47 85.39L67.71 81.73 M78.50 78.50L74.26 74.26 M85.39 72.47L81.73 67.71 M95.00 70.84L90.00 62.18 M101.21 63.33L98.92 57.79 M109.88 60.39L108.33 54.59 M118.86 58.60L118.08 52.65 M128.00 62.00L128.00 52.00 M137.14 58.60L137.92 52.65 M146.12 60.39L147.67 54.59 M154.79 63.33L157.08 57.79 M161.00 70.84L166.00 62.18 M170.61 72.47L174.27 67.71 M177.50 78.50L181.74 74.26 M183.53 85.39L188.29 81.73 M185.16 95.00L193.82 90.00 M192.67 101.21L198.21 98.92 M195.61 109.88L201.41 108.33 M197.40 118.86L203.35 118.08",stroke:"#6E8BBF","stroke-width":"3","stroke-linecap":"round"}),
+      svgEl("circle",{cx:"128",cy:"128",r:"56",fill:"url(#lgk-face)",stroke:"#3A63A8","stroke-width":"2"}),
+      svgEl("path",{d:"M128 72V86",stroke:"#7DF3FF","stroke-width":"5","stroke-linecap":"round"}),
+      svgEl("g",{transform:"translate(128 125) scale(.36)",fill:"url(#lgk-silver)"},[svgEl("circle",{cx:"0",cy:"-36",r:"40"}),svgEl("path",{d:"M-24 -8 H24 L40 94 H-40 Z"})]),
     ]);
   }
   // Inline glyph: a card outline with its magnetic stripe.
@@ -1230,8 +1293,7 @@
     watchShadowRoots();
     if(!fillEnabled && !agentOnly){removeFillIcons();return;}
     const fields=inlineBlocked?[]:q('input').filter(el=>S.visible(el) && (
-      (el.type==="password" && !S.newPassword(el)) ||
-      (el.autocomplete==="username" && !el.form?.querySelector('input[type="password"]'))));
+      (el.type==="password" && !S.newPassword(el) && !S.splitBoxes(el)) || S.loginIdField(el)));
     const set=new Set(fields);
     for(const [f,{host}] of icons){if(!set.has(f)){host.remove();icons.delete(f);}else position(f,host);}
     for(const field of fields){if(icons.has(field))continue;
@@ -1281,7 +1343,7 @@
     for(const field of otpFields){if(otpIcons.has(field))continue;
       addIcon(otpIcons,field,"localgatekeysOtpIcon",tr("content_fill_otp_title"),logoGlyph(),f=>{noteGesture();beginTotp(f,true);});
     }
-    const identityFields=q('input,textarea').filter(field=>!cardControls.has(field) && identityFieldName(field) && S.visible(field) && field.type!=="password" && !field.form?.querySelector('input[type="password"]'));
+    const identityFields=q('input,textarea').filter(field=>!cardControls.has(field) && !icons.has(field) && !otpIcons.has(field) && identityFieldName(field) && S.visible(field) && field.type!=="password" && !field.form?.querySelector('input[type="password"]'));
     const identitySet=new Set(identityFields);
     for(const [field,{host}] of identityIcons){if(!identitySet.has(field)){host.remove();identityIcons.delete(field);}else position(field,host);}
     for(const field of identityFields){if(identityIcons.has(field))continue;
@@ -1415,7 +1477,9 @@
     showGuard(v,()=>{if(stillValid())void retry();});
   }
   document.addEventListener("focusin",e=>{
-    if(!e.isTrusted || verdictFresh())return;
+    if(!e.isTrusted)return;
+    if(eventTarget(e) instanceof HTMLInputElement)void ensureSite();
+    if(verdictFresh())return;
     const target=eventTarget(e);
     if(target instanceof HTMLInputElement && (target.type==="password" || icons.has(target) || target.autocomplete==="username"))void loadVerdict();
   },true);
@@ -1594,7 +1658,17 @@
   async function captureSubmission(field,userInput=false) {
     if(!automaticPanels() || logoutInProgress)return;
     if(!(field instanceof HTMLInputElement) || field.type!=="password" || !field.value)return;
-    const userActive=userInput || !(navigator.userActivation && navigator.userActivation.isActive===false);
+    const transient=!(navigator.userActivation && navigator.userActivation.isActive===false);
+    // Finding EXT-4: a submit event (form.requestSubmit() included) long after
+    // an unrelated click only has sticky activation. It is captured only when
+    // the user typed this very value into the field (trusted input), so a
+    // script cannot stage an "Update saved login?" prompt with a password it
+    // chose. The user's own submit (trusted Enter / pointerdown on the sign-in
+    // control, or transient activation) is unchanged.
+    const typed=typedPasswords.get(field);
+    const typedByUser=!!typed && typed.value===field.value && Date.now()-typed.at<=TYPED_PASSWORD_MS && Date.now()>=typed.at;
+    if(!userInput && !transient && !typedByUser)return;
+    const userActive=userInput || transient;
     const form=field.form;if(form&&!S.safeForm(form))return;
     const verdict=siteVerdict||await loadVerdict();
     if(guarded(verdict)){if(!(guardOpen && panelShown()))showGuard(verdict,()=>captureSubmission(field,userInput),field);return;}
@@ -1750,9 +1824,13 @@
     // A sign-in that moved to another subdomain of the same site: the login
     // is saved for the origin it was typed on, so the panel names that one.
     const savedFor=typeof response.origin==="string" && /^https?:\/\/[^/]+$/.test(response.origin) && response.origin.length<=300?response.origin:origin();
+    // Whether the site already has this login is vault data: only the
+    // extension frame shows it. The in-page fallback (Safari, when the page
+    // keeps the frame from loading) sits in the page's own document, so it
+    // shows the same neutral save prompt either way.
     const title=deferred
       ? tr("content_unlock_review_title")
-      : full?tr("content_save_title"):(uncertain?tr("content_signin_question"):(exists?tr("content_save_update_title"):tr("content_save_title")));
+      : full?tr("content_save_title"):(uncertain?tr("content_signin_question"):(exists?secret(tr("content_save_update_title"),tr("content_save_title")):tr("content_save_title")));
     const who=handoff?tr("content_login_typed_on",savedFor):(response.username||tr("content_no_username"));
     const text=notice
       ? `${who}\n${notice}`
@@ -1772,7 +1850,8 @@
     const listed=editable && exists?await siteLogins():null;
     if(lastPromptToken!==token)return;
     const statusText=notice||(uncertain?tr("content_save_uncertain"):deferred?tr("content_save_deferred"):exists?tr("content_save_exists"):tr("content_save_new"));
-    const view=panel(title,editable?secret(statusText,text):text,[],null,savedFor);
+    const pageText=exists && !notice && !uncertain && !deferred?`${who}\n${tr("content_save_new")}`:text;
+    const view=panel(title,editable?secret(statusText,pageText):(pageText===text?text:secret(text,pageText)),[],null,savedFor);
     // One height for every save prompt (finding L2): the page must not learn
     // from the host's size whether the login exists or how many are listed.
     view.fixed=true;
@@ -1781,7 +1860,7 @@
       view.add({kind:"note",label:secret(tr("content_update_which"),"")});
       for(const l of listed)view.add({kind:"check",group:"target",key:"",entryId:l.entry_id,label:secret(loginName(l),MASK)});
     }
-    if(!full)view.add({label:deferred?tr("content_unlock_review"):(exists?tr("content_save_update"):tr("content_save_login")),primary:true,run:async(ctx={})=>{
+    if(!full)view.add({label:deferred?tr("content_unlock_review"):(exists?secret(tr("content_save_update"),tr("content_save_login")):tr("content_save_login")),primary:true,run:async(ctx={})=>{
       // One operation id for begin_gesture_browser and save_pending_browser:
       // the nonce is bound to the request context, which includes it.
       const payload={pending_token:token};
@@ -1902,6 +1981,17 @@
     if(response?.ok && response.pending && token)await msg("discard_pending_browser",{pending_token:token},{id:newId()});
     await clear;
   }
+  // Values the user typed (or the browser's own autofill entered) into a
+  // password field: trusted input events only, kept TYPED_PASSWORD_MS (EXT-4).
+  const TYPED_PASSWORD_MS=10*60*1000;
+  const typedPasswords=new WeakMap();
+  function noteTypedPassword(e){
+    if(!e.isTrusted)return;
+    const target=eventTarget(e);
+    if(target instanceof HTMLInputElement && target.type==="password")typedPasswords.set(target,{value:target.value,at:Date.now()});
+  }
+  document.addEventListener("input",noteTypedPassword,true);
+  document.addEventListener("change",noteTypedPassword,true);
   document.addEventListener("input",e=>{
     const target=eventTarget(e);
     if(e.isTrusted && recentFilledCredential &&
@@ -1995,6 +2085,7 @@
     }
     if(r.command==="generate_new") {
       const fields=q('input[type="password"]').filter(f=>S.onTop(f) && S.newPassword(f));
+      if(r.value!=null && !validGenerated(r.value)){reply({ok:false,message:tr("content_generated_not_filled")});return false;}
       if(!fillGenerated(fields,r.value)){reply({ok:false,message:tr("content_no_new_password")});return false;}
       reply({ok:true});return false;
     }

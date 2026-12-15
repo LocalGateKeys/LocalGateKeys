@@ -332,6 +332,34 @@ def canonicalize_origin(value: str, *, allow_local_http: bool = True) -> str:
     return f"{scheme}://{rendered_host}{port_suffix}"
 
 
+def has_trailing_dot_host(value: Any) -> bool:
+    """True when the URL's host, as written, ends in a dot (``https://bank.test.``).
+
+    Browsers keep ``bank.test.`` as an origin of its own (own cookies and storage), so browser requests
+    must not be folded onto the dotless host (pentest EXT-1).  Ideographic full stops count as dots.
+    Unparseable values return False; the canonicaliser rejects them anyway.
+    """
+    if not isinstance(value, str):
+        return False
+    try:
+        host = urlsplit(value).hostname
+    except ValueError:
+        return False
+    return host is not None and host.translate(_IDEOGRAPHIC_DOTS).endswith(".")
+
+
+def canonicalize_browser_origin(value: str, *, allow_local_http: bool = True) -> str:
+    """:func:`canonicalize_origin` for an origin a browser reported for a page or frame.
+
+    A host ending in a dot is refused instead of being folded onto the dotless host: the browser treats
+    ``https://bank.test.`` as a different origin from ``https://bank.test``, so it must never receive that
+    origin's logins, 2-step codes, saves or passkey assertions (pentest EXT-1).
+    """
+    if has_trailing_dot_host(value):
+        raise OriginError("A host ending in a dot is a different origin and cannot use saved logins")
+    return canonicalize_origin(value, allow_local_http=allow_local_http)
+
+
 def _split_url(value: Any) -> tuple[str, str, int | None, str, str]:
     """Return ``(scheme, ascii_host, port_or_None, path, query)`` for a URL."""
     if not isinstance(value, str) or not value or len(value) > 4096:
@@ -563,8 +591,10 @@ __all__ = [
     "base_domain",
     "base_domain_of",
     "candidates_for",
+    "canonicalize_browser_origin",
     "canonicalize_origin",
     "entry_urls",
+    "has_trailing_dot_host",
     "host_of",
     "match_rank",
     "matches",

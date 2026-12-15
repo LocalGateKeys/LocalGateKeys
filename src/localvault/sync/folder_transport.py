@@ -244,7 +244,9 @@ own folder (same layout) instead of the personal group (``share_group.py`` holds
   keyring (``folder-has-other-group``).  A rotation that dropped this device: the owner's removal notice
   for it (``removed/``) is verified (pinned owner key only) and ``share_group.apply_share_removal``
   moves the collection's items to the trash and leaves the group (``share-removed``, detail: the
-  collection id); without a valid notice the run stops with ``rejoin-required``.  A member whose
+  collection id), or, when this vault's personal sync group lists another device that may still hold
+  the share, only leaves the group and keeps the items (``share-removed-kept``, same detail; Rule A);
+  without a valid notice the run stops with ``rejoin-required``.  A member whose
   pending join was lost to another join at the same moment (``share_group.superseded_join``)
   stops with ``superseded`` (join again).  Other refusals stop with their reason.
 * Approval: a device the owner has not approved yet adopts the keyring and stops there
@@ -261,1176 +263,194 @@ own folder (same layout) instead of the personal group (``share_group.py`` holds
 """
 from __future__ import annotations
 
-import base64
 import contextlib
 import dataclasses
-import hashlib
 import os
 import secrets
-import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+import types
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from cryptography.hazmat.primitives.asymmetric import ed25519
-
-from ..updates import canonical_json
-from .engine import ItemState, is_valid_id
+from ..secret_text import SecretText
+from ..updates import (
+    canonical_json as canonical_json,  # noqa: F401 (re-exported: moved code or tests use folder_transport.canonical_json)
+)
+from . import removal, removal_records, rotation_note
+from .attachment_flow import (
+    collections_capable as collections_capable,  # noqa: F401 (re-exported: moved code or tests use folder_transport.collections_capable)
+)
+from .attachment_flow import (
+    folder_capable as folder_capable,  # noqa: F401 (re-exported: moved code or tests use folder_transport.folder_capable)
+)
+from .attachment_flow import remove_v2_capabilities
+from .attachment_flow import (
+    write_capability as write_capability,  # noqa: F401 (re-exported: moved code or tests use folder_transport.write_capability)
+)
+from .attachment_flow import (
+    write_collections_capability as write_collections_capability,  # noqa: F401 (re-exported: moved code or tests use folder_transport.write_collections_capability)
+)
+from .engine import is_valid_id
+from .folder_transport_common import (
+    _NEXT_EPOCH_STOP_REASONS as _NEXT_EPOCH_STOP_REASONS,
+)
+from .folder_transport_common import (
+    _REJOIN_REASONS as _REJOIN_REASONS,
+)
+from .folder_transport_common import (
+    _REMOVED_OR_CONFLICT as _REMOVED_OR_CONFLICT,
+)
+from .folder_transport_common import (
+    _REPLACE_BACKOFF as _REPLACE_BACKOFF,
+)
+from .folder_transport_common import (
+    _RESERVED_NAMES as _RESERVED_NAMES,
+)
+from .folder_transport_common import (
+    _RESTORE_KINDS as _RESTORE_KINDS,
+)
+from .folder_transport_common import (
+    _ROTATION_CONFLICT as _ROTATION_CONFLICT,
+)
+from .folder_transport_common import (
+    _TAMPER_REASONS as _TAMPER_REASONS,
+)
+from .folder_transport_common import (
+    DEVICE_SUFFIX as DEVICE_SUFFIX,
+)
+from .folder_transport_common import (  # noqa: F401 (re-exported: callers and tests use folder_transport.<name>)
+    DEVICES_DIR_NAME as DEVICES_DIR_NAME,
+)
+from .folder_transport_common import (
+    KEYRING_NAME as KEYRING_NAME,
+)
+from .folder_transport_common import (
+    KEYRING_TEMP_MAX_AGE as KEYRING_TEMP_MAX_AGE,
+)
+from .folder_transport_common import (
+    MAX_COUNTER_JUMP as MAX_COUNTER_JUMP,
+)
+from .folder_transport_common import (
+    MAX_FILE_COUNTER as MAX_FILE_COUNTER,
+)
+from .folder_transport_common import (
+    MAX_IGNORED_NAMES as MAX_IGNORED_NAMES,
+)
+from .folder_transport_common import (
+    MAX_RECORD_FILES as MAX_RECORD_FILES,
+)
+from .folder_transport_common import (
+    MAX_WITNESS_BYTES as MAX_WITNESS_BYTES,
+)
+from .folder_transport_common import (
+    OWN_REFRESH_DAYS as OWN_REFRESH_DAYS,
+)
+from .folder_transport_common import (
+    OWN_REFRESH_SECONDS as OWN_REFRESH_SECONDS,
+)
+from .folder_transport_common import (
+    SIGNATURE_SUFFIX as SIGNATURE_SUFFIX,
+)
+from .folder_transport_common import (
+    SIGNATURES_DIR_NAME as SIGNATURES_DIR_NAME,
+)
+from .folder_transport_common import (
+    STALE_AFTER_SECONDS as STALE_AFTER_SECONDS,
+)
+from .folder_transport_common import (
+    SYNC_DIR_NAME as SYNC_DIR_NAME,
+)
+from .folder_transport_common import (
+    WITNESS_DIR_NAME as WITNESS_DIR_NAME,
+)
+from .folder_transport_common import (
+    FolderSyncError as FolderSyncError,
+)
+from .folder_transport_common import (
+    OwnFile as OwnFile,
+)
+from .folder_transport_common import (
+    PeerRead as PeerRead,
+)
+from .folder_transport_common import (
+    _atomic_write as _atomic_write,
+)
+from .folder_transport_common import (
+    _check_install as _check_install,
+)
+from .folder_transport_common import (
+    _helper_errors as _helper_errors,
+)
+from .folder_transport_common import (
+    _ignored_issue as _ignored_issue,
+)
+from .folder_transport_common import (
+    _keyring_kind as _keyring_kind,
+)
+from .folder_transport_common import (
+    _member_ids as _member_ids,
+)
+from .folder_transport_common import (
+    _now as _now,
+)
+from .folder_transport_common import (
+    _read_bounded as _read_bounded,
+)
+from .folder_transport_common import (
+    counter_verdict as counter_verdict,
+)
+from .folder_transport_common import (
+    is_safe_device_id as is_safe_device_id,
+)
+from .folder_transport_sync import (  # noqa: F401 (re-exported: callers and tests use folder_transport.<name>)
+    FolderSync as FolderSync,
+)
 from .group import (
-    MAX_BYTES,
-    MAX_SIG_BYTES,
     GroupKey,
-    SyncFormatError,
-    View,
-    decode_view,
-    encode_view,
-    sign_view,
-    verify_view_signature,
+)
+from .group import (
+    sign_view as sign_view,  # noqa: F401 (re-exported: moved code or tests use folder_transport.sign_view)
 )
 from .keyring import (
-    MAX_KEYRING_BYTES,
-    READ_FORMATS,
     KeyringError,
-    WeakSyncPassword,
+    _check_password,
     accept_keyring,
-    approved_members,
     attach_with_password,
     create_for_existing_group,
     create_group,
+    drop_members,
     join_with_password,
     listed_with_key,
-    member_names,
-    member_signing_keys,
-    open_with_device_wrap,
     parse_keyring,
     rejoin_with_password,
     rotate,
 )
+from .keyring import (
+    renamed as keyring_renamed,
+)
 from .pairing import DeviceIdentity
-from .runner import RunReport, SyncIssue, run_merge
-from .attachment_flow import (collections_capable, folder_capable, import_missing, publish_folder_blobs,
-                              referenced_blobs, write_capability, write_collections_capability)
-from .attachment_sync import BlobFolder
+from .runner import RunReport, SyncIssue
+from .runner import (
+    run_merge as run_merge,  # noqa: F401 (re-exported: moved code or tests use folder_transport.run_merge)
+)
 from .vault_bridge import (
-    publishable,
-    _MAX_INT53,
-    MAX_INSTALL_ID,
     MAX_MEMBERS_SEEN,
-    MAX_PEERS_SEEN,
-    TOMBSTONE_MAX_AGE_DAYS,
+    BridgeError,
     KeptIdentity,
     SyncGroupState,
     _check_lease,
     clear_sync_state,
     epoch_reset_fields,
     kept_identity_for,
-    licenses_in_views,
-    load_sync_state,
     save_rejoined_state,
-    save_sync_state,
 )
-from .witness import Observation, observation, own_witness, prune, session_generation
-from .witness import check as witness_check
-from . import removal, seen, witness_memory
-from ..heir_flow import is_heir_file
-
-SYNC_DIR_NAME = "LocalGateKeys Sync"
-KEYRING_NAME = "keyring.lgkkeys"
-DEVICES_DIR_NAME = "devices"
-DEVICE_SUFFIX = ".lgksync"
-SIGNATURES_DIR_NAME = "signatures"
-SIGNATURE_SUFFIX = ".lgksig"
-WITNESS_DIR_NAME = "witness"
-#: A witness file holds no records; its header has at most 64 witness entries.
-MAX_WITNESS_BYTES = 16 * 1024
-#: Highest counter accepted from a device's file without a last-seen counter to compare with.
-MAX_FILE_COUNTER = 2**40
-#: Largest step above the last accepted counter of a device.
-MAX_COUNTER_JUMP = 2**24
-STALE_AFTER_SECONDS = TOMBSTONE_MAX_AGE_DAYS * 86400
-OWN_REFRESH_DAYS = 30
-OWN_REFRESH_SECONDS = OWN_REFRESH_DAYS * 86400
-MAX_IGNORED_NAMES = 20
-KEYRING_TEMP_MAX_AGE = 3600
-
-_RESTORE_KINDS = frozenset({"tampered", "rollback"})
-# accept_keyring reasons at trusted epoch + 1 that stop the run without restoring.
-_NEXT_EPOCH_STOP_REASONS = frozenset({"tampered", "device-wrap", "key-mismatch"})
-_REMOVED_OR_CONFLICT = SyncIssue(
-    "removed-or-conflict", "This device may have been removed from sync. Re-join if that isn't expected."
+from .vault_bridge import (
+    load_sync_state as load_sync_state,
 )
-_ROTATION_CONFLICT = SyncIssue(
-    "rotation-conflict", "another device rotated at the same time; re-join with the newest sync password"
+from .vault_bridge import (
+    save_sync_state as save_sync_state,
 )
-_REJOIN_REASONS = frozenset({"missed-rotation", "not-member"})
-_TAMPER_REASONS = frozenset({"device-wrap", "key-mismatch"})
-_RESERVED_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL"} | {f"COM{n}" for n in range(10)} | {f"LPT{n}" for n in range(10)}
-)
-# Delays before retrying os.replace after a PermissionError (sync clients hold brief locks).
-_REPLACE_BACKOFF = (0.05, 0.1, 0.2)
-
-
-class FolderSyncError(Exception):
-    """A folder group operation (create/join/rotate/leave) was refused; ``reason`` is a stable code."""
-
-    def __init__(self, reason: str, detail: str = "") -> None:
-        super().__init__(f"{reason}: {detail}" if detail else reason)
-        self.reason = reason
-
-
-@dataclass(frozen=True)
-class PeerRead:
-    """Accepted peer views plus issues; ``seen``/``digests`` are the counters and
-    sha256 of every file accepted (or recognised as stale) in this read."""
-
-    views: tuple[View, ...] = ()
-    issues: tuple[SyncIssue, ...] = ()
-    seen: dict[str, int] = field(default_factory=dict)
-    digests: dict[str, str] = field(default_factory=dict)
-    #: device id -> base64 signing key of every accepted view that carried a valid signature.
-    signers: dict[str, str] = field(default_factory=dict)
-    #: Generations and witnesses published with the accepted views (``witness.observation``).
-    observations: tuple[Observation, ...] = ()
-    #: device id -> view counter of every accepted view that published a generation (format 2 or witness).
-    witnessed: dict[str, int] = field(default_factory=dict)
-    #: device id -> view counter of every accepted signed format-1 view without a matching witness file.
-    unwitnessed: dict[str, int] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class OwnFile:
-    """What this device's own file in the folder says (``FolderSync._own_file_status``)."""
-
-    needs_write: bool
-    counter: int = 0
-    stale: bool = False
-    present: bool = False
-    #: The file carries a valid signature by this device's own key.
-    self_signed: bool = False
-    #: View format of the file (1 or 2), 0 when absent or unreadable.
-    format: int = 0
-    #: A format-1 file has a valid own-signed witness file for the same counter.
-    witnessed: bool = False
-
-
-def counter_verdict(counter: int, last: int | None) -> str | None:
-    """``"rollback"`` or ``"implausible-counter"`` for a peer file's *counter*, None to accept it.
-
-    *last* is the last counter accepted from that device (None: none at this epoch).  Mirrored by
-    Kotlin and Swift ``FolderSync.counterVerdict`` (shared cases in ``hardening_cases.json``).
-    """
-    if last is None:
-        return "implausible-counter" if counter > MAX_FILE_COUNTER else None
-    if counter < last:
-        return "rollback"
-    return "implausible-counter" if counter - last > MAX_COUNTER_JUMP else None
-
-
-def is_safe_device_id(device_id: object) -> bool:
-    """A format-1 id that is also a safe Windows/macOS file name stem."""
-    if not isinstance(device_id, str) or not is_valid_id(device_id):
-        return False
-    if ":" in device_id or device_id.startswith(".") or device_id.endswith((".", " ")):
-        return False
-    return device_id.split(".", 1)[0].upper() not in _RESERVED_NAMES
-
-
-def _check_install(install_id: object) -> str:
-    if (not isinstance(install_id, str) or not install_id or len(install_id) > MAX_INSTALL_ID
-            or "\x00" in install_id):
-        raise FolderSyncError("bad-install-id", "install id must be a non-empty bounded string")
-    return install_id
-
-
-def _atomic_write(path: Path, data: bytes) -> None:
-    """Write *data* to *path* through a temp file in the same directory and ``os.replace``."""
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
-    try:
-        with open(tmp, "xb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-        for delay in (*_REPLACE_BACKOFF, None):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError:
-                if delay is None:
-                    raise
-                time.sleep(delay)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            tmp.unlink()
-        raise
-
-
-def _read_bounded(path: Path, limit: int) -> bytes:
-    """Read at most ``limit + 1`` bytes so oversized files fail their decoder's bound."""
-    with open(path, "rb") as fh:
-        return fh.read(limit + 1)
-
-
-def _member_ids(ring: Mapping[str, Any]) -> set[str]:
-    return {m["device_id"] for m in ring["members"]}
-
-
-def _now(now: int | None) -> int:
-    return int(time.time()) if now is None else now
-
-
-def _ignored_issue(names: list[str]) -> SyncIssue:
-    shown = ", ".join(names[:MAX_IGNORED_NAMES])
-    more = f", +{len(names) - MAX_IGNORED_NAMES} more" if len(names) > MAX_IGNORED_NAMES else ""
-    noun = "file" if len(names) == 1 else "files"
-    return SyncIssue("ignored-file", f"{len(names)} {noun}: {shown}{more}")
-
-
-def _keyring_kind(reason: str) -> str:
-    if reason == "group-mismatch":
-        return "folder-has-other-group"
-    if reason in _RESTORE_KINDS:
-        return reason
-    if reason in _REJOIN_REASONS:
-        return "rejoin-required"
-    if reason in _TAMPER_REASONS:
-        return "tampered"
-    return "keyring-corrupt"
-
-
-@contextlib.contextmanager
-def _helper_errors() -> Iterator[None]:
-    """Translate library errors of the group helpers into ``FolderSyncError`` (cause kept)."""
-    try:
-        yield
-    except KeyringError as exc:
-        raise FolderSyncError(exc.reason, str(exc)) from exc
-    except WeakSyncPassword as exc:
-        raise FolderSyncError("weak-password", str(exc)) from exc
-    except OSError as exc:
-        raise FolderSyncError("folder-error", str(exc)) from exc
-
-
-class FolderSync:
-    """The cloud-folder transport for one vault on one installation.
-
-    *install_id* identifies this installation (the sync service reads it from
-    the data directory); a vault whose stored install id differs refuses to
-    sync.
-    """
-
-    def __init__(self, root: Path | str, *, install_id: str, share: Any = None,
-                 _kdf_override: tuple[int, int, int] | None = None) -> None:
-        self.root = Path(root)
-        self.install_id = _check_install(install_id)
-        self._kdf_override = _kdf_override
-        #: The share group this folder syncs (``share_group.ShareGroup`` or its id), None: the personal group.
-        self.share_group_id: str | None = None
-        if share is not None:
-            group_id = share if isinstance(share, str) else getattr(share, "group_id", None)
-            if not is_valid_id(group_id):
-                raise ValueError("share group id is malformed")
-            self.share_group_id = group_id
-
-    @property
-    def sync_dir(self) -> Path:
-        return self.root / SYNC_DIR_NAME
-
-    @property
-    def keyring_path(self) -> Path:
-        return self.sync_dir / KEYRING_NAME
-
-    @property
-    def devices_dir(self) -> Path:
-        return self.sync_dir / DEVICES_DIR_NAME
-
-    @property
-    def signatures_dir(self) -> Path:
-        return self.sync_dir / SIGNATURES_DIR_NAME
-
-    def signature_file(self, device_id: str) -> Path:
-        """Path of *device_id*'s view signature; ValueError unless the id is a safe file name."""
-        if not is_safe_device_id(device_id):
-            raise ValueError("device id is not a safe file name")
-        name = f"{device_id}{SIGNATURE_SUFFIX}"
-        path = self.signatures_dir / name
-        if path.parent != self.signatures_dir or path.name != name:
-            raise ValueError("signature file escapes the signatures folder")
-        return path
-
-    def _read_signature(self, device_id: str) -> bytes | None:
-        """The raw signature file of *device_id*, None when missing or unreadable."""
-        try:
-            path = self.signature_file(device_id)
-            if path.is_symlink():
-                return None
-            return _read_bounded(path, MAX_SIG_BYTES)
-        except (OSError, ValueError):
-            return None
-
-    @property
-    def witness_dir(self) -> Path:
-        return self.sync_dir / WITNESS_DIR_NAME
-
-    def witness_file(self, device_id: str, suffix: str = DEVICE_SUFFIX) -> Path:
-        if not is_safe_device_id(device_id):
-            raise ValueError("unsafe device id")
-        name = f"{device_id}{suffix}"
-        path = self.witness_dir / name
-        if path.parent != self.witness_dir or path.name != name:
-            raise ValueError("witness file escapes the witness folder")
-        return path
-
-    def _read_witness(self, gk: GroupKey, view: View, signer: str) -> Observation | None:
-        """The observation of a format-1 *view* from its witness file, or None (missing, stale, bad)."""
-        dev = view.header["device_id"]
-        try:
-            path, sig_path = self.witness_file(dev), self.witness_file(dev, SIGNATURE_SUFFIX)
-            if path.is_symlink() or sig_path.is_symlink():
-                return None
-            raw = _read_bounded(path, MAX_WITNESS_BYTES)
-            sig = _read_bounded(sig_path, MAX_SIG_BYTES)
-            witness = decode_view(gk, raw, expected_device_id=dev, max_bytes=MAX_WITNESS_BYTES, max_records=0)
-            public = base64.b64encode(verify_view_signature(sig, raw, witness.header)).decode("ascii")
-        except (OSError, ValueError):  # SyncFormatError is a ValueError
-            return None
-        if public != signer:
-            return None
-        return observation(view, witness)
-
-    def device_file(self, device_id: str) -> Path:
-        """Path of *device_id*'s file; ValueError unless the id is a safe file name."""
-        if not is_safe_device_id(device_id):
-            raise ValueError("device id is not a safe file name")
-        name = f"{device_id}{DEVICE_SUFFIX}"
-        path = self.devices_dir / name
-        if path.parent != self.devices_dir or path.name != name:
-            raise ValueError("device file escapes the devices folder")
-        return path
-
-    # --- keyring -----------------------------------------------------------------------
-
-    def read_keyring_bytes(self) -> bytes:
-        """Raw keyring bytes (bounded); raises FileNotFoundError or OSError."""
-        return _read_bounded(self.keyring_path, MAX_KEYRING_BYTES)
-
-    def read_keyring(self) -> dict:
-        """Parsed keyring; raises FileNotFoundError, OSError or KeyringError."""
-        return parse_keyring(self.read_keyring_bytes())
-
-    def write_keyring(self, ring: Mapping[str, Any], *, expected: bytes | None) -> bytes:
-        """Atomically write *ring* if the folder still holds *expected* (None: no keyring).
-
-        Raises ``FolderSyncError("keyring-changed")`` otherwise; returns the bytes written.
-        """
-        data = canonical_json(dict(ring))
-        self.sync_dir.mkdir(exist_ok=True)
-        try:
-            current: bytes | None = self.read_keyring_bytes()
-        except FileNotFoundError:
-            current = None
-        if current != expected:
-            raise FolderSyncError("keyring-changed", "another device changed the keyring; try again")
-        _atomic_write(self.keyring_path, data)
-        return data
-
-    def _restore_keyring(self, state: SyncGroupState, trusted: GroupKey) -> tuple[GroupKey, dict] | None:
-        """Re-verify the stored keyring and write it back; None if that is impossible."""
-        if state.keyring is None:
-            return None
-        try:
-            ring = parse_keyring(state.keyring)
-            gk = accept_keyring(ring, trusted, state.identity(), _kdf_override=self._kdf_override)
-        except KeyringError:
-            return None
-        if gk.epoch != trusted.epoch:
-            return None
-        try:
-            self.sync_dir.mkdir(exist_ok=True)
-            _atomic_write(self.keyring_path, state.keyring)
-        except OSError:
-            return None
-        return gk, ring
-
-    def _trusted_keyring(
-        self, state: SyncGroupState, *, restore: bool = True
-    ) -> tuple[list[SyncIssue], GroupKey | None, dict | None, bytes | None]:
-        """(issues, key, ring, ring bytes); key None means the run must stop.
-
-        *restore* False (licence-only runs) never writes the stored keyring back.
-        """
-        try:
-            raw = self.read_keyring_bytes()
-        except FileNotFoundError:
-            return [SyncIssue("keyring-missing", KEYRING_NAME)], None, None, None
-        except OSError as exc:
-            return [SyncIssue("keyring-unreadable", str(exc))], None, None, None
-        trusted = GroupKey(state.group_id, state.epoch, state.key)
-        try:
-            ring = parse_keyring(raw)
-        except KeyringError as exc:
-            return [SyncIssue("keyring-corrupt", str(exc))], None, None, None
-        try:
-            gk = accept_keyring(ring, trusted, state.identity(), _kdf_override=self._kdf_override)
-        except KeyringError as exc:
-            kind = _keyring_kind(exc.reason)
-            detail = str(exc) if exc.reason == kind else f"{kind}: {exc}"
-            same_group = ring.get("group_id") == trusted.group_id
-            epoch = ring.get("epoch")
-            if same_group and epoch == trusted.epoch + 1 and exc.reason in _NEXT_EPOCH_STOP_REASONS:
-                # A rotation that does not chain from our key (e.g. the winner of an
-                # earlier rotation conflict rotated again): never restore over it.
-                if self._unlisted(ring, state):
-                    return [_REMOVED_OR_CONFLICT], None, None, None
-                return [_ROTATION_CONFLICT], None, None, None
-            if same_group and epoch == trusted.epoch and exc.reason == "tampered" and self._unlisted(ring, state):
-                return [_REMOVED_OR_CONFLICT], None, None, None
-            if exc.reason == "tampered" and self._competing_rotation(ring, trusted, state):
-                return [_ROTATION_CONFLICT], None, None, None
-            if restore and kind in _RESTORE_KINDS and not (isinstance(epoch, int) and epoch > trusted.epoch):
-                restored = self._restore_keyring(state, trusted)
-                if restored is not None:
-                    return [SyncIssue("keyring-restored", detail)], restored[0], restored[1], state.keyring
-            return [SyncIssue(kind, detail)], None, None, None
-        return [], gk, ring, raw
-
-    def _removal_issues(self, state: SyncGroupState, watch: Path | None) -> tuple[SyncIssue, ...]:
-        """``removal-notice`` when a member this device trusted signed that it was removed (never raises).
-
-        Checked only when the run stops without a trusted keyring; the watch file is refreshed from
-        the trusted state first, so the app's locked check sees the same thing.
-        """
-        fresh = removal.watch_from_state(state, self.root)
-        if fresh is None:
-            return ()
-        notice = removal.check(removal.refresh_watch(watch, fresh), install_id=self.install_id)
-        return () if notice is None else (SyncIssue("removal-notice", notice.signer),)
-
-    @staticmethod
-    def _unlisted(ring: Mapping[str, Any], state: SyncGroupState) -> bool:
-        """True if *ring* does not list this device or lacks its wrap.
-
-        A rotation that removed this device and overlapped another rotation looks
-        exactly like this; restoring the stored keyring would undo the removal.
-        """
-        members = ring.get("members")
-        wraps = ring.get("device_wraps")
-        listed = isinstance(members, list) and any(
-            isinstance(m, Mapping) and m.get("device_id") == state.device_id for m in members
-        )
-        wrapped = isinstance(wraps, Mapping) and state.device_id in wraps
-        return not (listed and wrapped)
-
-    def _competing_rotation(self, ring: Mapping[str, Any], trusted: GroupKey, state: SyncGroupState) -> bool:
-        """True if *ring* is at the trusted epoch, opens with our own wrap and verifies under that key.
-
-        Two members rotating from the same epoch each write a valid keyring with
-        a different key; restoring would make them overwrite each other forever.
-        """
-        if ring.get("group_id") != trusted.group_id or ring.get("epoch") != trusted.epoch:
-            return False
-        try:
-            other = open_with_device_wrap(dict(ring), state.identity(), _kdf_override=self._kdf_override)
-        except KeyringError:
-            return False
-        return other.key != trusted.key
-
-    def write_removal_notice(self, identity: DeviceIdentity, group_id: str, device_id: str, epoch: int, *,
-                             now: int) -> bool:
-        """Write the signed notice that *device_id* was removed at *epoch*; False if it could not be written.
-
-        Best effort: the rotation already happened; without the notice the removed device only stops
-        syncing (it is never erased).
-        """
-        try:
-            data = removal.make_notice(identity.signing_key, group_id=group_id, device_id=device_id,
-                                       epoch=epoch, signer=identity.device_id, now=now)
-            folder = self.sync_dir / removal.REMOVED_DIR_NAME
-            folder.mkdir(exist_ok=True)
-            _atomic_write(folder / removal.notice_name(device_id), data)
-        except (OSError, removal.RemovalError):
-            return False
-        return True
-
-    # --- device files ------------------------------------------------------------------
-
-    def read_peers(self, gk: GroupKey, own_id: str, members: Iterable[str], last_seen: Mapping[str, int],
-                   digests: Mapping[str, str], *, now: int, signers: Mapping[str, str] | None = None,
-                   paired_keys: Mapping[str, str] | None = None,
-                   keyring_keys: Mapping[str, str] | None = None) -> PeerRead:
-        """Read every peer file; never raises for a single bad file (see module docstring).
-
-        *keyring_keys*: each member's key from the accepted keyring (its views must be signed by it);
-        *paired_keys*: the key a LAN-paired device's signature must carry when the keyring lists none;
-        *signers*: keys pinned on first use (views must be signed by them).  Precedence in that order.
-        """
-        keyring_keys = keyring_keys or {}
-        signers = {**(signers or {}), **keyring_keys}
-        paired_keys = {**(paired_keys or {}), **keyring_keys}
-        issues: list[SyncIssue] = []
-        allowed: set[str] = set()
-        for member in sorted(set(members) - {own_id}):
-            if is_safe_device_id(member):
-                allowed.add(member)
-            else:
-                issues.append(SyncIssue("unsafe-member", member))
-        ignored: list[str] = []
-        views: list[View] = []
-        seen: dict[str, int] = {}
-        digs: dict[str, str] = {}
-        signed: dict[str, str] = {}
-        observed: list[Observation] = []
-        witnessed: dict[str, int] = {}
-        unwitnessed: dict[str, int] = {}
-        try:
-            names = sorted(entry.name for entry in os.scandir(self.devices_dir))
-        except FileNotFoundError:
-            return PeerRead(issues=tuple(issues))
-        except OSError as exc:
-            return PeerRead(issues=(*issues, SyncIssue("folder-unreadable", str(exc))))
-        for name in names:
-            if name.startswith(".") and name.endswith(".tmp"):
-                continue  # an in-flight atomic write
-            if is_heir_file(name):
-                continue  # emergency access files (heir_flow), when its folder is this one: not a peer
-            dev = name[: -len(DEVICE_SUFFIX)] if name.endswith(DEVICE_SUFFIX) else ""
-            if dev == own_id:
-                continue
-            if dev not in allowed:
-                ignored.append(name)
-                continue
-            path = self.device_file(dev)
-            if path.is_symlink() or not path.is_file():
-                ignored.append(name)
-                continue
-            try:
-                raw = _read_bounded(path, MAX_BYTES)
-            except OSError as exc:
-                issues.append(SyncIssue("unreadable", f"{name}: {exc}"))
-                continue
-            try:
-                view = decode_view(gk, raw, expected_device_id=dev)
-            except SyncFormatError as exc:
-                kind = exc.reason if exc.reason in ("epoch-mismatch", "device-mismatch") else "corrupt"
-                issues.append(SyncIssue(kind, f"{name}: {exc.reason}"))
-                continue
-            counter = view.header["counter"]
-            digest = hashlib.sha256(raw).hexdigest()
-            last = last_seen.get(dev)
-            if last is not None and counter < last:
-                issues.append(SyncIssue("rollback", f"{name}: counter {counter} < {last}"))
-                continue
-            if last == counter and digests.get(dev, digest) != digest:
-                issues.append(SyncIssue("suspicious-rewrite", f"{name}: counter {counter} reused"))
-                continue
-            signer = self._check_signature(dev, name, raw, view, signers, paired_keys, issues)
-            if signer is False:
-                continue
-            if counter_verdict(counter, last) is not None:
-                issues.append(SyncIssue("implausible-counter", f"{name}: counter {counter}"))
-                continue
-            seen[dev], digs[dev] = counter, digest
-            if isinstance(signer, str):
-                signed[dev] = signer
-            if view.header["written_at"] < now - STALE_AFTER_SECONDS:
-                issues.append(SyncIssue("stale-device", name))
-                continue
-            views.append(view)
-            obs = observation(view)
-            if obs is None and isinstance(signer, str):
-                obs = self._read_witness(gk, view, signer)
-            if obs is not None:
-                observed.append(obs)
-                witnessed[dev] = counter
-            elif isinstance(signer, str):
-                unwitnessed[dev] = counter
-        if ignored:
-            issues.append(_ignored_issue(ignored))
-        return PeerRead(tuple(views), tuple(issues), seen, digs, signed, tuple(observed), witnessed, unwitnessed)
-
-    def _check_signature(self, dev: str, name: str, raw: bytes, view: View, signers: Mapping[str, str],
-                         paired_keys: Mapping[str, str], issues: list[SyncIssue]) -> str | bool | None:
-        """The signing key (base64) of a validly signed view, None for an accepted unsigned one, False to skip.
-
-        *paired_keys* already holds the keyring keys (which win), *signers* the pins and keyring keys.
-        """
-        expected = paired_keys.get(dev) or signers.get(dev)
-        sig = self._read_signature(dev)
-        why = "no signature file"
-        if sig is not None:
-            try:
-                public = base64.b64encode(verify_view_signature(sig, raw, view.header)).decode("ascii")
-            except SyncFormatError as exc:
-                why = exc.reason
-            else:
-                if expected is not None and public != expected:
-                    issues.append(SyncIssue("view-forged", f"{name}: signed by another key"))
-                    return False
-                return public
-        if dev not in signers:
-            return None  # a device that never signed (older app): accepted as before
-        kind = "view-forged" if why == "sig-mismatch" else "view-unsigned"
-        issues.append(SyncIssue(kind, f"{name}: {why}"))
-        return False
-
-    def write_own(self, gk: GroupKey, device_id: str, states: Iterable[ItemState], counter: int, *,
-                  now: int, signing_key: ed25519.Ed25519PrivateKey | None = None,
-                  vault_generation: int | None = None, witness: Mapping[str, int] | None = None,
-                  inline: bool = False) -> None:
-        """Encode and atomically write this device's own file, then its signature (if *signing_key*).
-
-        With *vault_generation*: *inline* writes a format-2 view; otherwise the view stays format 1
-        and a signed witness file follows it (``witness/``).
-        """
-        path = self.device_file(device_id)
-        if vault_generation is not None and inline:
-            raw = encode_view(gk, device_id, counter, states, now, vault_generation=vault_generation,
-                              witness=witness or {})
-        else:
-            raw = encode_view(gk, device_id, counter, states, now)
-        sig = sign_view(raw, signing_key) if signing_key is not None else None
-        side = None
-        if vault_generation is not None and not inline and signing_key is not None:
-            side_raw = encode_view(gk, device_id, counter, (), now, vault_generation=vault_generation,
-                                   witness=witness or {})
-            side = (side_raw, sign_view(side_raw, signing_key))
-        self.devices_dir.mkdir(parents=True, exist_ok=True)
-        _atomic_write(path, raw)
-        if sig is not None:
-            self.signatures_dir.mkdir(parents=True, exist_ok=True)
-            _atomic_write(self.signature_file(device_id), sig)
-        if side is not None:
-            self._write_witness_pair(device_id, *side)
-
-    def write_witness(self, gk: GroupKey, device_id: str, counter: int, *, now: int,
-                      signing_key: ed25519.Ed25519PrivateKey, vault_generation: int,
-                      witness: Mapping[str, int]) -> None:
-        """Write only the signed witness file for the own view at *counter* (the view is unchanged)."""
-        raw = encode_view(gk, device_id, counter, (), now, vault_generation=vault_generation, witness=witness)
-        self._write_witness_pair(device_id, raw, sign_view(raw, signing_key))
-
-    def _write_witness_pair(self, device_id: str, raw: bytes, sig: bytes) -> None:
-        self.witness_dir.mkdir(parents=True, exist_ok=True)
-        _atomic_write(self.witness_file(device_id), raw)
-        _atomic_write(self.witness_file(device_id, SIGNATURE_SUFFIX), sig)
-
-    def _sweep_own_temp_files(self, device_id: str) -> None:
-        """Delete this device's leftover temp files (an earlier crash between write and replace)."""
-        prefix = f".{device_id}{DEVICE_SUFFIX}."
-        try:
-            names = [e.name for e in os.scandir(self.devices_dir)]
-        except OSError:
-            return
-        for name in names:
-            if name.startswith(prefix) and name.endswith(".tmp"):
-                with contextlib.suppress(OSError):
-                    (self.devices_dir / name).unlink()
-
-    def _sweep_keyring_temp_files(self, now: int) -> None:
-        """Delete keyring temp files older than an hour (a writer that crashed, on any device)."""
-        prefix = f".{KEYRING_NAME}."
-        try:
-            entries = [e for e in os.scandir(self.sync_dir) if e.name.startswith(prefix) and e.name.endswith(".tmp")]
-        except OSError:
-            return
-        for entry in entries:
-            with contextlib.suppress(OSError):
-                if entry.stat(follow_symlinks=False).st_mtime < now - KEYRING_TEMP_MAX_AGE:
-                    os.unlink(entry.path)
-
-    def _folder_exists(self) -> bool:
-        return self.sync_dir.is_dir()
-
-    def _own_file_status(self, gk: GroupKey, state: SyncGroupState, own_states: tuple[ItemState, ...] | None,
-                         now: int) -> OwnFile:
-        """What the own file holds; a file without a valid own signature always needs a write."""
-        try:
-            raw = _read_bounded(self.device_file(state.device_id), MAX_BYTES)
-            view = decode_view(gk, raw, expected_device_id=state.device_id)
-        except (OSError, ValueError):  # SyncFormatError is a ValueError
-            return OwnFile(own_states is not None)
-        counter, written_at = view.header["counter"], view.header["written_at"]
-        stale = written_at < now - STALE_AFTER_SECONDS
-        self_signed = False
-        sig = self._read_signature(state.device_id)
-        if sig is not None:
-            try:
-                self_signed = verify_view_signature(sig, raw, view.header) == state.identity().signing_public_key
-            except SyncFormatError:
-                self_signed = False
-        fmt = view.format
-        witnessed = False
-        if fmt == 1 and self_signed:
-            own_key = base64.b64encode(state.identity().signing_public_key).decode("ascii")
-            witnessed = self._read_witness(gk, view, own_key) is not None
-        if own_states is None:
-            return OwnFile(False, counter, stale, True, self_signed, fmt, witnessed)
-        needs = (view.states != own_states or counter != state.own_counter or not self_signed
-                 or written_at < now - OWN_REFRESH_SECONDS)
-        return OwnFile(needs, counter, stale, True, self_signed, fmt, witnessed)
-
-    # --- one run -----------------------------------------------------------------------
-
-    def licence_round(self, session: Any, lease: Any, *, now: int) -> RunReport:
-        """A licence-only run (free PC): read the peers' views, keep only the licences they carry.
-
-        Writes nothing at all: no own view, witness, signature or capability
-        file, no keyring restore, no document file import and no sync state;
-        the vault is not touched.  The service offers ``licenses`` to
-        ``licensing.adopt_synced_license``.  Because ``last_seen`` is never
-        advanced, every round reads every peer view again.
-        """
-        _check_lease(session, lease)
-        if self.share_group_id is not None:
-            return RunReport()  # a share never carries a licence
-        state = load_sync_state(session)
-        if state is None:
-            return RunReport(issues=(SyncIssue("not-joined"),))
-        if state.install_id != self.install_id:
-            return RunReport(issues=(SyncIssue("rejoin-required", "install-mismatch"),))
-        if not self._folder_exists():
-            return RunReport(issues=(SyncIssue("folder-missing", str(self.sync_dir)),))
-        issues, gk, ring, _raw = self._trusted_keyring(state, restore=False)
-        if gk is None or ring is None:
-            return RunReport(issues=tuple(issues) or (SyncIssue("keyring-corrupt"),))
-        current = _member_ids(ring)
-        known = set(state.members) if state.members_epoch == gk.epoch else set()
-        members = current if len(known | current) > MAX_MEMBERS_SEEN else known | current
-        ring_keys = {d: k for d, k in member_signing_keys(ring).items() if d != state.device_id}
-        peers = self.read_peers(gk, state.device_id, members, state.last_seen, state.peer_digests, now=now,
-                                signers={d: k for d, k in state.view_signers.items() if d != state.device_id},
-                                paired_keys=_paired_keys(state), keyring_keys=ring_keys)
-        issues.extend(peers.issues)
-        _check_lease(session, lease)
-        return RunReport(issues=tuple(issues), licenses=licenses_in_views(peers.views))
-
-    def run_once(self, session: Any, lease: Any, *, now: int) -> RunReport:
-        """One full folder sync; see the module docstring."""
-        _check_lease(session, lease)
-        if self.share_group_id is not None:
-            return self._share_run(session, lease, now=now)
-        state = load_sync_state(session)
-        watch = _watch_path(session)
-        if state is None:
-            if watch is not None:
-                removal.forget_watch(watch)  # left or reset: a later notice must not erase this vault
-            return RunReport(issues=(SyncIssue("not-joined"),))
-        if state.install_id != self.install_id:
-            return RunReport(issues=(SyncIssue("rejoin-required", "install-mismatch"),))
-        if not self._folder_exists():
-            return RunReport(issues=(SyncIssue("folder-missing", str(self.sync_dir)),))
-
-        issues, gk, ring, ring_bytes = self._trusted_keyring(state)
-        if gk is None or ring is None or ring_bytes is None:
-            return RunReport(issues=(*(issues or (SyncIssue("keyring-corrupt"),)),
-                                     *self._removal_issues(state, watch)))
-
-        current = _member_ids(ring)
-        unacked = _unacked_members(state, current)
-        if watch is not None:  # what the app checks for a removal notice, also while locked
-            trusted = removal.watch_from_state(dataclasses.replace(state, epoch=gk.epoch, keyring=ring_bytes,
-                                                                   unacked_members=unacked), self.root)
-            if trusted is not None:
-                removal.refresh_watch(watch, trusted)
-        if gk.epoch != state.epoch:
-            # Members a rotation removed are dropped from the LAN peer list as well.  The key
-            # changed, so a Wi-Fi peer removed earlier no longer holds it (lan_removed).
-            removed = set(state.members) - current
-            state = dataclasses.replace(state, epoch=gk.epoch, key=gk.key, members_epoch=gk.epoch,
-                                        members=tuple(sorted(current)), keyring=ring_bytes,
-                                        lan_peers=tuple(p for p in state.lan_peers
-                                                        if p.get("device_id") not in removed),
-                                        lan_removed=False, unacked_members=unacked,
-                                        **_epoch_reset(state))
-            _check_lease(session, lease)
-            save_sync_state(session, state)
-        known = set(state.members) if state.members_epoch == gk.epoch else set()
-        for dropped in sorted(known - current):
-            issues.append(SyncIssue("member-dropped", dropped))
-        if state.device_id not in current and state.device_id not in known:
-            issues.append(SyncIssue("member-dropped", state.device_id))
-        for added in unacked:
-            issues.append(SyncIssue("member-added", added))
-        if state.lan_removed:
-            issues.append(SyncIssue("old-key-known", "a removed Wi-Fi device still holds the current key"))
-        for device_id, name in member_names(ring, gk).items():  # ring is accepted under gk
-            if name is None:
-                issues.append(SyncIssue("bad-name", device_id))
-        members = known | current
-        if len(members) > MAX_MEMBERS_SEEN:
-            members = current
-
-        if is_safe_device_id(state.device_id):
-            self._sweep_own_temp_files(state.device_id)
-        self._sweep_keyring_temp_files(now)
-        ring_keys = {d: k for d, k in member_signing_keys(ring).items() if d != state.device_id}
-        for device_id, key in sorted(ring_keys.items()):
-            pinned = state.view_signers.get(device_id)
-            if pinned is not None and pinned != key:
-                issues.append(SyncIssue("signer-changed", f"{device_id}: the keyring lists another signing key"))
-        peers = self.read_peers(gk, state.device_id, members, state.last_seen, state.peer_digests, now=now,
-                                signers={d: k for d, k in state.view_signers.items() if d != state.device_id},
-                                paired_keys=_paired_keys(state), keyring_keys=ring_keys)
-        issues.extend(peers.issues)
-        blobs = BlobFolder(self.sync_dir)
-        # Document files first: a document is applied only once its file was imported.
-        issues.extend(import_missing(session, lease, [s for v in peers.views for s in v.states],
-                                     lambda ref: blobs.read(ref.blob)))
-        # Personal collections sync only when every other member wrote a valid signed collections
-        # capability file: the view file is read by all of them (an older app would refuse the states).
-        col_signers = {**state.view_signers, **peers.signers, **ring_keys}
-        collections = all(collections_capable(self.sync_dir, gk, d, col_signers.get(d))
-                          for d in current - {state.device_id})
-        report = run_merge(session, lease, device_id=state.device_id, views=peers.views, now=now,
-                           collections=collections)
-        issues.extend(report.issues)
-        _check_lease(session, lease)
-        own_generation = session_generation(session)
-        # The session's LAN checks may be ahead of the stored generations (lan_sync saves them throttled).
-        mem = witness_memory.memory(session, state.group_id, state.device_id)
-        checked = witness_check(state.device_id, own_generation, peers.observations if own_generation is not None
-                                else (), witness_memory.merged(state.peer_generations, mem),
-                                state.rollback_suspected)
-        issues.extend(checked.issues)
-        witness_keep = (members | {p.get("device_id") for p in state.lan_peers}) - {state.device_id}
-        peer_generations = prune(checked.peer_generations, witness_keep)
-        if mem is not None:
-            mem.generations = dict(peer_generations)
-        witness_peers = tuple(prune(dict.fromkeys((*state.witness_peers, *checked.capable), 0), witness_keep))
-        # A peer known to publish its generation (witness_peers, or a witness seen from it before)
-        # whose newer view comes without one: the witness file was deleted, damaged or withheld.
-        # One run of grace (the view was already there last run) covers a cloud client that
-        # uploads the witness file after the view.
-        known_witnessing = set(witness_peers) | set(state.witness_counters)
-        for dev, ctr in sorted(peers.unwitnessed.items()):
-            if (dev in known_witnessing and ctr > state.witness_counters.get(dev, -1)
-                    and state.last_seen.get(dev) == ctr):
-                issues.append(SyncIssue("witness-missing", dev))
-        witness_counters = {**state.witness_counters, **peers.witnessed}
-        witness_counters = {d: c for d, c in witness_counters.items() if d in witness_keep}
-        if len(witness_counters) > MAX_PEERS_SEEN:
-            witness_counters = dict(sorted(witness_counters.items())[:MAX_PEERS_SEEN])
-        others = current - {state.device_id}
-        inline = own_generation is not None and bool(others) and others <= set(witness_peers)
-
-        identity = state.identity()
-        own_key = base64.b64encode(identity.signing_public_key).decode("ascii")
-        last_seen = {**state.last_seen, **peers.seen}
-        digests = {**state.peer_digests, **peers.digests}
-        # Keyring keys are pinned at once (re-pinning happens only here, from the accepted keyring).
-        signers = {**state.view_signers, **peers.signers, **ring_keys}
-        if len(last_seen) > MAX_PEERS_SEEN or len(digests) > MAX_PEERS_SEEN or len(signers) > MAX_PEERS_SEEN:
-            last_seen = {d: c for d, c in last_seen.items() if d in members}
-            digests = {d: h for d, h in digests.items() if d in members}
-            signers = {d: k for d, k in signers.items() if d in members}
-        # Documents are published only when every other member wrote a valid signed capability file.
-        documents = all(folder_capable(self.sync_dir, gk, d, signers.get(d)) for d in others)
-        # The emergency access plan only when every other member advertised the heir feature (sub-plan 08).
-        heir = all(folder_capable(self.sync_dir, gk, d, signers.get(d), feature="heir") for d in others)
-        if report.own_states is not None:
-            report = dataclasses.replace(report, own_states=publishable(report.own_states, documents=documents,
-                                                                        heir=heir))
-        new_state = dataclasses.replace(state, last_seen=last_seen, peer_digests=digests,
-                                        members_epoch=gk.epoch, members=tuple(sorted(members)),
-                                        keyring=ring_bytes, unacked_members=unacked, view_signers=signers,
-                                        peer_generations=peer_generations,
-                                        rollback_suspected=checked.rollback_suspected,
-                                        witness_peers=witness_peers, witness_counters=witness_counters)
-        # A peer whose newer view was accepted this run was synced with now (local only).
-        accepted = [d for d, c in peers.seen.items() if d != state.device_id and c > state.last_seen.get(d, -1)]
-        new_state = new_state.synced_with(accepted, int(now))
-        own = self._own_file_status(gk, state, report.own_states, now)
-        needs_write, file_counter = own.needs_write, own.counter
-        witness_only = False
-        if report.own_states is not None and own.present and (
-                (own.format == 1 and own_generation is not None and (inline or not own.witnessed)) or (own.format == 2 and not inline)):
-            if own.format == 1 and not inline and own.self_signed and own.counter == state.own_counter:
-                witness_only = not needs_write  # only the witness file is missing or bad: rewrite just it
-            else:
-                needs_write = True  # publish the witness once, in the form every member can read
-        if own.stale:
-            issues.append(SyncIssue("stale-self", "this device had not synced for over a year"))
-        signed_before = state.view_signers.get(state.device_id) == own_key
-        if own.present and not own.self_signed and (
-                file_counter > state.own_counter or (signed_before and file_counter == state.own_counter)):
-            # Not written by this device: someone holding the group key wrote our file.
-            issues.append(SyncIssue("own-file-rewritten", f"{state.device_id}{DEVICE_SUFFIX}: counter "
-                                                          f"{file_counter}, reserved {state.own_counter}"))
-            if file_counter - state.own_counter > MAX_COUNTER_JUMP:
-                file_counter = state.own_counter  # peers refused it as implausible: do not follow it
-        elif file_counter > state.own_counter:
-            # The vault is older than this device's own file (restored from a
-            # backup): continue above the file's counter instead of reusing one.
-            issues.append(SyncIssue("counter-resynced", f"own file counter {file_counter} > reserved "
-                                                        f"{state.own_counter}"))
-        counter = max(state.own_counter, file_counter) + 1
-        if counter > _MAX_INT53:
-            # Only a counter stored before the bounds existed can get here; never fail the whole run.
-            issues.append(SyncIssue("counter-exhausted", f"own counter {counter - 1}"))
-            needs_write = False
-        if needs_write:
-            new_state = dataclasses.replace(new_state, own_counter=counter,
-                                            view_signers={**new_state.view_signers, state.device_id: own_key})
-        if new_state != state:
-            _check_lease(session, lease)
-            save_sync_state(session, new_state)  # reserve the counter before writing
-
-        wrote = False
-        try:
-            write_capability(self.sync_dir, gk, state.device_id, identity.signing_key, own_key, now=now)
-            write_collections_capability(self.sync_dir, gk, state.device_id, identity.signing_key, own_key,
-                                         now=now)
-            write_capability(self.sync_dir, gk, state.device_id, identity.signing_key, own_key, now=now,
-                             feature="heir")
-        except (OSError, ValueError) as exc:
-            issues.append(SyncIssue("write-failed", f"capability: {exc}"))
-        # Heartbeats: when each device last ran here, even with no changes (shown on the sync status only).
-        try:
-            seen.write_heartbeat(self.sync_dir, gk, state.device_id, identity.signing_key, now=int(now))
-        except (OSError, ValueError, SyncFormatError) as exc:
-            issues.append(SyncIssue("write-failed", f"heartbeat: {exc}"))
-        trusted = {**signers, **_paired_keys(state), **ring_keys}
-        seen.read_peers(self.sync_dir, gk, state.group_id, sorted(d for d in others if is_safe_device_id(d)),
-                        trusted, now=int(now))
-        if needs_write and report.own_states is not None and documents:
-            issues.extend(publish_folder_blobs(session, blobs, report.own_states, now=now))  # before the view
-        if report.own_states is not None and others <= {v.header["device_id"] for v in peers.views}:
-            # Every member's view was read: a blob none of them references can go (after 7 days).
-            blobs.sweep(referenced_blobs([report.own_states, *(v.states for v in peers.views)]), now=now)
-        if needs_write and report.own_states is not None:
-            _check_lease(session, lease)
-            try:
-                self.write_own(gk, state.device_id, report.own_states, counter, now=now,
-                               signing_key=identity.signing_key,
-                               vault_generation=session_generation(session),
-                               witness=own_witness(new_state.peer_generations, witness_keep, state.device_id),
-                               inline=inline)
-                wrote = True
-            except SyncFormatError as exc:
-                issues.append(SyncIssue("too-large", str(exc)))
-            except (OSError, ValueError) as exc:
-                issues.append(SyncIssue("write-failed", str(exc)))
-        elif witness_only and own_generation is not None:
-            # The view itself is current: write only its witness file (same counter), so a deleted
-            # witness costs one small write per run and never a counter bump or a vault save.
-            _check_lease(session, lease)
-            try:
-                self.write_witness(gk, state.device_id, file_counter, now=now, signing_key=identity.signing_key,
-                                   vault_generation=own_generation,
-                                   witness=own_witness(new_state.peer_generations, witness_keep, state.device_id))
-            except (OSError, ValueError) as exc:
-                issues.append(SyncIssue("write-failed", str(exc)))
-        return dataclasses.replace(report, issues=tuple(issues), wrote=wrote)
-
-
-    # --- share groups (module docstring "Share groups") -------------------------------
-
-    def publish_share_notice(self, device_id: str, notice: bytes) -> bool:
-        """Write the owner's removal *notice* for *device_id* (``share_group.remove_member``); False on failure."""
-        try:
-            folder = self.sync_dir / removal.REMOVED_DIR_NAME
-            folder.mkdir(parents=True, exist_ok=True)
-            _atomic_write(folder / removal.notice_name(device_id), notice)
-        except (OSError, removal.RemovalError):
-            return False
-        return True
-
-    def _share_removed(self, session: Any, lease: Any, state: SyncGroupState, folder_raw: bytes,
-                       reason: str) -> RunReport:
-        """The folder's keyring no longer lets this device in: act on the owner's notice, if there is one."""
-        from . import share_group as sg
-
-        collection_id = sg.share_info(session, state.group_id)["collection_id"]
-        notice = self._read_share_notice(state.device_id)
-        if notice is None:
-            return RunReport(issues=(SyncIssue("rejoin-required", reason),))
-        _check_lease(session, lease)
-        try:
-            sg.apply_share_removal(session, state.group_id, notice, folder_raw)
-        except removal.RemovalError as exc:
-            return RunReport(issues=(SyncIssue("rejoin-required", f"{reason}; notice refused ({exc.reason})"),))
-        except sg.ShareGroupError as exc:  # trash or history full: nothing changed, the next run retries
-            return RunReport(issues=(SyncIssue(exc.reason, str(exc)),))
-        return RunReport(issues=(SyncIssue("share-removed", collection_id),))
-
-    def _read_share_notice(self, device_id: str) -> bytes | None:
-        """The removal notice for *device_id* in the folder, None when missing or unreadable (folder I/O only)."""
-        try:
-            path = self.sync_dir / removal.REMOVED_DIR_NAME / removal.notice_name(device_id)
-            return _read_bounded(path, removal.MAX_NOTICE_BYTES)
-        except (OSError, removal.RemovalError):
-            return None
-
-    def _share_keyring(self, session: Any, lease: Any, state: SyncGroupState,
-                       issues: list[SyncIssue]) -> RunReport | None:
-        """Bring the folder keyring and the trusted one together; a report means the run stops."""
-        from . import share_group as sg
-
-        stored = state.keyring
-        if stored is None:
-            return RunReport(issues=(SyncIssue("keyring-corrupt", "no trusted keyring"),))
-        try:
-            raw: bytes | None = self.read_keyring_bytes()
-        except FileNotFoundError:
-            raw = None
-        except OSError as exc:
-            return RunReport(issues=(SyncIssue("keyring-unreadable", str(exc)),))
-        if raw == stored:
-            return None
-        kdf = self._kdf_override
-        folder_ring: dict | None = None
-        other_group = False
-        if raw is not None:
-            try:
-                folder_ring = parse_keyring(raw)
-                if type(folder_ring.get("format")) is int and folder_ring["format"] > max(READ_FORMATS):
-                    # A later app version wrote it: never write an older keyring over it.
-                    return RunReport(issues=(SyncIssue("update-required", KEYRING_NAME),))
-            except KeyringError as exc:
-                # Bytes that do not parse: the owner writes its keyring back; a member waits for it.
-                if not sg.restores_over(session, state.group_id, raw, _kdf_override=kdf):
-                    return RunReport(issues=(SyncIssue("keyring-corrupt", str(exc)),))
-                folder_ring = None
-            if folder_ring is not None and folder_ring.get("group_id") != state.group_id:
-                if not sg.restores_over(session, state.group_id, raw, _kdf_override=kdf):
-                    return RunReport(issues=(SyncIssue("folder-has-other-group", KEYRING_NAME),))
-                other_group = isinstance(folder_ring.get("group_id"), str)
-                folder_ring = None
-        if raw is not None and folder_ring is not None:
-            try:
-                _check_lease(session, lease)
-                sg.adopt_keyring(session, state.group_id, raw, _kdf_override=self._kdf_override)
-                return None
-            except sg.ShareGroupError as exc:
-                if exc.reason == "removed":
-                    return self._share_removed(session, lease, state, raw, exc.reason)
-                return RunReport(issues=(SyncIssue(exc.reason, str(exc)),))
-            except KeyringError as exc:
-                _check_lease(session, lease)
-                if sg.reconcile_owner_keyring(session, state.group_id, raw, _kdf_override=self._kdf_override):
-                    # The owner's approvals, re-signed over the folder's grown roster: write that.
-                    stored = sg.share_keyring(session, state.group_id)
-                    issues.append(SyncIssue("keyring-merged", KEYRING_NAME))
-                elif sg.grows_from(folder_ring, parse_keyring(stored)):
-                    pass  # the folder is behind this device: the trusted keyring is written back below
-                elif sg.superseded_join(session, state.group_id, raw, _kdf_override=self._kdf_override):
-                    # Someone joined at the same moment and this device's join was lost: join again.
-                    return RunReport(issues=(SyncIssue("superseded", state.group_id),))
-                elif sg.restores_over(session, state.group_id, raw, _kdf_override=kdf):
-                    pass  # the owner's keyring over anything else; a member's over a copy that fails to authenticate
-                else:
-                    if exc.reason in _REJOIN_REASONS:
-                        return self._share_removed(session, lease, state, raw, exc.reason)
-                    return RunReport(issues=(SyncIssue(_keyring_kind(exc.reason), str(exc)),))
-        try:
-            self.write_keyring(parse_keyring(stored), expected=raw)
-        except FolderSyncError as exc:
-            return RunReport(issues=(SyncIssue(exc.reason, str(exc)),))
-        except OSError as exc:
-            return RunReport(issues=(SyncIssue("write-failed", f"keyring: {exc}"),))
-        if raw is not None and not any(i.kind == "keyring-merged" for i in issues):
-            # Another share's keyring that the owner replaced is said apart (final review A1): two owners
-            # of different groups in one folder would otherwise overwrite each other without a word.
-            issues.append(SyncIssue("other-group-replaced" if other_group else "keyring-restored", KEYRING_NAME))
-        return None
-
-    def _share_run(self, session: Any, lease: Any, *, now: int) -> RunReport:
-        """One run of a share group's folder (module docstring "Share groups")."""
-        from . import share_group as sg
-
-        group_id = self.share_group_id
-        if group_id is None:
-            return RunReport(issues=(SyncIssue("not-joined"),))
-        try:
-            info = sg.share_info(session, group_id)
-            state = sg.share_state(session, group_id)
-        except sg.ShareGroupError as exc:
-            kind = "not-joined" if exc.reason == "not-joined" else "state-corrupt"
-            return RunReport(issues=(SyncIssue(kind, group_id),))
-        pro = sg.share_sync_allowed()
-        if state.install_id != self.install_id:
-            return RunReport(issues=(SyncIssue("rejoin-required", "install-mismatch"),))
-        if not self.root.is_dir():
-            return RunReport(issues=(SyncIssue("folder-missing", str(self.root)),))
-        issues: list[SyncIssue] = []
-        stop = self._share_keyring(session, lease, state, issues)
-        if not pro:
-            # Pro ended: the keyring step above still ran (a repair is a security action, like removing a
-            # member, final review A2); no view is read or written.
-            reported = stop.issues if stop is not None else tuple(issues)
-            return RunReport(issues=(*reported, SyncIssue("pro-required", group_id)))
-        if stop is not None:
-            return stop
-        _check_lease(session, lease)
-        state = sg.share_state(session, group_id)
-        ring = parse_keyring(state.keyring)  # trusted: written or adopted above
-        own, owner = state.device_id, info["owner"]
-        approved = set(approved_members(ring) or ()) | {owner}
-        try:
-            # Share v2: the content key only approved devices hold; share v1: the group key.
-            gk = sg.view_key(session, group_id) if own in approved else None
-        except KeyringError as exc:
-            return RunReport(issues=(*issues, SyncIssue("tampered", str(exc))))
-        if gk is None:
-            # Not approved yet: the keyring was adopted above, but no peer view is merged and no own
-            # view is written until the owner lets this device in (share v2: it cannot open them either).
-            issues.append(SyncIssue("awaiting-approval", group_id))
-            return RunReport(issues=tuple(issues))
-        if info["shared_mode"] == "read":
-            members = {owner} - {own}  # only the owner's edits flow; the owner reads nobody
-        else:
-            members = approved - {own}
-        members = {d for d in members if is_safe_device_id(d)}
-        ring_keys = {d: k for d, k in member_signing_keys(ring).items() if d in members}
-        if owner in members:
-            ring_keys[owner] = info["owner_key"]
-        peers = self.read_peers(gk, own, members, state.last_seen, state.peer_digests, now=now,
-                                signers={d: k for d, k in state.view_signers.items() if d in members},
-                                keyring_keys=ring_keys)
-        issues.extend(peers.issues)
-        report = run_merge(session, lease, device_id=own, views=peers.views, now=now,
-                           known_devices=approved | set(state.last_seen), collection_id=info["collection_id"])
-        issues.extend(report.issues)
-        _check_lease(session, lease)
-        identity = state.identity()
-        own_key = base64.b64encode(identity.signing_public_key).decode("ascii")
-        keep = approved | {own}
-        last_seen = {d: c for d, c in {**state.last_seen, **peers.seen}.items() if d in keep}
-        digests = {d: h for d, h in {**state.peer_digests, **peers.digests}.items() if d in keep}
-        signers = {d: k for d, k in {**state.view_signers, **peers.signers, **ring_keys}.items() if d in keep}
-        new_state = dataclasses.replace(state, last_seen=last_seen, peer_digests=digests, view_signers=signers)
-        accepted = [d for d, c in peers.seen.items() if c > state.last_seen.get(d, -1)]
-        new_state = new_state.synced_with(accepted, int(now))
-        own_file = self._own_file_status(gk, state, report.own_states, now)
-        file_counter = own_file.counter
-        if own_file.present and not own_file.self_signed and file_counter > state.own_counter:
-            issues.append(SyncIssue("own-file-rewritten", f"{own}{DEVICE_SUFFIX}"))
-            if file_counter - state.own_counter > MAX_COUNTER_JUMP:
-                file_counter = state.own_counter
-        counter = max(state.own_counter, file_counter) + 1
-        needs_write = own_file.needs_write and report.own_states is not None
-        if needs_write and counter > _MAX_INT53:
-            issues.append(SyncIssue("counter-exhausted", f"own counter {counter - 1}"))
-            needs_write = False
-        if needs_write:
-            new_state = dataclasses.replace(new_state, own_counter=counter,
-                                            view_signers={**new_state.view_signers, own: own_key})
-        if new_state != state:
-            _check_lease(session, lease)
-            sg.save_share_state(session, group_id, new_state)  # reserve the counter before writing
-        wrote = False
-        if needs_write and report.own_states is not None:
-            _check_lease(session, lease)
-            try:
-                self.write_own(gk, own, report.own_states, counter, now=now, signing_key=identity.signing_key)
-                wrote = True
-            except SyncFormatError as exc:
-                issues.append(SyncIssue("too-large", str(exc)))
-            except (OSError, ValueError) as exc:
-                issues.append(SyncIssue("write-failed", str(exc)))
-        return dataclasses.replace(report, issues=tuple(issues), wrote=wrote)
 
 
 def _watch_path(session: Any) -> Path | None:
@@ -1459,35 +479,74 @@ def _unacked_members(state: SyncGroupState, current: set[str]) -> tuple[str, ...
     know at its last run (``state.members``) and that is not this device.  This device never
     adds another member itself (joiners add themselves; its own rotation acknowledges every
     member it keeps), so every arrival was added elsewhere.  A legacy state without a
-    recorded member list reports nothing.  At most ``MAX_MEMBERS_SEEN`` ids are kept.
+    recorded member list reports nothing.  A device named by a kept removal record is never
+    reported (a key file not yet downloaded may still list it).  At most ``MAX_MEMBERS_SEEN`` ids
+    are kept.
     """
     unacked = set(state.unacked_members) & current
     if state.members_epoch is not None:
         unacked |= current - set(state.members) - {state.device_id}
+    unacked -= removal_records.removed_device_ids(state)
     return tuple(sorted(unacked)[:MAX_MEMBERS_SEEN])
+
+
+def _note_removed(state: SyncGroupState, dropped: Iterable[str], kept: Iterable[str]) -> list[str]:
+    """The ``removed`` list of the rotation note of a rotation from *state* that drops *dropped*: every id
+    this device knows as removed (kept records, revoked Wi-Fi peers) and *dropped*, without this device and
+    without the members of the new key file *kept* (a note listing one has no authority, security
+    re-review R6-M1: e.g. a folder member revoked only over Wi-Fi, which the key change keeps).
+
+    At most ``MAX_RECORDS`` record ids + ``MAX_LAN_PEERS`` Wi-Fi peers + the dropped key-file members and
+    peers: always within ``MAX_NOTE_REMOVED`` (re-review N3).  The ``removal-records-full`` check below
+    only guards a state no build writes (before any write).
+    """
+    ids = removal_records.removed_device_ids(state) | set(dropped)
+    ids |= {p["device_id"] for p in state.lan_peers
+            if p.get("revoked") is True and isinstance(p.get("device_id"), str) and is_valid_id(p["device_id"])}
+    ids.discard(state.device_id)
+    ids -= set(kept)
+    if len(ids) > rotation_note.MAX_NOTE_REMOVED:
+        raise FolderSyncError("removal-records-full", "too many removed devices for one key change")
+    return sorted(ids)
+
+
+def _write_note(fs: FolderSync, gk: GroupKey, removed: Iterable[str], identity: DeviceIdentity) -> bytes:
+    """Write the rotation note for *gk*, signed by *identity* (before its key file); ``write-failed`` if it
+    cannot be written."""
+    note = rotation_note.make_note(gk, removed, identity)
+    if not fs.write_rotation_note(gk.epoch, note):
+        raise FolderSyncError("write-failed", "rotation note")
+    return note
+
+
+def _records_full(issues: Iterable[SyncIssue], signer: str, devices: Iterable[str]) -> tuple[SyncIssue, ...]:
+    """*issues* and ``removal-records-full`` "<signer>: <device>" for each of *devices* (as ``removal_records.apply``)."""
+    return (*issues, *(SyncIssue("removal-records-full", f"{signer}: {dev}") for dev in sorted(devices)))
 
 
 # --- group operations for the UI ------------------------------------------------------------
 
 
 def _may_rejoin(fs: FolderSync, ring: Mapping[str, Any], kept: KeptIdentity) -> bool:
-    """Whether a join may reuse *kept*: the keyring still lists it with its keys and no removal notice names it.
+    """Whether a join may reuse *kept*: the keyring still lists it with its keys and no removal notice
+    or removal record names it.
 
-    A keyring that does not list it (a rotation dropped it), lists it with another key, or a removal
-    notice for it in the folder (checked by name only: a planted one can only cost the old id) all mean
-    the kept identity is not used again (rule 6).
+    A keyring that does not list it (a rotation or a plain removal dropped it), lists it with another
+    key, or a removal notice or record for it in the folder (checked by name only: a planted one can
+    only cost the old id) all mean the kept identity is not used again (rule 6).
     """
     identity = kept.identity()
     if not listed_with_key(ring, identity) or not is_safe_device_id(kept.device_id):
         return False
-    notice = fs.sync_dir / removal.REMOVED_DIR_NAME / removal.notice_name(kept.device_id)
+    folder = fs.sync_dir / removal.REMOVED_DIR_NAME
+    names = (removal.notice_name(kept.device_id), f"{kept.device_id}{removal_records.RECORD_SUFFIX}")
     try:
-        return not notice.exists()
+        return not any((folder / name).exists() for name in names)
     except OSError:
         return False
 
 
-def _healthy_member(ring: dict, state: SyncGroupState, kdf: tuple[int, int, int] | None) -> bool:
+def _healthy_member(ring: dict[str, Any], state: SyncGroupState, kdf: tuple[int, int, int] | None) -> bool:
     """True if this device already trusts *ring* (same epoch or the next) and is a member of it."""
     trusted = GroupKey(state.group_id, state.epoch, state.key)
     try:
@@ -1500,7 +559,7 @@ def _healthy_member(ring: dict, state: SyncGroupState, kdf: tuple[int, int, int]
 UiRelease = Callable[[], AbstractContextManager[None]]
 
 
-def create_folder_group(root: Path | str, session: Any, lease: Any, password: str, device_name: str, *,
+def create_folder_group(root: Path | str, session: Any, lease: Any, password: str | SecretText, device_name: str, *,
                         install_id: str, now: int | None = None, ui_released: UiRelease | None = None,
                         run: bool = True, _kdf_override: tuple[int, int, int] | None = None) -> RunReport:
     """Start a new group in *root* with this vault as its first member, then run once.
@@ -1532,15 +591,15 @@ def create_folder_group(root: Path | str, session: Any, lease: Any, password: st
             _check_lease(session, lease)
             save_sync_state(session, state)
         except BaseException:
-            with free(), contextlib.suppress(OSError):
-                fs.keyring_path.unlink()
+            with free():
+                _undo_keyring_write(fs, written, None)  # only if the folder still holds this call's keyring
             raise
     if not run:
         return RunReport()
     return fs.run_once(session, lease, now=_now(now))
 
 
-def join_folder_group(root: Path | str, session: Any, lease: Any, password: str, device_name: str, *,
+def join_folder_group(root: Path | str, session: Any, lease: Any, password: str | SecretText, device_name: str, *,
                       install_id: str, now: int | None = None, ui_released: UiRelease | None = None,
                       run: bool = True, _kdf_override: tuple[int, int, int] | None = None) -> RunReport:
     """Join the group in *root* with the sync password, then run once.
@@ -1581,7 +640,7 @@ def join_folder_group(root: Path | str, session: Any, lease: Any, password: str,
                 if state.install_id == install_id and _healthy_member(ring, state, _kdf_override):
                     raise FolderSyncError("already-joined", "this vault is already a member")
             reuse = kept is not None and _may_rejoin(fs, ring, kept)
-            if reuse:
+            if reuse and kept is not None:  # reuse implies kept
                 # Same id, same keys: the member entry is rewritten in place (rule 6).
                 identity = kept.identity()
                 new_ring, gk = rejoin_with_password(ring, password, identity, device_name,
@@ -1591,31 +650,36 @@ def join_folder_group(root: Path | str, session: Any, lease: Any, password: str,
                 new_ring, gk = join_with_password(ring, password, identity, device_name,
                                                   _kdf_override=_kdf_override)
             written = fs.write_keyring(new_ring, expected=raw)
-        same = state is not None
         # Counters seen at another epoch are dropped (see ``_epoch_reset``); the new identity signs afresh.
-        same_epoch = same and state.epoch == gk.epoch
+        same_epoch = state is not None and state.epoch == gk.epoch
         new_state = SyncGroupState(
             gk.group_id, gk.epoch, gk.key, identity.protected_dict(),
-            last_seen=state.last_seen if same_epoch else {},
-            peer_digests=state.peer_digests if same_epoch else {},
+            last_seen=state.last_seen if state is not None and same_epoch else {},
+            peer_digests=state.peer_digests if state is not None and same_epoch else {},
             folder_path=str(fs.root),
-            lan_peers=state.lan_peers if same else (),
+            lan_peers=state.lan_peers if state is not None else (),
             install_id=install_id,
             members_epoch=gk.epoch,
             members=tuple(sorted(_member_ids(new_ring))),
             keyring=written,
             # The same key (a re-join at the epoch this vault already had) is still known to a
             # removed Wi-Fi peer; a newer key is not.
-            lan_removed=bool(same and state.lan_removed and gk.key == state.key),
+            lan_removed=bool(state is not None and state.lan_removed and gk.key == state.key),
+            # Removal records are of the group, not of this device's id: a re-join keeps them, and the
+            # record-signing keys pinned for the members.
+            removals=state.removals if state is not None else (),
+            record_signers=state.record_signers if state is not None else {},
+            # The nicknames given to the other devices are this device's own (local only).
+            peer_nicknames=state.peer_nicknames if state is not None else {},
         )
-        if reuse:
+        if reuse and kept is not None:  # reuse implies kept
             # Peers refuse a file of this id whose counter is not above the last one they accepted.
             new_state = kept.continue_counters(new_state)
         _check_lease(session, lease)
         # Joining the kept group drops the kept identity either way: it is live again, or this folder
         # says it can no longer be used (removed, another key) and the join made a new one.
         save_rejoined_state(session, new_state, drop_kept=kept is not None)
-        if same and state.install_id == install_id:
+        if state is not None and state.install_id == install_id:
             # Our previous identity's file on this installation is obsolete.
             with free(), contextlib.suppress(OSError, ValueError):
                 fs.device_file(state.device_id).unlink()
@@ -1629,7 +693,7 @@ def join_folder_group(root: Path | str, session: Any, lease: Any, password: str,
     return fs.run_once(session, lease, now=_now(now))
 
 
-def rotate_folder_group(root: Path | str, session: Any, lease: Any, new_password: str,
+def rotate_folder_group(root: Path | str, session: Any, lease: Any, new_password: str | SecretText,
                         remove: Iterable[str] = (), *, keep: Iterable[str] | None = None, install_id: str,
                         now: int | None = None, ui_released: UiRelease | None = None, run: bool = True,
                         _kdf_override: tuple[int, int, int] | None = None) -> RunReport:
@@ -1643,10 +707,19 @@ def rotate_folder_group(root: Path | str, session: Any, lease: Any, new_password
     (``SyncGroupState.members`` without ``unacked_members``).  After the
     rotation no member is unacknowledged and ``lan_removed`` is cleared.
 
+    Before rotating it runs one sync (``run_once``) under the current key, so the
+    last files of the devices it drops are merged before they are deleted; if that
+    run adopted another device's rotation it stops with ``stale-trust``.
     Members whose ids are not safe file names are removed from the keyring but
     nothing is unlinked for them.  Aborts with ``keyring-changed`` if the
     keyring changed during the rotation.  *ui_released* and *run* as for
     ``create_folder_group``.
+
+    The rotation note for the new epoch (``removed/epoch-<N>.lgkrot``: every id this device knows as
+    removed plus the dropped ones) is written BEFORE the key file; it cannot be written: ``write-failed``
+    and the key file is not touched (``MAX_NOTE_REMOVED`` covers every id a state can name, so its bound
+    never stops a rotation).  A ``lost`` record of this device that is not kept (over quota) does not stop the rotation (the
+    new key already cuts the device off): the report carries ``removal-records-full`` for it.
     """
     free = ui_released or contextlib.nullcontext
     fs = FolderSync(root, install_id=install_id, _kdf_override=_kdf_override)
@@ -1660,6 +733,24 @@ def rotate_folder_group(root: Path | str, session: Any, lease: Any, new_password
         drop = list(remove)
         if not all(is_valid_id(d) for d in drop):
             raise FolderSyncError("not-member", "invalid device id")
+        # Refusals the user can fix come before any folder I/O, so they change nothing (rotate checks them again).
+        if state.device_id in drop:
+            raise FolderSyncError("cannot-remove-self", "a device cannot remove itself")
+        _check_password(new_password)
+        # Merge every member's latest file under the current key first: the files of the devices this
+        # rotation drops are deleted below and may hold the only copy of their last edits.
+        before = state.epoch
+        merge = FolderSync(root, install_id=install_id, _kdf_override=_kdf_override)
+        if ui_released is not None:  # folder I/O with the UI free, as in a service run
+            from .service import _release_folder_io
+
+            _release_folder_io(merge, cast(Any, types.SimpleNamespace(ui_released=ui_released)), lease)  # duck-typed gate
+        merge.run_once(session, lease, now=_now(now))
+        state = load_sync_state(session)
+        if state is None:
+            raise FolderSyncError("not-joined")
+        if state.epoch != before:  # another device rotated meanwhile: the user confirmed another member list
+            raise FolderSyncError("stale-trust", "adopt the current keyring before rotating")
         if keep is None:
             known = set(state.members) if state.members_epoch == state.epoch else set()
             kept = known - set(state.unacked_members)
@@ -1676,6 +767,9 @@ def rotate_folder_group(root: Path | str, session: Any, lease: Any, new_password
             ring_drop = [d for d in drop if d in _member_ids(ring) or d not in lan_ids]
             # Only members the user chose get a signed removal notice (never the unconfirmed ones below).
             notify = sorted({d for d in drop if d in _member_ids(ring) and d != state.device_id})
+            # Every device the user chose (members and Wi-Fi-only peers) gets a "lost" removal record,
+            # unless a record already removed it.
+            chosen = sorted(set(drop) - {state.device_id} - removal_records.removed_device_ids(state))
             # Members nobody confirmed never receive the new key.
             unconfirmed = sorted(_member_ids(ring) - kept - set(drop) - {state.device_id})
             ring_drop += unconfirmed
@@ -1683,14 +777,29 @@ def rotate_folder_group(root: Path | str, session: Any, lease: Any, new_password
             trusted = GroupKey(state.group_id, state.epoch, state.key)
             new_ring, gk = rotate(ring, trusted, identity, new_password, remove=ring_drop,
                                   _kdf_override=_kdf_override)
+            removed_ids = _note_removed(state, drop, _member_ids(new_ring))  # still before any write
+            note = _write_note(fs, gk, removed_ids, identity)  # before the key file: no handover without it
             written = fs.write_keyring(new_ring, expected=raw)
         gone = set(drop)
         new_state = dataclasses.replace(
             state, epoch=gk.epoch, key=gk.key, members_epoch=gk.epoch,
             members=tuple(sorted(_member_ids(new_ring))),
             lan_peers=tuple(p for p in state.lan_peers if p.get("device_id") not in gone),
-            keyring=written, lan_removed=False, unacked_members=(), **_epoch_reset(state),
+            keyring=written, lan_removed=False, unacked_members=(), rotation_note=note, note_bound=True,
+            cloud_lag_since=0, **_epoch_reset(state),
         )
+        records = {dev: removal_records.make_record(identity.signing_key, kind="lost", group_id=state.group_id,
+                                                    device_id=dev, epoch=gk.epoch, signer=identity.device_id,
+                                                    now=_now(now))
+                   for dev in chosen}
+        # The own note came with the new key: it refuses the dropped devices' records and voids the known ones
+        # naming a device the new key file keeps in (re-review rounds 3 and 4).
+        applied = removal_records.apply(new_state, list(records.values()), self_id=state.device_id,
+                                        note=rotation_note.verify_note(note, gk),
+                                        members=_member_ids(new_ring))
+        new_state = dataclasses.replace(applied.state, note_bound=applied.bound)  # own note: authority holds
+        voided = tuple(SyncIssue(kind, detail) for kind, detail in applied.issues if kind == "removal-voided")
+        not_kept = set(chosen) - removal_records.removed_device_ids(new_state)
         _check_lease(session, lease)
         save_sync_state(session, new_state)
         with free():
@@ -1704,9 +813,130 @@ def rotate_folder_group(root: Path | str, session: Any, lease: Any, new_password
                 for suffix in (DEVICE_SUFFIX, SIGNATURE_SUFFIX):
                     with contextlib.suppress(FileNotFoundError):
                         fs.witness_file(dev, suffix).unlink()
+                remove_v2_capabilities(fs.sync_dir, dev)
             for dev in notify:
                 if is_safe_device_id(dev):
                     fs.write_removal_notice(identity, state.group_id, dev, gk.epoch, now=_now(now))
+            for dev, record in records.items():
+                if is_safe_device_id(dev) and dev not in not_kept:
+                    fs.write_removal_record(dev, record)
+    if not run:
+        return RunReport(issues=_records_full(voided, state.device_id, not_kept))
+    report = fs.run_once(session, lease, now=_now(now))
+    if not not_kept and not voided:
+        return report
+    return dataclasses.replace(report, issues=_records_full((*voided, *report.issues), state.device_id, not_kept))
+
+
+def drop_folder_members(root: Path | str, session: Any, lease: Any, remove: Iterable[str], *, install_id: str,
+                        now: int | None = None, ui_released: UiRelease | None = None, run: bool = True,
+                        _kdf_override: tuple[int, int, int] | None = None) -> RunReport:
+    """Remove *remove* without a key change (plain removal): same epoch, same sync password.
+
+    Runs one sync under the current key first (as ``rotate_folder_group`` does, so the last files of
+    the removed devices are merged; ``stale-trust`` if that run adopted another device's rotation),
+    rewrites the keyring without them (``keyring.drop_members``), deletes their device, signature and
+    witness files and writes one signed ``drop`` removal record per device to
+    ``removed/<id>.lgkrec`` (``removal_records``), which every other device accepts, so it gives no
+    ``member-dropped``.  The records are applied to this device's state (``apply_records``): the
+    devices leave its members and their Wi-Fi peer entries are revoked, without ``lan_removed``.
+    Writes no removal notice: a plain removal never erases the removed device.  A Wi-Fi-only peer
+    (in no keyring) only gets its record.  Refuses ``cannot-remove-self`` and ``not-member`` (an id in
+    neither the keyring nor the Wi-Fi peers) before any folder I/O, and ``keyring-changed`` if the
+    keyring changed meanwhile.  The records are written BEFORE the keyring: a record that cannot be
+    written stops with ``write-failed`` and the keyring is not touched (a keyring change without its
+    record would give every other device a false ``member-dropped``); ``FolderSync.run_once`` writes
+    back any record of this device missing from the folder.  A record this device would not keep
+    itself (``MAX_PER_SIGNER`` or ``MAX_RECORDS`` reached) stops with ``removal-records-full`` before any
+    write.  A device a kept record already removed gets no new record.  When the key file write is
+    refused (``keyring-changed``) after the records were written, the removal took effect anyway (every
+    device accepts the records): it is applied here and no error is raised; the key file still lists
+    the device until the next removal or rotation.
+    *ui_released* and *run* as for ``create_folder_group``.
+    """
+    free = ui_released or contextlib.nullcontext
+    fs = FolderSync(root, install_id=install_id, _kdf_override=_kdf_override)
+    _check_lease(session, lease)
+    with _helper_errors():
+        state = load_sync_state(session)
+        if state is None:
+            raise FolderSyncError("not-joined")
+        if state.install_id != install_id:
+            raise FolderSyncError("rejoin-required", "this vault was joined on another installation")
+        drop = sorted(set(remove))
+        if not drop or not all(isinstance(d, str) and is_valid_id(d) for d in drop):
+            raise FolderSyncError("not-member", "invalid device id")
+        if state.device_id in drop:
+            raise FolderSyncError("cannot-remove-self", "a device cannot remove itself")
+        known = {p.get("device_id") for p in state.lan_peers}
+        if state.keyring is not None:
+            with contextlib.suppress(KeyringError):
+                known |= _member_ids(parse_keyring(state.keyring))
+        if not set(drop) <= known:
+            raise FolderSyncError("not-member", "device to remove is not in this group")
+        before = state.epoch
+        merge = FolderSync(root, install_id=install_id, _kdf_override=_kdf_override)
+        if ui_released is not None:  # folder I/O with the UI free, as in a service run
+            from .service import _release_folder_io
+
+            _release_folder_io(merge, cast(Any, types.SimpleNamespace(ui_released=ui_released)), lease)  # duck-typed gate
+        merge.run_once(session, lease, now=_now(now))
+        state = load_sync_state(session)
+        if state is None:
+            raise FolderSyncError("not-joined")
+        if state.epoch != before:  # another device rotated meanwhile
+            raise FolderSyncError("stale-trust", "adopt the current keyring before removing a device")
+        identity = state.identity()
+        already = removal_records.removed_device_ids(state)
+        records = {dev: removal_records.make_record(identity.signing_key, kind="drop", group_id=state.group_id,
+                                                    device_id=dev, epoch=state.epoch, signer=identity.device_id,
+                                                    now=_now(now))
+                   for dev in drop if dev not in already}
+        trial, _accepted = removal_records.apply_records(state, list(records.values()), self_id=state.device_id)
+        if not set(records) <= removal_records.removed_device_ids(trial):  # before any write (review M1)
+            raise FolderSyncError("removal-records-full", "this device cannot remove more devices")
+        with free():
+            raw = fs.read_keyring_bytes()
+            ring = parse_keyring(raw)
+            ring_drop = [d for d in drop if d in _member_ids(ring)]
+            new_ring = ring
+            if ring_drop:  # every refusal of drop_members comes before any write
+                trusted = GroupKey(state.group_id, state.epoch, state.key)
+                new_ring = drop_members(ring, trusted, identity, ring_drop, _kdf_override=_kdf_override)
+            # Records first: a record that arrives before the keyring change is harmless (a removed id
+            # is no member any more), a keyring change without its record is a false member-dropped.
+            for dev, record in records.items():
+                if is_safe_device_id(dev) and not fs.write_removal_record(dev, record):
+                    raise FolderSyncError("write-failed", f"removal record: {dev}")
+            ring_written = True
+            try:
+                written = fs.write_keyring(new_ring, expected=raw) if ring_drop else raw
+            except FolderSyncError as exc:
+                if exc.reason != "keyring-changed" or not records:
+                    raise
+                ring_written = False  # the records are out: the removal took effect (review M4)
+        new_state, _accepted = removal_records.apply_records(state, list(records.values()), self_id=state.device_id)
+        gone = set(drop)
+        if ring_written:
+            new_state = dataclasses.replace(
+                new_state, keyring=written, members_epoch=state.epoch,
+                members=tuple(sorted(_member_ids(new_ring) - gone)),
+                unacked_members=tuple(d for d in new_state.unacked_members if d not in gone),
+            )
+        _check_lease(session, lease)
+        save_sync_state(session, new_state)
+        with free():
+            for dev in drop:
+                if not is_safe_device_id(dev):
+                    continue
+                with contextlib.suppress(FileNotFoundError):
+                    fs.device_file(dev).unlink()
+                with contextlib.suppress(FileNotFoundError):
+                    fs.signature_file(dev).unlink()
+                for suffix in (DEVICE_SUFFIX, SIGNATURE_SUFFIX):
+                    with contextlib.suppress(FileNotFoundError):
+                        fs.witness_file(dev, suffix).unlink()
+                remove_v2_capabilities(fs.sync_dir, dev)
     if not run:
         return RunReport()
     return fs.run_once(session, lease, now=_now(now))
@@ -1725,7 +955,7 @@ def _wifi_group_state(session: Any, lease: Any, install_id: str) -> SyncGroupSta
     return state
 
 
-def _read_folder_keyring(fs: FolderSync, state: SyncGroupState) -> tuple[bytes, dict] | None:
+def _read_folder_keyring(fs: FolderSync, state: SyncGroupState) -> tuple[bytes, dict[str, Any]] | None:
     """(bytes, parsed) of the folder's keyring, None without one; another group's is refused."""
     try:
         raw = fs.read_keyring_bytes()
@@ -1737,8 +967,9 @@ def _read_folder_keyring(fs: FolderSync, state: SyncGroupState) -> tuple[bytes, 
     return raw, ring
 
 
-def _attach(fs: FolderSync, session: Any, lease: Any, state: SyncGroupState, raw: bytes, ring: dict,
-            password: str, device_name: str, free: UiRelease, kdf: tuple[int, int, int] | None) -> None:
+def _attach(fs: FolderSync, session: Any, lease: Any, state: SyncGroupState, raw: bytes, ring: dict[str, Any],
+            password: str | SecretText, device_name: str, free: UiRelease,
+            kdf: tuple[int, int, int] | None) -> None:
     """Add this device (with its own identity) to the folder keyring of its group; store the folder."""
     with free():
         stored = GroupKey(state.group_id, state.epoch, state.key)
@@ -1768,7 +999,46 @@ def _undo_keyring_write(fs: FolderSync, written: bytes, previous: bytes | None) 
             _atomic_write(fs.keyring_path, previous)
 
 
-def add_folder_to_group(root: Path | str, session: Any, lease: Any, password: str, device_name: str, *,
+def rename_self(fs: FolderSync, session: Any, lease: Any, name: str, *, install_id: str,
+                ui_released: UiRelease | None = None) -> bool:
+    """Seal this device's keyring name again as *name* (port of Swift ``FolderSync.renameSelf``); whether it wrote.
+
+    Best effort, before a folder run, only when the user stored a device name: the folder keyring must be of
+    this group at the stored epoch with a MAC that verifies under the stored key, this device must be listed
+    under another name, and only its own ``name_ct`` changes (``keyring.renamed``).  The write is
+    compare-and-swap; when the vault state cannot be saved afterwards the keyring write is undone.
+    """
+    free = ui_released or contextlib.nullcontext
+    try:
+        _check_lease(session, lease)
+        state = load_sync_state(session)
+        if state is None or not state.folder_path or state.install_id != install_id:
+            return False
+        gk = GroupKey(state.group_id, state.epoch, state.key)
+        with free():
+            raw = fs.read_keyring_bytes()
+        ring = parse_keyring(raw)
+        if ring.get("group_id") != gk.group_id or ring.get("epoch") != gk.epoch:
+            return False
+        new_ring = keyring_renamed(ring, gk, state.device_id, name)
+        if new_ring is None:
+            return False
+        with free():
+            written = fs.write_keyring(new_ring, expected=raw)
+    except (OSError, KeyringError, FolderSyncError, BridgeError, ValueError):
+        return False
+    try:
+        _check_lease(session, lease)
+        save_sync_state(session, dataclasses.replace(state, keyring=written))
+    except Exception:  # noqa: BLE001 - best effort, as in Swift: undo and let the run go ahead
+        with free():
+            _undo_keyring_write(fs, written, raw)
+        return False
+    return True
+
+
+def add_folder_to_group(root: Path | str, session: Any, lease: Any, password: str | SecretText, device_name: str,
+                        *,
                         install_id: str, now: int | None = None, ui_released: UiRelease | None = None,
                         run: bool = True, fresh_key: bool = False,
                         _kdf_override: tuple[int, int, int] | None = None) -> RunReport:
@@ -1805,16 +1075,22 @@ def add_folder_to_group(root: Path | str, session: Any, lease: Any, password: st
                 raise FolderSyncError("lan-peer-removed", "a removed Wi-Fi device still holds this group's key")
             identity = state.identity()
             gk = GroupKey(state.group_id, state.epoch, state.key)
+            note = None
             if fresh_key:
                 gk = GroupKey(state.group_id, state.epoch + 1, secrets.token_bytes(32))
+                removed_ids = _note_removed(state, (), (identity.device_id,))
             with free():
                 ring = create_for_existing_group(gk, password, identity, device_name, _kdf_override=_kdf_override)
                 fs.devices_dir.mkdir(parents=True, exist_ok=True)
+                if fresh_key:  # a new key: its rotation note before the key file
+                    note = _write_note(fs, gk, removed_ids, identity)
                 written = fs.write_keyring(ring, expected=None)
             reset = _epoch_reset(state) if gk.epoch != state.epoch else {}
             new_state = dataclasses.replace(state, epoch=gk.epoch, key=gk.key, folder_path=str(fs.root),
                                             members_epoch=gk.epoch, members=(identity.device_id,), keyring=written,
-                                            lan_removed=False, unacked_members=(), **reset)
+                                            lan_removed=False, unacked_members=(),
+                                            rotation_note=note if fresh_key else state.rotation_note,
+                                            note_bound=True if fresh_key else state.note_bound, **reset)
             try:
                 _check_lease(session, lease)
                 save_sync_state(session, new_state)
@@ -1827,7 +1103,7 @@ def add_folder_to_group(root: Path | str, session: Any, lease: Any, password: st
     return fs.run_once(session, lease, now=_now(now))
 
 
-def attach_folder(root: Path | str, session: Any, lease: Any, password: str, device_name: str, *,
+def attach_folder(root: Path | str, session: Any, lease: Any, password: str | SecretText, device_name: str, *,
                   install_id: str, now: int | None = None, ui_released: UiRelease | None = None,
                   run: bool = True, _kdf_override: tuple[int, int, int] | None = None) -> RunReport:
     """Use the cloud folder another device added to this vault's Wi-Fi-only group, then run once.
@@ -1854,7 +1130,8 @@ def acknowledge_members(session: Any, lease: Any, device_ids: Iterable[str], *, 
     """The user confirmed *device_ids* (reported as ``member-added``); stop reporting them.
 
     Only the ids passed are acknowledged, so a member that appeared after the user
-    looked stays reported.  Returns how many were acknowledged.
+    looked stays reported.  Their record-signing keys are pinned again to the ones in the stored
+    keyring (a member reported after a key change).  Returns how many were acknowledged.
     """
     _check_install(install_id)
     _check_lease(session, lease)
@@ -1867,8 +1144,10 @@ def acknowledge_members(session: Any, lease: Any, device_ids: Iterable[str], *, 
     left = tuple(d for d in state.unacked_members if d not in chosen)
     if len(left) == len(state.unacked_members):
         return 0
+    confirmed = set(state.unacked_members) - set(left)
     _check_lease(session, lease)
-    save_sync_state(session, dataclasses.replace(state, unacked_members=left))
+    save_sync_state(session, removal_records.repin_signers(dataclasses.replace(state, unacked_members=left),
+                                                           confirmed))
     return len(state.unacked_members) - len(left)
 
 
@@ -1905,6 +1184,6 @@ def leave_folder_group(session: Any, lease: Any, *, install_id: str) -> bool:
 __all__ = [
     "DEVICE_SUFFIX", "KEYRING_NAME", "MAX_COUNTER_JUMP", "MAX_FILE_COUNTER", "OWN_REFRESH_DAYS", "SIGNATURE_SUFFIX",
     "SIGNATURES_DIR_NAME", "SYNC_DIR_NAME", "FolderSync", "FolderSyncError", "counter_verdict",
-    "PeerRead", "RunReport", "SyncIssue", "acknowledge_members", "add_folder_to_group", "attach_folder", "create_folder_group", "is_safe_device_id", "join_folder_group",
+    "PeerRead", "RunReport", "SyncIssue", "acknowledge_members", "add_folder_to_group", "attach_folder", "create_folder_group", "drop_folder_members", "is_safe_device_id", "join_folder_group",
     "leave_folder_group", "rotate_folder_group",
 ]

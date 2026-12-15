@@ -203,12 +203,12 @@ class SharedCollectionTest {
     // ---- adopting: the negative and positive vectors ----
 
     @Test fun adopt_refuses_exactly_what_the_desktop_refuses() {
-        for (c in arr(ring["negative"]).map { obj(it) }) {
+        for (c in Vectors.nonEmpty("keyring negative", arr(ring["negative"])).map { obj(it) }) {
             val trusted = GroupKey(gid, (c["trusted_epoch"] as JsonValue.Int).v, Vectors.hex(str(c["trusted_key_hex"])!!))
             val got = reason { ShareKeyring.adopt(c["stored"]!!, c["candidate"]!!, trusted, id(str(c["device"])!!), pin) }
             assertEquals(str(c["reason"]), got, str(c["name"]))
         }
-        for (c in arr(ring["positive"]).map { obj(it) }) {
+        for (c in Vectors.nonEmpty("keyring positive", arr(ring["positive"])).map { obj(it) }) {
             val trusted = GroupKey(gid, (c["trusted_epoch"] as JsonValue.Int).v, Vectors.hex(str(c["trusted_key_hex"])!!))
             val gk = ShareKeyring.adopt(c["stored"]!!, c["candidate"]!!, trusted, id(str(c["device"])!!), pin)
             assertEquals((c["new_epoch"] as JsonValue.Int).v, gk.epoch, str(c["name"]))
@@ -330,15 +330,17 @@ class SharedCollectionTest {
         val (mine, mineSig) = FeatureCapability.encode(gk, a, f, FixedClock(now), DetRand("cap"))
         assertTrue(FeatureCapability.verify(mine, mineSig, gk, a.deviceId, signer, f))
 
-        assertContentEquals(str(doc["features_message"])!!.toByteArray(Charsets.US_ASCII), LanFeatures.encode(listOf(LanFeatures.COLLECTIONS)))
-        assertEquals(listOf(LanFeatures.COLLECTIONS), arr(doc["features"]).map { str(it) })
+        // Written before custom icons (2026-11-30) added `icons` to the list: this build sends that list plus `icons`.
+        val listed = arr(doc["features"]).map { str(it)!! }
+        assertContentEquals(str(doc["features_message"])!!.toByteArray(Charsets.US_ASCII), LanFeatures.encode(listed))
+        assertEquals(listOf(LanFeatures.COLLECTIONS, LanFeatures.REMOVAL_V2), listed.filter { it != LanFeatures.ICONS })
         for (m in arr(doc["messages"]).map { obj(it) }) {
             val raw = str(m["raw"])!!.toByteArray(Charsets.UTF_8)
             assertEquals(str(m["verdict"]), reason { LanFeatures.parse(raw) } ?: "ok", str(m["name"]))
         }
         // The phone now claims the feature: the live parser reads a features message, and it lists collections.
         assertEquals(app.localgatekeys.core.lan.LanMessage.Features(listOf(LanFeatures.COLLECTIONS)), LanMessages.parse(LanFeatures.encode(listOf(LanFeatures.COLLECTIONS))))
-        assertEquals(arr(doc["features"]).map { str(it) }, LanFeatures.OURS)
+        assertEquals(listed.filter { it != LanFeatures.ICONS }, LanFeatures.OURS.filter { it != LanFeatures.ICONS })
         for (m in arr(doc["messages"]).map { obj(it) }) {
             val raw = str(m["raw"])!!.toByteArray(Charsets.UTF_8)
             val live = reason { LanMessages.parse(raw) }

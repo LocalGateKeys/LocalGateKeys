@@ -93,7 +93,8 @@ def test_the_watchers_delete_on_their_own_thread(tmp_path):
     clock.now = 30
     process.alive = False
     deadline = time.monotonic() + 3
-    while path.exists() and time.monotonic() < deadline:
+    # The thread deletes the copy first and closes the handle right after: wait for both.
+    while (path.exists() or not process.closed) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not path.exists() and watchers.remaining() == [] and process.closed
 
@@ -125,17 +126,21 @@ def test_the_exit_sweeper_waits_for_an_open_copy_then_deletes_it(tmp_path):
     holder = subprocess.Popen([sys.executable, "-c",
                                "import sys,time; f=open(sys.argv[1],'rb'); print('open', flush=True); time.sleep(30)",
                                str(held)], stdout=subprocess.PIPE, text=True)
-    assert holder.stdout.readline().strip() == "open"
-    sleeps = []
+    try:
+        assert holder.stdout.readline().strip() == "open"
+        sleeps = []
 
-    def sleep(seconds):
-        sleeps.append(seconds)
-        if len(sleeps) == 1:
-            assert held.exists() and not (free_folder / "free.txt").exists()  # the free one went at once
-            holder.kill()
-            holder.wait(10)
-    assert watch.run_exit_sweeper(tmp_path, poll=0, sleep=sleep) == 0
-    assert not open_copies_dir(tmp_path).exists()
+        def sleep(seconds):
+            sleeps.append(seconds)
+            if len(sleeps) == 1:
+                assert held.exists() and not (free_folder / "free.txt").exists()  # the free one went at once
+                holder.kill()
+                holder.wait(10)
+        assert watch.run_exit_sweeper(tmp_path, poll=0, sleep=sleep) == 0
+        assert not open_copies_dir(tmp_path).exists()
+    finally:
+        holder.kill()
+        holder.wait(10)
 
 
 def test_the_sweeper_flag_only_works_inside_the_data_folder(tmp_path, monkeypatch):

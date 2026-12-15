@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_words_button">복구 단어</string>
+    <string name="recovery_words_ask">이 기기의 복구 단어 24개를 보려면 마스터 비밀번호를 입력하세요.</string>
+    <string name="recovery_words_show">이 단어들을 적어 두거나 인쇄하세요. 이 기기의 마스터 비밀번호만 재설정할 수 있습니다.</string>
+    <string name="recovery_words_none">이 기기에는 아직 저장된 복구 단어가 없습니다. 새 단어를 만들면 확인하고 저장할 수 있습니다. 이전 단어는 더 이상 사용할 수 없습니다.</string>
+    <string name="recovery_words_new">새 복구 단어 만들기</string>
+    <string name="recovery_words_new_ask">현재 복구 단어는 더 이상 사용할 수 없게 됩니다. 새 단어를 만들려면 마스터 비밀번호를 입력하세요.</string>
+    <string name="recovery_words_show_button">보기</string>
+    <string name="recovery_words_make_button">새 단어 만들기</string>
+</resources>

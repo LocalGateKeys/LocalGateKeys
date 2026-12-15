@@ -17,9 +17,9 @@ from ..attachments import (
     cleanup_open_copies,
     strip_format_controls,
 )
+from ..i18n import t
 from ..vault import ItemLimitReached, ProFeatureRequired, VaultError
 from .licence_view import pro_required
-from ..i18n import t
 
 OPEN_OFF_TITLE = "documents.openingDocumentsIsOff"
 OPEN_OFF_TEXT = ("documents.openDocumentsInOtherApps")
@@ -71,6 +71,7 @@ class DocumentService:
                     return
         elif generation != self._sweep_generation or self._controller.is_unlocked():
             return
+        remaining: list[Any]
         try:
             remaining = cleanup_open_copies(profile_dir)
         except Exception:  # noqa: BLE001 - try again later

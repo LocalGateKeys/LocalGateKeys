@@ -20,6 +20,8 @@
   <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/guide/iphone">
   <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/guide/iphone">
   <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/guide/iphone">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/guide/iphone">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/guide/iphone">
   <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/guide/iphone">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="LocalGateKeys">
@@ -30,7 +32,7 @@
   <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac and iPhone.">
+  <meta property="og:image:alt" content="The LocalGateKeys logo: a password manager for Windows, Mac, iPhone and Android.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="LocalGateKeys for iPhone and iPad: user guide">
   <meta name="twitter:description" content="How to use LocalGateKeys on iPhone and iPad: setup, AutoFill, passkeys, two-factor codes, import and sync.">
@@ -38,7 +40,8 @@
   <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="../brand/icon-256.png">
-  <link rel="stylesheet" href="../styles.css?v=99afa1abef">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
 </head>
 <body class="help-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -75,7 +78,7 @@
       </details>
       <details class="lang-menu">
         <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Language</span></summary>
-        <ul class="lang-menu-list"><li><a href="../guide/iphone" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/iphone" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/iphone" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/iphone" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/iphone" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/iphone" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/iphone" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/iphone" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/iphone" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/iphone" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/iphone" hreflang="fr" lang="fr">Français</a></li></ul>
+        <ul class="lang-menu-list"><li><a href="../guide/iphone" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/iphone" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/iphone" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/iphone" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/iphone" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/iphone" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/iphone" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/iphone" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/iphone" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/iphone" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/iphone" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/iphone" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/iphone" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul>
       </details>
     </div>
   </header>
@@ -89,7 +92,7 @@
 <div class="wrap page-body help guide-single">
 
   <nav class="help-tabs glass" aria-label="Platforms">
-    <ul><li><a class="help-tab" href="../guide/windows">Windows</a></li><li><a class="help-tab" href="../guide/mac">Mac</a></li><li><a class="help-tab" href="../guide/iphone" aria-current="page">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android">Android</a></li><li><a class="help-tab" href="../guide/extension">Browser extension</a></li></ul>
+    <ul><li><a class="help-tab" href="../guide/windows" data-tab="windows">Windows</a></li><li><a class="help-tab" href="../guide/mac" data-tab="mac">Mac</a></li><li><a class="help-tab" href="../guide/iphone" aria-current="page" data-tab="iphone">iPhone and iPad</a></li><li><a class="help-tab" href="../guide/android" data-tab="android">Android</a></li><li><a class="help-tab" href="../guide/extension" data-tab="extension">Browser extension</a></li></ul>
   </nav>
 
   <aside class="help-basics glass">
@@ -168,6 +171,8 @@
             <li><strong>Delete</strong>: the item goes to <em>Recently deleted</em>, with <strong>Undo</strong> for a few seconds. Settings › Data › <strong>Recently deleted</strong> lets you <strong>Restore</strong> or <strong>Delete forever</strong>.</li>
             <li><strong>Sort</strong> by name or date, favourites first, or grouped by type.</li>
           </ul>
+          <p><strong>Custom icons</strong>: open an item and choose <strong>Change icon</strong> to pick a picture (PNG or JPEG under 5 MB), a bundled logo or a symbol. <strong>Use automatic icon</strong> goes back to the default. Icons sync to your other devices once they have the latest version.</p>
+          <p>The copy button on a login row in the vault list asks whether to copy the <strong>username</strong> or the <strong>password</strong>.</p>
         </article>
 
         <article class="topic" id="ios-search">
@@ -178,6 +183,7 @@
         <article class="topic" id="ios-generator">
           <h3><a href="#ios-generator">Password generator</a></h3>
           <p>From <code>&gt;</code> Generate password, or while editing a login's password. Choose a password with a <strong>Length</strong>, or a passphrase with a number of <strong>Words</strong> and a <strong>Separator</strong>. Tap the refresh button to generate again, then <strong>Use</strong>. It remembers the options you used last; Settings › Password generator › <strong>Reset to defaults</strong> brings the defaults back.</p>
+          <p><strong>Recently generated</strong>: the generator keeps the passwords you used in the last 30 days, on this device only, so a new password is not lost if the login was never saved. Show, copy or delete each one, or choose <strong>Clear all</strong>. A password leaves the list once it is saved in a login. The list is never synced or exported.</p>
         </article>
 
         <article class="topic" id="ios-2fa">
@@ -189,6 +195,14 @@
           </ol>
           <p>Codes appear in the item and in the <strong>Codes</strong> row of the vault. You can also paste a setup key into the login's <strong>2FA secret</strong> field. Google Authenticator exports (Transfer accounts) work too, including multi-part ones.</p>
           <p>Want the codes on your wrist? See <a href="../help#watch">Apple Watch</a>.</p>
+          <h4>Lock 2FA codes with a separate password</h4>
+          <ol>
+            <li>In Settings, choose <strong>Lock 2FA codes with a separate password</strong> (on Windows: Settings › Locking). Pick a 2FA password that is different from your master password. From then on, 2FA codes stay locked until you enter it, even while the vault is unlocked.</li>
+            <li>Save the <strong>recovery code</strong> (25 letters and digits) somewhere outside LocalGateKeys. It is shown only once and lets you choose a new 2FA password if you forget it.</li>
+            <li><strong>Keep 2FA codes unlocked for</strong> sets how long codes stay open after you unlock them, from 30 seconds up to until the vault locks. <strong>Lock 2FA now</strong> locks them at once.</li>
+          </ol>
+          <p>Shared collections: the person who shared a collection can turn on <strong>Lock 2FA codes in this collection</strong> in its share settings, then give that 2FA password to the people they share with. Don't reuse your own 2FA password there.</p>
+          <p class="note">Update LocalGateKeys on all your devices before you turn the lock on. If you lose both the 2FA password and the recovery code, <strong>Remove 2FA keys</strong> deletes the locked 2FA keys: logins and passwords stay, and you set up 2FA again on each website.</p>
         </article>
 
         <article class="topic" id="ios-autofill">
@@ -225,6 +239,7 @@
         <article class="topic" id="ios-security">
           <h3><a href="#ios-security">Security tab</a></h3>
           <p>A score and lists of logins that are <strong>Breached</strong>, <strong>Reused</strong>, <strong>Weak</strong>, <strong>Old</strong>, or could use 2FA. Swipe left on a login for <strong>Change password</strong> or <strong>Dismiss</strong>. Breach checks are off until you turn off Settings › <strong>Strict offline mode</strong> (on by default) and turn on <strong>Allow breach checks</strong>.</p>
+          <p>When you type your recovery phrase, commas and word numbers copied from a printed list are fine.</p>
         </article>
 
         <article class="topic" id="ios-import">
@@ -242,6 +257,7 @@
             <li><strong>Export as CSV</strong>: unencrypted, for moving to another app. You're asked to confirm.</li>
             <li><strong>Export to a CXF file…</strong> writes the logins, notes and passkeys you pick to a Credential Exchange file that other password managers can import. The file is not encrypted.</li>
           </ul>
+          <p><strong>Items waiting for Pro</strong>: on the free plan you can still import a file, or restore a phone backup, with more items than the free places. The extra items are kept in your vault, blurred with a <strong>Pro required</strong> label, and unlock when you get Pro. You can still delete or export them.</p>
         </article>
 
         <article class="topic" id="ios-sync">
@@ -258,6 +274,7 @@
           <p class="note">OneDrive and Google Drive are unavailable for sync for now, until an issue with Apple is resolved. Use Dropbox, iCloud Drive or Wi-Fi sync instead.</p>
           <h4>Stopping</h4>
           <p><strong>Leave sync…</strong> or <strong>Reset sync on this iPhone…</strong> (each asks twice). Your items stay on the phone.</p>
+          <p>When two devices change different fields of the same item (for example the password on one and the notes on the other), sync combines both changes instead of making a "(sync conflict)" copy. Earlier values are kept, encrypted in your vault, for up to 90 days. This needs the latest version on every device; items in shared collections can still get a copy.</p>
         </article>
 
         <article class="topic" id="ios-share">
@@ -310,8 +327,7 @@
     <div class="wrap footer-grid">
       <div class="footer-about">
         <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
-        <p>A password manager for Windows, Mac and iPhone that keeps your vault on your own devices.</p>
-        <p class="quiet">This website uses Cloudflare Web Analytics, which is cookieless, to count page visits. It uses no advertising trackers and sets no cookies.</p>
+        <p>A password manager for Windows, Mac, iPhone and Android that keeps your vault on your own devices.</p>
       </div>
       <nav aria-label="Product">
         <h2>Product</h2>
@@ -349,7 +365,7 @@
     <div class="wrap footer-base" id="languages">
       <p>&copy; 2026 Ilias Pelekas. Contact: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
       <p>Windows is a trademark of the Microsoft group of companies. Chrome is a trademark of Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID and Safari are trademarks of Apple Inc., registered in the U.S. and other countries.</p>
-      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/iphone" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/iphone" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/iphone" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/iphone" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/iphone" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/iphone" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/iphone" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/iphone" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/iphone" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/iphone" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/iphone" hreflang="fr" lang="fr">Français</a></li></ul></nav>
+      <nav class="lang-switch" aria-label="Language"><ul><li><a href="../guide/iphone" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="../es/guide/iphone" hreflang="es" lang="es">Español</a></li><li><a href="../it/guide/iphone" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/guide/iphone" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/guide/iphone" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/guide/iphone" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/guide/iphone" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/guide/iphone" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/guide/iphone" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/guide/iphone" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/guide/iphone" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/guide/iphone" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/guide/iphone" hreflang="nb" lang="nb">Norsk bokmål</a></li></ul></nav>
     </div>
   </footer>
 </body>

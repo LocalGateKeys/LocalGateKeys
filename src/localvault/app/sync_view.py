@@ -5,12 +5,13 @@ import ipaddress
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
-from ..password_tools import estimate_strength, strength_label
-from ..sync.keyring import UNNAMED_DEVICE
-from ..sync.lan_address import is_lan_address
 from ..i18n import t
+from ..password_tools import strength_label
+from ..secret_text import SecretText, as_secret, secrets_match
+from ..sync.keyring import UNNAMED_DEVICE, password_length, password_score
+from ..sync.lan_address import is_lan_address
 
 #: Fixed port suggested for this PC's Wi-Fi sync listener.
 DEFAULT_LAN_PORT = 47821
@@ -66,11 +67,6 @@ def leave_text(group: Any) -> str:
     return t(LEAVE_TEXT if getattr(group, "folder_path", None) else LEAVE_WIFI_TEXT)
 
 
-def remove_wifi_device_text(name: str) -> str:
-    """Confirmation for removing a Wi-Fi-only paired device (no sync password to change)."""
-    return t("sync.removeWifiDevice", name=name)
-
-
 def reset_result_text(cleared: bool | None) -> str:
     if cleared is None:
         return t("sync.syncCouldNotBeReset")
@@ -83,13 +79,8 @@ def should_clear_clipboard(current: Any, payload: str) -> bool:
 
 
 def rotation_intro(group: Any, *, removing: str | None = None) -> str:
-    """Copy for a password change (rotation), naming QR-paired devices that must pair again."""
+    """Copy for a password change (rotation); the plan names who gets the new key, QR-paired devices included."""
     text = (t("sync.enterANewSyncPassword"))
-    peers = [p for p in getattr(group, "lan_peers", ()) or () if p.device_id != removing]
-    if peers:
-        names = group.names() if hasattr(group, "names") else {}
-        shown = ", ".join(sanitize_name(names.get(p.device_id) or short_id(p.device_id)) for p in peers)
-        text += t("sync.qrPairedMustRepair", shown=shown)
     plan = rotation_plan(group, removing=() if removing is None else (removing,))
     if plan.text:
         text += "\n\n" + plan.text
@@ -126,8 +117,15 @@ def rotation_plan(group: Any, *, removing: Iterable[str] = ()) -> RotationPlan:
     unacked = set(getattr(group, "unacked", ()) or ())
     keep = tuple(m.device_id for m in members
                  if not m.is_self and m.device_id not in gone and m.device_id not in unacked)
-    shown = [_member_name(group, d) for d in keep] + [t("sync.thisPc")]
+    # Wi-Fi peers (not revoked, not in the key file) get the new key over Wi-Fi from a device that has it.
+    in_ring = {m.device_id for m in members}
+    self_id = getattr(group, "device_id", None)
+    wifi = tuple(dict.fromkeys(p.device_id for p in getattr(group, "lan_peers", ()) or ()
+                               if p.device_id not in in_ring and p.device_id not in gone and p.device_id != self_id))
+    shown = [_member_name(group, d) for d in (*keep, *wifi)] + [t("sync.thisPc")]
     text = t("sync.newKeyGoesOnlyTo", shown=", ".join(shown))
+    if wifi:
+        text += " " + t("sync.qrPeersGetNewKey")
     lose = [_member_name(group, m.device_id) for m in members
             if m.device_id in unacked and m.device_id not in gone and not m.is_self]
     if lose:
@@ -137,11 +135,9 @@ def rotation_plan(group: Any, *, removing: Iterable[str] = ()) -> RotationPlan:
 
 def lan_removed_folder_text(group: Any) -> str:
     """Confirmation for adding a cloud folder after a Wi-Fi device was removed (audit M9)."""
-    peers = [p.device_id for p in getattr(group, "lan_peers", ()) or ()]
     text = (t("sync.aWiFiDeviceWas"))
-    if peers:
-        shown = ", ".join(_member_name(group, d) for d in peers)
-        text += t("sync.lanPeersCannotRekey", shown=shown)
+    if getattr(group, "lan_peers", ()):
+        text += "\n\n" + t("sync.qrPeersGetNewKey")
     return text + "\n\n" + t("common.continueQuestion")
 
 
@@ -167,10 +163,10 @@ def sanitize_name(value: Any, limit: int = NAME_LIMIT) -> str:
 
 
 def default_device_name() -> str:
-    """This PC's name for the keyring: the generic ``DEFAULT_DEVICE_NAME_PC``, never the host name."""
-    from ..sync.keyring import DEFAULT_DEVICE_NAME_PC
+    """This PC's name for new sync setups: the "Device name" set in Settings, else the computer's name."""
+    from ..sync.pairing import effective_device_name
 
-    return DEFAULT_DEVICE_NAME_PC
+    return effective_device_name()
 
 
 def short_id(device_id: str) -> str:
@@ -190,6 +186,22 @@ ISSUE_COPY: Mapping[str, str] = {
     "rotation-conflict": "sync.twoDevicesChangedTheSync",
     "removed-or-conflict": "sync.thisDeviceMayHaveBeen",
     "removal-notice": "sync.removalNoticeVerified",
+    # A plain removal (removal record) named this device: it stops syncing and never erases.
+    "removed-by-device": "sync.removedByDevice",
+    # Removal records (REMOVAL_RECORDS_V2.md section 3): two devices removed each other (both out); a
+    # record not kept (over quota); a record naming this device refused (its signer was removed); unreadable
+    # record files in the folder; a known record a rotation note overrode (the device it named is back); a
+    # record naming another current member refused because its signer was removed (once per signer); the
+    # same refused only because the new sync password left its signer out (R5-M2); a bound rotation note
+    # whose maker was removed afterwards, so it no longer refuses anything (R5-M1).
+    "removal-conflict": "sync.twoOfYourDevicesRemoved",
+    "removal-records-full": "sync.removedTooManyDevices",
+    "removal-refused": "sync.wasRemovedButTriedTo",
+    "removal-voided": "sync.removalWasUndone",
+    "removal-refused-member": "sync.removedDeviceTriedToRemoveAnother",
+    "removal-refused-note": "sync.leftOutDeviceRemovalsIgnored",
+    "removal-note-dropped": "sync.keyChangeNoLongerApplies",
+    "removal-records-unreadable": "sync.someRemovalFilesInThe",
     "rejoin-required": "sync.thisPcMustJoinSync",
     "member-dropped": "sync.disappearedFromTheMemberList",
     "member-added": "sync.wasAddedToThisSync",
@@ -206,6 +218,7 @@ ISSUE_COPY: Mapping[str, str] = {
     # device files
     "stale-self": "sync.thisPcHadNotSynced",
     "stale-device": "sync.hasNotSyncedForOver",
+    "clock-skew": "sync.clockSkew",
     "ignored-file": "sync.unknownFilesInTheSync",
     "corrupt": "sync.isDamagedOrCouldNot",
     "keyring-rollback": "sync.theKeyFileInThe5",
@@ -239,6 +252,8 @@ ISSUE_COPY: Mapping[str, str] = {
     # Wi-Fi
     "epoch-behind": "sync.thisPcHasAnOlder",
     "peer-epoch-behind": "sync.hasAnOlderSyncKey",
+    # Removal v2: a view of the same epoch under another key (LAN_SYNC_V3.md section 7).
+    "key-mismatch": "sync.usesADifferentSyncKey",
     "offer-used-or-expired": "sync.thisPairingCodeWasUsed",
     "too-many-peers": "sync.theOtherDeviceAlreadyHas",
     "peer-update-needed": "sync.runsAnOlderLocalgatekeysAnd",
@@ -308,7 +323,9 @@ _DEVICE_KINDS = frozenset({"member-dropped", "member-added", "bad-name", "bad-pe
                            "implausible-vv", "epoch-behind",
                            "peer-epoch-behind", "no-endpoint", "peer-revoked", "peer-mismatch",
                            "group-mismatch", "peer-update-needed", "signer-changed", "peer-vault-rollback",
-                           "witness-implausible"})
+                           "witness-implausible", "clock-skew", "removal-records-full", "removal-refused",
+                           "removal-voided", "removal-refused-member", "removal-refused-note",
+                           "removal-note-dropped", "key-mismatch"})
 
 
 #: Issues that stop sync for good until the user acts; the banner offers "Reset sync on this PC".
@@ -317,24 +334,27 @@ RESET_KINDS = frozenset({"folder-has-other-group", "rotation-conflict", "removed
 
 
 _ERROR_KINDS = RESET_KINDS | frozenset({
-    "rejoin-required", "removal-notice", "keyring-missing", "keyring-unreadable", "folder-missing", "folder-unreadable",
+    "rejoin-required", "removal-notice", "removed-by-device", "keyring-missing", "keyring-unreadable", "folder-missing", "folder-unreadable",
     "write-failed", "epoch-behind", "error", "listen-failed", "not-accepted", "local-data", "apply-failed", "too-large",
-    "counter-exhausted", "vault-rollback",
+    "counter-exhausted", "vault-rollback", "key-mismatch",
 })
 
 
 _NOTICE_KINDS = frozenset({"counter-resynced", "keyring-restored", "busy", "ignored-file", "stale-self",
                            "unreachable", "no-endpoint", "lan-not-listening", "not-joined",
                            "peer-vault-rollback", "rollback-acknowledged",
-                           "witness-implausible", "attachment-missing"})
+                           "witness-implausible", "attachment-missing", "removal-records-unreadable"})
 
 
 #: Banner order: lower first.
 _PRIORITY = (
-    "vault-rollback", "removal-notice", "state-corrupt", "folder-has-other-group", "rotation-conflict", "removed-or-conflict", "rejoin-required",
+    "vault-rollback", "removal-notice", "removed-by-device", "state-corrupt", "folder-has-other-group", "rotation-conflict", "removed-or-conflict", "rejoin-required",
     "tampered", "keyring-rollback", "keyring-corrupt", "identity-mismatch", "keyring-missing", "keyring-unreadable", "folder-missing",
-    "folder-unreadable", "epoch-behind", "listen-failed", "write-failed", "too-large", "trash-full",
-    "history-quota", "member-dropped", "member-added", "old-key-known", "own-file-rewritten", "view-forged",
+    "folder-unreadable", "epoch-behind", "key-mismatch", "listen-failed", "write-failed", "too-large", "trash-full",
+    "history-quota", "removal-conflict", "removal-refused", "removal-voided", "removal-note-dropped",
+    "removal-refused-member", "removal-refused-note", "removal-records-full",
+    "member-dropped", "member-added",
+    "old-key-known", "own-file-rewritten", "view-forged",
     "view-unsigned", "rollback", "suspicious-rewrite", "implausible-counter", "corrupt", "bad-peer-data",
     "bad-peer-record", "implausible-vv", "update-needed",
 )
@@ -447,6 +467,7 @@ ERROR_COPY: Mapping[str, str] = {
     "no-group-paired": "sync.noSyncGroupPaired",
     "different-group": "sync.thisVaultAlreadySyncsWith",
     "keyring-changed": "sync.anotherDeviceChangedTheSync",
+    "stale-trust": "sync.anotherDeviceChangedTheGroup",
     "folder-error": "sync.theFolderCouldNotBe",
     "folder-missing": "sync.thatFolderDoesNotExist",
     "too-many-members": "sync.thisSyncGroupAlreadyHas",
@@ -472,6 +493,7 @@ ERROR_COPY: Mapping[str, str] = {
     "epoch-mismatch": "sync.theSyncKeyInThat",
     "already-member": "sync.thisPcIsAlreadyIn",
     "lan-peer-removed": "sync.aWiFiDeviceWas2",
+    "removal-records-full": "sync.thisPcCannotRemoveMore",
     "share-group": "sync.thatFolderHoldsASharedCollection",
 }
 
@@ -500,16 +522,22 @@ class PasswordCheck:
     message: str
 
 
-def check_sync_password(password: str, confirm_password: str) -> PasswordCheck:
-    """The sync-password gate: 12+ characters, score >= 3 ("Strong"), both entries equal."""
+def check_sync_password(password: str | SecretText | None,
+                        confirm_password: str | SecretText | None) -> PasswordCheck:
+    """The sync-password gate: 12+ characters, score >= 3 ("Strong"), both entries equal.
+
+    A ``SecretText`` stays the caller's: the strength estimate scrubs its private text copies
+    (``keyring.password_score``) and the two entries are compared in constant time (``secrets_match``).
+    """
     password = password or ""
-    score = estimate_strength(password).score if password else 0
+    length = password_length(password)
+    score = password_score(password) if length else 0
     label = strength_label(score)
-    if len(password) < MIN_SYNC_PASSWORD_LEN:
+    if length < MIN_SYNC_PASSWORD_LEN:
         return PasswordCheck(False, score, label, t("sync.passwordMinChars", count=MIN_SYNC_PASSWORD_LEN))
     if score < MIN_SYNC_PASSWORD_SCORE:
         return PasswordCheck(False, score, label, t("sync.tooEasyToGuessAdd"))
-    if password != (confirm_password or ""):
+    if not secrets_match(password, confirm_password or ""):
         return PasswordCheck(False, score, label, t("sync.theTwoPasswordsDoNot"))
     return PasswordCheck(True, score, label, t("sync.good"))
 
@@ -562,7 +590,8 @@ def suggest_lan_endpoint(addresses: Iterable[str], port: int = DEFAULT_LAN_PORT)
         if address.version != 4 or not _usable_lan_address(address):
             continue
         (link_local if address.is_link_local else private).append(str(address))
-    chosen = (private or link_local or [None])[0]
+    candidates = private or link_local
+    chosen = candidates[0] if candidates else None
     return None if chosen is None else f"{chosen}:{port}"
 
 
@@ -573,7 +602,7 @@ def local_ipv4_addresses() -> list[str]:
     found: list[str] = []
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            address = info[4][0]
+            address = cast(str, info[4][0])  # AF_INET: always the dotted IPv4 string
             if address not in found:
                 found.append(address)
     except OSError:
@@ -637,6 +666,9 @@ class GroupSnapshot:
     unacked: tuple[str, ...] = ()
     #: A Wi-Fi peer was removed since the key last changed (``SyncGroupState.lan_removed``).
     lan_removed: bool = False
+    #: Nicknames the user gave other devices on this PC (``SyncGroupState.peer_nicknames``); already
+    #: applied to the member and peer names above.
+    nicknames: Mapping[str, str] = field(default_factory=dict)
 
     def names(self) -> dict[str, str]:
         names = {p.device_id: p.name for p in self.lan_peers if p.name}
@@ -652,6 +684,8 @@ class MemberView:
     is_self: bool = False
     removable: bool = False
     orphan: str | None = None  # "no-file" or "stale"
+    #: The nickname this PC gave the device ("" = it shows the name it sent).
+    nickname: str = ""
 
 
 @dataclass(frozen=True)
@@ -677,6 +711,9 @@ class SyncScreenView:
     running: bool = False
     conflicts: int = 0
     conflicts_text: str = ""
+    #: Items whose changes from two devices were combined without a copy since unlock (field merge).
+    merged: int = 0
+    merged_text: str = ""
     #: "Device 54cf9842": what the other devices show for this PC ("" before it joins a group).
     own_id: str = ""
 
@@ -761,6 +798,12 @@ def _conflicts_text(count: int) -> str:
     return t("sync.conflictCopies", count=count)
 
 
+def _merged_text(count: int) -> str:
+    if count <= 0:
+        return ""
+    return t("sync.mergedChanges", count=count)
+
+
 def _folder_card(status: Any, group: GroupSnapshot | None, *, now: float, available: bool,
                  state_corrupt: bool, names: Mapping[str, str], own: str | None) -> CardView:
     title = t("sync.cloudFolder")
@@ -783,7 +826,7 @@ def _folder_card(status: Any, group: GroupSnapshot | None, *, now: float, availa
         MemberView(m.device_id, sanitize_name(m.name),
                    t("syncStatusPage.thisPc") if m.is_self else (t("sync.addedByAnotherDeviceNot")
                                                 if m.device_id in unacked else ""),
-                   m.is_self, not m.is_self)
+                   m.is_self, not m.is_self, nickname=group.nicknames.get(m.device_id, "") if not m.is_self else "")
         for m in group.members)
     if not group.folder_path:
         if not group.install_ok:
@@ -791,7 +834,7 @@ def _folder_card(status: Any, group: GroupSnapshot | None, *, now: float, availa
         return CardView("folder", title, "lan-only", t("sync.notUsedThisVaultSyncs"),
                         actions=frozenset({"add-folder", "use-folder"}), hint=t(LAN_ONLY_FOLDER_HINT))
     folder_text = t("sync.folderLine", name=sanitize_name(group.folder_path, limit=80))
-    common = dict(members=members, last_sync_text=last, banner=banner, issues=issues)
+    common: dict[str, Any] = dict(members=members, last_sync_text=last, banner=banner, issues=issues)
     if not group.install_ok:
         return CardView("folder", title, "rejoin", t("sync.needsJoinAgain", folder=folder_text),
                         actions=frozenset({"join-folder", "leave", "reset"}), **common)
@@ -799,14 +842,14 @@ def _folder_card(status: Any, group: GroupSnapshot | None, *, now: float, availa
     if "folder-has-other-group" in kinds:
         actions = {"leave", "reset", "sync-now"}
         state, text = "stopped", t("sync.stoppedTheFolderHoldsAnother")
-    elif kinds & {"rotation-conflict", "removed-or-conflict", "rejoin-required", "removal-notice"}:
+    elif kinds & {"rotation-conflict", "removed-or-conflict", "rejoin-required", "removal-notice", "removed-by-device"}:
         actions = {"join-folder", "leave", "reset", "sync-now"}
         state, text = "stopped", t("sync.stoppedJoinTheFolderAgain")
     elif kinds & (RESET_KINDS - {"state-corrupt"}):
         actions = {"join-folder", "leave", "reset", "sync-now"}
         state, text = "stopped", t("sync.stoppedTheSyncFolderNeeds")
     else:
-        actions = {"sync-now", "change-password", "remove-device", "lost-device", "leave"}
+        actions = {"sync-now", "change-password", "remove-device", "leave"}
         if orphan_members(group, now=now):
             actions.add("show-orphans")
         if unacked & {m.device_id for m in group.members}:
@@ -835,7 +878,7 @@ def _wifi_card(status: Any, group: GroupSnapshot | None, *, now: float, availabl
         peers = tuple(
             MemberView(p.device_id, peer_label(names.get(p.device_id), p.device_id),
                        t("sync.atEndpoint", endpoint=sanitize_name(p.endpoint, limit=48)) if p.endpoint else t("sync.connectsToThisPc"),
-                       False, True)
+                       False, True, nickname=group.nicknames.get(p.device_id, ""))
             for p in group.lan_peers)
     lan_only = group is not None and not group.folder_path
     if not endpoint:
@@ -849,14 +892,14 @@ def _wifi_card(status: Any, group: GroupSnapshot | None, *, now: float, availabl
     if group is None:
         return CardView("wifi", title, "ready", t("sync.readyShowQr", where=where),
                         actions=frozenset({"show-qr", "join-qr", "wifi-disable"}), banner=banner, issues=issues)
-    common = dict(members=peers, last_sync_text=ago_text(getattr(transport, "last_sync", None), now),
-                  banner=banner, issues=issues)
+    common: dict[str, Any] = dict(members=peers, last_sync_text=ago_text(getattr(transport, "last_sync", None), now),
+                                    banner=banner, issues=issues)
     if not group.install_ok:
         return CardView("wifi", title, "rejoin", t("sync.needsToBeSetUp"),
                         actions=frozenset({"leave", "reset", "wifi-disable"}), **common)
     actions = {"show-qr", "sync-now", "wifi-disable"}
     if peers:
-        actions |= {"remove-device", "lost-device"}
+        actions.add("remove-device")
     if lan_only:
         # Includes epoch-behind in a Wi-Fi-only group: its copy says leave, then pair again.  A folder
         # member is told to let the folder sync or join again instead, so Leave is not offered there.
@@ -890,6 +933,8 @@ def sync_view(status: Any, group: GroupSnapshot | None, *, lan_endpoint: str, no
                           running=bool(getattr(status, "running", False)),
                           conflicts=int(getattr(status, "conflicts", 0) or 0),
                           conflicts_text=_conflicts_text(int(getattr(status, "conflicts", 0) or 0)),
+                          merged=int(getattr(status, "merged", 0) or 0),
+                          merged_text=_merged_text(int(getattr(status, "merged", 0) or 0)),
                           own_id=t("sync.thisDeviceLabel", label=peer_label(names.get(own), own)) if own else "")
 
 
@@ -922,7 +967,7 @@ class FolderSetup:
     confirm_twice: bool
     busy: str
     done_text: str
-    job: Callable[[str, str, str, str], Callable[[Any, Any, Any], Any]]
+    job: Callable[[str, str | SecretText, str, str], Callable[[Any, Any, Any], Any]]
 
 
 def folder_setup(action: str) -> FolderSetup | None:
@@ -1011,13 +1056,15 @@ def snapshot_job(install_id: str, skipped_ids: Iterable[str] = ()) -> Callable[[
                         times[device_id] = _read_header_time(folder.device_file(device_id))
                     except (OSError, ValueError):
                         times[device_id] = None
+        # A nickname given on this PC wins over the name the device sent (display only, local only).
+        nicks = {d: n for d, n in state.peer_nicknames.items() if d != state.device_id}
         members = tuple(
-            MemberSnapshot(device_id, name, device_id == state.device_id, times.get(device_id))
+            MemberSnapshot(device_id, nicks.get(device_id, name), device_id == state.device_id, times.get(device_id))
             for device_id, name in ring_members)
         peers: list[PeerSnapshot] = []
         for entry in state.lan_peers:
-            device_id = entry.get("device_id")
-            if not isinstance(device_id, str) or entry.get("revoked") is True:
+            peer_id = entry.get("device_id")
+            if not isinstance(peer_id, str) or entry.get("revoked") is True:
                 continue
             where = entry.get("endpoint")
             endpoint = None
@@ -1025,53 +1072,83 @@ def snapshot_job(install_id: str, skipped_ids: Iterable[str] = ()) -> Callable[[
                 host = where["host"]
                 endpoint = f"[{host}]:{where.get('port')}" if ":" in host else f"{host}:{where.get('port')}"
             name = entry.get("name")
-            peers.append(PeerSnapshot(device_id, endpoint, name if isinstance(name, str) and name.strip() else None))
+            name = nicks.get(peer_id, name)
+            peers.append(PeerSnapshot(peer_id, endpoint, name if isinstance(name, str) and name.strip() else None))
         return GroupSnapshot(state.device_id, state.folder_path, state.epoch, state.install_id == install_id,
                              members, tuple(peers), item_names, unacked=tuple(state.unacked_members),
-                             lan_removed=state.lan_removed), False
+                             lan_removed=state.lan_removed, nicknames=nicks), False
 
     return job
 
 
-def create_group_job(folder: str, password: str, device_name: str, install_id: str):
-    def job(session: Any, lease: Any, gate: Any) -> Any:
+class PasswordJob:
+    """A sync job that holds its own copy of a sync password.
+
+    The page call wipes its ``SecretText`` when it returns, which can be before the job ran
+    (``SyncWebService._run`` stops waiting after its timeout), so the job copies it.  The copy is wiped
+    when the job ends, or by ``wipe`` once the job is known not to run.
+    """
+
+    __slots__ = ("_body", "_secret")
+
+    def __init__(self, body: Callable[[Any, Any, Any, SecretText], Any], password: str | SecretText) -> None:
+        secret, owned = as_secret(password)
+        self._secret = secret if owned else SecretText(bytearray(secret.buffer), secret.char_count)
+        self._body = body
+
+    def __call__(self, session: Any, lease: Any, gate: Any) -> Any:
+        try:
+            return self._body(session, lease, gate, self._secret)
+        finally:
+            self._secret.wipe()
+
+    def wipe(self) -> None:
+        self._secret.wipe()
+
+    def __repr__(self) -> str:
+        return "PasswordJob(...)"
+
+
+def create_group_job(folder: str, password: str | SecretText, device_name: str, install_id: str):
+    def job(session: Any, lease: Any, gate: Any, secret: SecretText) -> Any:
         from ..sync.folder_transport import create_folder_group
 
-        return create_folder_group(folder, session, lease, password, device_name, install_id=install_id,
+        return create_folder_group(folder, session, lease, secret, device_name, install_id=install_id,
                                    ui_released=gate.ui_released, run=False)
 
-    return job
+    return PasswordJob(job, password)
 
 
-def join_folder_job(folder: str, password: str, device_name: str, install_id: str):
-    def job(session: Any, lease: Any, gate: Any) -> Any:
+def join_folder_job(folder: str, password: str | SecretText, device_name: str, install_id: str):
+    def job(session: Any, lease: Any, gate: Any, secret: SecretText) -> Any:
         from ..sync.folder_transport import join_folder_group
 
-        return join_folder_group(folder, session, lease, password, device_name, install_id=install_id,
+        return join_folder_group(folder, session, lease, secret, device_name, install_id=install_id,
                                  ui_released=gate.ui_released, run=False)
 
-    return job
+    return PasswordJob(job, password)
 
 
-def add_folder_job(folder: str, password: str, device_name: str, install_id: str, fresh_key: bool = False):
+def add_folder_job(folder: str, password: str | SecretText, device_name: str, install_id: str,
+                   fresh_key: bool = False):
     """*fresh_key*: the user confirmed a new key because a Wi-Fi device was removed (audit M9)."""
 
-    def job(session: Any, lease: Any, gate: Any) -> Any:
+    def job(session: Any, lease: Any, gate: Any, secret: SecretText) -> Any:
         from ..sync import folder_transport
 
-        return folder_transport.add_folder_to_group(folder, session, lease, password, device_name,
+        return folder_transport.add_folder_to_group(folder, session, lease, secret, device_name,
                                                     install_id=install_id, ui_released=gate.ui_released, run=False,
                                                     fresh_key=fresh_key)
 
-    return job
+    return PasswordJob(job, password)
 
 
-def attach_folder_job(folder: str, password: str, device_name: str, install_id: str):
-    def job(session: Any, lease: Any, gate: Any) -> Any:
+def attach_folder_job(folder: str, password: str | SecretText, device_name: str, install_id: str):
+    def job(session: Any, lease: Any, gate: Any, secret: SecretText) -> Any:
         from ..sync import folder_transport
 
         try:
-            return folder_transport.attach_folder(folder, session, lease, password, device_name,
+            return folder_transport.attach_folder(folder, session, lease, secret, device_name,
                                                   install_id=install_id, ui_released=gate.ui_released, run=False)
         except folder_transport.FolderSyncError as exc:
             # Already in the group over Wi-Fi: an empty folder gets the copy that fits this case.
@@ -1079,11 +1156,11 @@ def attach_folder_job(folder: str, password: str, device_name: str, install_id: 
                 raise folder_transport.FolderSyncError("no-group-paired") from None
             raise
 
-    return job
+    return PasswordJob(job, password)
 
 
-def rotate_job(new_password: str, remove: Iterable[str], install_id: str, lan_transport: Callable[[], Any],
-               keep: Iterable[str] | None = None):
+def rotate_job(new_password: str | SecretText, remove: Iterable[str], install_id: str,
+               lan_transport: Callable[[], Any], keep: Iterable[str] | None = None):
     """Change the sync password, removing *remove* (keyring members and LAN peers).
 
     *keep*: the members the user confirmed (``RotationPlan.keep``); only they and this
@@ -1092,7 +1169,7 @@ def rotate_job(new_password: str, remove: Iterable[str], install_id: str, lan_tr
     drop = tuple(remove)
     kept = None if keep is None else tuple(keep)
 
-    def job(session: Any, lease: Any, gate: Any) -> Any:
+    def job(session: Any, lease: Any, gate: Any, secret: SecretText) -> Any:
         from ..sync.folder_transport import FolderSyncError, rotate_folder_group
         from ..sync.lan_sync import remove_lan_peer
         from ..sync.vault_bridge import load_sync_state
@@ -1100,14 +1177,14 @@ def rotate_job(new_password: str, remove: Iterable[str], install_id: str, lan_tr
         state = load_sync_state(session)
         if state is None or not state.folder_path:
             raise FolderSyncError("not-joined")
-        report = rotate_folder_group(state.folder_path, session, lease, new_password, drop, keep=kept,
+        report = rotate_folder_group(state.folder_path, session, lease, secret, drop, keep=kept,
                                      install_id=install_id, ui_released=gate.ui_released, run=False)
         transport = lan_transport()
         for device_id in drop:  # revoke on the running listener at once
             remove_lan_peer(session, lease, device_id, install_id=install_id, transport=transport)
         return report
 
-    return job
+    return PasswordJob(job, new_password)
 
 
 def remove_lan_peer_job(device_id: str, install_id: str, lan_transport: Callable[[], Any]):
@@ -1115,6 +1192,48 @@ def remove_lan_peer_job(device_id: str, install_id: str, lan_transport: Callable
         from ..sync.lan_sync import remove_lan_peer
 
         return remove_lan_peer(session, lease, device_id, install_id=install_id, transport=lan_transport())
+
+    return job
+
+
+def drop_job(remove: Iterable[str], install_id: str, lan_transport: Callable[[], Any], key_known: bool = False):
+    """Plain removal of *remove* (no key change, the sync password stays): one signed removal record each.
+
+    A group with a cloud folder drops them from the key file first (``drop_folder_members``); then
+    ``drop_lan_peers`` revokes them on the running Wi-Fi listener (records for ids that have none yet).
+    *key_known* (a lost Wi-Fi-only device, which keeps the group key): ``drop_lan_peers`` also sets
+    ``lan_removed``, so a cloud folder added later gets a fresh key (audit M9).  Over the record quota
+    nothing is written (``removal-records-full``).
+    """
+    drop = tuple(remove)
+
+    def job(session: Any, lease: Any, gate: Any) -> Any:
+        from ..sync.folder_transport import FolderSyncError, drop_folder_members
+        from ..sync.lan_sync_peers import drop_lan_peers
+        from ..sync.vault_bridge import load_sync_state
+
+        state = load_sync_state(session)
+        if state is None:
+            raise FolderSyncError("not-joined")
+        report = None
+        if state.folder_path:
+            report = drop_folder_members(state.folder_path, session, lease, drop, install_id=install_id,
+                                         ui_released=gate.ui_released, run=False)
+        transport = lan_transport()
+        lan = drop_lan_peers(session, lease, drop, install_id=install_id, transport=transport,
+                             key_known=key_known and not state.folder_path)
+        return report if report is not None else lan
+
+    return job
+
+
+def rename_peer_job(device_id: str, nickname: str):
+    """Give another device a nickname on this PC only ("" clears it); never written to the folder or sent."""
+
+    def job(session: Any, lease: Any, gate: Any) -> Any:
+        from ..sync.vault_bridge_state import set_peer_nickname
+
+        return set_peer_nickname(session, lease, device_id, nickname)
 
     return job
 
@@ -1192,10 +1311,12 @@ def enroll_job(qr_text: str, install_id: str, endpoint: Any, *, on_code: Any = N
 
     def job(session: Any, lease: Any, gate: Any) -> Any:
         from ..sync.lan_sync import enroll_from_qr
+        from ..sync.pairing import effective_device_name
         from ..sync.transport import SyncTransport
 
         return enroll_from_qr(qr_text, session, lease, install_id=install_id, endpoint=endpoint,
-                              transport=_ReleasingEnroll(SyncTransport(), gate), on_code=on_code)
+                              name=effective_device_name(),
+                              transport=cast(SyncTransport, _ReleasingEnroll(SyncTransport(), gate)), on_code=on_code)
 
     return job
 
@@ -1233,7 +1354,6 @@ _ACTION_LABELS = {
     "use-folder": "sync.useThisGroupSCloud2",
     "change-password": "sync.changeSyncPassword",
     "remove-device": "sync.removeADevice",
-    "lost-device": "sync.iLostADevice",
     "show-orphans": "sync.unusedMembers",
     "ack-members": "sync.theseAreMyDevices",
     "leave": "sync.leaveSync",
@@ -1246,7 +1366,7 @@ _ACTION_LABELS = {
 
 
 _ACTION_ORDER = ("sync-now", "show-qr", "join-qr", "create-group", "join-folder", "add-folder", "use-folder",
-                 "ack-members", "change-password", "remove-device", "lost-device", "show-orphans", "wifi-enable", "wifi-disable", "leave", "reset")
+                 "ack-members", "change-password", "remove-device", "show-orphans", "wifi-enable", "wifi-disable", "leave", "reset")
 
 
 _PRIMARY = frozenset({"sync-now", "create-group", "add-folder", "show-qr", "wifi-enable"})

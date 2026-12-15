@@ -83,6 +83,8 @@ struct MacShareSheet: View {
         guard share == nil, !making else { return }
         making = true
         defer { making = false }
+        // An item waiting for Pro is never shared (contract 2026-12-01 L4): the package carries its secrets.
+        guard !LockedItemsBox.shared.isWaiting(item.id) else { error = WaitingItems.itemWaits; return }
         let item = item, sender = MacShareText.senderName, options = options
         let made = await Task.detached(priority: .userInitiated) { () -> Result<OutgoingShare, ShareError> in
             do { return .success(try ShareOutbox.make(item: item, sender: sender, now: SystemClock().now, options: options)) }
@@ -190,9 +192,9 @@ struct MacReceiveShareSheet: View {
     private func openNow() {
         let text = code
         opening = true
+        // The Argon2id key is derived off the main thread, so the window stays responsive.
         Task { @MainActor in
-            await Task.yield()
-            inbox.open(code: text)
+            await inbox.openOffMain(code: text)
             opening = false
             if inbox.preview != nil { code = "" }
         }

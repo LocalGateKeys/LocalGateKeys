@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="security_title">Sikkerhet</string>
+    <string name="security_cat_breached">Lekket</string>
+    <string name="security_cat_reused">Gjenbrukt</string>
+    <string name="security_cat_weak">Svake</string>
+    <string name="security_cat_old">Gamle</string>
+    <string name="security_cat_no_2fa">2FA tilgjengelig</string>
+    <string name="security_expl_breached">Disse passordene forekommer i kjente datalekkasjer. Bytt dem først.</string>
+    <string name="security_expl_reused">Disse passordene brukes til mer enn én pålogging. Hvis ett nettsted lekker, er de andre utsatt.</string>
+    <string name="security_expl_weak">Disse passordene er korte eller lette å gjette.</string>
+    <string name="security_expl_old">Disse passordene har ikke blitt endret på over ett år. Alder alene er ikke noen grunn til å bytte dem.</string>
+    <string name="security_expl_no_2fa">Dette nettstedet tilbyr 2FA-koder, men denne påloggingen har ingen.</string>
+    <string name="security_blocked_offline">Streng frakoblet modus er på, så lekkasjekontroller er blokkert. Slå den av i Innstillinger › Lekkasjekontroller.</string>
+    <string name="security_blocked_disabled">Lekkasjekontroller er av. Slå dem på i Innstillinger › Lekkasjekontroller.</string>
+    <string name="security_status_cancelled">Lekkasjekontrollen ble avbrutt.</string>
+    <string name="security_status_checking">Kontrollerer passord…</string>
+    <string name="security_status_none_found">Ingen lekkede passord funnet.</string>
+    <string name="security_status_found">%1$d lekkede passord funnet.</string>
+    <string name="security_status_some_failed">Noen passord kunne ikke kontrolleres. Prøv igjen senere.</string>
+    <string name="security_band_none">Ingen pålogginger ennå</string>
+    <string name="security_band_good">God</string>
+    <string name="security_band_fair">Grei</string>
+    <string name="security_band_poor">Dårlig</string>
+    <string name="security_empty_hint">Legg til pålogginger for å se hvor sunne passordene dine er.</string>
+    <string name="security_score_description">Sikkerhetspoeng %1$d av 100</string>
+    <string name="security_no_score">Ingen sikkerhetspoeng ennå</string>
+    <string name="security_checks_header">Kontroller</string>
+    <string name="security_breach_header">Lekkasjekontroll</string>
+    <string name="security_breach_start">Se etter lekkede passord</string>
+    <string name="security_cancel">Avbryt</string>
+    <string name="security_checking">Kontrollerer…</string>
+    <string name="security_show_dismissed">Vis ignorerte elementer igjen</string>
+    <string name="security_confirm_title">Kontrollere alle passord med Have I Been Pwned?</string>
+    <string name="security_confirm_action">Kontroller</string>
+    <string name="security_consent">Lekkasjekontroller sender bare de første 5 tegnene i SHA-1-hashen til hvert passord til Have I Been Pwned, over HTTPS med utfylling, og bare når du starter en. Ingen passord, full hash, brukernavn eller nettsted sendes. Tjenesten ser IP-adressen din.</string>
+    <string name="security_nothing_to_fix">Ingenting å fikse her.</string>
+    <string name="security_dismiss">Ignorer</string>
+    <string name="security_change_password">Bytt passord</string>
+    <string name="security_dismiss_item">Ignorer for dette elementet</string>
+    <string name="security_row_description">%1$s, %2$d elementer</string>
+    <string name="security_checks_footer">Lokale kontroller er veiledning, ikke en garanti. Ingenting forlater denne telefonen med mindre du starter en lekkasjekontroll.</string>
+    <string name="security_issue_footer">%1$s Bruk menyen på en pålogging for å bytte passordet eller ignorere den her.</string>
+    <string name="security_row_menu">Flere handlinger for %1$s</string>
+    <string name="security_untitled">Pålogging uten navn</string>
+</resources>

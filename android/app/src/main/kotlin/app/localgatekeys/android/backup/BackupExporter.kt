@@ -13,13 +13,16 @@ import app.localgatekeys.core.sync.AttachmentVault
 /**
  * The device id a phone backup is written and restored under (desktop `phone_restore.desktop_device_id`): the sync
  * group's when this phone is in one; otherwise a stable id of this installation (a name-based UUID of its install id,
- * so it survives restarts and goes with an erase). Restoring a backup made under the same id is refused.
+ * so it survives restarts and goes with an erase). A backup made under the same id is restored under [restoredId].
  */
 object BackupDevice {
     private val NAMESPACE = UUID5.make(UUID5.namespaceUrl, "https://localgatekeys.app/android/backup-device")
 
     fun id(snapshot: StoreSnapshot, installId: () -> String): String =
         snapshot.sync?.deviceId ?: UUID5.make(NAMESPACE, installId()).toString()
+
+    /** The stable id this phone's own backup (made under [deviceId]) is restored under, so it reads as another device. */
+    fun restoredId(deviceId: String): String = UUID5.make(NAMESPACE, "restored:$deviceId").toString()
 }
 
 /**
@@ -34,7 +37,7 @@ object BackupDevice {
  * [kdf] null: the production Argon2id costs (4 / 128 MiB / 4); tests pass cheaper ones.
  *
  * Format 2 (2026-10-29): with [attachments], the sealed blobs of the live documents go into the file (state-id order,
- * up to 160 MiB and 500 files); a document whose file is missing here or does not fit stays in the backup without its
+ * up to 128 MiB and 500 files); a document whose file is missing here or does not fit stays in the backup without its
  * file and is counted in [BackupExport.filesLeftOut]. No file included: a format-1 file, as before.
  */
 class BackupExporter(
@@ -48,8 +51,13 @@ class BackupExporter(
     private val kdf: Map<String, Int>? = null,
     /** The attachment store the document files are read from (sealed blobs, as folder and Wi-Fi sync send them). */
     private val attachments: AttachmentVault? = null,
+    /**
+     * Where the file is written (a new file in it, which the caller deletes once saved); null keeps it in memory
+     * ([BackupExport.bytes]). The app always passes its cache folder: a backup can carry 128 MiB of documents.
+     */
+    private val outputDir: java.io.File? = null,
 ) {
-    fun export(password: String): ByteArray = exportWithFiles(password).bytes
+    fun export(password: String): ByteArray = exportWithFiles(password).let { it.bytes ?: it.file!!.readBytes().also { _ -> it.file.delete() } }
 
     fun exportWithFiles(password: String): BackupExport {
         val snap = store.load()
@@ -72,10 +80,26 @@ class BackupExporter(
                 }
             })
         }
-        val bytes = PhoneBackupFormat.write(
-            states, password, device, PLATFORM, appVersion, now, isPro(), random, kdf, files = selected?.files ?: emptyMap(),
-        )
-        return BackupExport(bytes, selected?.files?.size ?: 0, selected?.leftOut?.size ?: 0)
+        val files = selected?.files ?: emptyMap()
+        val included = files.size
+        val leftOut = selected?.leftOut?.size ?: 0
+        val dir = outputDir
+        if (dir == null) {
+            val bytes = PhoneBackupFormat.write(states, password, device, PLATFORM, appVersion, now, isPro(), random, kdf, files = files)
+            return BackupExport(bytes, included, leftOut)
+        }
+        // Streamed to disk: the blobs are read one at a time ([PhoneBackupFormat.selectFiles] keeps only their sizes).
+        dir.mkdirs()
+        val out = java.io.File.createTempFile("backup", ".lgkm", dir)
+        try {
+            out.outputStream().buffered().use { stream ->
+                PhoneBackupFormat.writeTo(stream, states, password, device, PLATFORM, appVersion, now, isPro(), random, kdf, files = files)
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            throw e
+        }
+        return BackupExport(null, included, leftOut, file = out)
     }
 
     override fun toString(): String = "BackupExporter(appVersion=$appVersion)"
@@ -86,6 +110,13 @@ class BackupExporter(
 }
 
 /** An exported backup file and how many document files it carries / left out. toString never shows the bytes. */
-class BackupExport(val bytes: ByteArray, val filesIncluded: Int = 0, val filesLeftOut: Int = 0) {
-    override fun toString(): String = "BackupExport(size=${bytes.size}, filesIncluded=$filesIncluded, filesLeftOut=$filesLeftOut)"
+class BackupExport(
+    val bytes: ByteArray?,
+    val filesIncluded: Int = 0,
+    val filesLeftOut: Int = 0,
+    /** The file on disk instead of [bytes] (the exporter's output folder); the saver deletes it. */
+    val file: java.io.File? = null,
+) {
+    override fun toString(): String =
+        "BackupExport(size=${bytes?.size ?: file?.length()}, filesIncluded=$filesIncluded, filesLeftOut=$filesLeftOut)"
 }

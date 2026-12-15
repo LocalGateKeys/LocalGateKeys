@@ -36,6 +36,7 @@ interface LocalDataHosting {
  * - Erase vault, Start fresh and the device-removal erase delete the whole vault directory ([VaultEraser]), and it with it.
  * - A file that cannot be read (another key after Start fresh, damage) is set aside as `local-data.bin.bad.<seconds>` and
  *   starts empty, so it can never block unlock; if it cannot be moved aside, saves are refused rather than overwrite it.
+ *   A read that fails with an I/O error leaves the file in place for the next unlock, and saves are refused until then.
  *
  * [localKey] is the open vault's own array (`UnlockedVault.localKey`): read at each call, so after a lock (which zeroes
  * it) nothing is written. Blocking: call off the main thread. Never logs content or key material.
@@ -59,6 +60,8 @@ class PhoneLocalData(
 
     init {
         load()
+        // The open vault's waiting list is what this file holds (a reset file holds none: fail open, contract L1).
+        localData?.let { app.localgatekeys.android.pro.WaitingItems.written(file.absoluteFile.parentFile, it.lockedItems) }
     }
 
     private fun load() {
@@ -72,7 +75,16 @@ class PhoneLocalData(
             return
         }
         try {
-            localData = decode(file.readBytes(), key)
+            val bytes = try {
+                file.readBytes()
+            } catch (e: IOException) {
+                // Not read at all (an I/O error, not damage): the file stays for the next unlock, and nothing is
+                // saved over it meanwhile.
+                blocked = true
+                localData = LocalData.EMPTY
+                return
+            }
+            localData = decode(bytes, key)
         } catch (e: Exception) {
             val dir = file.absoluteFile.parentFile
             val t = now()
@@ -100,6 +112,8 @@ class PhoneLocalData(
             val sealed = byteArrayOf(FORMAT_VERSION) + nonce + CryptoBox.sealGcm(key, nonce, plain, AAD)
             writeAtomically(sealed)
             localData = valid
+            // The open vault's waiting list follows every write at once (contract 2026-12-01 L1).
+            app.localgatekeys.android.pro.WaitingItems.written(file.absoluteFile.parentFile, valid.lockedItems)
         } finally {
             plain.fill(0)
             key.fill(0)
@@ -155,6 +169,25 @@ class PhoneLocalData(
             val key = CryptoBox.hkdf(localKey, ByteArray(0), INFO, 32)
             return try {
                 decode(f.readBytes(), key).travelMode
+            } catch (e: Exception) {
+                null
+            } finally {
+                key.fill(0)
+            }
+        }
+
+        /**
+         * The items waiting for Pro (contract 2026-12-01 L1) read straight from the file in [directory], with no side
+         * effect: empty when there is no file, null when it cannot be read (the key is gone, or the file is damaged; the
+         * app's own open then resets it, so the list reads empty there too: fail open, as the contract asks). Blocking.
+         */
+        fun readLockedItems(directory: File, localKey: ByteArray): List<String>? {
+            val f = File(directory, FILE_NAME)
+            if (!f.exists()) return emptyList()
+            if (localKey.size != 32 || localKey.all { it.toInt() == 0 }) return null
+            val key = CryptoBox.hkdf(localKey, ByteArray(0), INFO, 32)
+            return try {
+                decode(f.readBytes(), key).lockedItems
             } catch (e: Exception) {
                 null
             } finally {

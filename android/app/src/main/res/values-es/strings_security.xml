@@ -10,7 +10,7 @@
     <string name="security_expl_reused">Estas contraseñas se usan en más de un inicio de sesión. Si un sitio sufre una filtración, los demás quedan expuestos.</string>
     <string name="security_expl_weak">Estas contraseñas son cortas o fáciles de adivinar.</string>
     <string name="security_expl_old">Estas contraseñas no han cambiado en más de un año. La antigüedad por sí sola no es motivo para cambiarlas.</string>
-    <string name="security_expl_no_2fa">Este sitio ofrece códigos de dos factores, pero este inicio de sesión no tiene ninguno.</string>
+    <string name="security_expl_no_2fa">Este sitio ofrece códigos 2FA, pero este inicio de sesión no tiene ninguno.</string>
     <string name="security_blocked_offline">El modo estricto sin conexión está activado, por lo que las comprobaciones de filtraciones están bloqueadas. Desactívalo en Ajustes › Comprobaciones de filtraciones.</string>
     <string name="security_blocked_disabled">Las comprobaciones de filtraciones están desactivadas. Actívalas en Ajustes › Comprobaciones de filtraciones.</string>
     <string name="security_status_cancelled">Comprobación de filtraciones cancelada.</string>

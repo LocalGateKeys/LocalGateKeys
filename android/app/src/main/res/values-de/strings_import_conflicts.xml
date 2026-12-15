@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import conflicts: one login, different passwords (spec 2026-11-21). -->
+<resources>
+    <plurals name="import_conflicts_card_title">
+        <item quantity="one">%1$d Login hat verschiedene Passwörter</item>
+        <item quantity="other">%1$d Logins haben verschiedene Passwörter</item>
+    </plurals>
+    <string name="import_conflicts_card_subtitle">Wähle, welches du behältst</string>
+    <string name="import_conflicts_list_title">Deine Auswahl nötig</string>
+    <plurals name="import_conflicts_passwords">
+        <item quantity="one">%1$d Passwort</item>
+        <item quantity="other">%1$d Passwörter</item>
+    </plurals>
+    <string name="import_conflict_heading">Welches Passwort ist aktuell?</string>
+    <string name="import_conflict_changed">%1$s · geändert %2$s</string>
+    <string name="import_conflict_no_date">%1$s · kein Datum im Export</string>
+    <string name="import_conflict_and">%1$s und %2$s</string>
+    <string name="import_conflict_your_vault">Dein Tresor</string>
+    <string name="import_conflict_note">Die anderen bleiben im Passwortverlauf. „Beide behalten“ speichert das importierte Passwort stattdessen als sichere Notiz.</string>
+    <string name="import_conflict_keep_this">Dieses behalten</string>
+    <string name="import_conflict_use_newest">Überall das neueste nehmen</string>
+    <string name="import_conflict_position">%1$d von %2$d</string>
+    <plurals name="import_report_conflicts_kept">
+        <item quantity="one">%1$d Login: gewähltes Passwort behalten</item>
+        <item quantity="other">%1$d Logins: gewähltes Passwort behalten</item>
+    </plurals>
+    <plurals name="import_report_conflicts_saved">
+        <item quantity="one">%1$d anderes Passwort im Verlauf gespeichert</item>
+        <item quantity="other">%1$d andere Passwörter im Verlauf gespeichert</item>
+    </plurals>
+</resources>

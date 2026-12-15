@@ -27,7 +27,16 @@ SHIFT_SCAN = 0x2A  # left Shift, the same on every layout
 CHAR_DELAY = 0.02
 # Seconds a key stays down before its key up, with nothing else sent meanwhile (see "Why real keys" below).
 KEY_HOLD = 0.25
-# How long typing waits for the user to let go of Shift, Ctrl, Alt or Win before it stops.
+# Held modifiers are not polled (global key-state polling is a banned capture primitive, see
+# tests/test_no_capture_primitives.py). Instead every text and key starts with ``modifier_release_events``: a key up
+# for each Shift, Ctrl, Alt and Windows key (both sides), sent like every other key, so a modifier the user still
+# holds cannot change what is typed. An unassigned key (``MASK_VK``) goes down and up first, so releasing an Alt or
+# Windows key that is held alone does not count as a tap of it (no menu bar, no Start menu).
+KEYEVENTF_EXTENDEDKEY = 0x0001
+MASK_VK = 0xE8  # unassigned virtual-key code
+# (virtual key, scan code, extended) of each modifier key: left/right Shift, Ctrl, Alt, then the Windows keys.
+MODIFIER_KEYS = ((0xA0, 0x2A, False), (0xA1, 0x36, False), (0xA2, 0x1D, False), (0xA3, 0x1D, True),
+                 (0xA4, 0x38, False), (0xA5, 0x38, True), (0x5B, 0x5B, True), (0x5C, 0x5C, True))
 # Keyboard layouts whose input usually runs through an IME (Chinese, Japanese, Korean): a real "k" key could start
 # a composition, so every character is sent as a unicode key there.
 IME_LANGUAGES = frozenset({0x04, 0x11, 0x12})
@@ -122,6 +131,24 @@ def vk_input(vk: int, scan: int, up: bool) -> Any:
     array[0].ki.wVk = vk
     array[0].ki.wScan = scan
     array[0].ki.dwFlags = KEYEVENTF_KEYUP if up else 0
+    return array
+
+
+def modifier_release_events() -> list[tuple[int, int, int]]:
+    """``(vk, scan, flags)`` of the events sent before typing: the mask key down and up, then every modifier up."""
+    events = [(MASK_VK, 0, 0), (MASK_VK, 0, KEYEVENTF_KEYUP)]
+    for vk, scan, extended in MODIFIER_KEYS:
+        events.append((vk, scan, KEYEVENTF_KEYUP | (KEYEVENTF_EXTENDEDKEY if extended else 0)))
+    return events
+
+
+def event_input(vk: int, scan: int, flags: int) -> Any:
+    """One key event with explicit flags as a one-item ``INPUT`` array."""
+    array = (INPUT * 1)()
+    array[0].type = INPUT_KEYBOARD
+    array[0].ki.wVk = vk
+    array[0].ki.wScan = scan
+    array[0].ki.dwFlags = flags
     return array
 
 
@@ -443,12 +470,19 @@ class WindowsPlatform:
         self._send(vk_input(VK_SHIFT, SHIFT_SCAN, True))
         self.sleep(CHAR_DELAY)
 
+    def _release_modifiers(self) -> None:
+        """The events of ``modifier_release_events``, one per ``SendInput`` call, after one settle check."""
+        self._settle()
+        for vk, scan, flags in modifier_release_events():
+            self._send(event_input(vk, scan, flags))
+        self.sleep(CHAR_DELAY)
+
     def send_text(self, text: str) -> None:
         """Each character as its own key events, one per ``SendInput`` call, each key held ``KEY_HOLD``.
 
         Characters the target's keyboard layout types with no modifier or Shift alone go as real keys; the rest as
-        unicode keys (see "Why real keys" above). Typing stops if the foreground window changes, and Shift is
-        never left down.
+        unicode keys (see "Why real keys" above). Every held modifier is released first. Typing stops if the
+        foreground window changes, and Shift is never left down.
         """
         if not text:
             return
@@ -457,6 +491,7 @@ class WindowsPlatform:
         self._settle_hwnd = start
         shift = False
         try:
+            self._release_modifiers()
             for index, plan in enumerate(plans):
                 if index and self.foreground() != start:
                     raise AutoTypeError("foreground_changed")
@@ -485,6 +520,12 @@ class WindowsPlatform:
         ctypes.memmove(ctypes.byref(up), ctypes.byref(both[1]), ctypes.sizeof(INPUT))
         self._settle_hwnd = self.foreground()
         try:
+            try:
+                self._release_modifiers()
+            except AutoTypeError:
+                ctypes.memset(ctypes.addressof(down), 0, ctypes.sizeof(down))
+                ctypes.memset(ctypes.addressof(up), 0, ctypes.sizeof(up))
+                raise
             self._press(down, up)
         finally:
             self._settle_hwnd = 0
@@ -494,5 +535,5 @@ class WindowsPlatform:
 
 
 __all__ = ["HARDWAREINPUT", "INPUT", "KEYBDINPUT", "MOUSEINPUT", "KeyPlan", "LayoutApi", "WindowsLayout",
-           "WindowsPlatform", "key_inputs", "plan_char", "plan_text", "unicode_inputs", "unicode_presses",
+           "WindowsPlatform", "event_input", "key_inputs", "modifier_release_events", "plan_char", "plan_text", "unicode_inputs", "unicode_presses",
            "utf16_units", "vk_input"]

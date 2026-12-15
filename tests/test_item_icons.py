@@ -13,7 +13,6 @@ import pytest
 from localvault import item_icons as entry_icons
 
 
-
 @pytest.mark.parametrize("path", [
     r"\\server\share\program.exe",
     r"\\?\C:\program.exe",
@@ -50,7 +49,7 @@ def test_dns_resolution_is_bounded_and_uses_daemon_resolver(monkeypatch) -> None
         entry_icons._public_addresses("example.test", 443, deadline=deadline)
     elapsed = time.monotonic() - started
     assert resolver_started.is_set()
-    assert elapsed < 0.5
+    assert elapsed < 1.9  # well under the stalled resolver's 2 s, so the deadline cut it short
     release.set()
 
 
@@ -68,6 +67,7 @@ def test_bounded_reader_rejects_a_slow_drip_after_deadline() -> None:
             SlowResponse(), deadline=time.monotonic() + 0.005)
 
 
+@pytest.mark.skipif(os.name != "nt", reason="uses ctypes.WinDLL")
 def test_desktop_extraction_rejects_a_reparse_parent_before_leaf_stat(monkeypatch) -> None:
     class Api:
         def __init__(self, callback):

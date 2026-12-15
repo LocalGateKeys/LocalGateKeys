@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">새로운 기능</string>
+    <string name="settings_rate">LocalGateKeys 평가하기</string>
+    <string name="whats_new_title">LocalGateKeys %1$s의 새로운 기능</string>
+    <string name="whats_new_master_password_title">마스터 비밀번호</string>
+    <string name="whats_new_master_password_detail">이제 LocalGateKeys는 직접 정한 마스터 비밀번호로 열리며, 24단어 복구 문구로 보호됩니다. 지문 또는 얼굴 잠금 해제는 바로 가기로 계속 쓸 수 있습니다.</string>
+    <string name="whats_new_select_title">여러 항목 선택</string>
+    <string name="whats_new_select_detail">보관함에서 선택을 눌러 여러 항목을 한 번에 삭제, 컬렉션으로 이동, 즐겨찾기, 내보내기 할 수 있습니다.</string>
+    <string name="whats_new_history_title">항목 기록</string>
+    <string name="whats_new_history_detail">항목의 이전 버전을 보고 복원할 수 있습니다.</string>
+    <string name="whats_new_rules_title">접근 규칙</string>
+    <string name="whats_new_rules_detail">로그인마다 표시하거나 복사하기 전에 본인 확인, 한 번만 복사, 또는 보기 전용을 정할 수 있습니다.</string>
+    <string name="whats_new_travel_title">여행 모드</string>
+    <string name="whats_new_travel_detail">끌 때까지 선택한 컬렉션과 태그를 이 휴대전화에서 숨깁니다.</string>
+    <string name="whats_new_cleanup_title">정리</string>
+    <string name="whats_new_cleanup_detail">중복 로그인을 찾아 병합하거나 여러 개를 한 번에 삭제할 수 있습니다.</string>
+    <string name="whats_new_codes_title">채울 때 2FA 코드</string>
+    <string name="whats_new_codes_detail">자동 채우기로 로그인을 채우면 해당 2FA 코드가 복사되어 다음 화면에 붙여 넣을 수 있습니다.</string>
+    <string name="whats_new_import_title">향상된 가져오기</string>
+    <string name="whats_new_import_detail">NordPass, Keeper, Enpass, RoboForm 지원, 한 로그인에 다른 비밀번호가 있을 때 선택, \'이 가져오기 실행 취소\'. 최대 20,000개 항목, 훨씬 빠릅니다.</string>
+    <string name="whats_new_sync_title">이름으로 동기화</string>
+    <string name="whats_new_sync_detail">기기가 이름으로 표시되고, 다시 참여해도 자리를 유지하며, 자동 동기화를 끌 수 있습니다. 모든 기기에서 LocalGateKeys를 업데이트하세요.</string>
+    <string name="autofill_setup_title">자동 채우기 설정</string>
+    <string name="autofill_setup_on">자동 채우기가 켜져 있습니다</string>
+    <string name="autofill_setup_checking">자동 채우기 확인 중</string>
+    <string name="autofill_setup_step_open">아래의 ‘자동 채우기 설정 열기’를 탭하세요.</string>
+    <string name="autofill_setup_step_choose">LocalGateKeys를 자동 채우기 서비스로 선택하세요. 최신 휴대전화에서는 ‘비밀번호, 패스키 및 계정’의 기본 서비스입니다.</string>
+    <string name="autofill_setup_step_return">여기로 돌아오세요. 켜지면 체크 표시가 나타납니다.</string>
+    <string name="autofill_setup_done">이제 로그인 입력란을 탭하면 LocalGateKeys가 로그인 정보와 패스키를 제안합니다.</string>
+    <string name="autofill_setup_chrome_title">Chrome에서 채우기</string>
+    <string name="autofill_setup_chrome_step1">Chrome에서 설정 › 자동 완성 서비스를 여세요.</string>
+    <string name="autofill_setup_chrome_step2">‘다른 서비스를 사용하여 자동 완성’을 선택하고, 요청하면 Chrome을 다시 시작하세요.</string>
+</resources>

@@ -218,7 +218,7 @@ final class TwoFactorScanModel {
             let origin = item.record["scope"]?.objectValue?["origin"]?.stringValue ?? ""
             return ScanLoginMatch(id: item.id, title: item.title, username: item.username,
                                   site: Casefold.fold(URL(string: origin)?.host() ?? ""),
-                                  hasKey: item.record["totp"]?.objectValue?["secret"] != nil, strong: true)
+                                  hasKey: item.hasTOTP, strong: true)
         }
     }
 
@@ -280,7 +280,7 @@ final class TwoFactorScanModel {
             let accountHit = !user.isEmpty && Casefold.fold(item.username) == user
             guard issuerHit || (issuer.isEmpty && accountHit) else { continue }
             out.append(ScanLoginMatch(id: item.id, title: item.title, username: item.username, site: host,
-                                      hasKey: item.record["totp"]?.objectValue?["secret"] != nil,
+                                      hasKey: item.hasTOTP,
                                       strong: issuerHit && accountHit))
         }
         return out.sorted { ($0.strong ? 0 : 1, Casefold.fold($0.title), $0.id) < ($1.strong ? 0 : 1, Casefold.fold($1.title), $1.id) }
@@ -296,7 +296,13 @@ final class TwoFactorScanModel {
         guard let item = (try? store.load()).flatMap({ VaultItem.items(from: $0).first { $0.id == id } }), item.kind == "web" else {
             error = Self.loginGoneMessage; return .failed
         }
-        if !confirmed, item.record["totp"]?.objectValue?["secret"] != nil { confirmReplaceID = id; return .invalid }
+        // The same key again needs no Replace question: the save below reports "already has this 2FA key".
+        if !confirmed, item.hasTOTP {
+            // 2FA lock: a sealed key is compared only while the codes are unlocked; locked, it counts as different.
+            let stored = try? TwoFactorLock.shared.secret(of: item.totp)
+            let same = stored.map { Self.sameSecret($0, account.config.secret) } ?? false
+            if !same { confirmReplaceID = id; return .invalid }
+        }
         let editor = EditorModel(store: store, pro: pro, editing: item, kind: .web, clock: clock, random: random,
                                  background: background, keepsPasswordHistory: false)
         editor.set("totp", scannedText ?? account.uri)
@@ -310,6 +316,25 @@ final class TwoFactorScanModel {
         default: error = editor.totpError ?? editor.error ?? String(localized: "The 2FA key could not be saved.")
         }
         return result
+    }
+
+    /// Base32 keys compared as the editor stores them: case, spaces and `=` padding do not count.
+    nonisolated static func sameSecret(_ a: String, _ b: String) -> Bool {
+        func n(_ s: String) -> String { s.uppercased().filter { $0 != " " && $0 != "=" && $0 != "-" } }
+        return n(a) == n(b)
+    }
+
+    /// `addKey` once `allowed` let the stored login be changed (scan 2026-11-19 L3): the iPhone passes its editor's check,
+    /// `AccessGate.mayEdit` (view only on phones refuses, a login whose rules mask its secrets asks the owner first).
+    /// Refused: nothing is written and `.failed` is returned.
+    func addKey(to id: String, confirmed: Bool = false, ifAllowed allowed: @MainActor (VaultItem) async -> Bool) async -> SaveResult {
+        guard accounts.first != nil else { return .failed }
+        error = nil; confirmReplaceID = nil
+        guard let item = (try? store.load()).flatMap({ VaultItem.items(from: $0).first { $0.id == id } }), item.kind == "web" else {
+            error = Self.loginGoneMessage; return .failed
+        }
+        guard await allowed(item) else { return .failed }
+        return addKey(to: id, confirmed: confirmed)
     }
 
     /// A new login form prefilled with the issuer, account and key (nil on the free plan: `showUpgrade`).
@@ -328,14 +353,16 @@ final class TwoFactorScanModel {
     /// "Add to <login>" merges the key into that login (asking first when it replaces a key); "New login"
     /// creates a login for the typed website with a generated password, the tag needs-password and a note
     /// saying so. Returns the summary, or nil (with `error`, `replaceQuestion` or `showUpgrade`).
-    func importSelected() async -> String? {
+    /// `allowed` is the same check as `addKey(to:ifAllowed:)` (the iPhone passes `AccessGate.mayEdit`): it is asked for
+    /// every chosen existing login before anything is written, and one refusal stops the whole import.
+    func importSelected(ifAllowed allowed: (@MainActor (VaultItem) async -> Bool)? = nil) async -> String? {
         error = nil
         guard !needsPro else { showUpgrade = true; return nil }
         let chosen = accounts.indices.filter { selected.contains($0) && rows.indices.contains($0) }
         guard !chosen.isEmpty else { error = Self.nothingChosenMessage; return nil }
         do {
-            let snap = try store.load()
-            let items = Dictionary(VaultItem.items(from: snap).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var snap = try store.load()
+            var items = Dictionary(VaultItem.items(from: snap).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             struct Pick { let index: Int; let target: String?; let website: String; let username: String }
             var picks: [Pick] = []
             var unconfirmed: [String] = []
@@ -353,13 +380,38 @@ final class TwoFactorScanModel {
                           let origin = login.record["scope"]?.objectValue?["origin"]?.stringValue, !origin.isEmpty else {
                         error = String(localized: "The login chosen for \(name) no longer exists. Choose again."); return nil
                     }
-                    if login.record["totp"]?.objectValue?["secret"] != nil, !confirmedReplacements.contains(id) {
+                    if login.hasTOTP, !confirmedReplacements.contains(id) {
                         unconfirmed.append(login.title.isEmpty ? origin : login.title)
                     }
                     picks.append(Pick(index: i, target: id, website: origin, username: login.username))
                 }
             }
             guard unconfirmed.isEmpty else { replaceQuestion = unconfirmed; return nil }
+            if let allowed {
+                var asked: Set<String> = []
+                for p in picks {
+                    guard let id = p.target, !asked.contains(id) else { continue }
+                    asked.insert(id)
+                    guard let login = items[id], await allowed(login) else { return nil }
+                }
+                // The prompt can take a while and a sync can land meanwhile: build the import from the vault as it is
+                // now, so a password or key changed during the prompt is not written back over.
+                snap = try store.load()
+                items = Dictionary(VaultItem.items(from: snap).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                var replaced: [String] = []
+                for (k, p) in picks.enumerated() {
+                    guard let id = p.target else { continue }
+                    guard let login = items[id], login.kind == "web",
+                          let origin = login.record["scope"]?.objectValue?["origin"]?.stringValue, !origin.isEmpty else {
+                        error = Self.loginGoneMessage; return nil
+                    }
+                    if login.hasTOTP, !confirmedReplacements.contains(id) {
+                        replaced.append(login.title.isEmpty ? origin : login.title)
+                    }
+                    picks[k] = Pick(index: p.index, target: id, website: origin, username: login.username)
+                }
+                guard replaced.isEmpty else { replaceQuestion = replaced; return nil }
+            }
             // Keys for chosen logins first: a new login that repeats one of them is the duplicate that is skipped.
             picks.sort { ($0.target == nil ? 1 : 0) < ($1.target == nil ? 1 : 0) }
             let generator = PasswordGenerator(random: random)
@@ -380,11 +432,12 @@ final class TwoFactorScanModel {
             }
             let review = ImportReviewModel(result: LGKCore.ImportResult(candidates: candidates), snapshot: snap,
                                            freeSlots: ImportReviewModel.freeSlots(snapshot: snap, isPro: pro.isPro),
-                                           random: random)
+                                           random: random, conflictGroups: false)
             for row in review.rows {
                 let p = picks[row.sourceRow - 1]
                 if let id = p.target {
-                    let stored = items[id]?.record["totp"]?.objectValue?["secret"]?.stringValue
+                    // 2FA lock: a sealed key counts as different while the codes are locked.
+                    let stored = try? TwoFactorLock.shared.secret(of: items[id]?.totp)
                     if row.targetID == id, !row.inImportDuplicate, stored != accounts[p.index].config.secret {
                         review.set(.merge(id), for: row.id)
                     } else { review.set(.skip, for: row.id) }
@@ -431,12 +484,13 @@ final class TwoFactorScanModel {
 
     static func summary(_ o: ImportOutcome) -> String {
         let created = String(localized: "\(o.created) new logins with a 2FA code")
-        let updated = String(localized: "2FA code added to \(o.updated) logins")
+        let updated = String(localized: "2FA code added to \(o.updated) logins.")
         var sentences: [String] = []
         switch (o.created > 0, o.updated > 0) {
-        case (true, true): sentences.append(String(localized: "Added \(created) and \(updated)."))
+        // "2FA code added to N logins." is a sentence of its own: "Added 2FA code added to…" read twice.
+        case (true, true): sentences.append(String(localized: "Added \(created).")); sentences.append(updated)
         case (true, false): sentences.append(String(localized: "Added \(created)."))
-        case (false, true): sentences.append(String(localized: "Added \(updated)."))
+        case (false, true): sentences.append(updated)
         case (false, false): sentences.append(String(localized: "Nothing was added: every ticked account is already in your vault."))
         }
         if o.created > 0 {

@@ -1,0 +1,149 @@
+{
+  "description": "Device names over Wi-Fi sync (docs/formats/LAN_SYNC_V3.md section 5). After a view exchange the initiator sends {type:name, device_id: its own id, name}; the responder stores the name on the authenticated peer's lan_peers entry only when device_id is that peer's id (check_device_name rules), and answers with its own id and name ('Mac' in the scenarios), which the initiator stores the same way. An older build answers bad-message and nothing is stored (older: true). Names in 'text' are ASCII canonical JSON. Enrollment is unchanged: the joiner learns the inviter's name on its first sync.",
+  "fields": [
+    "device_id",
+    "name",
+    "type"
+  ],
+  "max_name_bytes": 64,
+  "messages": [
+    {
+      "case": "own_name",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"Office PC\",\"type\":\"name\"}",
+      "verdict": "ok"
+    },
+    {
+      "case": "non_ascii_name",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"B\\u00fcro-PC\",\"type\":\"name\"}",
+      "verdict": "ok"
+    },
+    {
+      "case": "max_64_bytes",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"type\":\"name\"}",
+      "verdict": "ok"
+    },
+    {
+      "case": "empty_name",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"\",\"type\":\"name\"}",
+      "verdict": "bad-message"
+    },
+    {
+      "case": "name_65_bytes",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"type\":\"name\"}",
+      "verdict": "bad-message"
+    },
+    {
+      "case": "control_character",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"a\\nb\",\"type\":\"name\"}",
+      "verdict": "bad-message"
+    },
+    {
+      "case": "delete_character",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"a\\u007fb\",\"type\":\"name\"}",
+      "verdict": "bad-message"
+    },
+    {
+      "case": "name_not_a_string",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":5,\"type\":\"name\"}",
+      "verdict": "bad-message"
+    },
+    {
+      "case": "no_device_id",
+      "text": "{\"name\":\"Office PC\",\"type\":\"name\"}",
+      "verdict": "bad-message"
+    },
+    {
+      "case": "extra_field",
+      "text": "{\"device_id\":\"a1111111-0000-4000-8000-00000000000a\",\"name\":\"Office PC\",\"seq\":0,\"type\":\"name\"}",
+      "verdict": "bad-message"
+    }
+  ],
+  "scenarios": [
+    {
+      "case": "old_pairing_without_name",
+      "message": {
+        "device_id": "a1111111-0000-4000-8000-00000000000a",
+        "name": "Office PC",
+        "type": "name"
+      },
+      "peer": "a1111111-0000-4000-8000-00000000000a",
+      "reply": {
+        "device_id": "b2222222-0000-4000-8000-00000000000b",
+        "name": "Mac",
+        "type": "name"
+      },
+      "responder": "b2222222-0000-4000-8000-00000000000b",
+      "stored_after": {
+        "a1111111-0000-4000-8000-00000000000a": "Office PC"
+      },
+      "stored_before": {
+        "a1111111-0000-4000-8000-00000000000a": null
+      }
+    },
+    {
+      "case": "renamed_device",
+      "message": {
+        "device_id": "a1111111-0000-4000-8000-00000000000a",
+        "name": "Study PC",
+        "type": "name"
+      },
+      "peer": "a1111111-0000-4000-8000-00000000000a",
+      "reply": {
+        "device_id": "b2222222-0000-4000-8000-00000000000b",
+        "name": "Mac",
+        "type": "name"
+      },
+      "responder": "b2222222-0000-4000-8000-00000000000b",
+      "stored_after": {
+        "a1111111-0000-4000-8000-00000000000a": "Study PC"
+      },
+      "stored_before": {
+        "a1111111-0000-4000-8000-00000000000a": "Office PC"
+      }
+    },
+    {
+      "case": "name_for_another_device_ignored",
+      "message": {
+        "device_id": "c3333333-0000-4000-8000-00000000000c",
+        "name": "Forged",
+        "type": "name"
+      },
+      "peer": "a1111111-0000-4000-8000-00000000000a",
+      "reply": {
+        "device_id": "b2222222-0000-4000-8000-00000000000b",
+        "name": "Mac",
+        "type": "name"
+      },
+      "responder": "b2222222-0000-4000-8000-00000000000b",
+      "stored_after": {
+        "a1111111-0000-4000-8000-00000000000a": null,
+        "c3333333-0000-4000-8000-00000000000c": null
+      },
+      "stored_before": {
+        "a1111111-0000-4000-8000-00000000000a": null,
+        "c3333333-0000-4000-8000-00000000000c": null
+      }
+    },
+    {
+      "case": "older_responder",
+      "message": {
+        "device_id": "a1111111-0000-4000-8000-00000000000a",
+        "name": "Office PC",
+        "type": "name"
+      },
+      "older": true,
+      "peer": "a1111111-0000-4000-8000-00000000000a",
+      "reply": {
+        "reason": "bad-message",
+        "type": "error"
+      },
+      "responder": "b2222222-0000-4000-8000-00000000000b",
+      "stored_after": {
+        "a1111111-0000-4000-8000-00000000000a": null
+      },
+      "stored_before": {
+        "a1111111-0000-4000-8000-00000000000a": null
+      }
+    }
+  ]
+}

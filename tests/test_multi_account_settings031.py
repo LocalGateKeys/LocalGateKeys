@@ -1,9 +1,11 @@
 import ast
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def test_multi_account_chooser_happens_before_validation():
-    text = Path("src/localvault/app/desktop.py").read_text(encoding="utf-8")
+    text = (ROOT / "src/localvault/app/desktop.py").read_text(encoding="utf-8")
     chooser = text.index('t("desktop.chooseAccountForThisApp")')
     validation = text.index("desktop_entry_matches_snapshot(entry, snapshot)", chooser)
     assert chooser < validation
@@ -14,4 +16,4 @@ def test_modified_files_parse():
         "src/localvault/agent.py",
         "src/localvault/settings_ui.py",
     ):
-        ast.parse(Path(rel).read_text(encoding="utf-8"))
+        ast.parse((ROOT / rel).read_text(encoding="utf-8"))

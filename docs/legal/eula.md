@@ -60,7 +60,7 @@ This summary is for convenience; the numbered sections below are what apply.
 - **"Pro Features"** means device sync (over your network or through a cloud folder), adding or changing two-factor (one-time) codes, and adding or replacing attachments (documents).
 - **"Licence File"** means the digitally signed licence we issue to you after you buy Pro, whether as a licence key (beginning `LGK1-`) or as a file.
 - **"Purchase Date"** means the date shown in your Licence File.
-- **"Device"** means a Windows computer that you own or control.
+- **"Device"** means any computer or mobile device (phone or tablet) that you own or control.
 
 ## 3. Free Edition licence
 

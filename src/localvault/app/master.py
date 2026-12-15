@@ -8,10 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 from ..api.result import ApiError
+from ..i18n import t
 from ..secret_text import SecretText, secrets_match
 from ..unlock_policy import require_master_unlock
 from ..vault import VaultError
-from ..i18n import t
 
 CONFIRM_TITLE = "master.changeMasterPassword"
 CONFIRM_TEXT = ("master.theVaultWillBeRe")

@@ -39,7 +39,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .app.ui_port import UiPortHost, ui_port_of
 from .passkey_broker import PASSKEY_COOLDOWN
@@ -104,6 +104,25 @@ def _caller(value: Any) -> dict[str, str]:
 
 class SystemPasskeyMixin(UiPortHost):
     """Mixed into the browser broker next to ``PasskeyBrokerMixin``; see the module notes."""
+    if TYPE_CHECKING:  # provided by the host class (Api)
+        active_profile: Any
+        settings: Any
+        session: Any
+        guard: Any
+        _session_available: Any
+        ensure_unlocked: Any
+        require_lease: Any
+        refresh_entries: Any
+        _touch_secret: Any
+        run_on_ui: Any
+        _item_limit_full: Any
+        _passkey_verify: Any
+        _passkey_strict: Any
+        _passkey_foreground: Any
+        _passkey_return_focus: Any
+        _passkey_save_failed: Any
+        _remote_busy: bool
+
 
     # -- the browser extension steps aside ---------------------------------------
     def _system_provider_active(self) -> bool:
@@ -292,9 +311,12 @@ class SystemPasskeyMixin(UiPortHost):
             return "locked_declined"
         return None
 
-    def _system_verify(self, rp_id: str, user_verification: str, lease: Any) -> bool | None:
-        """The UV flag, or None when the request may not be answered (failed, cancelled or not verified)."""
-        verified = self._passkey_verify(rp_id, user_verification, lease)
+    def _system_verify(self, rp_id: str, user_verification: str, lease: Any, *,
+                       strict: bool = False) -> bool | None:
+        """The UV flag, or None when the request may not be answered (failed, cancelled or not verified).
+        ``strict`` is set for a strict passkey (``PasskeyBrokerMixin._passkey_strict``: its own policy or a strict
+        login for the same site)."""
+        verified = self._passkey_verify(rp_id, user_verification, lease, strict=strict)
         if user_verification == "required" and verified is not True:
             return None  # "required" is never signed without verification
         return verified
@@ -404,7 +426,8 @@ class SystemPasskeyMixin(UiPortHost):
                 chosen = next((record for record in candidates if record["id"] == item_id), None)
                 if choice != "approve" or chosen is None or txn.over():
                     return _error("user_cancelled")
-                verified = self._system_verify(opts.rp_id, opts.user_verification, lease)
+                verified = self._system_verify(opts.rp_id, opts.user_verification, lease,
+                                               strict=self._passkey_strict(chosen))
                 if verified is None or txn.over():
                     return _error("user_cancelled")
                 self.require_lease(lease)

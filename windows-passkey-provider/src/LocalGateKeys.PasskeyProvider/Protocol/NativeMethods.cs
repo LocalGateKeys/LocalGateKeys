@@ -96,5 +96,6 @@ internal static partial class NativeMethods
     }
 
     [LibraryImport("wintrust.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]  // not a KnownDLL: never load it from the app folder
     public static unsafe partial int WinVerifyTrust(IntPtr hwnd, Guid* action, WintrustData* data);
 }

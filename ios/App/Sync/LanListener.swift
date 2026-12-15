@@ -194,6 +194,8 @@ final class LanHostServer: @unchecked Sendable {
     private var listener: NWListener?
     private var enrollmentHandler: (any EnrollmentHandling)?
     private var stopped = false
+    /// Counts stop() calls: a start that is retrying gives up when one came in.
+    private var stops = 0
     /// Called (on the server's queue) when the listener fails after it was listening.
     var onFailed: (@Sendable () -> Void)?
 
@@ -212,6 +214,21 @@ final class LanHostServer: @unchecked Sendable {
     /// `service`: the Bonjour announcement (`_lgksync._tcp`, neutral name, TXT v/t), nil for none.
     /// `interface`: the adapter that owns `host`; the listener (and so its announcement) is limited to it.
     func start(host: String, port: Int, service: NWListener.Service? = nil, interface: NWInterface? = nil) async throws -> Int {
+        // A listener cancelled a moment ago can still hold the port (`cancel()` returns before the socket closes), so
+        // listening again right after a stop failed now and then with "address in use": try again briefly, unless a
+        // stop() came in meanwhile.
+        let stopsAtEntry = lock.withLock { stops }
+        var attempt = 0
+        while true {
+            do { return try await startOnce(host: host, port: port, service: service, interface: interface) } catch let e as LanListenError {
+                guard case .cannotListen = e, port != 0, attempt < 4, lock.withLock({ stops }) == stopsAtEntry else { throw e }
+                attempt += 1
+                try? await Task.sleep(for: .milliseconds(150 * attempt))
+            }
+        }
+    }
+
+    private func startOnce(host: String, port: Int, service: NWListener.Service?, interface: NWInterface?) async throws -> Int {
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)), (0...65535).contains(port) else {
             throw LanListenError.badAddress
         }
@@ -252,6 +269,7 @@ final class LanHostServer: @unchecked Sendable {
     func stop() {
         let (l, open): (NWListener?, [NWConnection]) = lock.withLock {
             stopped = true
+            stops += 1
             defer { listener = nil; connections.removeAll(); limits.removeAll(); enrollmentHandler = nil }
             return (listener, Array(connections.values))
         }
@@ -500,7 +518,8 @@ final class LanHost {
                                      clock: deps.clock, licenseKeys: deps.licenseKeys, witnessMemory: deps.witnessMemory,
                                      blobs: deps.attachmentBlobs, attachmentPeers: deps.attachmentPeers,
                                      licenceOnly: { [flag = licenceOnlyFlag] in flag.value }, collections: true,
-                                     collectionSharesOf: { ShareGroups.collectionShares(in: $0) })
+                                     collectionSharesOf: { ShareGroups.collectionShares(in: $0) },
+                                     ownName: { [source = deps.deviceNameSource] in source() }, icons: true)
         let server = LanHostServer(responder: responder, monotonic: monotonic)
         // Announced only on the adapter that owns the address (desktop `announce.py`), under a new neutral name.
         let name = Discovery.instanceName(random: deps.random)
@@ -607,6 +626,11 @@ final class LanHost {
     /// dialled (a phone has none and connects to this Mac instead), then the issues seen while serving peers.
     /// `dialing` false (the iPhone's host mode): no peer is dialled; only the served issues, the witness flush and the
     /// announcement refresh (a phone host never dials the devices that paired with it; its own host is the coordinator's).
+    /// Conflict copies served merges made since the last call (see `LanResponder.takeServedConflicts`).
+    func takeServedConflicts() -> Int { server?.responder.takeServedConflicts() ?? 0 }
+    /// Items served merges combined from two versions since the last call (see `LanResponder.takeServedMerged`).
+    func takeServedMerged() -> Int { server?.responder.takeServedMerged() ?? 0 }
+
     func syncPeers(dialing: Bool = true) async -> [SyncIssue] {
         guard gate.isOpen, isUnlocked() else { return [] }
         guard isListening, let server else { return [SyncIssue(Self.lanNotListening)] }
@@ -626,5 +650,19 @@ final class LanHost {
         if gate.isOpen { Witness.flush(store: store, memory: deps.witnessMemory) }
         refreshAnnouncement(force: true)   // a sync may have rotated the group key (new epoch, new tag)
         return issues
+    }
+}
+
+extension LanHost {
+    /// Removes a device paired over Wi-Fi (spec 2026-11-26, "Do you still have it?"): a signed `drop` record and the
+    /// entry revoked, in one commit through the gated store (`LanRemoval.dropPeers`), so it fails once the vault
+    /// locked and the device's next request is refused. No key change: the record reaches the other devices, which
+    /// drop it too. `keyKnown` (lost or stolen, Wi-Fi-only group; a group with a folder rotates instead) also marks
+    /// the key as known (`lanRemoved`), so a cloud folder added later gets a fresh key. Whether anything changed;
+    /// throws the refusal or commit error.
+    @discardableResult
+    func dropPeer(_ deviceID: String, keyKnown: Bool = false) throws -> Bool {
+        try LanRemoval.dropPeers([deviceID], store: store, installID: try deps.keychain.installID(random: deps.random),
+                                 now: deps.clock.now, keyKnown: keyKnown)
     }
 }

@@ -7,6 +7,7 @@
   import { okOrToast, toast } from '../lib/toast.js';
   import Button from './Button.svelte';
   import Field from './Field.svelte';
+  import StrengthMeter from './StrengthMeter.svelte';
 
   let { onclose } = $props();
   let needsPhrase = $state(false);
@@ -52,6 +53,7 @@
       <Field label={t('masterSheet.new')} type="password" bind:value={next} autocomplete="new-password" />
       <Field label={t('masterSheet.again')} type="password" bind:value={again} autocomplete="new-password" />
     </div>
+    <StrengthMeter password={next} />
     {#if needsPhrase}
       <p class="note">{t('masterSheet.phraseNote')}</p>
       <div class="group"><Field label={t('masterSheet.phrase')} type="password" bind:value={phrase} /></div>

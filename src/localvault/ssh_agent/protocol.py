@@ -22,6 +22,19 @@ EXTENSION = 27
 SESSION_BIND = "session-bind@openssh.com"
 MAX_FRAME = 256 * 1024
 MAX_IDENTITIES = 1024
+SSH_MSG_USERAUTH_REQUEST = 50
+
+
+def is_userauth_for(data: bytes, session_id: bytes) -> bool:
+    """True when *data* is an SSH user-authentication request of the session *session_id*.
+
+    Such a request starts with ``string session_id`` and the message number 50 (RFC 4252 section 7). On a
+    host-bound connection the agent signs nothing else, as OpenSSH's agent requires for bound keys.
+    """
+    if not session_id:
+        return False
+    prefix = ssh_string(session_id) + bytes((SSH_MSG_USERAUTH_REQUEST,))
+    return len(data) > len(prefix) and data.startswith(prefix)
 
 
 class AgentProtocolError(Exception):

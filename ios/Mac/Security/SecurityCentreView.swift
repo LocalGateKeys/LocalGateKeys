@@ -23,8 +23,16 @@ struct SecurityCentreView: View {
     @Environment(\.macTheme) private var theme
     @State private var selectedID: String?
 
+    /// Logins waiting for Pro are left out of the checks (contract 2026-12-01 L4); only their count is shown.
     private var logins: [VaultItem] {
-        items.filter(\.isLogin).sorted { ($0.title.lowercased(), $0.id) < ($1.title.lowercased(), $1.id) }
+        let waiting = LockedItemsBox.shared.current
+        return items.filter { $0.isLogin && !waiting.contains($0.id) }
+            .sorted { ($0.title.lowercased(), $0.id) < ($1.title.lowercased(), $1.id) }
+    }
+
+    private var notChecked: Int {
+        let waiting = LockedItemsBox.shared.current
+        return waiting.isEmpty ? 0 : items.filter { waiting.contains($0.id) }.count
     }
 
     private var titles: [String: String] {
@@ -146,9 +154,7 @@ struct SecurityCentreView: View {
                 Button("Check this password") { checkSelected() }
                     .buttonStyle(PillButtonStyle(primary: false))
                     .disabled(model.running || selectedLogin == nil)
-                Button("Check all passwords") {
-                    model.requestCheckAll(OverviewModel.healthLogins(all))
-                }
+                Button("Check all passwords") { checkAll(all) }
                 .buttonStyle(PillButtonStyle(primary: true)).disabled(model.running)
                 if model.running {
                     ProgressView().controlSize(.small)
@@ -164,6 +170,9 @@ struct SecurityCentreView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                 }
                 ForEach(shown) { item in loginRow(item, health: health) }
+            }
+            if notChecked > 0 {
+                Text(WaitingItems.notChecked(notChecked)).font(.system(size: 11)).foregroundStyle(theme.textMuted)
             }
             Text(SecurityModel.footer).font(.system(size: 11)).foregroundStyle(theme.textFaint)
         }
@@ -198,6 +207,15 @@ struct SecurityCentreView: View {
         .background(selected ? theme.selection : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { selectedID = item.id }
+    }
+
+    /// "Check all passwords": when a login needs the master password ("Check this password" asks it for that
+    /// login), the master password is asked once before any of them is checked.
+    private func checkAll(_ all: [VaultItem]) {
+        let checked = OverviewModel.healthLogins(all)
+        guard all.contains(where: { StrictItemGate.isStrict($0) }) else { model.requestCheckAll(checked); return }
+        gate.confirmMasterPassword(title: String(localized: "Check all passwords"),
+                                   action: String(localized: "Check password")) { model.requestCheckAll(checked) }
     }
 
     private func checkSelected() {

@@ -314,9 +314,9 @@ class CollectionShareModelTest {
         sf.member.coordinator.sync(SyncCoordinator.Trigger.MANUAL)
         val s = model(sf.member, sf.cid).summary!!
         assertFalse(s.shared)
-        assertEquals("You were removed from this shared collection. Its items on this phone were moved to the trash.", s.status?.text)
+        assertEquals("You were removed from this shared collection. Its items on this phone were moved to Recently deleted.", s.status?.text)
         assertNotNull(sf.member.coordinator.removedShares.value[sf.cid])
-        assertEquals("Removed, items moved to the trash", t.s(app.localgatekeys.android.R.string.collection_share_removed_badge))
+        assertEquals("Removed, items moved to Recently deleted", t.s(app.localgatekeys.android.R.string.collection_share_removed_badge))
     }
 
     // ---- share v1 to share v2 ----

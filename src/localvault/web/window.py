@@ -468,12 +468,17 @@ class PopupWindow:
         if self.disabled:
             return False
         window = self._window
+        try:
+            area = foreground_work_area(foreground_hwnd())
+        except Exception:  # noqa: BLE001 - falls back to the primary screen
+            area = None
         window.show()
         if self.hide_from_capture:
             apply_capture_protection(window, True)
 
         def run() -> None:
             form = window.native
+            bring_on_screen(form, area)
             form.TopMost = True
             form.Activate()
 
@@ -493,6 +498,26 @@ def centered_in(area: tuple[int, int, int, int], width: int, height: int) -> tup
     x = left + max(0, (right - left - width) // 2)
     y = top + max(0, (bottom - top - height) // 3)
     return x, y
+
+
+# The popup and palette are created here, off every screen: a hidden WebView2 window can still leave its first
+# frame on the desktop, so they stay out of sight until shown, and show() moves them onto the monitor in front.
+OFF_SCREEN = -32000
+
+
+def bring_on_screen(form: Any, area: tuple[int, int, int, int] | None) -> None:
+    """Centre a WinForms form in ``area`` (or the primary work area) when it is still at OFF_SCREEN."""
+    import System.Drawing  # type: ignore[import-not-found]
+
+    if int(form.Location.X) > OFF_SCREEN // 2:
+        return
+    if area is None:
+        import System.Windows.Forms  # type: ignore[import-not-found]
+
+        work = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea
+        area = (int(work.Left), int(work.Top), int(work.Right), int(work.Bottom))
+    x, y = centered_in(area, int(form.Width), int(form.Height))
+    form.Location = System.Drawing.Point(x, y)
 
 
 def foreground_hwnd() -> int:
@@ -552,6 +577,8 @@ class PaletteWindow(PopupWindow):
 
                 x, y = centered_in(area, int(form.Width), int(form.Height))
                 form.Location = System.Drawing.Point(x, y)
+            else:
+                bring_on_screen(form, None)
             form.TopMost = True
             form.Activate()
 

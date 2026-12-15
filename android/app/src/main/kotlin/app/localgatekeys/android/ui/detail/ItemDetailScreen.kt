@@ -3,6 +3,8 @@ import app.localgatekeys.android.access.CopyOnceLedger
 import app.localgatekeys.android.access.AccessGate
 import androidx.compose.ui.res.pluralStringResource
 import app.localgatekeys.android.R
+import app.localgatekeys.android.pro.FreePlace
+import app.localgatekeys.android.pro.ItemLimit
 import androidx.compose.ui.res.stringResource
 
 import app.localgatekeys.android.i18n.rememberTxt
@@ -54,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +82,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -166,6 +171,17 @@ class DetailSeams(
     val passkeyUpgrade: PasskeyUpgradeSeams? = null,
     /** Access rules: the owner's check titled with the action's own reason. Null: falls back to [confirmOwner]. */
     val confirmOwnerFor: (suspend (String) -> Boolean)? = null,
+    /**
+     * Sets the collections of an item the phone cannot edit (desktop logins, documents) through
+     * [ItemCollections.commit], off the main thread. Null: their Collections section is display only.
+     */
+    val onSetCollections: (suspend (VaultItem, Set<String>) -> Boolean)? = null,
+    /** Recently deleted's period in days when [onDelete] moves the item there; null: the delete is final. */
+    val deleteRetentionDays: () -> Int? = { null },
+    /** Contract 2026-11-30 I6: the custom icon picker (tap the avatar). Null: the avatar is not a button. */
+    val icons: IconSeams? = null,
+    /** Contract 2026-12-01: what the detail of an item waiting for Pro offers. Null: only the banner and Delete. */
+    val waiting: WaitingSeams? = null,
 ) {
     fun copy(
         onEdit: ((VaultItem) -> Unit)? = this.onEdit,
@@ -181,9 +197,13 @@ class DetailSeams(
         onAccess: ((VaultItem) -> Unit)? = this.onAccess,
         onHistory: ((VaultItem) -> Unit)? = this.onHistory,
         passkeyUpgrade: PasskeyUpgradeSeams? = this.passkeyUpgrade,
+        onSetCollections: (suspend (VaultItem, Set<String>) -> Boolean)? = this.onSetCollections,
+        deleteRetentionDays: () -> Int? = this.deleteRetentionDays,
+        icons: IconSeams? = this.icons,
+        waiting: WaitingSeams? = this.waiting,
     ) = DetailSeams(
         clipboard, toast, onEdit, onDelete, onSetFavorite, onRestorePassword, confirmOwner, documents, onShare, below, onSetExpiry, pins,
-        collections, copyOnce, onAccess, onHistory, passkeyUpgrade, confirmOwnerFor,
+        collections, copyOnce, onAccess, onHistory, passkeyUpgrade, confirmOwnerFor, onSetCollections, deleteRetentionDays, icons, waiting,
     )
 
     override fun toString(): String =
@@ -195,16 +215,56 @@ class DetailSeams(
  * An item's collections as the detail shows them (sub-plan 07): their names, and whether the item is in a collection
  * shared with this vault as view only (no Edit, Delete or star then).
  */
-data class ItemCollections(val names: List<String>, val readOnly: Boolean) {
+data class ItemCollections(
+    val names: List<String>,
+    val readOnly: Boolean,
+    /** For the picker on items without an editor: the item's collection ids, every collection, and the view-only ones. */
+    val ids: Set<String> = emptySet(),
+    val all: List<app.localgatekeys.core.sync.CollectionCatalog.Collection> = emptyList(),
+    val readOnlyIds: Set<String> = emptySet(),
+) {
     companion object {
         val NONE = ItemCollections(emptyList(), false)
 
         fun of(itemId: String, snapshot: app.localgatekeys.core.sync.StoreSnapshot): ItemCollections {
             val ids = app.localgatekeys.core.sync.CollectionCatalog.memberships(itemId, snapshot).toSet()
-            if (ids.isEmpty()) return NONE
-            val names = app.localgatekeys.core.sync.CollectionCatalog.collections(snapshot).filter { it.id in ids }.map { it.name }
-            return ItemCollections(names, app.localgatekeys.android.collections.CollectionsModel.itemIsReadOnly(itemId, snapshot))
+            val all = app.localgatekeys.core.sync.CollectionCatalog.collections(snapshot)
+            val readOnlyIds = app.localgatekeys.android.collections.CollectionsModel.readOnlyCollectionIds(snapshot)
+            if (ids.isEmpty()) return ItemCollections(emptyList(), false, ids, all, readOnlyIds)
+            val names = all.filter { it.id in ids }.map { it.name }
+            return ItemCollections(names, ids.any { it in readOnlyIds }, ids, all, readOnlyIds)
         }
+
+        /**
+         * Sets the collections of [item] to [picked] in one store commit (`CollectionCatalog.setMemberships`, read-only
+         * collections refused). Blocking. False when it was refused or the store failed.
+         */
+        fun commit(store: app.localgatekeys.core.sync.ItemStore, item: VaultItem, picked: Set<String>): Boolean = try {
+            val snapshot = store.load()
+            // Contract 2026-12-01 L4: an item waiting for Pro never joins a shared collection.
+            if (app.localgatekeys.android.collections.CollectionsModel.refusesWaiting(item.id, picked, snapshot)) {
+                false
+            } else {
+                app.localgatekeys.core.sync.CollectionCatalog.setMemberships(
+                    item.id, item.kind, picked.toList(), snapshot, app.localgatekeys.android.collections.CollectionsModel.readOnlyCollectionIds(snapshot),
+                )?.let {
+                    // 2FA lock: a sealed secret joining a shared collection is unsealed (refused while codes are locked).
+                    store.commit(
+                        app.localgatekeys.android.vault.TotpLockVault.regovern(it, snapshot, listOf(item.id), System.currentTimeMillis() / 1000),
+                    )
+                }
+                true
+            }
+        } catch (e: Exception) {
+            false
+        }
+
+        /**
+         * The vault's selection mode: [commit] for each of [items] (same rules per item), written in ONE store commit
+         * ([StoreBatch]). Returns how many were moved; 0 when the single commit failed (nothing was written then).
+         */
+        fun commitAll(store: app.localgatekeys.core.sync.ItemStore, items: List<VaultItem>, picked: Set<String>): Int =
+            app.localgatekeys.android.vault.StoreBatch.run(store) { batch -> items.count { commit(batch, it, picked) } } ?: 0
     }
 }
 
@@ -216,6 +276,21 @@ data class ItemCollections(val names: List<String>, val readOnly: Boolean) {
 class PasskeyUpgradeSeams(
     val domainFor: suspend (VaultItem) -> String?,
     val dismiss: suspend (String) -> Unit,
+)
+
+/**
+ * Contract 2026-12-01 (items waiting for Pro): the detail of a waiting item shows its metadata only, the banner, and
+ * "Use this item" (when a free place exists) or the upgrade action, Delete and Export this item.
+ */
+class WaitingSeams(
+    /** Free places left on the free plan (null on Pro), read off the main thread. */
+    val freePlaces: suspend () -> Int?,
+    /** "Use this item": the item takes a free place ([FreePlace.use]); the shell reloads the list after it. */
+    val use: suspend (VaultItem) -> FreePlace.Result,
+    /** Exports this one item (the CXF export with only it chosen). Null: no Export button. */
+    val export: ((VaultItem) -> Unit)? = null,
+    /** Opens the upgrade sheet. Null: no upgrade button. */
+    val upgrade: (() -> Unit)? = null,
 )
 
 /** Sub-plan 06: pinning an item's code to the home-screen widget. Pinning is Pro; unpinning never is. */
@@ -292,6 +367,7 @@ fun ItemDetailScreen(
     val totp by model.totp.collectAsStateWithLifecycle()
     val revealed by model.revealed.collectAsStateWithLifecycle()
     val codeRevealed by model.codeRevealed.collectAsStateWithLifecycle()
+    val totpLocked by model.totpLocked.collectAsStateWithLifecycle()
     val lastCopied by model.lastCopied.collectAsStateWithLifecycle()
     val c = LgkTheme.colors
     val uriHandler = LocalUriHandler.current
@@ -313,11 +389,20 @@ fun ItemDetailScreen(
     // Sub-plan 07: the item's collections, read once when the screen opens (not on every tick).
     var collections by remember(item) { mutableStateOf(ItemCollections.NONE) }
     LaunchedEffect(item, seams.collections) { seams.collections?.let { read -> collections = read(item) } }
+    // Items without an editor (desktop logins, documents) pick their collections here.
+    var pickingCollections by remember(item) { mutableStateOf(false) }
+    // Contract 2026-11-30 I6: the custom icon picker, opened by tapping the avatar (not for a view-only item).
+    var pickingIcon by remember(item.id) { mutableStateOf(false) }
+    val iconSeams = seams.icons?.takeIf { !collections.readOnly }
+    val scopeCollections = rememberCoroutineScope()
+    val setCollections = seams.onSetCollections?.takeIf { ItemDetailModel.offersDeleteOnly(item.kind) && seams.collections != null }
     // Feature pack section 6.3: the passkey upgrade prompt's domain, read once when the screen opens.
     var upgradeDomain by remember(item) { mutableStateOf<String?>(null) }
     LaunchedEffect(item, seams.passkeyUpgrade) {
         upgradeDomain = if (item.kind == "web") seams.passkeyUpgrade?.let { p -> try { p.domainFor(item) } catch (e: Exception) { null } } else null
     }
+    // Contract 2026-12-01: an item waiting for Pro shows metadata only; nothing in it is revealed, copied or opened.
+    val waiting = model.waiting
     BackHandler(onBack = onBack)
 
     Box(Modifier.fillMaxSize().testTag("item-detail")) {
@@ -344,7 +429,7 @@ fun ItemDetailScreen(
                 // In a collection shared with this vault as view only: no Edit, Delete or star (the section says why).
                 val edit = seams.onEdit?.takeIf { !collections.readOnly }
                 val delete = seams.onDelete?.takeIf { !collections.readOnly }
-                seams.onSetFavorite?.takeIf { !collections.readOnly }?.let { setFavorite ->
+                seams.onSetFavorite?.takeIf { !collections.readOnly && !waiting }?.let { setFavorite ->
                     IconButton(
                         onClick = {
                             val want = !favorite
@@ -360,13 +445,19 @@ fun ItemDetailScreen(
                         )
                     }
                 }
-                seams.onShare?.takeIf { app.localgatekeys.android.share.ItemSharing.canShare(item) }?.let { share ->
+                seams.onShare?.takeIf { !waiting && app.localgatekeys.android.share.ItemSharing.canShare(item) }?.let { share ->
                     // View only on phones: the share flow is refused (contract section 4.3).
                     IconButton({ if (model.access.phoneView) seams.toast.show(txt.s(R.string.access_refused_phone)) else share(item) }, Modifier.testTag("detail-share")) {
                         Icon(Icons.Filled.Share, txt.s(app.localgatekeys.android.share.ShareText.SHARE), tint = c.text)
                     }
                 }
                 when {
+                    // A waiting item cannot be edited; Delete is always offered (contract 2026-12-01 L8).
+                    waiting && delete != null ->
+                        TextButton({ confirmDelete = true }, Modifier.testTag("detail-delete"), enabled = !deleting) {
+                            Text(stringResource(R.string.common_delete), color = c.danger, fontWeight = FontWeight.SemiBold)
+                        }
+                    waiting -> Spacer(Modifier.width(48.dp))
                     DetailAction.of(item.kind) == DetailAction.EDIT && edit != null ->
                         TextButton({ guarded(AccessGate.edit(model.access), txt.s(R.string.access_reauth), txt.s(R.string.access_owner_edit)) { edit(item) } }) { Text(stringResource(R.string.common_edit), color = c.accentText, fontWeight = FontWeight.SemiBold) }
                     DetailAction.of(item.kind) == DetailAction.DELETE && delete != null ->
@@ -383,7 +474,17 @@ fun ItemDetailScreen(
             ) {
                 item(key = "header") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        ItemAvatar(item, 72.dp)
+                        if (iconSeams != null) {
+                            val changeIcon = stringResource(R.string.item_icon_change_for, title)
+                            Box(
+                                Modifier.clip(RoundedCornerShape(72.dp * 0.29f))
+                                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.item_icon_change)) { pickingIcon = true }
+                                    .semantics { contentDescription = changeIcon }
+                                    .testTag("detail-avatar-icon"),
+                            ) { ItemAvatar(item, 72.dp) }
+                        } else {
+                            ItemAvatar(item, 72.dp)
+                        }
                         Spacer(Modifier.height(10.dp))
                         Text(
                             title, color = c.text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
@@ -395,7 +496,7 @@ fun ItemDetailScreen(
                             color = c.secondaryText, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        item.openableUrl?.let { url ->
+                        item.openableUrl?.takeIf { !waiting }?.let { url ->
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(
                                 {
@@ -411,7 +512,10 @@ fun ItemDetailScreen(
                         }
                     }
                 }
-                upgradeDomain?.let { domain ->
+                if (waiting) {
+                    item(key = "waiting") { WaitingSection(item, seams.waiting, seams.toast, title) }
+                }
+                upgradeDomain?.takeIf { !waiting }?.let { domain ->
                     item(key = "passkey-upgrade") {
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)
@@ -434,14 +538,28 @@ fun ItemDetailScreen(
                         }
                     }
                 }
-                if (collections.names.isNotEmpty() || collections.readOnly) {
-                    item(key = "collections") { CollectionsSection(collections) }
+                if (collections.names.isNotEmpty() || collections.readOnly || setCollections != null) {
+                    item(key = "collections") {
+                        CollectionsSection(collections, onPick = setCollections?.takeIf { !collections.readOnly }?.let { { pickingCollections = true } })
+                    }
                 }
                 val docs = seams.documents
-                if (item.kind == "document" && docs != null) {
+                if (item.kind == "document" && docs != null && !waiting) {
                     item(key = "document") { DocumentSection(item, docs) }
                 }
-                totp?.let { t ->
+                if (totp == null && totpLocked && !waiting) {
+                    item(key = "totp-locked") {
+                        Column {
+                            SectionTitle(stringResource(R.string.detail_one_time_code))
+                            app.localgatekeys.android.ui.settings.TotpLockedRow(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                record = item.record,
+                            ) { model.tick() }
+                        }
+                    }
+                }
+                totp?.takeIf { !waiting }?.let { t ->
                     item(key = "totp") {
                         Column {
                             SectionTitle(stringResource(R.string.detail_one_time_code))
@@ -491,7 +609,7 @@ fun ItemDetailScreen(
                     }
                 }
                 // Feature pack 2026-11-15: the access-rule banners and the Access rules and History rows.
-                if (model.access.expired || model.access.unknownRule || seams.onAccess != null || seams.onHistory != null) {
+                if (!waiting && (model.access.expired || model.access.unknownRule || seams.onAccess != null || seams.onHistory != null)) {
                     item(key = "access") {
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface).padding(horizontal = 16.dp, vertical = 8.dp)) {
                             if (model.access.expired) {
@@ -521,7 +639,7 @@ fun ItemDetailScreen(
                                     field.id in revealed,
                                     formatted = formattingOn && formatsAsMarkdown(item.kind, field.id),
                                     onToggle = { guarded(model.revealNeed(field), txt.s(R.string.access_reauth), txt.s(R.string.access_owner_show)) { model.toggleReveal(field) } },
-                                    onCopy = {
+                                    onCopy = if (waiting) null else { ->
                                         val need = when {
                                             field.isSecret -> model.copyNeed()
                                             model.access.phoneView -> AccessGate.Need.REFUSED
@@ -544,7 +662,7 @@ fun ItemDetailScreen(
                         }
                     }
                 }
-                model.fields.forEach { field ->
+                if (!waiting) model.fields.forEach { field ->
                     val info = model.token(field) ?: return@forEach
                     item(key = "token-${field.id}") {
                         TokenSection(info, field.label.takeIf { model.fields.count { model.token(it) != null } > 1 }, model, seams.onSetExpiry != null && model.canSetExpiryFrom(info)) { date ->
@@ -555,7 +673,9 @@ fun ItemDetailScreen(
                         }
                     }
                 }
-                if (model.offersWifiQr) {
+                if (waiting) {
+                    // Nothing more: no Wi-Fi QR, password history or reminders while the item waits.
+                } else if (model.offersWifiQr) {
                     item(key = "wifi-qr") {
                         OutlinedButton(
                             { wifiQrOpen = true }, enabled = wifiQrReady,
@@ -570,7 +690,7 @@ fun ItemDetailScreen(
                         )
                     }
                 }
-                if (history.entries.isNotEmpty()) {
+                if (!waiting && history.entries.isNotEmpty()) {
                     item(key = "history") {
                         PasswordHistorySection(
                             history, historyOpen, historyRevealed,
@@ -582,13 +702,16 @@ fun ItemDetailScreen(
                         )
                     }
                 }
-                seams.below?.let { extra -> item(key = "below") { extra(item) } }
+                seams.below?.takeIf { !waiting }?.let { extra -> item(key = "below") { extra(item) } }
                 lastCopied?.let { copied ->
                     item(key = "footnote") {
                         Text(
                             txt.s(R.string.detail_copied_footnote, copied, clipboardExpiry.label(txt)),
                             color = c.secondaryText, style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 4.dp).testTag("copy-footnote"),
+                            // Android 13+ show no app capsule (the system confirms the copy), so this note is
+                            // what TalkBack announces: "Password copied" (pending TalkBack check).
+                            modifier = Modifier.padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }
+                                .testTag("copy-footnote"),
                         )
                     }
                 }
@@ -599,7 +722,23 @@ fun ItemDetailScreen(
     val wifiQr = remember(wifiQrOpen, revealed) { if (wifiQrOpen) model.wifiQrText() else null }
     LaunchedEffect(wifiQrOpen, wifiQr) { if (wifiQrOpen && wifiQr == null) wifiQrOpen = false }
     wifiQr?.let { WifiQrDialog(it) { wifiQrOpen = false } }
+    if (pickingIcon && iconSeams != null) {
+        ItemIconPicker(item, iconSeams, seams.toast, onClose = { pickingIcon = false })
+    }
+    if (pickingCollections && setCollections != null) {
+        app.localgatekeys.android.ui.collections.CollectionPicker(
+            collections.all, collections.readOnlyIds, collections.ids,
+            onDone = { picked ->
+                pickingCollections = false
+                scopeCollections.launch {
+                    if (setCollections(item, picked)) seams.collections?.let { read -> collections = read(item) }
+                }
+            },
+            onDismiss = { pickingCollections = false },
+        )
+    }
     if (confirmDelete) {
+        val days = remember { seams.deleteRetentionDays() }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             confirmButton = {
@@ -613,11 +752,11 @@ fun ItemDetailScreen(
                         deleting = false
                         if (r == SaveResult.SAVED) onBack() else deleteResult = r
                     }
-                }, Modifier.testTag("confirm-delete")) { Text(stringResource(R.string.common_delete), color = c.danger) }
+                }, Modifier.testTag("confirm-delete")) { Text(EditorScreenText.deleteButton(txt, days), color = c.danger) }
             },
             dismissButton = { TextButton({ confirmDelete = false }) { Text(stringResource(R.string.common_cancel)) } },
             title = { Text(txt.s(EditorScreenText.DELETE_TITLE)) },
-            text = { Text(txt.s(EditorScreenText.DELETE_ONLY_MESSAGE)) },
+            text = { Text(EditorScreenText.deleteMessage(txt, days, onlyOnPc = DetailAction.of(item.kind) == DetailAction.DELETE)) },
         )
     }
     restoreIndex?.let { index ->
@@ -752,7 +891,7 @@ internal fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun FieldRow(field: DetailField, shown: String, revealed: Boolean, formatted: Boolean, onToggle: () -> Unit, onCopy: () -> Unit) {
+private fun FieldRow(field: DetailField, shown: String, revealed: Boolean, formatted: Boolean, onToggle: () -> Unit, onCopy: (() -> Unit)?) {
     val c = LgkTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp).testTag("field-${field.id}"),
@@ -782,7 +921,78 @@ private fun FieldRow(field: DetailField, shown: String, revealed: Boolean, forma
                 Icon(if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = c.accentText)
             }
         }
-        CopyButton(stringResource(R.string.detail_copy_field, field.label), onCopy)
+        onCopy?.let { CopyButton(stringResource(R.string.detail_copy_field, field.label), it) }
+    }
+}
+
+/**
+ * Contract 2026-12-01 L8: the waiting item's banner, then "Use this item" with the free places left under it (when a
+ * free place exists) or the upgrade action with the reason, and Export this item. Delete is in the toolbar.
+ */
+@Composable
+private fun WaitingSection(item: VaultItem, seams: WaitingSeams?, toast: CopyToast, title: String) {
+    val c = LgkTheme.colors
+    val txt = rememberTxt()
+    val scope = rememberCoroutineScope()
+    var places by remember(item.id) { mutableStateOf<Int?>(null) }
+    var using by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(item.id, seams) { places = try { seams?.freePlaces?.invoke() } catch (e: Exception) { null } }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)
+            .padding(horizontal = 16.dp, vertical = 12.dp).testTag("detail-waiting"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(Icons.Filled.Lock, stringResource(R.string.locked_badge), tint = c.secondaryText, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.locked_detail_banner), color = c.text, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).testTag("detail-waiting-banner"),
+            )
+        }
+        val left = places
+        if (seams != null && left != null && left > 0) {
+            Button(
+                {
+                    using = true
+                    scope.launch {
+                        val r = try { seams.use(item) } catch (e: Exception) { FreePlace.Result(FreePlace.Outcome.FAILED) }
+                        using = false
+                        when (r.outcome) {
+                            FreePlace.Outcome.USED -> {
+                                val done = txt.s(R.string.locked_use_this_item_done, r.name.ifEmpty { title })
+                                toast.show(if (r.converted) done + " " + txt.plural(R.plurals.import_issue_totp_kept, 1, 1) else done)
+                            }
+                            FreePlace.Outcome.NO_PLACE -> {
+                                places = 0
+                                toast.show(txt.plural(R.plurals.locked_no_free_place, ItemLimit.FREE_ITEMS, ItemLimit.FREE_ITEMS))
+                            }
+                            else -> toast.show(txt.s(R.string.editor_save_failed))
+                        }
+                    }
+                },
+                enabled = !using,
+                modifier = Modifier.fillMaxWidth().testTag("detail-use-item"),
+            ) { Text(stringResource(R.string.locked_use_this_item)) }
+            Text(
+                pluralStringResource(R.plurals.import_free_slots_left, left, left), color = c.secondaryText,
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("detail-free-places"),
+            )
+        } else if (left != null) {
+            Text(
+                pluralStringResource(R.plurals.locked_no_free_place, ItemLimit.FREE_ITEMS, ItemLimit.FREE_ITEMS), color = c.secondaryText,
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("detail-no-free-place"),
+            )
+        }
+        seams?.upgrade?.takeIf { left == 0 }?.let { upgrade ->
+            Button(upgrade, Modifier.fillMaxWidth().testTag("detail-waiting-upgrade")) { Text(stringResource(R.string.settings_upgrade)) }
+        }
+        seams?.export?.let { export ->
+            OutlinedButton(
+                { export(item) }, Modifier.fillMaxWidth().testTag("detail-export-item"),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = c.accentText),
+            ) { Text(stringResource(R.string.vault_selection_export)) }
+        }
     }
 }
 
@@ -871,20 +1081,26 @@ fun TotpRing(fraction: Float, seconds: Int) {
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(w))
             drawArc(tint, -90f, 360f * f, false, Offset(inset, inset), arcSize, style = Stroke(w, cap = StrokeCap.Round))
         }
-        Text("$seconds", color = c.secondaryText, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        // Audit L1: 13 sp, the smallest readable size (the ring and its description carry the same).
+        Text("$seconds", color = c.secondaryText, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
     }
 }
 
 /** The item's collections as chips, and why a view-only shared item cannot be changed here (sub-plan 07). */
 @Composable
-private fun CollectionsSection(collections: ItemCollections) {
+private fun CollectionsSection(collections: ItemCollections, onPick: (() -> Unit)? = null) {
     val c = LgkTheme.colors
     Column(Modifier.testTag("detail-collections")) {
         SectionTitle(stringResource(R.string.collections_title))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface).padding(16.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.groupSurface)
+                .then(if (onPick != null) Modifier.clickable(role = Role.Button, onClick = onPick).testTag("detail-collections-pick") else Modifier)
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (collections.names.isEmpty() && onPick != null) {
+                Text(stringResource(R.string.common_none), color = c.secondaryText, style = MaterialTheme.typography.bodyLarge)
+            }
             if (collections.names.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (name in collections.names) {

@@ -11,10 +11,12 @@ import copy
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, cast
 
+from . import waiting_items
 from .item_schema import (
     CARD_FILL_TOKENS,
+    CUSTOM_FIELD_KINDS,
     ITEM_KINDS,
     MAX_ITEMS,
     MAX_NOTE_BODY,
@@ -28,12 +30,15 @@ from .item_schema import (
     normalize_tags,
     summary_from_item,
     validate_bookmark_url,
+    validate_collection_ids,
     validate_identity_fields,
     validate_item,
     validate_web_urls,
 )
 from .origin import OriginError, candidates_for, entry_urls
-from .vault import VaultError, VaultLockedError
+from .row_index import find_by_id
+from .totp_lock import has_totp, is_sealed
+from .vault import VaultError, VaultLockedError, _same_totp, require_pro_feature
 
 TYPED_SAFE_KINDS = frozenset({"license", "purchase", "warranty", "subscription"})
 
@@ -92,6 +97,21 @@ def check_writable(session: Any, *records: Any) -> None:
             raise ReadOnlyCollection()
 
 
+def check_membership_writable(session: Any, before: Iterable[str], after: Iterable[str]) -> None:
+    """Raise ``ReadOnlyCollection`` if a membership change moves a record into or out of a read-only collection.
+
+    For logins: a login is never shared, so editing one in a read-only collection is allowed; only
+    adding it to or removing it from such a collection is refused (as an item's move is).
+    """
+    if _SYNC_WRITES.get():
+        return
+    read_only = getattr(session, "read_only_collection_ids", None)
+    if not read_only:
+        return
+    if not read_only.isdisjoint(set(before) ^ set(after)):
+        raise ReadOnlyCollection()
+
+
 class ItemService:
     """Create, update, delete and search typed catalog items."""
 
@@ -124,9 +144,11 @@ class ItemService:
         typed = result.get("payload")
         if isinstance(typed, dict) and not include_protected:
             kind = result.get("kind")
-            protected = PROTECTED_FIELDS_BY_KIND.get(kind, ())
+            protected = PROTECTED_FIELDS_BY_KIND.get(cast(str, kind), ())
             if kind == "identity":
                 protected = tuple(key for key in typed if key != "template_id")
+            elif kind in CUSTOM_FIELD_KINDS:
+                protected = (*protected, "fields")  # custom fields (2026-11-18), as a note's
             for key in protected:
                 value = typed.pop(key, None)
                 if value not in (None, "", [], {}):
@@ -206,6 +228,7 @@ class ItemService:
         validated = validate_item(item, known_collection_ids=self._known_collection_ids(payload))
         check_writable(self.session, validated)
         self._validate_references(validated, payload)
+        self._seal_totp(validated, None)
         items.append(validated)
         payload["updated_at"] = int(time.time())
         try:
@@ -222,8 +245,16 @@ class ItemService:
         allowed = set(kinds) if kinds is not None else None
         if allowed is not None and not allowed.issubset(ITEM_KINDS):
             raise ItemSchemaError("Unsupported item kind filter")
-        return [self._redact_item(item) for item in self._items()
+        waiting = waiting_items.waiting_set(self.session)
+        return [self._mark(self._redact_item(item), waiting) for item in self._items()
                 if allowed is None or item["kind"] in allowed]
+
+    @staticmethod
+    def _mark(view: dict[str, Any], waiting: frozenset[str]) -> dict[str, Any]:
+        """A redacted projection of an item waiting for Pro carries ``locked: True`` (metadata only)."""
+        if waiting and str(view.get("id")) in waiting:
+            view["locked"] = True
+        return view
 
     def metadata_summaries(self, *, kinds: Iterable[str] | None = None,
                            collection_id: str | None = None,
@@ -232,6 +263,7 @@ class ItemService:
         if allowed is not None and not allowed.issubset(ITEM_KINDS):
             raise ItemSchemaError("Unsupported item kind filter")
         result: list[ItemSummary] = []
+        waiting = waiting_items.waiting_set(self.session)
         for item in self._items():
             if allowed is not None and item["kind"] not in allowed:
                 continue
@@ -239,7 +271,7 @@ class ItemService:
                 continue
             if favorite_only and not item.get("favorite", False):
                 continue
-            result.append(summary_from_item(item))
+            result.append(summary_from_item(item, locked=str(item.get("id")) in waiting))
         return result
 
     def all_metadata_summaries(self) -> list[ItemSummary]:
@@ -255,12 +287,67 @@ class ItemService:
                     updated_at=summary.updated_at,
                     favorite=summary.favorite,
                     tags=summary.tags,
+                    collection_ids=tuple(getattr(summary, "collection_ids", ()) or ()),
                     username=summary.username,
                     scope=copy.deepcopy(summary.scope),
+                    locked=bool(getattr(summary, "locked", False)),
                 )
             )
         result.extend(self.metadata_summaries())
         return result
+
+    def entry_collection_ids(self, entry_id: str) -> list[str]:
+        """The collections of one login (``[]`` when none or when there is no such login)."""
+        entry = self._entry(entry_id)
+        return list(entry.get("collection_ids") or []) if entry is not None else []
+
+    def _entry(self, entry_id: str) -> dict[str, Any] | None:
+        entries = self._payload().get("entries", [])
+        return next((value for value in entries if isinstance(value, dict) and value.get("id") == entry_id), None)
+
+    def set_entry_collections(self, entry_id: str, collection_ids: Iterable[str], *,
+                              expected_revision: int | None = None) -> bool:
+        """Put one login into exactly *collection_ids* (contract 2026-11-18: every kind may be in collections).
+
+        Validated as an item's membership (known collections, at most 20).  The login's content, its
+        ``updated_at`` and its edit token stay as they are: the membership is local metadata that syncs as
+        its own ``cm:`` state.  Moving into or out of a read-only shared collection is refused.  Returns False
+        when there is no such login or nothing changed.
+        """
+        payload = self._payload()
+        entry = self._entry(entry_id)
+        if entry is None:
+            return False
+        if expected_revision is not None:
+            revision = getattr(self.session, "_entry_revision", None)
+            if (type(expected_revision) is not int or not callable(revision)
+                    or expected_revision != revision(entry)):
+                raise VaultError("Item revision conflict")
+        if isinstance(collection_ids, str):
+            raise ItemSchemaError("collection_ids must be a list")
+        wanted = validate_collection_ids(list(collection_ids))
+        known = self._known_collection_ids(payload)
+        if any(value not in known for value in wanted):
+            raise ItemSchemaError("catalog item references an unknown collection")
+        before = list(entry.get("collection_ids") or [])
+        if before == wanted:
+            return False
+        check_membership_writable(self.session, before, wanted)
+        original = copy.deepcopy(entry)
+        # A web login's 2FA key always follows the personal 2FA lock, also in a shared collection: web logins
+        # never go to share members (spec 2026-12-02 section 8), so a move changes nothing about it.
+        if wanted:
+            entry["collection_ids"] = wanted
+        else:
+            entry.pop("collection_ids", None)
+        payload["updated_at"] = int(time.time())
+        try:
+            self.session.save()
+        except BaseException:
+            entry.clear()
+            entry.update(original)
+            raise
+        return True
 
     def search_metadata(self, query: str = "", *, kinds: Iterable[str] | None = None,
                         collection_id: str | None = None, favorite_only: bool = False) -> list[ItemSummary]:
@@ -287,15 +374,23 @@ class ItemService:
                 result.append(summary)
         return sorted(result, key=lambda value: (not value.favorite, value.title.casefold(), value.id))
 
-    def get_item(self, item_id: str, *, include_protected: bool = False) -> dict[str, Any] | None:
-        """Return one item projection; protected values require explicit intent."""
+    def get_item(self, item_id: str, *, include_protected: bool = False,
+                 allow_locked: bool = False) -> dict[str, Any] | None:
+        """Return one item projection; protected values require explicit intent.
+
+        With ``include_protected`` an item waiting for Pro raises ``ItemLocked`` unless ``allow_locked``
+        (export, backups, transfer source, import matching); the redacted projection carries ``locked: True``.
+        """
         for item in self._items():
             if item.get("id") == item_id:
-                return self._redact_item(item, include_protected=include_protected)
+                if include_protected and not allow_locked:
+                    waiting_items.refuse(self.session, item_id)
+                view = self._redact_item(item, include_protected=include_protected)
+                return self._mark(view, waiting_items.waiting_set(self.session)) if not include_protected else view
         return None
 
     def get_item_for_edit(self, item_id: str) -> dict[str, Any] | None:
-        """Return payload data for an already-authorized editor action."""
+        """Return payload data for an already-authorized editor action (``ItemLocked`` for a waiting item)."""
         return self.get_item(item_id, include_protected=True)
 
     def create_note(self, title: str, body: str = "", *, tags: Iterable[str] | None = None,
@@ -309,8 +404,9 @@ class ItemService:
 
     def create_bookmark(self, title: str, url: str, *, notes: str = "",
                         tags: Iterable[str] | None = None, collection_ids: Iterable[str] | None = None,
-                        favorite: bool = False, template_id: str | None = None) -> str:
-        item = new_item("bookmark", title, {"url": validate_bookmark_url(url), "notes": notes},
+                        favorite: bool = False, template_id: str | None = None,
+                        fields: list[dict[str, Any]] | None = None) -> str:
+        item = new_item("bookmark", title, {"url": validate_bookmark_url(url), "notes": notes, "fields": fields or []},
                         tags=tags, collection_ids=collection_ids, favorite=favorite, template_id=template_id)
         return self._append(item)
 
@@ -330,14 +426,42 @@ class ItemService:
                           favorite: bool = False, template_id: str | None = None) -> str:
         item = new_item(kind, title, typed_payload, tags=tags, collection_ids=collection_ids,
                         favorite=favorite, template_id=template_id)
+        self._require_totp_plan(item, None)
         return self._append(item)
+
+    def _require_totp_plan(self, new: Mapping[str, Any], old: Mapping[str, Any] | None) -> None:
+        """An app login's 2FA key is Pro, as a web login's (``Session.set_details``): only adding or changing
+        it is refused on the free plan; an unchanged or removed key always saves."""
+        if new.get("kind") != "app_login":
+            return
+        totp = (new.get("payload") or {}).get("totp")
+        if not has_totp(totp):
+            return
+        before = ((old or {}).get("payload") or {}).get("totp")
+        if before == totp or (not is_sealed(totp) and _same_totp(totp, before)):
+            return
+        require_pro_feature(self.session, "totp")
+
+    def _seal_totp(self, new: dict[str, Any], old: Mapping[str, Any] | None) -> None:
+        """While the 2FA lock is on, a new or changed plain 2FA key is sealed before it is stored (spec
+        2026-12-02 section 2; ``TotpLocked`` while 2FA is locked).  Sync writes store what the peer sent."""
+        typed = new.get("payload")
+        if _SYNC_WRITES.get() or not isinstance(typed, dict) or not has_totp(typed.get("totp")):
+            return
+        store = getattr(self.session, "totp_for_store", None)
+        if store is None:
+            return
+        before = ((old or {}).get("payload") or {}).get("totp") if isinstance(old, Mapping) else None
+        # Stored under the lock that governs the item after the save (personal, its shared collection's, or
+        # plain in a shared collection without a lock); a move between locks re-seals (TotpLocked while locked).
+        typed["totp"] = store(typed["totp"], before, record=new)
 
     def create_license(self, title: str, *, license_value: str = "", serial: str | None = None,
                        product: str = "", vendor: str = "", purchase_date: str = "",
                        expiration_date: str = "", document_ids: Iterable[str] | None = None,
                        notes: str = "", tags: Iterable[str] | None = None,
                        collection_ids: Iterable[str] | None = None, favorite: bool = False,
-                       template_id: str | None = None) -> str:
+                       template_id: str | None = None, fields: list[dict[str, Any]] | None = None) -> str:
         if serial is not None:
             if license_value:
                 raise ItemSchemaError("Specify either license_value or serial, not both")
@@ -346,7 +470,7 @@ class ItemService:
             "license", title,
             {"license_value": license_value, "product": product, "vendor": vendor,
              "purchase_date": purchase_date, "expiration_date": expiration_date,
-             "document_ids": list(document_ids or []), "notes": notes},
+             "document_ids": list(document_ids or []), "notes": notes, "fields": fields or []},
             **self._metadata_values(tags=tags, collection_ids=collection_ids, favorite=favorite),
             template_id=template_id,
         )
@@ -451,10 +575,17 @@ class ItemService:
             "fingerprint": fingerprint, "notes": notes,
         }, **metadata)
 
-    def create_api_key(self, title: str, *, service: str = "", key: str = "", secret: str = "",
+    def create_api_key(self, title: str, *, service: str = "", website: str = "", key: str = "", secret: str = "",
                        expires: str = "", notes: str = "", **metadata: Any) -> str:
         return self._create_secret_kind("api_key", title, {
-            "service": service, "key": key, "secret": secret, "expires": expires, "notes": notes,
+            "service": service, "website": website, "key": key, "secret": secret, "expires": expires, "notes": notes,
+        }, **metadata)
+
+    def create_app_login(self, title: str, *, app: str = "", username: str = "", password: str = "",
+                         android_package: str = "", notes: str = "", **metadata: Any) -> str:
+        return self._create_secret_kind("app_login", title, {
+            "app": app, "username": username, "password": password,
+            "android_package": android_package, "notes": notes,
         }, **metadata)
 
     def create_wifi(self, title: str, *, ssid: str = "", password: str = "", security: str = "wpa2",
@@ -547,7 +678,7 @@ class ItemService:
         """
         from .travel import hidden_id_set
 
-        hidden = hidden_id_set(self.session)
+        hidden = hidden_id_set(self.session) | waiting_items.waiting_set(self.session)  # waiting: never offered
         records = []
         for item in self._items():
             payload = item.get("payload")
@@ -572,7 +703,7 @@ class ItemService:
         """
         from .travel import hidden_id_set
 
-        hidden = hidden_id_set(self.session)
+        hidden = hidden_id_set(self.session) | waiting_items.listed_set(self.session)
         entries = []
         for item in self._items():
             payload = item.get("payload")
@@ -605,6 +736,7 @@ class ItemService:
         item = next((value for value in self._items() if value.get("id") == item_id), None)
         if item is None or item.get("kind") != "card":
             raise VaultError("Card item was not found")
+        waiting_items.refuse(self.session, item_id)
         revision = item.get("revision")
         if expected_revision is not None and revision != expected_revision:
             raise VaultError("Card revision conflict")
@@ -634,9 +766,12 @@ class ItemService:
             raise VaultError("Website login was not found")
         return entry
 
-    def web_urls(self, entry_id: str) -> list[dict[str, str]]:
-        """Return the URL rows of a web login, migrating a legacy single origin."""
-        entry = self.session.get_entry(entry_id)
+    def web_urls(self, entry_id: str, *, allow_locked: bool = False) -> list[dict[str, str]]:
+        """Return the URL rows of a web login, migrating a legacy single origin.
+
+        A login waiting for Pro raises ``ItemLocked`` unless ``allow_locked`` (its detail shows the website,
+        import matching and export read them)."""
+        entry = self.session.get_entry(entry_id, allow_locked=allow_locked)
         if entry is None or entry.get("kind") != "web":
             raise VaultError("Website login was not found")
         try:
@@ -690,9 +825,10 @@ class ItemService:
         from .travel import hidden_id_set
 
         hidden = hidden_id_set(self.session)  # travel mode: hidden logins are never offered (2.3)
+        waiting = waiting_items.waiting_set(self.session)  # logins waiting for Pro are never offered either
         result = []
         for entry in candidates_for(entries, url):
-            if str(entry.get("id")) in hidden:
+            if str(entry.get("id")) in hidden or str(entry.get("id")) in waiting:
                 continue
             redacted = copy.deepcopy(entry)
             for key in _WEB_ENTRY_SECRETS:
@@ -713,7 +849,7 @@ class ItemService:
                           collection_ids: Iterable[str] | None = None,
                           expected_revision: int | None = None) -> bool:
         payload = self._payload()
-        item = next((value for value in self._items() if value.get("id") == item_id), None)
+        item = find_by_id(self.session, self._items(), item_id)
         if item is None:
             return False
         if kind is not None and item.get("kind") != kind:
@@ -742,8 +878,10 @@ class ItemService:
         candidate["updated_at"] = int(time.time())
         candidate["revision"] = int(candidate.get("revision", 1)) + 1
         validated = validate_item(candidate, known_collection_ids=self._known_collection_ids(payload))
+        self._require_totp_plan(validated, original)
         check_writable(self.session, original, validated)
         self._validate_references(validated, payload)
+        self._seal_totp(validated, original)
         # Editing a form without changing its semantic values is a no-op: it
         # must not consume a revision or create a history snapshot.  The
         # timestamps and revision counter are intentionally excluded from
@@ -755,7 +893,10 @@ class ItemService:
         if semantic_original == semantic_candidate:
             return False
         history = getattr(self.session, "history", None)
-        history_rows = copy.deepcopy(payload.get("history", []))
+        # Inside a batch the save is deferred and cannot fail here (the batch rolls the payload back as a whole),
+        # so the per-change copy of the history is only taken for a direct save.
+        history_rows = (None if getattr(self.session, "_batch_depth", 0)
+                        else copy.deepcopy(payload.get("history", [])))
         if history is not None:
             history.record_before_change(original, persist=False)
         item.clear()
@@ -766,7 +907,7 @@ class ItemService:
         except BaseException:
             item.clear()
             item.update(original)
-            if history is not None:
+            if history is not None and history_rows is not None:
                 payload["history"] = history_rows
             raise
         return True
@@ -783,10 +924,12 @@ class ItemService:
             return False
         if item["kind"] in TYPED_SAFE_KINDS:
             changes = dict(typed_payload or {})
-            if any(value is not None for value in (body, url, fields)):
+            if any(value is not None for value in (body, url)):
                 raise ItemSchemaError("Use typed_payload for this item kind")
             if notes is not None:
                 changes["notes"] = notes
+            if fields is not None:
+                changes["fields"] = fields
             return self._update_candidate(
                 item_id, kind=item["kind"], typed_payload=changes, title=title,
                 favorite=favorite, tags=tags, collection_ids=collection_ids,
@@ -794,20 +937,25 @@ class ItemService:
             )
         if item["kind"] in SECRET_ITEM_KINDS:
             changes = dict(typed_payload or {})
-            if any(value is not None for value in (body, url, fields)):
+            if any(value is not None for value in (body, url)):
                 raise ItemSchemaError("Use typed_payload for this item kind")
             if notes is not None:
                 changes["notes"] = notes
+            if fields is not None:
+                changes["fields"] = fields  # a passkey refuses them in validation
             return self._update_candidate(
                 item_id, kind=item["kind"], typed_payload=changes, title=title,
                 favorite=favorite, tags=tags, collection_ids=collection_ids,
                 expected_revision=expected_revision,
             )
         if item["kind"] == "identity":
-            if any(value is not None for value in (body, url, notes, fields)):
+            if any(value is not None for value in (body, url, notes)):
                 raise ItemSchemaError("Use typed_payload for an identity item")
+            identity_changes = None if typed_payload is None and fields is None else dict(typed_payload or {})
+            if fields is not None:  # then identity_changes is the dict built just above
+                cast(dict[str, Any], identity_changes)["fields"] = fields
             return self._update_candidate(
-                item_id, kind="identity", typed_payload=typed_payload, title=title,
+                item_id, kind="identity", typed_payload=identity_changes, title=title,
                 favorite=favorite, tags=tags, collection_ids=collection_ids,
                 expected_revision=expected_revision,
             )
@@ -815,7 +963,7 @@ class ItemService:
             raise VaultError("This item type is reserved for a later milestone")
         if typed_payload is not None:
             raise ItemSchemaError("Use body/url/notes/fields for note and bookmark items")
-        changes: dict[str, Any] = {}
+        changes = {}
         if item["kind"] == "note":
             if body is not None:
                 changes["body"] = body
@@ -826,6 +974,8 @@ class ItemService:
                 changes["url"] = validate_bookmark_url(url)
             if notes is not None:
                 changes["notes"] = notes
+            if fields is not None:
+                changes["fields"] = fields
         return self._update_candidate(
             item_id, kind=item["kind"], typed_payload=changes, title=title,
             favorite=favorite, tags=tags, collection_ids=collection_ids,
@@ -873,6 +1023,7 @@ class ItemService:
         item = next((value for value in self._items() if value.get("id") == item_id), None)
         if item is None or item.get("kind") != "identity":
             raise VaultError("Identity item was not found")
+        waiting_items.refuse(self.session, item_id)
         revision = item.get("revision")
         if expected_revision is not None and revision != expected_revision:
             raise VaultError("Identity revision conflict")
@@ -880,7 +1031,9 @@ class ItemService:
             "id": item["id"],
             "title": item["title"],
             "revision": revision,
-            "fields": validate_identity_fields(item.get("payload", {})),
+            # Custom fields (2026-11-18) are never part of a browser release.
+            "fields": validate_identity_fields({key: value for key, value in (item.get("payload") or {}).items()
+                                                if key != "fields"}),
         }
 
     def _update_license(self, item_id: str, *, license_value: str | None = None,
@@ -946,7 +1099,7 @@ class ItemService:
                      tags: Iterable[str] | None = None, collection_ids: Iterable[str] | None = None) -> bool:
         # Favorite, tags and collections never touch the payload, so every
         # typed kind accepts them, including kinds without a payload editor.
-        item = next((value for value in self._items() if value.get("id") == item_id), None)
+        item = find_by_id(self.session, self._items(), item_id)
         if item is None:
             return False
         if item.get("kind") in {"web", "desktop"}:
@@ -957,7 +1110,7 @@ class ItemService:
     def delete_item(self, item_id: str) -> bool:
         payload = self._payload()
         items = self._items()
-        item = next((value for value in items if value.get("id") == item_id), None)
+        item = find_by_id(self.session, items, item_id)
         if item is None:
             return False
         check_writable(self.session, item)
@@ -969,16 +1122,22 @@ class ItemService:
         if len(trash) >= MAX_ITEMS:
             raise ItemSchemaError("The deleted-item limit has been reached")
         history = getattr(self.session, "history", None)
-        history_rows = copy.deepcopy(payload.get("history", []))
+        # Inside a batch the save is deferred and cannot fail here (the batch rolls the payload back as a whole),
+        # so the per-change copy of the history is only taken for a direct save.
+        history_rows = (None if getattr(self.session, "_batch_depth", 0)
+                        else copy.deepcopy(payload.get("history", [])))
         if history is not None:
             history.record_before_change(item, change_type="delete", persist=False)
         trash.append({"entry": copy.deepcopy(item), "deleted_at": int(time.time())})
         items.remove(item)
+        from .item_icon_choice import forget_icon
+
+        forget_icon(payload, item_id)
         payload["updated_at"] = int(time.time())
         try:
             self.session.save()
         except BaseException:
-            if history is not None:
+            if history is not None and history_rows is not None:
                 payload["history"] = history_rows
             raise
         return True
@@ -987,16 +1146,20 @@ class ItemService:
         """Return safe metadata for deleted typed items only."""
         self._payload()
         result = []
+        waiting = waiting_items.waiting_set(self.session)
         for record in self.session._require_typed_catalog().get("trash", []):
             entry = record.get("entry") if isinstance(record, dict) else None
             if not isinstance(entry, dict) or entry.get("kind") in {"web", "desktop"}:
                 continue
             summary = summary_from_item(entry)
-            result.append({"id": summary.id, "kind": summary.kind, "title": summary.title,
-                           "created_at": summary.created_at, "updated_at": summary.updated_at,
-                           "revision": summary.revision, "favorite": summary.favorite,
-                           "tags": summary.tags, "collection_ids": summary.collection_ids,
-                           "deleted_at": record["deleted_at"]})
+            row = {"id": summary.id, "kind": summary.kind, "title": summary.title,
+                   "created_at": summary.created_at, "updated_at": summary.updated_at,
+                   "revision": summary.revision, "favorite": summary.favorite,
+                   "tags": summary.tags, "collection_ids": summary.collection_ids,
+                   "deleted_at": record["deleted_at"]}
+            if summary.id in waiting:
+                row["locked"] = True  # comes back waiting when restored
+            result.append(row)
         return result
 
     def restore_item(self, item_id: str) -> bool:
@@ -1014,7 +1177,9 @@ class ItemService:
         items = self._items()
         if len(items) >= MAX_ITEMS:
             raise ItemSchemaError("The typed item limit has been reached")
-        self._check_can_create()
+        if str(item_id) not in waiting_items.stored_ids(self.session):
+            # A waiting item always comes back (still waiting): it takes no free place (``may_restore``).
+            self._check_can_create()
         restored = validate_item(record["entry"], known_collection_ids=self._known_collection_ids(payload))
         self._validate_references(restored, payload)
         items.append(restored)
@@ -1032,7 +1197,7 @@ class ItemService:
 
     restore_typed_item = restore_item
 
-    def _secret_value(self, item_id: str, field: str, *, intent: str | None) -> str:
+    def _secret_value(self, item_id: str, field: str, *, intent: str | None, allow_locked: bool = False) -> str:
         self._payload()
         if not isinstance(intent, str) or not intent.strip():
             raise ItemSchemaError("An explicit caller intent is required to release a secret")
@@ -1041,6 +1206,8 @@ class ItemService:
         item = next((value for value in self._items() if value.get("id") == item_id), None)
         if item is None:
             raise VaultError("Item was not found")
+        if not allow_locked:
+            waiting_items.refuse(self.session, item_id)
         kind = item.get("kind")
         if kind not in RELEASABLE_SECRET_KINDS:
             raise ItemSchemaError("This item has no releasable protected field")
@@ -1056,13 +1223,14 @@ class ItemService:
         return value
 
     def reveal_secret(self, item_id: str, field: str = "license_value", *,
-                      intent: str | None = None) -> str:
+                      intent: str | None = None, allow_locked: bool = False) -> str:
         """Release one protected field only for an explicit action.
 
         ``field`` is a license alias (``serial``/``key``...) or, for the
         secret-bearing kinds, a name from ``PROTECTED_FIELDS_BY_KIND``.
+        ``ItemLocked`` for an item waiting for Pro unless ``allow_locked`` (the CXF export only).
         """
-        return self._secret_value(item_id, field, intent=intent)
+        return self._secret_value(item_id, field, intent=intent, allow_locked=allow_locked)
 
     def copy_secret(self, item_id: str, field: str = "license_value", *,
                     intent: str | None = None) -> str:

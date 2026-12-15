@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">Egna fält</string>
+    <string name="custom_fields_add">Lägg till fält</string>
+    <string name="custom_fields_name">Fältnamn</string>
+    <string name="custom_fields_value">Värde</string>
+    <string name="custom_fields_value_of">Värde för %1$s</string>
+    <string name="custom_fields_hidden">Dolt</string>
+    <string name="custom_fields_remove">Ta bort fält</string>
+    <string name="custom_fields_name_required">Ge fältet ett namn.</string>
+    <string name="custom_fields_name_too_long">Namnet är längre än %1$d tecken.</string>
+    <string name="custom_fields_value_too_long">Värdet är längre än %1$d tecken.</string>
+    <string name="custom_fields_limit">Högst %1$d egna fält.</string>
+    <string name="editor_check_fields">Kontrollera de egna fälten.</string>
+</resources>

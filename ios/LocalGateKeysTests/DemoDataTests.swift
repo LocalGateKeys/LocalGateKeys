@@ -11,7 +11,7 @@ final class DemoDataTests: XCTestCase {
         let items = VaultItem.items(from: store.snapshot)
         let counts = Dictionary(grouping: items, by: \.kind).mapValues(\.count)
         XCTAssertEqual(counts, ["web": 8, "card": 2, "note": 2, "identity": 2, "bank_account": 1, "subscription": 1,
-                                "wifi": 1, "license": 1, "api_key": 1, "bookmark": 1])
+                                "wifi": 1, "license": 1, "api_key": 1, "bookmark": 1, "app_login": 1])
         XCTAssertEqual(items.filter(\.hasTOTP).count, 3)
         XCTAssertGreaterThan(ItemLimit.liveCount(store.snapshot), ItemLimit.freeItems, "seeding bypasses the free limit")
         XCTAssertTrue(store.snapshot.meta.isEmpty, "nothing marked as synced")
@@ -34,7 +34,7 @@ final class DemoDataTests: XCTestCase {
         let store = MemoryStore()
         try DemoData.seed(into: store, now: 1_800_000_000)
         try DemoData.seed(into: store, now: 1_800_000_100)
-        XCTAssertEqual(VaultItem.items(from: store.snapshot).count, 20)
+        XCTAssertEqual(VaultItem.items(from: store.snapshot).count, 21)
     }
 }
 #endif

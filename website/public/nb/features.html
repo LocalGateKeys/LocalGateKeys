@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Passordbehandler-funksjoner: autofyll, passnøkler, 2FA, synk</title>
+  <meta name="description" content="Kryptert hvelv, autofyll i nettleser, passnøkler, tofaktorkoder, sikker deling, import, sikkerhetskopier og enhetssynk på Windows, Mac, iPhone og Apple Watch.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0A1226">
+  <meta name="referrer" content="no-referrer">
+  <link rel="canonical" href="https://localgatekeys.app/nb/features">
+  <link rel="alternate" hreflang="en" href="https://localgatekeys.app/features">
+  <link rel="alternate" hreflang="es" href="https://localgatekeys.app/es/features">
+  <link rel="alternate" hreflang="it" href="https://localgatekeys.app/it/features">
+  <link rel="alternate" hreflang="pl" href="https://localgatekeys.app/pl/features">
+  <link rel="alternate" hreflang="zh-Hans" href="https://localgatekeys.app/zh-hans/features">
+  <link rel="alternate" hreflang="ja" href="https://localgatekeys.app/ja/features">
+  <link rel="alternate" hreflang="de" href="https://localgatekeys.app/de/features">
+  <link rel="alternate" hreflang="pt-BR" href="https://localgatekeys.app/pt-br/features">
+  <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/features">
+  <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/features">
+  <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/features">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/features">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/features">
+  <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/features">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LocalGateKeys">
+  <meta property="og:title" content="Passordbehandler-funksjoner: autofyll, passnøkler, 2FA, synk">
+  <meta property="og:description" content="Kryptert hvelv, autofyll i nettleser, passnøkler, tofaktorkoder, sikker deling, import, sikkerhetskopier og enhetssynk på Windows, Mac, iPhone og Apple Watch.">
+  <meta property="og:url" content="https://localgatekeys.app/nb/features">
+  <meta property="og:locale" content="nb_NO">
+  <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="LocalGateKeys-logoen: en passordbehandler for Windows, Mac, iPhone og Android.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Passordbehandler-funksjoner: autofyll, passnøkler, 2FA, synk">
+  <meta name="twitter:description" content="Kryptert hvelv, autofyll i nettleser, passnøkler, tofaktorkoder, sikker deling, import, sikkerhetskopier og enhetssynk på Windows, Mac, iPhone og Apple Watch.">
+  <meta name="twitter:image" content="https://localgatekeys.app/brand/og-image.png">
+  <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="../brand/icon-256.png">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
+</head>
+<body class="page">
+  <a class="skip" href="#main">Hopp til innhold</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="../nb/">
+        <img src="../brand/icon.svg" alt="" width="30" height="30">
+        <span>LocalGateKeys</span>
+      </a>
+      <nav class="nav-wide" aria-label="Hovedmeny">
+        <ul class="nav">
+          <li><a href="../nb/features" aria-current="page">Funksjoner</a></li>
+          <li><a href="../nb/get-started">Kom i gang</a></li>
+          <li><a href="../nb/help">Veiledning</a></li>
+          <li><a href="../nb/security">Sikkerhet</a></li>
+          <li><a href="../nb/pricing">Priser</a></li>
+          <li><a href="../nb/support">Støtte</a></li>
+          <li><a class="nav-cta" href="../nb/download">Last ned</a></li>
+        </ul>
+      </nav>
+      <details class="nav-menu">
+        <summary>Meny</summary>
+        <nav aria-label="Hovedmeny">
+          <ul class="nav nav-stack">
+            <li><a href="../nb/features" aria-current="page">Funksjoner</a></li>
+          <li><a href="../nb/get-started">Kom i gang</a></li>
+          <li><a href="../nb/help">Veiledning</a></li>
+          <li><a href="../nb/security">Sikkerhet</a></li>
+          <li><a href="../nb/pricing">Priser</a></li>
+          <li><a href="../nb/support">Støtte</a></li>
+          <li><a class="nav-cta" href="../nb/download">Last ned</a></li>
+          </ul>
+        </nav>
+      </details>
+      <details class="lang-menu">
+        <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Språk</span></summary>
+        <ul class="lang-menu-list"><li><a href="../features" hreflang="en" lang="en">English</a></li><li><a href="../es/features" hreflang="es" lang="es">Español</a></li><li><a href="../it/features" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/features" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/features" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/features" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/features" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/features" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/features" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/features" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/features" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/features" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/features" hreflang="nb" lang="nb" aria-current="true">Norsk bokmål</a></li></ul>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
+<div class="wrap page-head">
+  <h1>Alt den gjør, og hvor den gjør det</h1>
+  <p class="lead">Alt dette kjører på dine egne enheter: Windows-appen, nettleserutvidelsen og iPhone-appen. Free rommer opptil 7 elementer; <a href="../nb/pricing">Pro</a> fjerner grensen og legger til synkronisering, tofaktorkoder og dokumenter.</p>
+</div>
+<div class="wrap">
+  <figure class="shot"><img src="../screenshots/home-vault-dark.webp" srcset="../screenshots/home-vault-dark-w720.webp 720w, ../screenshots/home-vault-dark-w1440.webp 1440w, ../screenshots/home-vault-dark.webp 2880w" sizes="(max-width: 700px) 100vw, (max-width: 1300px) 90vw, 1200px" width="2880" height="1800" alt="LocalGateKeys-startsiden: passordhelse, kommende påminnelser, et engangskodekort med levende tofaktorkoder og en liste over pålogginger med nettstedlogoer." loading="lazy" decoding="async"><figcaption>Start: passordhelse, påminnelser, levende tofaktorkoder og elementene dine. Demohvelv med oppdiktede kontoer.</figcaption></figure>
+</div>
+
+<div class="wrap page-body">
+  <section class="feature-group" aria-labelledby="f-vault">
+    <h2 id="f-vault">Hvelvet</h2>
+    <dl>
+      <div><dt>Kryptert på disken din</dt><dd>Alt du lagrer krypteres med en nøkkel som beskyttes av hovedpassordet ditt, med Argon2id og AES-256-GCM. Navn, brukernavn og nettsteder krypteres også, ikke bare passord.</dd></div>
+      <div><dt>Mer enn passord</dt><dd>Pålogginger for nettsteder og skrivebordsapper, passnøkler, betalingskort, bankkontoer, identiteter, sikre notater, dokumenter, SSH-nøkler, API-nøkler, Wi-Fi-nettverk, bokmerker, programvarelisenser, abonnementer, garantier og kjøp, hver med sine egne felt.</dd></div>
+      <div><dt>Dokumenter (Pro)</dt><dd>Ha filer som skannede dokumenter i hvelvet, opptil 25 MB hver. Hver fil krypteres med sin egen nøkkel. Forhåndsvis et dokument, lagre en kopi eller åpne det i en annen app. Med synkronisering følger filene med til de andre enhetene dine, fortsatt kryptert.</dd></div>
+      <div><dt>Tofaktorkoder (Pro)</dt><dd>Lagre oppsettsnøkkelen til et nettsted, så viser LocalGateKeys gjeldende kode øverst i påloggingen og på et Engangskoder-kort på startsiden. Kodene følger TOTP-standarden (RFC 6238): 6 til 8 sifre, 15 til 120 sekunder, SHA-1, SHA-256 eller SHA-512.</dd></div>
+      <div><dt>Koder på Apple Watch (Pro)</dt><dd>Vis tofaktorkodene du velger på Apple Watch, opptil 10. Klokken viser bare koder, aldri passord, og de fortsetter å fungere uten at iPhonen er i nærheten.</dd></div>
+      <div><dt>Skann en QR-kode</dt><dd>Velg Skann QR-kode og lim inn et utklipp av nettstedets QR-kode for tofaktor (Win+Shift+S), slipp inn et bilde, eller hold den opp mot webkameraet. QR-koder fra Google Authenticator-eksport fungerer også. Bildet leses på PC-en din og lagres aldri.</dd></div>
+      <div><dt>Passordgenerator</dt><dd>Tilfeldige passord på 8 til 256 tegn, eller passfraser på 3 til 16 ord.</dd></div>
+      <div><dt>Passordhelse</dt><dd>Se hvilke lagrede passord som er svake, gjenbrukte, mer enn ett år gamle eller mangler tofaktorkode. Sjekker mot Have I Been Pwned er av til du slår dem på, kjører bare når du starter dem, og sender bare fem tegn av en hash, aldri passordet.</dd></div>
+      <div><dt>Nettstedlogoer og typeikoner</dt><dd>Hvert element viser nettstedets ikon, en innebygd logo for kjente nettsteder, eller et ikon for typen, så du kjenner det igjen med et blikk.</dd></div>
+      <div><dt>Søk, sortering og samlinger</dt><dd>Finn elementer med en kommandopalett (Ctrl+K), filterchips, favoritter og dine egne samlinger. Sorter listen etter tittel, endringsdato eller opprettelsesdato, med favoritter først. Piltaster, Enter og Ctrl+C fungerer i listen rett fra søkefeltet.</dd></div>
+      <div><dt>Papirkurv og angre</dt><dd>Slettede elementer havner i papirkurven, og meldingen som bekrefter det har en Angre-knapp. Papirkurven tømmes av seg selv etter 30 dager, eller beholder alt til du tømmer den.</dd></div>
+      <div><dt>Passordhistorikk</dt><dd>Når passordet til en pålogging endres, beholdes opptil 10 tidligere passord i ett år i den krypterte historikken. Kopier ett, eller gjenopprett det.</dd></div>
+      <div><dt>Verifisert nettsted</dt><dd>Nettleserutvidelsen merker et lagret nettsted som Verifisert nettsted og advarer før du logger inn eller lagrer på en adresse som ligner, for eksempel med en byttet bokstav. Sjekken kjører på enheten din, og de lagrede nettstedene dine forlater aldri appen. Safari har en forseglet liste med bare nettstednavn. På Android viser lagringsforespørselen i autofyll samme vurdering og spør før lagring på en adresse som ligner.</dd></div>
+    </dl>
+    <div class="shots">
+      <figure class="shot"><img src="../screenshots/item-2fa-code-light.webp" srcset="../screenshots/item-2fa-code-light-w720.webp 720w, ../screenshots/item-2fa-code-light-w1440.webp 1440w, ../screenshots/item-2fa-code-light.webp 2880w" sizes="(max-width: 700px) 100vw, (max-width: 1300px) 90vw, 1200px" width="2880" height="1800" alt="En GitHub-pålogging åpen i LocalGateKeys, med gjeldende tofaktorkode øverst, deretter brukernavn, skjult passord, nettsted, notater og gjenopprettingskoder." loading="lazy" decoding="async"><figcaption>Gjeldende tofaktorkode står øverst i påloggingen.</figcaption></figure>
+      <figure class="shot"><img src="../screenshots/generator-light.webp" srcset="../screenshots/generator-light-w720.webp 720w, ../screenshots/generator-light-w1440.webp 1440w, ../screenshots/generator-light.webp 2880w" sizes="(max-width: 700px) 100vw, (max-width: 1300px) 90vw, 1200px" width="2880" height="1800" alt="Passordgeneratoren med et tilfeldig passord på 20 tegn og valg for lengde, bokstaver, sifre og symboler." loading="lazy" decoding="async"><figcaption>Generatoren lager tilfeldige passord eller passfraser.</figcaption></figure>
+      <figure class="shot"><img src="../screenshots/security-center-dark.webp" srcset="../screenshots/security-center-dark-w720.webp 720w, ../screenshots/security-center-dark-w1440.webp 1440w, ../screenshots/security-center-dark.webp 2880w" sizes="(max-width: 700px) 100vw, (max-width: 1300px) 90vw, 1200px" width="2880" height="1800" alt="Sikkerhetssenteret med poengsum 77 av 100, med svake, gjenbrukte, gamle passord og passord uten tofaktor å gå gjennom, samt sjekker for opplåsing og sikkerhetskopiering." loading="lazy" decoding="async"><figcaption>Sikkerhetssenteret viser hva du bør fikse først.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-move">
+    <h2 id="f-move">Inn og ut</h2>
+    <dl>
+      <div><dt>Importer fra andre passordbehandlere</dt><dd>Hent inn eksporter fra 1Password, Bitwarden, LastPass, Dashlane, Proton Pass, KeePass og KeePassXC (inkludert <code>.kdbx</code>-filer), Chrome, Edge, Brave, Firefox og Safari, eller en hvilken som helst annen CSV-fil. Du går gjennom hvert element før noe skrives, og importen går aldri på nett. På iPhone kan du hente pålogginger, tofaktorkoder og passnøkler rett fra Apple Passord (iOS 26 og nyere), eller importere en fil fra mange passordbehandlere og autentiseringsapper.</dd></div>
+      <div><dt>Eksport</dt><dd>Eksporter til en kryptert KeePass KDBX 4-fil, eller til Bitwarden-kompatibel CSV eller JSON, eller KeePass XML. Hver eksport ber om hovedpassordet ditt først.</dd></div>
+      <div><dt>Del ett element sikkert</dt><dd>Send en pålogging eller et notat som en <code>.lgkshare</code>-fil eller en QR-kode, låst med en kode på seks ord som du sier fra deg på en annen måte. Den kan åpnes én gang, og tre feil koder ødelegger den. Passnøkler, dokumenter og elementer med vedlagt fil kan ikke deles.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-fill">
+    <h2 id="f-fill">Utfylling av påloggingsskjemaer</h2>
+    <dl>
+      <div><dt>Utvidelse for Chrome, Edge og Firefox</dt><dd>Fyll ut og lagre pålogginger på nettsteder, også påloggingsskjemaer som spør etter brukernavn og passord på ulike sider. Utvidelsen ber appen på PC-en din om pålogginger som passer med nøyaktig det nettstedet, via en lokal hjelper. Den fyller også ut tofaktorkoder, adresser og betalingskort.</dd></div>
+      <div><dt>Lagringsforslag du styrer</dt><dd>Etter at du har logget inn, tilbyr utvidelsen å lagre en ny pålogging eller oppdatere et endret passord. Du kan slå av forslaget for hvilket som helst nettsted fra verktøylinjeknappen.</dd></div>
+      <div><dt>Du starter hver utfylling</dt><dd>Ingenting fylles ut før du velger en konto. Skjemaer sendes ikke inn for deg med mindre du slår på «Logg inn etter utfylling» i Innstillinger, og da bare etter en utfylling du har startet.</dd></div>
+      <div><dt>Passnøkler</dt><dd>Når et nettsted i Chrome eller Edge tilbyr en passnøkkel, kan LocalGateKeys lagre den i hvelvet ditt og logge deg inn med den. Du godkjenner hver passnøkkel i skrivebordsappen, med Windows Hello eller hovedpassordet, og nettleserens egen passnøkkeldialog er alltid ett klikk unna. Den private nøkkelen forlater aldri appen.</dd></div>
+      <div><dt>Utfylling i Windows-apper</dt><dd>Fyll ut påloggingsvinduer i Windows-programmer med en utfyllingsknapp ved passordfeltet eller en hurtigtast (Ctrl+Shift+Space). Hver app bindes én gang, og utfylling avvises hvis programmet, vinduet eller feltene er endret siden.</dd></div>
+      <div><dt>Rask tilgang</dt><dd>Søk i hvelvet og kopier fra hvor som helst med en hurtigtast (Ctrl+Alt+K som standard). Ctrl+Alt+L låser hvelvet med en gang.</dd></div>
+      <div><dt>Aldri tastelogging</dt><dd>LocalGateKeys installerer ingen tastaturkrok, leser ikke skjerminnhold for å finne passord og injiserer ingenting i andre programmer. Hvis en app ikke har ordentlige påloggingsfelt, fylles den ikke ut.</dd></div>
+    </dl>
+    <figure class="shot shot-small"><img src="../screenshots/browser-fill.webp" width="480" height="540" alt="En påloggingsside med LocalGateKeys-nettleserutvidelsen som tilbyr to lagrede kontoer for det nettstedet." loading="lazy" decoding="async"><figcaption>Utvidelsen tilbyr bare påloggingene som er lagret for nettstedet du er på.</figcaption></figure>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-unlock">
+    <h2 id="f-unlock">Opplåsing</h2>
+    <dl>
+      <div><dt>Hovedpassord</dt><dd>Minst 12 tegn, aldri skrevet til disk. Det er det eneste som åpner hvelvet ditt, og vi kan ikke tilbakestille det.</dd></div>
+      <div><dt>Windows Hello</dt><dd>Lås opp med fingeravtrykk, ansikt eller PIN-kode via Windows Hello, etter at du har satt det opp i LocalGateKeys.</dd></div>
+      <div><dt>Kamerasjekk</dt><dd>En valgfri ansiktssjekk med webkamera for PC-er uten Windows Hello. Den er en bekvemmelighet, ikke sertifisert beskyttelse mot juks; foretrekk Windows Hello når du kan.</dd></div>
+      <div><dt>Gjenopprettingsfrase</dt><dd>En valgfri frase på 24 ord som kan åpne hvelvet hvis du glemmer hovedpassordet. Den vises én gang og lagres aldri av appen.</dd></div>
+      <div><dt>Automatisk lås og tømming av utklippstavlen</dt><dd>Hvelvet låses etter et tidsrom du velger, og kopierte passord fjernes fra utklippstavlen. Bare det LocalGateKeys har kopiert, blir fjernet.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-backup">
+    <h2 id="f-backup">Sikkerhetskopier</h2>
+    <dl>
+      <div><dt>Planlagte krypterte sikkerhetskopier</dt><dd>Daglig eller ukentlig, til et tidspunkt du bestemmer. Hver sikkerhetskopi er en full kryptert fil, kontrollert etter skriving, med vedlegg inkludert.</dd></div>
+      <div><dt>Ekstra kopi i en mappe du velger</dt><dd>La hver sikkerhetskopi kopieres til en mappe i OneDrive, Google Drive, Dropbox eller Proton Drive, eller hvor som helst ellers. Bare krypterte sikkerhetskopifiler kopieres, aldri det levende hvelvet.</dd></div>
+      <div><dt>Krypterte overføringspakker</dt><dd>Flytt utvalgte elementer til et annet hvelv i en kryptert fil som er beskyttet med sitt eget passord.</dd></div>
+      <div><dt>Telefonsikkerhetskopier</dt><dd>iPhone- og Android-appene lagrer en kryptert .lgkm-sikkerhetskopi med et passord du velger. Gjenopprett den på hvilken som helst iPhone, Android-telefon, Mac eller PC: den slås sammen som ved synkronisering og sletter aldri hvelvet ditt.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-emergency">
+    <h2 id="f-emergency">Nødtilgang og tvangspassord (Pro)</h2>
+    <dl>
+      <div><dt>Nødtilgang</dt><dd>Del gjenopprettingsfrasen din i opptil fem deler til personer du stoler på. Et antall av dem som du velger (to til fem) kan komme inn igjen. Hver person får en signert fil, en QR-kode eller et utskrevet ark. Det finnes ingen konto og ingen server: du deler en mappe med dem, for eksempel en skymappe eller en USB-pinne.</dd></div>
+      <div><dt>Ventetid og veto</dt><dd>En person som trenger tilgang ber om det fra sin egen LocalGateKeys. Etter ventetiden du valgte (1 til 30 dager) åpner appen en kopi av den nyeste krypterte sikkerhetskopien din. Fram til da kan hver av enhetene dine si Nei. Du kan også gi tilgang med en gang. Telefoner avslutter forløpet ved å vise gjenopprettingsfrasen din; åpne sikkerhetskopien på en datamaskin.</dd></div>
+      <div><dt>Begrensningen</dt><dd>Ingenting utenfor appene håndhever ventetiden eller Nei-et ditt. Enhver gruppe av delinnehavere som har nok deler og samarbeider, kan åpne sikkerhetskopien din med en gang. Velg personer som ikke ville handlet sammen, og oppbevar delene hver for seg. Hvis du bytter gjenopprettingsfrase, blir gamle deler ubrukelige.</dd></div>
+      <div><dt>Tvangspassord</dt><dd>Et andre passord åpner et troverdig hvelv med eksempelelementer og viser ingenting om det ekte. Mens det er åpent, forblir det ekte hvelvet låst i så mange timer du velger, og ingenting synkroniseres. Det skjuler hvelvet ditt for noen som ser over skulderen din eller tvinger deg til å åpne appen. Det skjuler ikke at funksjonen finnes for noen som undersøker filene dine. På Windows, Mac, iPhone og Android.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-power">
+    <h2 id="f-power">Verktøy for viderekomne</h2>
+    <dl>
+      <div><dt>Test av gjenoppretting av sikkerhetskopi</dt><dd>Én gang i uken gjenoppretter LocalGateKeys den nyeste sikkerhetskopien din til en midlertidig mappe, sjekker at den åpnes og sletter kopien. Den sier fra hvis sikkerhetskopien bruker et gammelt passord.</dd></div>
+      <div><dt>Assistent for passordbytte</dt><dd>Åpner siden der du bytter passord på et nettsted: fra en kuratert liste, den standardiserte adressen /.well-known/change-password, eller påloggingssiden. Den fyller aldri inn noe på tredjepartsnettsteder.</dd></div>
+      <div><dt>Flere hvelv (Pro)</dt><dd>Hold separate hvelv, for eksempel Jobb og Privat. Gratisplanen har ett hvelv. Gratisgrensen på 7 elementer gjelder på tvers av alle hvelv.</dd></div>
+      <div><dt>Utskrivbar helserapport for hvelvet</dt><dd>En rapport på én side som du kan skrive ut. Den inneholder ingen passord og ingen elementnavn.</dd></div>
+      <div><dt>Delinger som utløper og kan tilbakekalles</dt><dd>Delinger kan utløpe etter 1 time eller 1 dag, fungere bare én gang og tilbakekalles. Dette gjøres etter beste evne.</dd></div>
+      <div><dt>Mal for dødsbo-pakke</dt><dd>En mal for eksekutorer, ved siden av nødtilgang.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-dev">
+    <h2 id="f-dev">For utviklere og KI-agenter</h2>
+    <dl>
+      <div><dt>KI-agenter logger inn, passordene dine blir på PC-en (Pro)</dt><dd>Claude Code og andre MCP-agenter kan be LocalGateKeys om å logge inn på et nettsted. Du godkjenner hver forespørsel, nettleserutvidelsen fyller ut skjemaet, og agenten ser aldri passordet. På Windows: claude mcp add localgatekeys -- LocalGateKeysNativeHost.exe mcp (Microsoft Store-appen kjører også kommandolinjen lgk som LocalGateKeysNativeHost.exe lgk). <a href="../nb/news/2026-11-ai-agents">KI-agenter kan logge inn, passordene dine blir på PC-en</a></dd></div>
+      <div><dt>Tilgangslogg som avslører manipulering</dt><dd>Hver aktivitetsoppføring er lenket til den forrige med en hash, så Sikkerhetskontrollen viser når loggen er endret, kortet ned eller tømt.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-sync">
+    <h2 id="f-sync">Synkronisering mellom enhetene dine (Pro)</h2>
+    <dl>
+      <div><dt>Over hjemmenettet ditt</dt><dd>Koble sammen en PC eller en iPhone én gang med en QR-kode til engangsbruk (mellom PC-er limer du inn teksten). Når begge er låst opp på samme nettverk, utveksler de endringer direkte over en autentisert, kryptert forbindelse. Ingenting går gjennom internett. Hvis adressen til en PC endres, kobler Finn igjen til på nytt, og hver enhet viser når den sist ble synkronisert.</dd></div>
+      <div><dt>Gjennom din egen skymappe</dt><dd>Hvis enhetene dine sjelden er på samme nettverk, kan du synkronisere gjennom en skymappe du allerede bruker, for eksempel Dropbox eller iCloud Drive, beskyttet av et synkroniseringspassord. Leverandøren lagrer bare krypterte filer. Du kan bruke begge veiene.</dd></div>
+      <div><dt>Hva som synkroniseres</dt><dd>Pålogginger, notater, kort og de andre elementene dine, og vedlagte dokumenter med filene sine. Samlinger blir værende på hver enhet. Redigeringer som gjøres på to enheter samtidig beholder begge versjonene, og en sletting flytter elementet til papirkurven på de andre. Hvis en enhet kommer tilbake med en eldre kopi av hvelvet, advarer Windows-appen deg i stedet for å godta den.</dd></div>
+      <div><dt>iPhone</dt><dd>iPhone-appen synkroniserer med Windows-PC-en og Macen din. En gratis PC som er koblet til en iPhone med Pro, overtar lisensen via synkroniseringen og blir Pro. <a href="https://apps.apple.com/app/id6825488435">Hent den på App Store</a>.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-iphone">
+    <h2 id="f-iphone">På iPhone</h2>
+    <dl>
+      <div><dt>AutoFill i Safari og apper</dt><dd>Fyll ut pålogginger i Safari og andre apper, med forslag i QuickType-linjen, og bruk LocalGateKeys for passnøkler. På iOS 18 og nyere fyller den også ut kort, adresser og andre opplysninger i alle tekstfelt. Safari-utvidelsen tilbyr å lagre en ny pålogging etter at du har logget inn.</dd></div>
+      <div><dt>Face ID, Touch ID eller et app-passord</dt><dd>Hvelvet åpnes med Face ID, Touch ID eller iPhone-koden din, uten passord å lage. Hvis andre kjenner koden din, kan du legge til et valgfritt app-passord, sikret med en gjenopprettingsfrase på 24 ord.</dd></div>
+      <div><dt>Sikkerhetssjekk</dt><dd>Sikkerhet-fanen gir hvelvet ditt en poengsum og viser svake, gjenbrukte og gamle passord, samt pålogginger som kunne hatt tofaktorkoder. Sjekker mot datalekkasjer er av til du slår dem på.</dd></div>
+      <div><dt>Nylig slettet, historikk og påminnelser</dt><dd>Slettede elementer ligger i 30 dager i Nylig slettet, og Angre henter ett rett tilbake. Hver pålogging beholder passordhistorikken sin, og du kan få en påminnelse før et kort, pass eller førerkort utløper.</dd></div>
+      <div><dt>Vedlagte filer (Pro)</dt><dd>Legg dokumenter og bilder ved hvelvet ditt, lagret kryptert og synkronisert med de andre enhetene dine.</dd></div>
+      <div><dt>Tretten språk</dt><dd>iPhone-appen snakker engelsk, tysk, spansk, italiensk, japansk, koreansk, fransk, nederlandsk, polsk, brasiliansk portugisisk, forenklet kinesisk, svensk og norsk.</dd></div>
+    </dl>
+  </section>
+
+  <section class="feature-group" aria-labelledby="f-privacy">
+    <h2 id="f-privacy">Personvern</h2>
+    <dl>
+      <div><dt>Ingen konto</dt><dd>Du registrerer deg eller logger inn aldri. En Pro-lisens er en nøkkel du beholder selv, og som sjekkes på enheten din. På iPhone er Pro et kjøp på App Store, og appen sender bare App Store-kvitteringen til lisensserveren vår.</dd></div>
+      <div><dt>Ingen telemetri fra hvelvet</dt><dd>Appene sender ingen bruksdata, krasjrapporter eller analyse.</dd></div>
+      <div><dt>Streng frakoblet modus</dt><dd>På som standard. Den blokkerer internettforespørsler i bakgrunnen og sjekker mot datalekkasjer, og en oppdateringssjekk spør deg først.</dd></div>
+      <div><dt>Nettstedikoner, ditt valg</dt><dd>For å vise et nettsteds ikon laster appen det ned fra det nettstedet. Dette forteller nettstedet at du har en konto der, og ingenting mer. Det er av som standard: slå på «Vis nettstedikoner» i Innstillinger (streng frakoblet modus må være av).</dd></div>
+      <div><dt>Oppdateringssjekker du starter selv</dt><dd>Når du ser etter oppdateringer, lastes én liten signert fil ned. Appen laster aldri ned eller installerer noe av seg selv.</dd></div>
+    </dl>
+  </section>
+</div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-about">
+        <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
+        <p>En passordbehandler for Windows, Mac, iPhone og Android som holder hvelvet ditt på dine egne enheter.</p>
+      </div>
+      <nav aria-label="Produkt">
+        <h2>Produkt</h2>
+        <ul>
+          <li><a href="../nb/features">Funksjoner</a></li>
+          <li><a href="../nb/pricing">Priser</a></li>
+          <li><a href="../nb/download">Last ned</a></li>
+          <li><a href="../nb/get-started">Kom i gang</a></li>
+          <li><a href="../nb/switch/">Bytt</a></li>
+          <li><a href="../buy">Kjøp Pro</a></li>
+          <li><a href="../nb/licence">Pro-lisensen din</a></li>
+          <li><a href="https://licenses.localgatekeys.app/recover">Gjenopprett lisensen din</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Hjelp">
+        <h2>Hjelp</h2>
+        <ul>
+          <li><a href="../nb/help">Brukerveiledning</a></li>
+          <li><a href="../nb/support">Støtte og vanlige spørsmål</a></li>
+          <li><a href="../nb/security">Sikkerhet</a></li>
+          <li><a href="https://github.com/LocalGateKeys/LocalGateKeys">Kildekode</a></li>
+          <li><a href="../legal/vulnerability-disclosure">Meld fra om en sårbarhet</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Juridisk">
+        <h2>Juridisk</h2>
+        <p class="quiet">Disse dokumentene er på engelsk, og den engelske versjonen gjelder.</p>
+        <ul>
+          <li><a href="../legal/eula">Lisensavtale</a></li>
+          <li><a href="../legal/privacy">Personvernerklæring</a></li>
+          <li><a href="../legal/terms-of-sale">Salgsvilkår</a></li>
+          <li><a href="../legal/refunds">Refusjonsvilkår</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="wrap footer-base" id="languages">
+      <p>&copy; 2026 Ilias Pelekas. Kontakt: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
+      <p>Windows er et varemerke tilhørende Microsoft-konsernet. Chrome er et varemerke tilhørende Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID og Safari er varemerker tilhørende Apple Inc., registrert i USA og andre land.</p>
+      <nav class="lang-switch" aria-label="Språk"><ul><li><a href="../features" hreflang="en" lang="en">English</a></li><li><a href="../es/features" hreflang="es" lang="es">Español</a></li><li><a href="../it/features" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/features" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/features" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/features" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/features" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/features" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/features" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/features" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/features" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/features" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/features" hreflang="nb" lang="nb" aria-current="true">Norsk bokmål</a></li></ul></nav>
+    </div>
+  </footer>
+</body>
+</html>

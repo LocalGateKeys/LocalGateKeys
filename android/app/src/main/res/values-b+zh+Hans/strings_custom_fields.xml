@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom fields on every item kind (contract 2026-11-18). -->
+<resources>
+    <string name="custom_fields_title">自定义字段</string>
+    <string name="custom_fields_add">添加字段</string>
+    <string name="custom_fields_name">字段名称</string>
+    <string name="custom_fields_value">值</string>
+    <string name="custom_fields_value_of">%1$s的值</string>
+    <string name="custom_fields_hidden">隐藏</string>
+    <string name="custom_fields_remove">删除字段</string>
+    <string name="custom_fields_name_required">请为此字段命名。</string>
+    <string name="custom_fields_name_too_long">名称超过 %1$d 个字符。</string>
+    <string name="custom_fields_value_too_long">值超过 %1$d 个字符。</string>
+    <string name="custom_fields_limit">最多 %1$d 个自定义字段。</string>
+    <string name="editor_check_fields">请检查自定义字段。</string>
+</resources>

@@ -64,11 +64,21 @@ struct MacScanSheet: View {
     /// Vault mode: the prefilled new login (opened by the window once this sheet has gone).
     var onNewLogin: (EditorModel) -> Void = { _ in }
     var onSaved: (String) -> Void = { _ in }
+    /// Vault mode: strict logins (`StrictItemGate.isStrict`) take a key only after the master password, as editing does.
+    var gate: StrictItemGate? = nil
+    /// Vault mode: the vault's live items, read when a key is about to be saved (to find strict logins).
+    var vaultItems: () -> [VaultItem] = { [] }
+    /// Vault mode: items travel mode hides on this Mac; never offered, never changed here.
+    var hidden: Set<String> = []
     let onClose: () -> Void
     @State private var reading = false
     @State private var dropTargeted = false
     @State private var importing = false
     @State private var decoding: Task<Void, Never>?
+    /// The strict login released for this key while the "Replace the 2FA code?" question is open (asked once, not twice).
+    @State private var releasedForReplace: String?
+    /// The import released by the master password while the "Replace 2FA codes?" question is open.
+    @State private var importReleased = false
     @Environment(\.macTheme) private var theme
 
     var body: some View {
@@ -85,14 +95,19 @@ struct MacScanSheet: View {
         .foregroundStyle(theme.text)
         .onChange(of: model.step) { _, step in follow(step) }
         .onDisappear { decoding?.cancel(); model.reset() }
-        .alert("Replace the 2FA code?", isPresented: Binding(get: { model.confirmReplaceID != nil }, set: { if !$0 { model.cancelReplacements() } })) {
+        // Cleared one main-queue turn later, so Replace still sees the login (and the master password just given).
+        .alert("Replace the 2FA code?", isPresented: Binding(get: { model.confirmReplaceID != nil }, set: { if !$0 { DispatchQueue.main.async { model.cancelReplacements(); releasedForReplace = nil } } })) {
             Button("Replace", role: .destructive) { if let id = model.confirmReplaceID { addKey(id, confirmed: true) } }
             Button("Cancel", role: .cancel) { model.cancelReplacements() }
         } message: { Text("This login already has a 2FA code. The scanned code replaces it.") }
-        .alert("Replace 2FA codes?", isPresented: Binding(get: { model.replaceQuestion != nil }, set: { if !$0 { model.cancelReplacements() } })) {
+        .alert("Replace 2FA codes?", isPresented: Binding(get: { model.replaceQuestion != nil }, set: { if !$0 { model.cancelReplacements(); importReleased = false } })) {
             Button("Replace", role: .destructive) { model.confirmReplacements(); importSelected() }
             Button("Cancel", role: .cancel) { model.cancelReplacements() }
         } message: { Text("These logins already have a 2FA code that will be replaced: \((model.replaceQuestion ?? []).joined(separator: ", ")).") }
+        // The window's own prompt cannot show over this sheet (as in Collections): the sheet shows it.
+        .sheet(item: Binding(get: { gate?.pending }, set: { if $0 == nil { gate?.cancel() } })) { request in
+            if let gate { StrictItemSheet(gate: gate, request: request).macThemed() }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -146,7 +161,7 @@ struct MacScanSheet: View {
             Text("Add this 2FA key to one of these logins, or create a new login for it.").font(.system(size: 13)).foregroundStyle(theme.textMuted)
             ScrollView {
                 VStack(spacing: 6) {
-                    ForEach(matches) { m in
+                    ForEach(matches.filter { !hidden.contains($0.id) }) { m in
                         Button { addKey(m.id) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -278,7 +293,30 @@ struct MacScanSheet: View {
             }
             return
         }
-        if case .newLogin = step { newLogin() }
+        switch step {
+        case .newLogin: newLogin()
+        // Travel mode: a code whose only matches are hidden logins goes to a new login, as with no match.
+        case .chooseLogin(_, let matches) where !matches.contains(where: { !hidden.contains($0.id) }): newLogin()
+        case .checklist where !hidden.isEmpty: model.rows = Self.withoutHidden(model.rows, hidden: hidden)
+        default: break
+        }
+    }
+
+    /// The export's rows without hidden logins: never offered, and a row aimed at one goes to a new login instead.
+    static func withoutHidden(_ rows: [TwoFactorScanModel.ExportRow], hidden: Set<String>) -> [TwoFactorScanModel.ExportRow] {
+        rows.map { row in
+            var target = row.target
+            if case .existing(let id) = target, hidden.contains(id) { target = .newLogin }
+            return TwoFactorScanModel.ExportRow(target: target, website: row.website, suggestion: row.suggestion,
+                                                matches: row.matches.filter { !hidden.contains($0.id) })
+        }
+    }
+
+    /// The strict logins among `ids` (each asks for the master password before a key is written to it).
+    private func strictItems(_ ids: [String]) -> [VaultItem] {
+        guard gate != nil, !ids.isEmpty else { return [] }
+        let wanted = Set(ids)
+        return vaultItems().filter { wanted.contains($0.id) && StrictItemGate.isStrict($0) }
     }
 
     private func newLogin() {
@@ -290,15 +328,45 @@ struct MacScanSheet: View {
 
     private func use(_ key: String) { model.reset(); onUseKey?(key); onClose() }
 
+    /// A strict login asks for the master password first (MainWindow.startEdit's rule); answering "Replace" for the
+    /// login just released does not ask again. A hidden login is never changed.
     private func addKey(_ id: String, confirmed: Bool = false) {
-        if model.addKey(to: id, confirmed: confirmed) == .saved, case .finished(let summary) = model.step { onSaved(summary) }
+        guard !hidden.contains(id) else { return }
+        let save: () -> SaveResult = {
+            let result = model.addKey(to: id, confirmed: confirmed)
+            if result == .saved, case .finished(let summary) = model.step { onSaved(summary) }
+            return result
+        }
+        if confirmed, releasedForReplace == id { releasedForReplace = nil; _ = save(); return }
+        guard let gate, let item = strictItems([id]).first else { _ = save(); return }
+        gate.release(item, action: String(localized: "Add key")) {
+            if save() == .invalid, model.confirmReplaceID == id { releasedForReplace = id }
+        }
     }
 
+    /// Keys for strict logins are imported only after the master password (once, for all of them); answering
+    /// "Replace" afterwards does not ask again.
     private func importSelected() {
+        let targets = model.selected.sorted().compactMap { i -> String? in
+            guard model.rows.indices.contains(i), case .existing(let id) = model.rows[i].target else { return nil }
+            return id
+        }
+        guard !targets.contains(where: { hidden.contains($0) }) else { return }
+        let strict = importReleased ? [] : strictItems(targets)
+        guard let gate, !strict.isEmpty else { runImport(); return }
+        let title = strict.map { $0.title.isEmpty ? $0.kindLabel : $0.title }.joined(separator: ", ")
+        gate.confirmMasterPassword(title: title, action: String(localized: "Add key")) {
+            importReleased = true
+            runImport()
+        }
+    }
+
+    private func runImport() {
         importing = true
         Task {
             let summary = await model.importSelected()
             importing = false
+            if model.replaceQuestion == nil { importReleased = false }
             if let summary { onSaved(summary) }
         }
     }

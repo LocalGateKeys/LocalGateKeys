@@ -1,0 +1,510 @@
+{
+  "about": "Second-kind capability files: zero-record signed format-1 views with a reserved counter. Each case: the file's bytes checked as `kind` (v1: first-kind file, v2: second-kind) for `feature`, device `device`, trusted key of `signer`, under `group` (epoch 1).",
+  "cases": [
+    {
+      "device": "A",
+      "feature": "collections",
+      "file": "A.collections.v2",
+      "kind": "v2",
+      "name": "collections second-kind file",
+      "signer": "A",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.collections.v2",
+      "kind": "v2",
+      "name": "collections second-kind file copied under the documents second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "icons",
+      "file": "A.collections.v2",
+      "kind": "v2",
+      "name": "collections second-kind file copied under the icons second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "collections",
+      "file": "A.collections.v2",
+      "kind": "v1",
+      "name": "collections second-kind file copied under the collections first-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "collections",
+      "file": "A.collections.v1",
+      "kind": "v2",
+      "name": "collections first-kind file copied under the collections second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "collections",
+      "file": "A.heartbeat",
+      "kind": "v2",
+      "name": "heartbeat copied under the collections second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v2",
+      "kind": "v2",
+      "name": "documents second-kind file",
+      "signer": "A",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "collections",
+      "file": "A.documents.v2",
+      "kind": "v2",
+      "name": "documents second-kind file copied under the collections second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "icons",
+      "file": "A.documents.v2",
+      "kind": "v2",
+      "name": "documents second-kind file copied under the icons second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v2",
+      "kind": "v1",
+      "name": "documents second-kind file copied under the documents first-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v1",
+      "kind": "v2",
+      "name": "documents first-kind file copied under the documents second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.heartbeat",
+      "kind": "v2",
+      "name": "heartbeat copied under the documents second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "icons",
+      "file": "A.icons.v2",
+      "kind": "v2",
+      "name": "icons second-kind file",
+      "signer": "A",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "collections",
+      "file": "A.icons.v2",
+      "kind": "v2",
+      "name": "icons second-kind file copied under the collections second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.icons.v2",
+      "kind": "v2",
+      "name": "icons second-kind file copied under the documents second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "icons",
+      "file": "A.icons.v2",
+      "kind": "v1",
+      "name": "icons second-kind file copied under the icons first-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "icons",
+      "file": "A.icons.v1",
+      "kind": "v2",
+      "name": "icons first-kind file copied under the icons second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "icons",
+      "file": "A.heartbeat",
+      "kind": "v2",
+      "name": "heartbeat copied under the icons second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "collections",
+      "file": "A.collections.v1",
+      "kind": "v1",
+      "name": "collections first-kind file (unchanged)",
+      "signer": "A",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v1",
+      "kind": "v1",
+      "name": "documents first-kind file (unchanged)",
+      "signer": "A",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "heir",
+      "file": "A.heir.v1",
+      "kind": "v1",
+      "name": "heir first-kind file (unchanged)",
+      "signer": "A",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "icons",
+      "file": "A.icons.v1",
+      "kind": "v1",
+      "name": "icons first-kind file (unchanged)",
+      "signer": "A",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "heir",
+      "file": "A.documents.v2",
+      "kind": "v1",
+      "name": "documents second-kind file copied under the heir name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.heir.v1",
+      "kind": "v2",
+      "name": "heir file copied under the documents second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.view.zero-records",
+      "kind": "v2",
+      "name": "zero-record view copied under the documents second-kind name",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v2.format2",
+      "kind": "v2",
+      "name": "format-2 view at the documents second-kind counter",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v2.other-group",
+      "kind": "v2",
+      "name": "another group's file",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v2.epoch2",
+      "kind": "v2",
+      "name": "another epoch's file",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v2.signed-by-B",
+      "kind": "v2",
+      "name": "signed by another device's key",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "A.documents.v2.one-record",
+      "kind": "v2",
+      "name": "a file with a record",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "B",
+      "feature": "documents",
+      "file": "A.documents.v2",
+      "kind": "v2",
+      "name": "A's file copied under B's name (B's key)",
+      "signer": "B",
+      "valid": false
+    },
+    {
+      "device": "B",
+      "feature": "documents",
+      "file": "A.documents.v2",
+      "kind": "v2",
+      "name": "A's file copied under B's name (A's key)",
+      "signer": "A",
+      "valid": false
+    },
+    {
+      "device": "B",
+      "feature": "documents",
+      "file": "B.documents.v2",
+      "kind": "v2",
+      "name": "B's own file",
+      "signer": "B",
+      "valid": true
+    },
+    {
+      "device": "A",
+      "feature": "documents",
+      "file": "B.documents.v2",
+      "kind": "v2",
+      "name": "B's file copied under A's name",
+      "signer": "A",
+      "valid": false
+    }
+  ],
+  "devices": {
+    "A": {
+      "device_id": "a1111111-0000-4000-8000-00000000000a",
+      "signer_b64": "9CAEqgRQXMal1O1n+tqMfqx9idImu34isfXfJce+IRU="
+    },
+    "B": {
+      "device_id": "b2222222-0000-4000-8000-00000000000b",
+      "signer_b64": "hHMggFnF98meaeFYQqW6SJz0i7QGmB1OQ7rmSf/PMdw="
+    }
+  },
+  "epoch": 1,
+  "features": {
+    "collections": {
+      "v1_counter": 1,
+      "v1_sig_suffix": ".lgkcol.lgksig",
+      "v1_suffix": ".lgkcol",
+      "v2_counter": 9007199254740989,
+      "v2_sig_suffix": ".lgkcol2.lgksig",
+      "v2_suffix": ".lgkcol2"
+    },
+    "documents": {
+      "v1_counter": 0,
+      "v1_sig_suffix": ".lgkcap.lgksig",
+      "v1_suffix": ".lgkcap",
+      "v2_counter": 9007199254740990,
+      "v2_sig_suffix": ".lgkcap2.lgksig",
+      "v2_suffix": ".lgkcap2"
+    },
+    "heir": {
+      "v1_counter": 9007199254740991,
+      "v1_sig_suffix": ".lgkheircap.lgksig",
+      "v1_suffix": ".lgkheircap",
+      "v2_counter": null,
+      "v2_sig_suffix": null,
+      "v2_suffix": null
+    },
+    "icons": {
+      "v1_counter": 2,
+      "v1_sig_suffix": ".lgkicon.lgksig",
+      "v1_suffix": ".lgkicon",
+      "v2_counter": 9007199254740988,
+      "v2_sig_suffix": ".lgkicon2.lgksig",
+      "v2_suffix": ".lgkicon2"
+    }
+  },
+  "files": {
+    "A.collections.v1": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjoxLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CuZxYMl4kjwVM/C7Z+BbMgFGLdTswcahmxX0XFxkEQ==",
+      "sig_b64": "eyJjb3VudGVyIjoxLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6IlRpTlVzRWFkejl1bE5yTG1LcDFvOHY0VjRCQU9pODRVYjc4R1Y0SCtmeGsyRXVlSGR6YktPMTlYVW12QlhVY1BxTSt2RHBIajltNGlqR0RybjIxakR3PT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiIxYzE2ZTY0YzVhZDc2ZmQ1ZmFhYTYxMWNmMWJkODllYjdlYmQ2OTVhMDgzZTZkNjUwMTU2NmY1ODc4ODViNDVhIn0="
+    },
+    "A.collections.v2": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTg5LCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CvtJRUDBgZWmNL4WFyyk66kdyLJt9GeZY//IfSzZBw==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTg5LCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6IlhQVSs5S1NKdVNBZ0ZUNDNBN2dZMnZ4N0FlVjUzaE13d0RtYTNkRm5rTW9NSGhNSkVLZm05NUV3VzZmRlU0YnRjdGd2SFVVcWtudHF0YWhjUFJsSUJ3PT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiIzYmM4OTBkOTM4NWQ5MWZhZmFhZjNhMzQ2NTEyNjVmNTRmNWQ4ZjVkNjAxMTVhNmRjMmViYjhmZGNmMjczY2RlIn0="
+    },
+    "A.documents.v1": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjowLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CvjYV7ZfcrsfqagnP/ksRSs38thBZwvMvVI2KGKm5g==",
+      "sig_b64": "eyJjb3VudGVyIjowLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6InQ4RXRJaFFraTV1M2VHeWlyMHUyS1FZRVVhSCt4OGk5MjZTa1NhL1hJQ0pGVElhcldIUG5rMkxRNHBkZ2dTcXU0VDh0ZTBJZTRKMHMvYlZsOFNkckJRPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiI3ZGViNmNhOTBmN2NlNGEwZDA2ZmIzYjIxNzMxM2Q1M2EwYTVhNzNhZTc3OTNlODlmYmNlZDNhODkzMWQ4OTcxIn0="
+    },
+    "A.documents.v2": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CskHPyt1xSrBxZDPu7yISoRHbA6cwy+oIXzoDzkqHg==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6ImZucFBaVkVpOGozZksyLzYxRTNTeEY1eUVLbWl6SElhajdSTlJVeURyNEF0RXZFQnljS1prSkJhVVRlWXYyVC9uZ09vaEExbklSMGhhQ3pteFl4MkN3PT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiJjYzI4ZDA1ZjcyNDFjZWI0NDk2MjM4NGExMzI3YzE0MjQ5NWI0YmM4NmU2YWI3MmMzOGRhNTAzMGM0OWM5MDA1In0="
+    },
+    "A.documents.v2.epoch2": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MiwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9Cu/FvYJ5FcCENbah8hi6J+mYL0nDwtw3v1jAZELcuA==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MiwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6InE2Z0RMRm9PeWh2SllPVjRRRHFsdXBtQTFZbXhDaUdNd2xHOUJ3WHk2dUJvSEpxcFBoNzdXd2dKdlRwc0JOblEvWUdqYXhCTjF4bDBRSUNGdnJOc0RnPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiIxNzI1OWE3ZjVjMWU3NjIzOTA0YmEyOTFmODY0OGM3ZDMzNTNkN2MyMWY1OTA2MjFiN2ZmOWJkOTE3MDM1OTg3In0="
+    },
+    "A.documents.v2.format2": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoyLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInZhdWx0X2dlbmVyYXRpb24iOjQwLCJ3aXRuZXNzIjp7fSwid3JpdHRlbl9hdCI6MTc5MDAwMjAwMH0KhfQDeuasvEKk5EaLiP78zBXinNAm+Xkf0uE6eIig",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6InF3bEZ3SHpyWVdyRHkveFFuRW50ZzBqV2lublpwdzdEcndiWEJxa0xjbjYrbDY3UmdEL0psOFU2N3VPNVVDdDNTbG1uNzlQSWxuQUcxZmZKbnFONUNnPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiI1ZDg2OWQ0YjE4ODNjYTAxNTMxYWQzODhhMGNlMjBmOGQ4YjYxNTZlNWViYjVkMzI1NzkwZjU5ZTVmYTdhMDk4In0="
+    },
+    "A.documents.v2.one-record": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CmvVGL2Nvg4VBLILfd3VseFCFMhXmNBY2VOq6XAhtDMhkyyeym62JNu2Pa0Z9UIc0HWIVWMCbP6NPYbgYcyII+yDLbbogL+sIOeO3WC2VBOY2v1hbt3PdgMlXJUV0t2/Wh7twP887Mk4aP1IoIJE8SWxrPBYgWW3WVKvT0+pTCweh5gBIXmEqgaLhg2xZuENe8nxcbMF04dwETlCHOXTOmFaC1Uh0fXwngORZasR+dWthd7jZNUoRp8kxxV40SQaqr0DUqdDzZbP38MofydHOrRqwg==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6InY1MThKVHhNT004am1aWGtIbndKOFB4eXQ4eDZSRndmNmt6dXVKZFdCUlZ0VlFla2FDSEFhby9JczFYa1lWTEpYUnpBbUppZmpWRWlacUwvbzJDMEJ3PT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiI1OGUwNGI3NWI2ZGUwZmY5MTgxNTFmYjYwYjE4ZDgwYWVkNjA1ZTY1OTQ4OWU0MDllYzJkY2JiYTAxOTcxOWYzIn0="
+    },
+    "A.documents.v2.other-group": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6ImU2YTFjMmQ0LTdiMzAtNGM1OC05ZjEyLTBhOGQ1YjNjNmU3MSIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9Cpl/heTxn1PKUeIhn7Xp+hYNCiyCLOjjltLGMT9CjQ==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6ImU2YTFjMmQ0LTdiMzAtNGM1OC05ZjEyLTBhOGQ1YjNjNmU3MSIsInNpZyI6IjFzcGJOaDhZZGtjL3loRkJiaVF3ZDgraVlLd1FTTm53bS9lT0Y5MFA0Y2RQRk9wbDVVSElYRnlFRmQ5ektSaFRVeEhjTnBkb1JtRjNYOFhuUWVFSEJBPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiJkNmJiNTM0MzJlYjcyZDZkMGUwNWY3M2U4OTIwYmE4ZDVkYjkxOTg3NmRkZDE1MjM2NjA2OWI5NGI1ZDIwYjJkIn0="
+    },
+    "A.documents.v2.signed-by-B": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CpnXw8PF5sMzvHZFbja+2d9dKgE2RHpeg5oNT/+Udw==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6ImF0ZEpRcElyN2kxR1UzZ0YyblJTcXZXUjFOdGR3bVhaZjFEMm5STVNGenRlbnA5VzhNY2NOVmQ2dUtJbEE3b01Lb25wNGMvOU50c0FTWXF0M3JTbUNBPT0iLCJzaWduaW5nX3B1YmxpYyI6ImhITWdnRm5GOThtZWFlRllRcVc2U0p6MGk3UUdtQjFPUTdybVNmL1BNZHc9Iiwidmlld19zaGEyNTYiOiJjZmYxZDM1MzhkMDM2NjZjYzcwYzhjMTA1YmZhOTM4NTE1NmE1NDgyM2Y4OWM4Nzk1NTFkNmI3YTgzOTA2ZmE2In0="
+    },
+    "A.heartbeat": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjowLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CuJELUtz2Wc/31M62pwv1ns4ryaqzEaolp0+4FFHrg==",
+      "sig_b64": "eyJjb3VudGVyIjowLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6IkMvYXUvZlhhYWMvMWFVUXl3VXlKLzIyN3NObkgycHNJdG42cEZBRXFFR2NkTHgyTk0rT3FiTDdNdkVaRUZrVElYZXczYzZzS3FuaUNwMHFKcmpXaUJRPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiIzZGE5MmEyNGIyMjE0MzAzOWRkMWY3YzUxNjQ4MDg3MWIzNjIyOTYxN2I4M2NmZjUwOTg1NmU2ZTcwOWFjNjExIn0="
+    },
+    "A.heir.v1": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkxLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9Ch4lZlfL4qb0FfZZCXSr192IPe3CwaXgQfyaLyfgLw==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkxLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6IjFxL1ZTbU55QjQ3RHZBeFVtb3B0NnFROXRTQjZJOTBqUXRqU1lDMkIwbitDRzVhSzh1c3BtMUN3VHhxamlkQTBRQkxWSEwyLzRBRXFEb2hPbzFTN0N3PT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiJhOTEzZDMxZjEwYmI2OTVkYmNhNDM2NGZhMGJkYzRkYzlhNmVlY2I0N2YyNDg3YTVlYjkyMjkyOGY1MGFhZDdmIn0="
+    },
+    "A.icons.v1": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjoyLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9Cjnv1EhtkS+wiGx+/V95yWjRTMc501+RBixG1KVi9w==",
+      "sig_b64": "eyJjb3VudGVyIjoyLCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6InMrcTErbUJ4ZC9QdXB1Q1YxaVFnTE1JOWM5dUZ0a3ZidHB4aHIzTmVtOFNPbVZnbk9DMkR3QjhEWlRvYlFZUjZzaDdHRGlGMWhXZ3VMZldjTHFQVkFRPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiJlYTcyZWI0MzQzMWUwOTBjOGRjZWYwMzU5Mjk3NTZjOGY1MDYxZTNlYzBmMGUwYjFlNDM2NmM3MTliMGQzOTc0In0="
+    },
+    "A.icons.v2": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTg4LCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CsgXZMSmfiuiFnskZgP9z7IvtvBFE4aIjrwU2yl+Tg==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTg4LCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6Im42Mm5Wb2VIdk9JM0tqaWdRNUZRbXJ5S0NJRmdjMXB6elBTbFpKT0ZSa0JUdS9wRW4wcHdlaVZYMEtrTmtzU2x5U1ozRkVwTW9wTEdyOWtyc2Q1SkFBPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiJiZWYyOTc0NDUzYTQ3MGFhYzI1NzBkMGJmNzNmYWU4ZDc1NTA0ZjdmMGQ1Mzg5OGU1OGY0MDc1MmE5NGFiODY2In0="
+    },
+    "A.view.zero-records": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo3LCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9CvDrmZHkciEkqS52QlLLUdH8P16RCq06x1xznCZ3Tg==",
+      "sig_b64": "eyJjb3VudGVyIjo3LCJkZXZpY2VfaWQiOiJhMTExMTExMS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGEiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6Ik9EK00za2kxRGI2blNqQjhHd0psZlQzUkdWemZIWENVVGVUY1NwVlREcDA5TDc3Rm5obWxLMUdLa05RZDFKRmt0eHN0SGdjdWlCNTEvYUtYKy9xcUFBPT0iLCJzaWduaW5nX3B1YmxpYyI6IjlDQUVxZ1JRWE1hbDFPMW4rdHFNZnF4OWlkSW11MzRpc2ZYZkpjZStJUlU9Iiwidmlld19zaGEyNTYiOiIxZTI3MGVkMDNiNjc3NDhlMjBkZDdiZDgyMWJhNDQzOWQxZTk5MTE1ZGFjM2ZiMmQzM2E2ZjgzMTY4YjYwZmU3In0="
+    },
+    "B.documents.v2": {
+      "file_b64": "TEdLU1lOQzEKeyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJiMjIyMjIyMi0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGIiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsIndyaXR0ZW5fYXQiOjE3OTAwMDIwMDB9Chb/48RBhziDayA1O4yMI+voyOZw3eDvAs/Gr+218A==",
+      "sig_b64": "eyJjb3VudGVyIjo5MDA3MTk5MjU0NzQwOTkwLCJkZXZpY2VfaWQiOiJiMjIyMjIyMi0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMGIiLCJlcG9jaCI6MSwiZm9ybWF0IjoxLCJncm91cF9pZCI6IjViMGM3ZDNlLTlhNDEtNGY2Yi04YzJkLTNlMWE3ZjkwNWI2NCIsInNpZyI6ImxZbXhKOXg2cnRJM2NPOGtGWlFCa0hReEtoR3pyLzFoSE9veGd1RW53d0lOZGlxTCtseDR1U1JTRkl6WktQdGkvVGQ3cUQxenRFYy9pTDlKc1RYVkJnPT0iLCJzaWduaW5nX3B1YmxpYyI6ImhITWdnRm5GOThtZWFlRllRcVc2U0p6MGk3UUdtQjFPUTdybVNmL1BNZHc9Iiwidmlld19zaGEyNTYiOiJlZjFhNWQ4MjIyYjNmMGZjM2QzZGU3MGZmYmViNTRiMjk1ZDZjMjc2ZDI5MjViYmJkNWJkNDJhZmExODA3MTAzIn0="
+    }
+  },
+  "group_id": "5b0c7d3e-9a41-4f6b-8c2d-3e1a7f905b64",
+  "group_key_hex": "92bf049e425ddc225cfcb024b4bd5737c0cc10dacd434777407d366b802d7d71",
+  "pin": [
+    {
+      "others": [],
+      "pin": false
+    },
+    {
+      "others": [
+        "v2"
+      ],
+      "pin": true
+    },
+    {
+      "others": [
+        "v2",
+        "v2"
+      ],
+      "pin": true
+    },
+    {
+      "others": [
+        "v2",
+        "v1"
+      ],
+      "pin": false
+    },
+    {
+      "others": [
+        "v1"
+      ],
+      "pin": false
+    },
+    {
+      "others": [
+        "v2",
+        "none"
+      ],
+      "pin": false
+    }
+  ],
+  "reserved_counter_min": 9007199254740976,
+  "window": [
+    {
+      "capable": false,
+      "pinned": false,
+      "v1": false,
+      "v2": false
+    },
+    {
+      "capable": false,
+      "pinned": true,
+      "v1": false,
+      "v2": false
+    },
+    {
+      "capable": true,
+      "pinned": false,
+      "v1": true,
+      "v2": false
+    },
+    {
+      "capable": false,
+      "pinned": true,
+      "v1": true,
+      "v2": false
+    },
+    {
+      "capable": true,
+      "pinned": false,
+      "v1": false,
+      "v2": true
+    },
+    {
+      "capable": true,
+      "pinned": true,
+      "v1": false,
+      "v2": true
+    },
+    {
+      "capable": true,
+      "pinned": false,
+      "v1": true,
+      "v2": true
+    },
+    {
+      "capable": true,
+      "pinned": true,
+      "v1": true,
+      "v2": true
+    }
+  ]
+}

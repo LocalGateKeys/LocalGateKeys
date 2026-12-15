@@ -10,7 +10,7 @@
     <string name="security_expl_reused">Deze wachtwoorden worden voor meer dan één login gebruikt. Als één site lekt, zijn de andere blootgesteld.</string>
     <string name="security_expl_weak">Deze wachtwoorden zijn kort of makkelijk te raden.</string>
     <string name="security_expl_old">Deze wachtwoorden zijn al langer dan een jaar niet gewijzigd. Leeftijd alleen is geen reden om ze te wijzigen.</string>
-    <string name="security_expl_no_2fa">Deze site biedt tweestapscodes aan, maar deze login heeft er geen.</string>
+    <string name="security_expl_no_2fa">Deze site biedt 2FA-codes aan, maar deze login heeft er geen.</string>
     <string name="security_blocked_offline">Strikte offlinemodus staat aan, dus datalekcontroles zijn geblokkeerd. Schakel die uit via Instellingen › Datalekcontroles.</string>
     <string name="security_blocked_disabled">Datalekcontroles staan uit. Schakel ze in via Instellingen › Datalekcontroles.</string>
     <string name="security_status_cancelled">Datalekcontrole geannuleerd.</string>

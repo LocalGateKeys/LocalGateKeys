@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LocalGateKeys sikkerhetsmodell: Argon2id og AES-256-GCM</title>
+  <meta name="description" content="Hvordan LocalGateKeys beskytter hvelvet ditt med Argon2id og AES-256-GCM, hvorfor det ikke finnes noen konto eller server, og hva designet ikke beskytter mot.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0A1226">
+  <meta name="referrer" content="no-referrer">
+  <link rel="canonical" href="https://localgatekeys.app/nb/security">
+  <link rel="alternate" hreflang="en" href="https://localgatekeys.app/security">
+  <link rel="alternate" hreflang="es" href="https://localgatekeys.app/es/security">
+  <link rel="alternate" hreflang="it" href="https://localgatekeys.app/it/security">
+  <link rel="alternate" hreflang="pl" href="https://localgatekeys.app/pl/security">
+  <link rel="alternate" hreflang="zh-Hans" href="https://localgatekeys.app/zh-hans/security">
+  <link rel="alternate" hreflang="ja" href="https://localgatekeys.app/ja/security">
+  <link rel="alternate" hreflang="de" href="https://localgatekeys.app/de/security">
+  <link rel="alternate" hreflang="pt-BR" href="https://localgatekeys.app/pt-br/security">
+  <link rel="alternate" hreflang="ko" href="https://localgatekeys.app/ko/security">
+  <link rel="alternate" hreflang="nl" href="https://localgatekeys.app/nl/security">
+  <link rel="alternate" hreflang="fr" href="https://localgatekeys.app/fr/security">
+  <link rel="alternate" hreflang="sv" href="https://localgatekeys.app/sv/security">
+  <link rel="alternate" hreflang="nb" href="https://localgatekeys.app/nb/security">
+  <link rel="alternate" hreflang="x-default" href="https://localgatekeys.app/security">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LocalGateKeys">
+  <meta property="og:title" content="LocalGateKeys sikkerhetsmodell: Argon2id og AES-256-GCM">
+  <meta property="og:description" content="Hvordan LocalGateKeys beskytter hvelvet ditt med Argon2id og AES-256-GCM, hvorfor det ikke finnes noen konto eller server, og hva designet ikke beskytter mot.">
+  <meta property="og:url" content="https://localgatekeys.app/nb/security">
+  <meta property="og:locale" content="nb_NO">
+  <meta property="og:image" content="https://localgatekeys.app/brand/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="LocalGateKeys-logoen: en passordbehandler for Windows, Mac, iPhone og Android.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="LocalGateKeys sikkerhetsmodell: Argon2id og AES-256-GCM">
+  <meta name="twitter:description" content="Hvordan LocalGateKeys beskytter hvelvet ditt med Argon2id og AES-256-GCM, hvorfor det ikke finnes noen konto eller server, og hva designet ikke beskytter mot.">
+  <meta name="twitter:image" content="https://localgatekeys.app/brand/og-image.png">
+  <link rel="icon" href="../brand/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="../brand/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="../brand/icon-256.png">
+  <link rel="stylesheet" href="../styles.css?v=b63991d72a">
+  <script src="../dl.js?v=5" defer></script>
+</head>
+<body class="page">
+  <a class="skip" href="#main">Hopp til innhold</a>
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="brand" href="../nb/">
+        <img src="../brand/icon.svg" alt="" width="30" height="30">
+        <span>LocalGateKeys</span>
+      </a>
+      <nav class="nav-wide" aria-label="Hovedmeny">
+        <ul class="nav">
+          <li><a href="../nb/features">Funksjoner</a></li>
+          <li><a href="../nb/get-started">Kom i gang</a></li>
+          <li><a href="../nb/help">Veiledning</a></li>
+          <li><a href="../nb/security" aria-current="page">Sikkerhet</a></li>
+          <li><a href="../nb/pricing">Priser</a></li>
+          <li><a href="../nb/support">Støtte</a></li>
+          <li><a class="nav-cta" href="../nb/download">Last ned</a></li>
+        </ul>
+      </nav>
+      <details class="nav-menu">
+        <summary>Meny</summary>
+        <nav aria-label="Hovedmeny">
+          <ul class="nav nav-stack">
+            <li><a href="../nb/features">Funksjoner</a></li>
+          <li><a href="../nb/get-started">Kom i gang</a></li>
+          <li><a href="../nb/help">Veiledning</a></li>
+          <li><a href="../nb/security" aria-current="page">Sikkerhet</a></li>
+          <li><a href="../nb/pricing">Priser</a></li>
+          <li><a href="../nb/support">Støtte</a></li>
+          <li><a class="nav-cta" href="../nb/download">Last ned</a></li>
+          </ul>
+        </nav>
+      </details>
+      <details class="lang-menu">
+        <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>Språk</span></summary>
+        <ul class="lang-menu-list"><li><a href="../security" hreflang="en" lang="en">English</a></li><li><a href="../es/security" hreflang="es" lang="es">Español</a></li><li><a href="../it/security" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/security" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/security" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/security" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/security" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/security" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/security" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/security" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/security" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/security" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/security" hreflang="nb" lang="nb" aria-current="true">Norsk bokmål</a></li></ul>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
+<div class="wrap page-head">
+  <h1>Sikkerhetsmodellen, på vanlig språk</h1>
+  <p class="lead">Hva LocalGateKeys er laget for å beskytte, og hva det ikke kan beskytte.</p>
+</div>
+
+<div class="wrap page-body">
+  <div class="prose">
+    <h2>Slik krypteres hvelvet ditt</h2>
+    <p>En tilfeldig 256-bits nøkkel krypterer hvelvet. Den nøkkelen lagres aldri som den er; den pakkes inn (krypteres) separat av hver måte du kan låse opp på, så å bytte passord betyr ikke at alt må krypteres på nytt, og en innpakning kopiert fra et annet hvelv avvises.</p>
+  </div>
+  <dl class="spec">
+    <dt>Hvelvkryptering</dt><dd>AES-256-GCM med en ny tilfeldig nonce for hver lagring</dd>
+    <dt>Hovedpassord</dt><dd>Argon2id, 3 runder, parallellitet 4, tilfeldig salt per innpakning; 256 MiB minne i Windows-appen (64 MiB på en PC med mindre enn 4 GB minne) og 64 MiB i Mac-, iPhone- og Android-appene</dd>
+    <dt>Gjenopprettingsfrase</dt><dd>Valgfri BIP39-frase på 24 ord (256 bit), utvidet med HKDF-SHA256</dd>
+    <dt>Windows Hello, Touch ID, Face ID og fingeravtrykk</dt><dd>Frigir hvelvnøkkelen fra lagring som enheten beskytter; hovedpassordet lagres aldri</dd>
+    <dt>Sikkerhetskopier og overføringer</dt><dd>Argon2id og AES-256-GCM med parametrene lagret i den autentiserte headeren</dd>
+    <dt>Enhetssynkronisering</dt><dd>En tilfeldig gruppenøkkel, overlevert til hver enhet med X25519 og HKDF-SHA256 og, for en skymappe, også pakket inn av synk-passordet ditt med Argon2id; hver post forseglet med AES-256-GCM og bundet til elementet, versjonen og nøkkelepoken sin; hver enhetsfil bundet til enheten som skrev den</dd>
+    <dt>Passnøkler</dt><dd>ES256-nøkler (P-256) som oppbevares i det krypterte hvelvet; appen bygger de signerte dataene fra opprinnelsen nettleseren oppgir, aldri fra siden. Microsoft Store-appen kan også være passnøkkelleverandør i Windows 11 (av som standard); Windows beholder da nettstedene og kontonavnene til passnøklene dine i sin egen liste, aldri nøklene</dd>
+    <dt>Skriving til disk</dt><dd>Midlertidig fil, tømming av buffer, deretter atomisk erstatning, slik at et krasj ikke kan etterlate et halvt hvelv</dd>
+    <dt>KI-agenter</dt><dd>Av som standard (Pro). En agent når appen bare via lgk mcp på din egen enhet og ser bare pålogginger og elementer du har tillatt. Du godkjenner hver forespørsel; appen fyller inn påloggingen selv, og ingen respons til agenten inneholder et passord. Hver forespørsel går inn i en tilgangslogg der oppføringene er lenket med SHA-256-hasher, og Sikkerhetskontrollen sier om kjeden er intakt</dd>
+  </dl>
+
+  <div class="ledger">
+    <section aria-labelledby="protects">
+      <h2 id="protects">Laget for å beskytte mot</h2>
+      <ul>
+        <li>Noen som kopierer hvelvfilen din eller en sikkerhetskopi og ikke kjenner hovedpassordet ditt</li>
+        <li>Et nettsted som får pålogginger eller passnøkler som er lagret for et annet nettsted</li>
+        <li>Et annet program på PC-en som snakker med LocalGateKeys uten øktshemmeligheten som det gir til sin egen nettleserhjelper</li>
+        <li>Utfylling i en skrivebordsapp som er byttet ut, oppdatert eller endret siden du knyttet den til</li>
+        <li>Passord som ligger ukryptert på disken</li>
+        <li>Skjemaer som sendes inn uten at du gjør det</li>
+        <li>At skyleverandøren din leser synkroniserte data: den lagrer bare chiffertekst</li>
+        <li>En nettside som leser kontoene LocalGateKeys tilbyr deg: i Chrome, Edge og Firefox tegnes listen i en separat utvidelsesramme som siden ikke kan lese</li>
+        <li>En KI-agent som får et passord fra LocalGateKeys: ingen respons til agenten inneholder ett, og den ser bare påloggingene du har tillatt</li>
+      </ul>
+    </section>
+    <section class="not" aria-labelledby="not-protects">
+      <h2 id="not-protects">Kan ikke beskytte mot</h2>
+      <ul>
+        <li>Skadelig programvare, eller noen med administratorkontroll, som allerede kjører på PC-en din</li>
+        <li>En kompromittert nettleser, Windows-installasjon eller avhengighet</li>
+        <li>Et nettsted du med vilje fyller inn et passord på</li>
+        <li>Noen som bruker PC-en din rett etter at du har valgt å låse opp hvelvet</li>
+        <li>Phishing i en ekte app som viser innhold kontrollert av en angriper</li>
+        <li>At du mister hvelvet, sikkerhetskopiene og hovedpassordet uten en gjenopprettingsfrase: ingen, heller ikke vi, kan åpne det</li>
+        <li>En KI-agent som styrer nettleseren din og leser et passord etter at LocalGateKeys har fylt det inn på siden, eller en kommando du godkjente som sender videre hemmelighetene den fikk</li>
+      </ul>
+    </section>
+  </div>
+
+  <div class="prose">
+    <h2>Ting LocalGateKeys aldri gjør</h2>
+    <p>Noen måter å fylle inn passord på kan ikke skilles fra spionprogramvare, så de er utelukket i designet. LocalGateKeys inneholder ingen:</p>
+    <ul>
+      <li>tastaturkroker eller opptak av tastetrykk</li>
+      <li>overvåking av utklippstavlen</li>
+      <li>skjermlesing eller OCR for å finne legitimasjon</li>
+      <li>skanning av andre programmers minne</li>
+      <li>dekryptering av nettleserens database med lagrede passord</li>
+      <li>kodeinjeksjon i andre programmer eller spill</li>
+      <li>innsending av en pålogging du ikke startet</li>
+    </ul>
+
+    <h2 id="network">Nettverket, helt ærlig</h2>
+    <p>Det finnes ingen LocalGateKeys-konto og ingen server som lagrer hvelv. Appen kobler seg til internett bare i disse tilfellene:</p>
+    <ul>
+      <li><strong>Oppdateringer.</strong> Microsoft Store oppdaterer Windows-appen og App Store oppdaterer Mac- og iPhone-appene; LocalGateKeys laster aldri ned eller kjører et installasjonsprogram selv. De utgåtte Windows-installasjonsbyggene (til og med 0.4.12, den siste) laster ned én liten fil fra serveren vår når du velger Se etter oppdateringer, og verifiserer signaturen med en nøkkel som er bygget inn i appen.</li>
+      <li><strong>Tilbakekallingsliste for lisenser.</strong> Ved hver oppdateringssjekk i installasjonsbyggene, og når du velger Se etter oppdateringer i Microsoft Store-appen med streng frakoblet modus av, laster appen ned en signert liste over refunderte lisenser og sjekker lisensen din mot den på PC-en din. Den sender ingenting om lisensen din.</li>
+      <li><strong>Nettstedikoner.</strong> For å vise et nettsteds ikon laster appen det ned fra nettstedets egen adresse. Ingen brukernavn, passord eller hvelvdata sendes, men hver nedlasting forteller det nettstedet, og alle som overvåker nettverket, at hvelvet ditt har en konto der. Dette er av som standard og skjer bare hvis du slår på «Vis nettstedikoner» i Innstillinger; streng frakoblet modus blokkerer det.</li>
+      <li><strong>Lekkasjesjekker, hvis du slår dem på.</strong> Når du starter en sjekk, sender appen de fem første tegnene av hvert passords SHA-1-hash til Have I Been Pwned. Tjenesten ser IP-adressen din, aldri passordet, hele hashen, brukernavnet eller nettstedet.</li>
+      <li><strong>Synkronisering, hvis du setter det opp.</strong> Over hjemmenettverket snakker enhetene direkte med hverandre. Via en skymappe er det skylagringsappen din som laster opp.</li>
+      <li><strong>Kjøp av Pro i Mac-, iPhone- eller Android-appen.</strong> Appen sender butikkens signerte kjøpsregistrering til lisensserveren vår, som svarer med lisensnøkkelen din. Ingen e-postadresse og ingen enhetsdata sendes.</li>
+      <li><strong>Verifisert nettsted.</strong> Sjekken for lignende adresser kjører på enheten din. De lagrede nettstedene dine forlater aldri appen, og ingenting sendes til en server.</li>
+    </ul>
+    <p>I Windows-appen lister Sikkerhetssenter › Nettverksaktivitet hver av disse tilkoblingene med tidspunkt, vert og resultat. Navnene på nettstedene du har lagret vises bare mens appen kjører og skrives aldri til disk, og enheter på ditt eget nettverk vises som «Lokalt nettverk».</p>
+    <p>Streng frakoblet modus er på som standard. Den blokkerer nettstedikoner og lekkasjesjekker, en oppdateringssjekk spør deg først, og det ene Pro-lisenskravet nevnt ovenfor blokkeres ikke. <a href="../legal/privacy">Personvernerklæringen</a> viser nøyaktig hva serverne våre ser når du sjekker etter oppdateringer.</p>
+
+    <h2>Kjente begrensninger</h2>
+    <ul>
+      <li>Hovedpassordet flyttes inn i en buffer som kan slettes så snart det når appen, og slettes når operasjonen som trengte det er ferdig. Siden du skriver det inn på kjører i Microsoft Edge WebView2. Siden tømmer feltet sitt, og appen slipper kopien som ble laget ved overleveringen før nøkkelen din beregnes, men ingen av de to kopiene kan overskrives i minnet, så spor kan bli liggende der en kort stund.</li>
+      <li>Når du bruker kameraet til å låse opp, ber appen om en tilfeldig hodebevegelse, så et bilde holdt flatt foran kameraet, eller et stillbilde på en skjerm, slipper ikke gjennom. Det er likevel en bekvemmelighetssjekk, ikke sertifisert beskyttelse: et bøyd eller brettet bilde, en video som følger instruksjonene, eller en maske kan slippe gjennom. Windows Hello er det sterkeste valget.</li>
+      <li>Utfylling i Windows-apper fungerer ikke med programmer som kjører som administrator, spillgrensesnitt tegnet av programmet selv, eller innebygde nettvisninger som ikke kan verifiseres.</li>
+      <li>Hvelvet oppdager at det er rullet tilbake til en eldre kopi. Hvis du bruker synkronisering, husker de andre enhetene dine hvor nytt hvelvet var, så en eldre kopi som er satt tilbake på én enhet rapporteres ved neste synkronisering, i alle apper. Uten synkronisering har en Windows-PC en ekstra registrering utenfor hvelvmappen, så et eldre hvelv som settes tilbake sammen med ankerfilen sin avvises; noen som kan endre innstillingene på Windows-kontoen din kan fjerne den registreringen også. iPhone-, Mac- og Android-appene holder filene sine lukket for andre apper, men uten synkronisering oppdager de ikke at en eldre kopi er satt tilbake på plassen.</li>
+      <li>Passnøkler fungerer i Chrome, Edge og Firefox. Pålogging med passnøkkel inne i et annet nettsteds ramme fungerer i Chrome og Edge når nettstedet rundt tillater det; i Firefox, og når du oppretter en passnøkkel inne i et annet nettsteds ramme, brukes nettleserens egen passnøkkeldialog. Hvis et nettsted avbryter etter at du har godkjent en ny passnøkkel, fjerner appen den igjen; når appen ikke kan avgjøre om nettstedet beholdt den, blir passnøkkelen i hvelvet ditt og du kan slette den i appen.</li>
+      <li>Advarselen om lignende adresser er et hint, ikke en mur: en sides eget skript kan omgå den, for eksempel ved å sende et passord uten å sende inn et skjema. Kontroller adressen selv.</li>
+      <li>Nødtilgang har ingen server, så bare appene håndhever ventetiden og vetoet ditt. Alle som har nok deler kan gjenopprette sikkerhetskopien din med en gang, uten å vente. Velg delinnehavere som ikke ville handlet sammen, og oppbevar delene hver for seg.</li>
+      <li>Tvangspassordet beskytter mot å bli tvunget til å låse opp appen. Det beskytter ikke mot noen som undersøker filene på disken din, og en nøye person kan finne ut at et andre hvelv finnes. Det finnes på Windows, Mac, iPhone og Android.</li>
+    </ul>
+
+    <h2 id="source">Kildekode for sikkerhetsrevisjoner</h2>
+    <p>LocalGateKeys er «source-available»: hele kildekoden er publisert på <a href="https://github.com/LocalGateKeys/LocalGateKeys">GitHub</a>, slik at alle kan sjekke hvordan den beskytter hvelvet ditt. Lisensen (PolyForm Strict, med tillatelse til sikkerhetsforskning) lar deg lese, bygge og teste koden privat for å finne og rapportere sårbarheter. Den er ikke åpen kildekode: kopiering, videredistribusjon eller salg er ikke tillatt.</p>
+
+    <h2>Rapporter en sårbarhet</h2>
+    <p>Send e-post til <a href="mailto:security@localgatekeys.app">security@localgatekeys.app</a>. <a href="../legal/vulnerability-disclosure">Retningslinjene for rapportering av sårbarheter</a> forklarer hva som omfattes, hvor raskt vi svarer og hvordan vi krediterer forskere.</p>
+  </div>
+</div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-about">
+        <p class="footer-brand"><img src="../brand/icon.svg" alt="" width="26" height="26"><span>LocalGateKeys</span></p>
+        <p>En passordbehandler for Windows, Mac, iPhone og Android som holder hvelvet ditt på dine egne enheter.</p>
+      </div>
+      <nav aria-label="Produkt">
+        <h2>Produkt</h2>
+        <ul>
+          <li><a href="../nb/features">Funksjoner</a></li>
+          <li><a href="../nb/pricing">Priser</a></li>
+          <li><a href="../nb/download">Last ned</a></li>
+          <li><a href="../nb/get-started">Kom i gang</a></li>
+          <li><a href="../nb/switch/">Bytt</a></li>
+          <li><a href="../buy">Kjøp Pro</a></li>
+          <li><a href="../nb/licence">Pro-lisensen din</a></li>
+          <li><a href="https://licenses.localgatekeys.app/recover">Gjenopprett lisensen din</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Hjelp">
+        <h2>Hjelp</h2>
+        <ul>
+          <li><a href="../nb/help">Brukerveiledning</a></li>
+          <li><a href="../nb/support">Støtte og vanlige spørsmål</a></li>
+          <li><a href="../nb/security">Sikkerhet</a></li>
+          <li><a href="https://github.com/LocalGateKeys/LocalGateKeys">Kildekode</a></li>
+          <li><a href="../legal/vulnerability-disclosure">Meld fra om en sårbarhet</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Juridisk">
+        <h2>Juridisk</h2>
+        <p class="quiet">Disse dokumentene er på engelsk, og den engelske versjonen gjelder.</p>
+        <ul>
+          <li><a href="../legal/eula">Lisensavtale</a></li>
+          <li><a href="../legal/privacy">Personvernerklæring</a></li>
+          <li><a href="../legal/terms-of-sale">Salgsvilkår</a></li>
+          <li><a href="../legal/refunds">Refusjonsvilkår</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="wrap footer-base" id="languages">
+      <p>&copy; 2026 Ilias Pelekas. Kontakt: <a href="mailto:support@localgatekeys.app">support@localgatekeys.app</a></p>
+      <p>Windows er et varemerke tilhørende Microsoft-konsernet. Chrome er et varemerke tilhørende Google LLC. Apple, iPhone, Apple Watch, Face ID, Touch ID og Safari er varemerker tilhørende Apple Inc., registrert i USA og andre land.</p>
+      <nav class="lang-switch" aria-label="Språk"><ul><li><a href="../security" hreflang="en" lang="en">English</a></li><li><a href="../es/security" hreflang="es" lang="es">Español</a></li><li><a href="../it/security" hreflang="it" lang="it">Italiano</a></li><li><a href="../pl/security" hreflang="pl" lang="pl">Polski</a></li><li><a href="../zh-hans/security" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></li><li><a href="../ja/security" hreflang="ja" lang="ja">日本語</a></li><li><a href="../de/security" hreflang="de" lang="de">Deutsch</a></li><li><a href="../pt-br/security" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li><li><a href="../ko/security" hreflang="ko" lang="ko">한국어</a></li><li><a href="../nl/security" hreflang="nl" lang="nl">Nederlands</a></li><li><a href="../fr/security" hreflang="fr" lang="fr">Français</a></li><li><a href="../sv/security" hreflang="sv" lang="sv">Svenska</a></li><li><a href="../nb/security" hreflang="nb" lang="nb" aria-current="true">Norsk bokmål</a></li></ul></nav>
+    </div>
+  </footer>
+</body>
+</html>

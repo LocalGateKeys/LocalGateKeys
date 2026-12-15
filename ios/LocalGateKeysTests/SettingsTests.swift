@@ -27,8 +27,25 @@ final class SettingsTests: XCTestCase {
     }
 
     func test_about_text() {
-        XCTAssertEqual(SettingsView.dataNotCollected, "Your vault stays on your devices. When you buy Pro, the app sends the App Store receipt to our licence server so your other devices can be unlocked. The receipt has no name or email.")
+        XCTAssertEqual(SettingsView.dataNotCollected, "Your vault stays on your devices. When you buy Pro, the app sends the App Store receipt to our license server so your other devices can be unlocked. The receipt has no name or email.")
         XCTAssertEqual(SettingsView.safariHelp, "To be offered saving in Safari, turn on LocalGateKeys in Settings › Apps › Safari › Extensions and allow it on all websites.")
+    }
+
+    func test_language_row_names_the_language_and_says_where_it_is_chosen() {
+        XCTAssertEqual(SettingsView.languageTitle, "Language")
+        XCTAssertTrue(SettingsView.languageFooter.contains("Settings app"))
+        XCTAssertEqual(SettingsView.languageName("en"), "English")
+        XCTAssertEqual(SettingsView.languageName("de"), "Deutsch")
+        XCTAssertEqual(SettingsView.languageName("fr"), "Français")
+        XCTAssertFalse(SettingsView.languageName(SettingsView.currentLanguage).isEmpty)
+    }
+
+    func test_receive_a_shared_item_page_matches_android() {
+        XCTAssertEqual(ReceiveSharePage.title, "Receive a shared item")
+        XCTAssertEqual(ReceiveSharePage.footer, "Open a .lgkshare file or scan its QR code, then type the six-word code the sender gives you.")
+        XCTAssertEqual(ReceiveSharePage.openFile, "Open a .lgkshare file\u{2026}")
+        XCTAssertFalse(ReceiveSharePage.fileTypes.isEmpty)
+        XCTAssertEqual(ImportExportModel.cxfReason, "Export for another password manager")
     }
 
     func test_sync_status_text() {

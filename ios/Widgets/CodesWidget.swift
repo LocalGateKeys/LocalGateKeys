@@ -14,7 +14,7 @@ struct CodesWidget: Widget {
             CodesWidgetView(entry: entry)
         }
         .configurationDisplayName("Pinned codes")
-        .description("Your pinned two-factor codes.")
+        .description("Your pinned 2FA codes.")
         .supportedFamilies([.accessoryRectangular, .accessoryInline, .systemSmall, .systemMedium])
     }
 }
@@ -65,6 +65,7 @@ struct CodesWidgetView: View {
                         Text(codes[i].title).font(.caption).lineLimit(1).privacySensitive()
                         Spacer(minLength: 4)
                         codeText(codes[i].code, font: .headline)
+                        timeLeft(codes[i]).frame(width: 32, alignment: .trailing)
                     }
                 }
             }
@@ -87,6 +88,17 @@ struct CodesWidgetView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(code.title).font(.caption).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
             codeText(code.code, font: font)
+            timeLeft(code)
+        }
+    }
+
+    /// UX audit 2026-11-18 #21: the seconds left for these digits, counted down by the system (no timeline reload).
+    @ViewBuilder private func timeLeft(_ code: CodesWidgetEntry.Code) -> some View {
+        if let end = code.end, end > entry.date {
+            Text(timerInterval: entry.date...end, countsDown: true)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
     }
 

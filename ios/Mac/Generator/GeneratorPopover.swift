@@ -6,6 +6,9 @@ import AppSharedMac
 struct GeneratorPopover: View {
     var onUse: (@MainActor (String) -> Void)?
     var onClose: (() -> Void)?
+    /// The editor's website and title, kept with a taken value in Recently generated (contract 2026-12-01).
+    var historyOrigin: String? = nil
+    var historyLabel: String? = nil
     @State private var model = GeneratorModel()
     @Environment(\.macTheme) private var theme
 
@@ -39,7 +42,11 @@ struct GeneratorPopover: View {
         .frame(width: 360, alignment: .leading)
         .foregroundStyle(theme.text)
         .font(.system(size: 13))
-        .onAppear { model.start() }
+        .onAppear {
+            model.historyOrigin = historyOrigin
+            model.historyLabel = historyLabel
+            model.start()
+        }
     }
 
     private var valueCard: some View {

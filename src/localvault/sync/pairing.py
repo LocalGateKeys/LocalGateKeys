@@ -80,12 +80,13 @@ import hmac
 import ipaddress
 import json
 import math
+import os
 import secrets
 import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -169,7 +170,7 @@ def _ident(value: Any, field: str) -> str:
     """A device or group id: the sync format's ASCII identifier rule (``engine.is_valid_id``)."""
     if not is_valid_id(value):
         raise PairingError(f"{field} is malformed")
-    return value
+    return cast(str, value)
 
 
 def _now(value: float | int | None) -> float:
@@ -195,8 +196,8 @@ def _private_lan_endpoint(host: Any, port: Any) -> tuple[str, int]:
 
 
 def _public_bytes(key: Any) -> bytes:
-    return key.public_bytes(encoding=serialization.Encoding.Raw,
-                            format=serialization.PublicFormat.Raw)
+    return cast(bytes, key.public_bytes(encoding=serialization.Encoding.Raw,
+                            format=serialization.PublicFormat.Raw))
 
 
 @dataclass
@@ -386,7 +387,7 @@ class PairingOffer:
                                           field="inviter exchange key"),
             certificate_fingerprint=_text(value.get("certificate_fingerprint"),
                                           "certificate fingerprint", 64),
-            expires_at=value.get("expires_at"),  # strict int, checked by __post_init__ (no conversion)
+            expires_at=cast(int, value.get("expires_at")),  # strict int, checked by __post_init__ (no conversion)
             transcript_nonce=_b64d(value.get("transcript_nonce"), length=32,
                                     field="transcript nonce"),
             pairing_secret=_b64d(value.get("pairing_secret"), length=PAIRING_SECRET_BYTES,
@@ -754,6 +755,52 @@ _REPLY_FIELDS = frozenset({"group_id", "epoch", "key", "device_id", "signing_pub
 MAX_ENROLL_NAME_BYTES = 64
 #: The name this desktop gives itself when it joins by QR (no host name: see keyring.DEFAULT_DEVICE_NAME_PC).
 DEFAULT_ENROLL_NAME = "Windows PC"
+
+
+def computer_device_name() -> str:
+    """This computer's own name for Wi-Fi pairing and the sync ``name`` message (owner decision 2026-11-21: the
+    Mac and Windows both send the computer's name): ``COMPUTERNAME`` (Windows) or the host name, control
+    characters removed, cut to ``MAX_ENROLL_NAME_BYTES`` UTF-8 bytes; ``DEFAULT_ENROLL_NAME`` when none is usable."""
+    import platform
+
+    raw = os.environ.get("COMPUTERNAME") or platform.node() or ""
+    text = "".join(ch for ch in raw if ord(ch) >= 0x20 and ord(ch) != 0x7F).strip()
+    text = text.split(".")[0] if not os.environ.get("COMPUTERNAME") and "." in text else text  # "host.local" -> "host"
+    while text and len(text.encode("utf-8", "ignore")) > MAX_ENROLL_NAME_BYTES:
+        text = text[:-1]
+    text = text.encode("utf-8", "ignore").decode("utf-8").strip()
+    try:
+        return check_device_name(text)
+    except PairingError:
+        return DEFAULT_ENROLL_NAME
+
+
+def clean_device_name(value: Any) -> str:
+    """A typed device name or nickname, trimmed; "" when blank or not usable (``check_device_name`` rules)."""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text:
+        return ""
+    try:
+        return check_device_name(text)
+    except PairingError:
+        return ""
+
+
+def stored_device_name() -> str:
+    """The "Device name" the user set for this PC in Settings ("" = not set)."""
+    try:
+        from ..settings import AppSettings
+
+        return clean_device_name(AppSettings.load().device_name)
+    except Exception:  # noqa: BLE001 - an unreadable settings file means "not set"
+        return ""
+
+
+def effective_device_name() -> str:
+    """This PC's name for new sync setups and the Wi-Fi ``name`` message: the stored name, else the computer's."""
+    return stored_device_name() or computer_device_name()
 
 
 #: Refusal reasons the inviter may state: generic, offer used up or expired, peer list full,

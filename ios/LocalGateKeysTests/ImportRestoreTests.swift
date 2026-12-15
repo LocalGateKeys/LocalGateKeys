@@ -4,7 +4,7 @@ import AppShared
 
 /// Restoring an encrypted phone backup (`.lgkm`) on the iPhone, as the Mac's `ImportExportModelTests` restore
 /// tests: iPhone and Android vectors, preview before Restore, merge (never a wipe), deletions to Recently deleted,
-/// document files (format 2), the same-device rule (refused into a vault with data, restored into an empty one)
+/// document files (format 2), the same-device rule (add-only into a vault with data, all of it into an empty one)
 /// and the free-plan limit.
 @MainActor
 final class ImportRestoreTests: XCTestCase {
@@ -148,6 +148,52 @@ final class ImportRestoreTests: XCTestCase {
                       m.message ?? "")
     }
 
+    /// Free plan, Ruling B (owner decision 2026-11-19, C): a login whose new 2FA key cannot be kept as a hidden field
+    /// (50 custom fields already) is restored with its key as it is; the summary has no held-back line and does not
+    /// count it as unreadable.
+    func testFreePlanRestoresALoginWhoseTwoFactorKeyHasNoRoomAsItIs() throws {
+        var backup = try PhoneBackup.open(Data(contentsOf: vector("from_android")), password: Self.password)
+        let id = "11111111-aaaa-4000-8000-000000000001"
+        let index = try XCTUnwrap(backup.states.firstIndex { $0.id == id })
+        guard case .object(var w)? = backup.states[index].item, case .object(var r)? = w["record"] else {
+            return XCTFail("backup vector shape")
+        }
+        r["custom_fields"] = .array((0..<50).map { i -> JSONValue in
+            .object(["name": .string("Field \(i)"), "value": .string("v"), "hidden": .bool(false)])
+        })
+        w["record"] = .object(r)
+        backup.states[index].item = .object(w)
+        let plan = try PhoneBackup.restoreStates(backup, into: StoreSnapshot(), device: "d4444444-0000-4000-8000-00000000000d",
+                                                 now: 1_790_100_000, freeSlots: 20, totpAllowed: false)
+        guard case .object(let pw)? = plan.records[id], case .object(let pr)? = pw["record"] else {
+            return XCTFail("the login is restored")
+        }
+        guard case .object(let key)? = pr["totp"], case .object(let sent)? = r["totp"] else {
+            return XCTFail("the login keeps its 2FA key")
+        }
+        XCTAssertEqual(key["secret"], sent["secret"])
+        XCTAssertEqual(plan.totpAsField, 0)
+        let lines = ImportExportModel.previewLines(plan)
+        XCTAssertFalse(lines.contains { $0.contains("Pro") }, "\(lines)")
+        XCTAssertEqual(lines.contains("\(plan.skipped) items this version cannot read will be skipped"), plan.skipped > 0, "\(lines)")
+        XCTAssertFalse(ImportExportModel.previewLines(plan, done: true).contains { $0.contains("Pro") })
+    }
+
+    /// Pending check 2026-11-20: the restore lines read "1 new item", not "1 new items" (English plural forms in the
+    /// app's string catalogue, the same keys `previewLines` uses).
+    func testRestoreLinesUseSingularForOne() {
+        let one = 1, two = 2
+        XCTAssertEqual(String(localized: "\(one) new items"), "1 new item")
+        XCTAssertEqual(String(localized: "\(two) new items"), "2 new items")
+        XCTAssertEqual(String(localized: "\(one) items differ from the backup and were left unchanged"),
+                       "1 item differs from the backup and was left unchanged")
+        XCTAssertEqual(String(localized: "\(one) items updated from the backup"), "1 item updated from the backup")
+        XCTAssertEqual(String(localized: "\(one) 2FA keys kept as hidden fields (2FA codes need Pro)"),
+                       "1 2FA key kept as a hidden field (2FA codes need Pro)")
+        XCTAssertEqual(String(localized: "\(two) 2FA keys kept as hidden fields (2FA codes need Pro)"),
+                       "2 2FA keys kept as hidden fields (2FA codes need Pro)")
+    }
+
     func testFreePlanHoldsBackItemsPastTheLimit() async throws {
         let store = MemoryStore()
         let m = model(store, isPro: false)
@@ -159,34 +205,87 @@ final class ImportRestoreTests: XCTestCase {
         }
         let done = await m.commitRestore()
         XCTAssertEqual(done?.limited, planned.limited)
+
+        // A backup that is always past the free limit, so the held-back path is checked every run.
+        let full = MemoryStore()
+        let pro = model(full)
+        let csv = dir.appendingPathComponent("Many.csv")
+        let lines = (0..<(ItemLimit.freeItems + 3)).map { "Site \($0),https://site\($0).example,ada,pw-\($0),," }
+        try Data(("Title,URL,Username,Password,Notes,OTPAuth\n" + lines.joined(separator: "\n") + "\n").utf8).write(to: csv)
+        await pro.importFile(url: csv)
+        _ = await pro.commitReview()
+        XCTAssertEqual(full.snapshot.itemRecords.count, ItemLimit.freeItems + 3)
+        let exporter = VaultExporter(store: full, isPro: { true }, appVersion: "1.0.0", fallbackDeviceID: { "other-install" },
+                                     now: { Date(timeIntervalSince1970: 1_800_000_000) }, random: SystemRandomSource())
+        let backup = dir.appendingPathComponent("Many.lgkm")
+        let sealed = try await exporter.encryptedBackupData(password: "a long backup password",
+                                                            confirmation: "a long backup password")
+        try sealed.write(to: backup)
+        let free = model(MemoryStore(), isPro: false)
+        let restored = await free.restorePhoneBackup(url: backup, password: "a long backup password")
+        let heldBack = try XCTUnwrap(restored)
+        XCTAssertEqual(heldBack.created, ItemLimit.freeItems)
+        XCTAssertEqual(heldBack.limited, 3)
+        XCTAssertTrue(free.restore?.lines.contains { $0.contains("held back by the free plan") } ?? false,
+                      "\(free.restore?.lines ?? [])")
     }
 
-    /// A backup this iPhone made: nothing to restore into a vault with data (the Mac and Android message);
-    /// restored into an empty vault (the app reinstalled, the keychain install id kept).
-    func testSameDeviceBackupRefusedWithDataRestoredWhenEmpty() async throws {
+    /// A backup this iPhone made (UX 2026-11, add-only): into a vault with data only the items missing here come
+    /// back; an item still here is never changed, even when the backup's copy differs, and nothing is deleted or
+    /// duplicated. Into an empty vault (the app reinstalled, the keychain install id kept) all of it is restored.
+    func testOwnBackupAddsOnlyMissingItemsAndRestoresFullyWhenEmpty() async throws {
         let store = MemoryStore()
         let importer = model(store)
         let csv = dir.appendingPathComponent("Passwords.csv")
-        try Data("Title,URL,Username,Password,Notes,OTPAuth\nExample,https://example.com,ada,pw-one,,\n".utf8).write(to: csv)
+        try Data(("Title,URL,Username,Password,Notes,OTPAuth\nExample,https://example.com,ada,pw-one,,\n"
+                  + "Shop,https://shop.example,bob,pw-two,,\nBank,https://bank.example,cy,pw-three,,\n").utf8).write(to: csv)
         await importer.importFile(url: csv)
         _ = await importer.commitReview()
-        XCTAssertEqual(store.snapshot.records.count, 1)
+        XCTAssertEqual(store.snapshot.itemRecords.count, 3)
         let exporter = VaultExporter(store: store, isPro: { true }, appVersion: "1.0.0", fallbackDeviceID: { "iphone-install-1" },
                                      now: { Date(timeIntervalSince1970: 1_800_000_000) }, random: SystemRandomSource())
         let data = try await exporter.encryptedBackupData(password: "a long backup password", confirmation: "a long backup password")
         let url = dir.appendingPathComponent("LocalGateKeys-Backup.lgkm")
         try data.write(to: url)
 
+        // After the backup: one item deleted here, one changed here, one as it was.
+        let ids = store.snapshot.itemRecords.keys.sorted()
+        let (gone, edited, kept) = (ids[0], ids[1], ids[2])
+        guard case .object(var wrapper)? = store.snapshot.records[edited], case .object(var record)? = wrapper["record"] else {
+            return XCTFail("not a wrapper")
+        }
+        record["title"] = .string("Changed on this iPhone")
+        wrapper["record"] = .object(record)
+        store.snapshot.records[edited] = .object(wrapper)
+        store.snapshot.records[gone] = nil
+        let changedHere = store.snapshot.records[edited], keptHere = store.snapshot.records[kept]
+
         let same = model(store)
-        let refused = await same.restorePhoneBackup(url: url, password: "a long backup password")
-        XCTAssertNil(refused)
-        XCTAssertNil(same.restore)
-        XCTAssertEqual(same.message, ImportExportModel.sameDeviceMessage)
+        let ownPlan = await same.restorePhoneBackup(url: url, password: "a long backup password")
+        XCTAssertEqual(ownPlan?.created, 1)
+        XCTAssertEqual(ownPlan?.updated, 0)
+        let lines = same.restore?.lines ?? []
+        XCTAssertEqual(lines.first, ImportExportModel.ownBackupNote)
+        XCTAssertTrue(lines.contains { $0.contains("already here") }, "\(lines)")
+        XCTAssertTrue(lines.contains { $0.contains("left unchanged") }, "\(lines)")
+        let done = await same.commitRestore()
+        XCTAssertEqual(done?.created, 1)
+        XCTAssertNotNil(store.snapshot.records[gone], "the item deleted here came back")
+        XCTAssertEqual(store.snapshot.records[edited], changedHere, "this iPhone's copy is never overwritten")
+        XCTAssertEqual(store.snapshot.records[kept], keptHere)
+        XCTAssertEqual(store.snapshot.itemRecords.count, 3, "no conflict copy and nothing deleted")
+        XCTAssertTrue(same.message?.contains("left unchanged") ?? false, same.message ?? "")
+
+        // Restoring it again adds nothing.
+        let again = model(store)
+        let second = await again.restorePhoneBackup(url: url, password: "a long backup password")
+        XCTAssertEqual(second?.created, 0)
+        XCTAssertEqual(second?.updated, 0)
 
         let fresh = MemoryStore()
         let reinstalled = model(fresh)
         let planned = await reinstalled.restorePhoneBackup(url: url, password: "a long backup password")
-        XCTAssertEqual(planned?.created, 1)
+        XCTAssertEqual(planned?.created, 3)
         _ = await reinstalled.commitRestore()
         XCTAssertEqual(Set(fresh.snapshot.records.keys), Set(store.snapshot.records.keys))
     }
@@ -203,10 +302,19 @@ final class ImportRestoreTests: XCTestCase {
         let exporter = VaultExporter(store: store, isPro: { true }, appVersion: "1.0.0", fallbackDeviceID: { "iphone-install-1" },
                                      now: { Date(timeIntervalSince1970: 1_800_000_000) }, random: SystemRandomSource())
         let url = try await exporter.encryptedBackup(password: "a long backup password", confirmation: "a long backup password")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "restore-test-\(UUID().uuidString)"))
+        let defaults = scratchDefaults("restore-test")
         let restoreTest = RestoreTestModel(folder: dir.appendingPathComponent("state"), defaults: defaults)
         let result = await restoreTest.run(backup: url, restore: RestoreTest.phoneBackup(password: "a long backup password"))
         XCTAssertTrue(result.ok, "reason: \(result.reason)")
         XCTAssertEqual(result.items, 1)
+    }
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
     }
 }

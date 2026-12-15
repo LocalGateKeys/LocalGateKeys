@@ -37,7 +37,7 @@ class AuthTask(Generic[T]):
             error = str(exc) if isinstance(exc, (HelloError, VaultError)) else (
                 "Local authentication could not complete. Use your master password or retry.")
         finally:
-            action = None
+            del action  # drop the reference to the action (it may close over secrets)
         with self._lock:
             if not self.cancelled.is_set():
                 self._value, self._error, self._ready = value, error, True

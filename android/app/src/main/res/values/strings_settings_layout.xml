@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings layout parity with the iPhone (2026-12-02): Data, Import & Export, CSV export, Advanced protection, 2FA lock row. -->
+<resources>
+    <string name="settings_data">Data</string>
+    <string name="settings_import_export">Import &amp; Export</string>
+    <string name="settings_import_header">Import</string>
+    <string name="settings_export_header">Export</string>
+    <string name="settings_restore_backup">Restore from a backup</string>
+    <string name="settings_export_encrypted">Export encrypted backup</string>
+    <string name="settings_export_csv">Export as CSV</string>
+    <string name="csv_export_confirm">Export as CSV?</string>
+    <string name="csv_export_warning">This file is not encrypted. Anyone who gets it can read every password in it.</string>
+    <string name="csv_export_spreadsheet_warning">Do not open this CSV in a spreadsheet. Values that begin with =, +, - or @ can be interpreted as formulas. Import the file directly into the destination password manager.</string>
+    <string name="csv_export_passkeys">Passkeys can\'t go in a CSV file. Only website logins are exported.</string>
+    <string name="csv_export_failed">The CSV file could not be created.</string>
+    <string name="csv_export_totp_left_out">2FA codes are locked, so the 2FA secrets of locked logins were left out.</string>
+    <string name="csv_export_saved">CSV file saved. It is not encrypted: delete it once you no longer need it.</string>
+    <string name="duress_advanced_header">Advanced protection</string>
+    <string name="totp_lock_row">Lock 2FA codes with a separate password</string>
+</resources>

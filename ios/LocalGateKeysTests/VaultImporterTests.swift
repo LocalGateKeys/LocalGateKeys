@@ -63,6 +63,32 @@ final class VaultImporterTests: XCTestCase {
         XCTAssertEqual(rec[0]["password_history"]?.arrayValue?.first?.objectValue?["password"], .string("old"))
     }
 
+    /// Scan 2026-11-19 ios-app-6: a matching login in a collection shared with this vault as view only is skipped and
+    /// reported, never rewritten (the review and the editor refuse it too).
+    func testALoginInAViewOnlySharedCollectionIsLeftAlone() throws {
+        let store = MemoryStore()
+        _ = try importer(store).importCandidates([login("a.com", "ada", "old")], unsupported: 0)
+        let id = try XCTUnwrap(VaultItem.items(from: store.snapshot).first?.id)
+        let family = "3f2a6c1e-8b4d-4e7a-9c05-d1e2f3a4b5c6"
+        var snap = store.snapshot
+        snap.records[CollectionStates.catalogPrefix + family] = CollectionStates.wrapper(CollectionStates.catalog(
+            collectionID: family, name: "Family", description: "", createdAt: 1, updatedAt: 1))
+        snap.records[CollectionStates.membershipPrefix + id] = CollectionStates.wrapper(CollectionStates.membership(
+            itemID: id, collectionIDs: [family]))
+        snap.records[CollectionStates.linkPrefix + family] = CollectionStates.wrapper(CollectionStates.link(
+            collectionID: family, mode: "read", role: "member"))
+        try store.commit(StoreChange(baseRevision: snap.revision, records: snap.records, meta: snap.meta, sync: snap.sync))
+        XCTAssertTrue(ImportReviewModel.isReadOnly(id, in: store.snapshot))
+        let commits = store.commits
+
+        let r = try importer(store).importCandidates([login("a.com", "ada", "new")], unsupported: 0)
+        XCTAssertEqual(r.readOnly, 1)
+        XCTAssertEqual(r.updated, 0)
+        XCTAssertEqual(store.commits, commits, "nothing written")
+        XCTAssertEqual(records(store, ns: .entry).first?["password"], .string("old"))
+        XCTAssertEqual(r.notice, "1 left unchanged: view only in a shared collection")
+    }
+
     func testFreeLimit() throws {
         let store = MemoryStore()
         _ = try importer(store).importCandidates([login("x.com"), login("y.com"), login("z.com")], unsupported: 0)

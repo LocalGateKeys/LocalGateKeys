@@ -5,7 +5,7 @@ The key file made by ``issue_license.py keygen`` is a password-protected PEM.
 The Worker wants the unencrypted PKCS8 DER, base64-encoded. This script
 decrypts the key, checks its key id against the one the app trusts, and
 writes the base64 to stdout only when stdout is a pipe, so the key never
-appears on screen:
+appears on screen or lands in a file:
 
     python scripts\\export_license_key_for_worker.py C:\\path\\to\\key.pem ^
       | npx wrangler secret put LICENSE_PRIVATE_KEY --config cloudflare\\license-issuer\\wrangler.jsonc
@@ -21,6 +21,7 @@ import base64
 import getpass
 import hashlib
 import os
+import stat
 import sys
 from pathlib import Path
 
@@ -38,6 +39,15 @@ def key_id_for(public_raw: bytes) -> str:
     return hashlib.sha256(public_raw).digest()[:8].hex()
 
 
+def stdout_is_pipe(fd: int) -> bool:
+    """True only for a pipe (on Windows os.fstat reports a pipe handle as S_IFIFO too).
+    A terminal, a redirect into a file and anything that cannot be checked are refused."""
+    try:
+        return stat.S_ISFIFO(os.fstat(fd).st_mode)
+    except (OSError, ValueError):
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("key_file", help="the licence signing key PEM from issue_license.py keygen")
@@ -45,8 +55,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expect", default=EXPECTED_KEY_ID, help=f"required key id (default {EXPECTED_KEY_ID})")
     args = parser.parse_args(argv)
 
-    if sys.stdout.isatty():
-        print("error: refusing to print the private key to the screen; pipe it into "
+    try:
+        out_fd = sys.stdout.fileno()
+    except (AttributeError, OSError, ValueError):
+        out_fd = -1
+    if out_fd < 0 or not stdout_is_pipe(out_fd):
+        print("error: refusing to write the private key to the screen or a file; pipe it into "
               "'npx wrangler secret put LICENSE_PRIVATE_KEY ...' instead.", file=sys.stderr)
         return 2
 

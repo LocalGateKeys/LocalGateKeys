@@ -49,7 +49,7 @@ struct UpgradeView: View {
         VStack(alignment: .leading, spacing: 16) {
             Benefit(symbol: "square.stack.3d.up.fill", title: String(localized: "Unlimited items"),
                     detail: String(localized: "Logins, cards, notes and everything else, past the free \(ItemLimit.freeItems)."))
-            Benefit(symbol: "number.square.fill", title: String(localized: "Two-factor codes"),
+            Benefit(symbol: "number.square.fill", title: String(localized: "2FA codes"),
                     detail: String(localized: "Add and change 2FA codes. Codes you already saved keep working without Pro."))
             Benefit(symbol: "checkmark.seal.fill", title: String(localized: "One payment"),
                     detail: (DeviceText.isPad ? String(localized: "ipad.upgradeView.noSubscriptionAndNo", defaultValue: "No subscription and no account. Restore it on another iPad with the same Apple Account.") : String(localized: "No subscription and no account. Restore it on another iPhone with the same Apple Account.")))
@@ -96,7 +96,7 @@ struct UpgradeView: View {
         .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 8)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial)
+        .lgkMaterial(.ultraThinMaterial, in: Rectangle())
     }
 }
 

@@ -134,7 +134,8 @@ public unsafe class ComServerTests
         });
         var idle = new IdleTracker();
         var provider = new PluginAuthenticator(ProviderHarness.TestClsid, api, pipe, launcher, new FakeCallerHints(),
-                                               new FakeForeground(), idle, ProviderHarness.ShortTimings);
+                                               new FakeForeground(), idle, ProviderHarness.ShortTimings,
+                                               replays: new ReplayCache());
         var registrar = new RecordingRegistrar(() => $"pipe={pipeBuilt},launcher={launcherBuilt}");
 
         var code = ComServerHost.Serve(ProviderHarness.TestClsid, provider, idle, TimeSpan.Zero, registrar);

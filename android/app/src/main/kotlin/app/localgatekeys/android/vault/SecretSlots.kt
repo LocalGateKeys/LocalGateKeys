@@ -18,6 +18,7 @@ import java.io.File
 import java.io.FileOutputStream
 import android.system.ErrnoException
 import android.system.Os
+import app.localgatekeys.android.sync.DeviceNames
 import android.system.OsConstants
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
@@ -41,6 +42,16 @@ enum class Slot(val key: String) {
      * this device (no sync, no backup, no export); erasing the vault deletes it with this file.
      */
     KEPT_IDENTITY("kept-identity"),
+    /**
+     * Local nicknames for the other synced devices (design 2026-11-27 B): device id -> nickname, a JSON object. Kept only
+     * here: never synced, never written to the cloud folder, never sent over Wi-Fi.
+     */
+    DEVICE_NICKNAMES("device-nicknames"),
+    /**
+     * Emergency access, as one of the owner's devices: when this phone first saw each request in the heir folder
+     * ([app.localgatekeys.core.recovery.Heir.seenRecord]). Local to this device, never synced.
+     */
+    HEIR_SEEN("heir-seen"),
 }
 
 /** [CORRUPT]: the file does not open (wrong key, tampering, damage). [MALFORMED]: a slot's content is invalid. */
@@ -209,6 +220,46 @@ class SecretSlots internal constructor(
         return if (o["device_id"] == JsonValue.Str(deviceId) && o["group_id"] == JsonValue.Str(groupId)) o else emptyMap()
     }
 
+    /** The paired peer [deviceId]'s own name, learnt over Wi-Fi sync (`name` message); null when none is known. */
+    fun pairedPeerName(deviceId: String): String? = synchronized(lock) {
+        val bytes = read(Slot.PAIRED_PEER) ?: return null
+        try {
+            val o = (CanonicalJson.parse(bytes) as? JsonValue.Obj)?.fields ?: return null
+            if (o["device_id"] != JsonValue.Str(deviceId)) return null
+            val name = (o[NAME] as? JsonValue.Str)?.v ?: return null
+            runCatching { app.localgatekeys.core.lan.Enrollment.checkDeviceName(name) }.getOrNull()
+        } catch (e: JsonException) {
+            null
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    /**
+     * Stores [name] ([app.localgatekeys.core.lan.Enrollment.checkDeviceName] rules) on the paired peer's entry when it is
+     * [deviceId], keeping every other field (older builds ignore it). False when not stored.
+     */
+    fun setPairedPeerName(deviceId: String, name: String): Boolean = synchronized(lock) {
+        val checked = runCatching { app.localgatekeys.core.lan.Enrollment.checkDeviceName(name) }.getOrNull() ?: return false
+        val bytes = read(Slot.PAIRED_PEER) ?: return false
+        val o = try {
+            (CanonicalJson.parse(bytes) as? JsonValue.Obj)?.fields
+        } catch (e: JsonException) {
+            null
+        } finally {
+            bytes.fill(0)
+        }
+        if (o == null || o["device_id"] != JsonValue.Str(deviceId)) return false
+        if (o[NAME] == JsonValue.Str(checked)) return true
+        val next = CanonicalJson.encode(JsonValue.Obj(o + (NAME to JsonValue.Str(checked))), Dialect.UTF8)
+        try {
+            write(Slot.PAIRED_PEER, next)
+        } finally {
+            next.fill(0)
+        }
+        true
+    }
+
     /** True when the paired peer [deviceId] is pinned to the sealed hello (`"hello":3` in its entry). */
     fun pairedPeerSealed(deviceId: String): Boolean = synchronized(lock) {
         if (sealedPeer == deviceId) return true
@@ -280,6 +331,47 @@ class SecretSlots internal constructor(
         } finally {
             bytes.fill(0)
         }
+    }
+
+    /** The local nicknames (device id -> nickname); an unreadable slot or entry counts as none. */
+    fun nicknames(): Map<String, String> = synchronized(lock) {
+        val bytes = read(Slot.DEVICE_NICKNAMES) ?: return emptyMap()
+        try {
+            val o = (CanonicalJson.parse(bytes) as? JsonValue.Obj)?.fields ?: return emptyMap()
+            o.mapNotNull { (id, v) -> (v as? JsonValue.Str)?.v?.let { DeviceNames.clean(it) }?.let { id to it } }.toMap()
+        } catch (e: JsonException) {
+            emptyMap()
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    /**
+     * Sets [deviceId]'s nickname to [name] trimmed; blank or null clears it. False (nothing stored) when [name] is not a
+     * valid device name.
+     */
+    fun setNickname(deviceId: String, name: String?): Boolean = synchronized(lock) {
+        val clean = name?.takeIf { it.isNotBlank() }?.let { DeviceNames.clean(it) ?: return false }
+        val next = nicknames().toMutableMap()
+        if (clean == null) next.remove(deviceId) else next[deviceId] = clean
+        if (next.isEmpty()) {
+            delete(Slot.DEVICE_NICKNAMES)
+        } else {
+            val bytes = CanonicalJson.encode(JsonValue.Obj(next.mapValues { JsonValue.Str(it.value) }), Dialect.UTF8)
+            try {
+                write(Slot.DEVICE_NICKNAMES, bytes)
+            } finally {
+                bytes.fill(0)
+            }
+        }
+        true
+    }
+
+    /** Drops the nicknames of [deviceIds] (removed devices); nothing when none is stored. */
+    fun dropNicknames(deviceIds: Collection<String>) = synchronized(lock) {
+        val now = nicknames()
+        if (deviceIds.none { it in now }) return@synchronized
+        for (id in deviceIds) if (id in now) setNickname(id, null)
     }
 
     /** This installation's install id: 32 lowercase hex characters (16 random bytes), created once on first use. */
@@ -375,6 +467,7 @@ class SecretSlots internal constructor(
 
         /** The paired-peer entry's sealed-hello pin (desktop `lan_peers` entry field `"hello":3`). */
         private const val HELLO = "hello"
+        private const val NAME = "name"
         private const val SEALED_HELLO: Long = 3
     }
 }

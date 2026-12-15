@@ -67,6 +67,7 @@ final class ArchiveImporterTests: XCTestCase {
         for (i, (c, want)) in zip(result.candidates, records).enumerated() {
             let got = normalised(c)
             for key in want.keys.sorted() {
+                XCTAssertNotNil(got[key], "\(relative) record \(i): Swift has no \(key)", file: file, line: line)
                 let a = got[key] as AnyObject, b = want[key] as AnyObject
                 XCTAssertTrue(a.isEqual(b), "\(relative) record \(i) \(key): \(a) != \(b)", file: file, line: line)
             }
@@ -127,8 +128,11 @@ final class ArchiveImporterTests: XCTestCase {
     }
 
     func testDashlaneAndProtonZipsMatchPython() throws {
-        for name in try files(in: "dashlane") where name.contains(".zip.") { try assertMatchesPython(name) }
-        for name in try files(in: "protonPass") where name.contains(".zip.") { try assertMatchesPython(name) }
+        for dir in ["dashlane", "protonPass"] {
+            let zips = try files(in: dir).filter { $0.contains(".zip.") }
+            XCTAssertFalse(zips.isEmpty, "no zip vectors in \(dir)")
+            for name in zips { try assertMatchesPython(name) }
+        }
     }
 
     // MARK: - KeePass KDBX

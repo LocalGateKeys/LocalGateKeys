@@ -47,7 +47,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -261,9 +261,9 @@ class AttachmentRef:
     def for_blob(cls, record: Mapping[str, Any], blob: bytes) -> AttachmentRef:
         """Reference for a catalog record (``attachments.py`` shape) and its sealed blob."""
         key = _b64d_strict(record.get("key"), "key")
-        return cls(record.get("id"), blob_id(blob), len(blob), record.get("name"),
-                   record.get("mime_type") or "application/octet-stream", record.get("size"),
-                   record.get("sha256"), key)
+        return cls(cast(str, record.get("id")), blob_id(blob), len(blob), cast(str, record.get("name")),
+                   record.get("mime_type") or "application/octet-stream", cast(int, record.get("size")),
+                   cast(str, record.get("sha256")), key)
 
     def catalog_record(self) -> dict[str, Any]:
         """The ``payload["attachments"]`` row this reference stands for."""
@@ -424,7 +424,7 @@ def blob_chunk(blob_bytes: bytes, seq: int) -> dict[str, Any]:
 def parse_message(message: Mapping[str, Any]) -> dict[str, Any]:
     """Shape-check a parsed ``blob-get`` / ``blob`` message (``lan_sync.parse_message`` style)."""
     kind = message.get("type") if isinstance(message, Mapping) else None
-    if kind not in _MSG_FIELDS or set(message) != _MSG_FIELDS[kind]:
+    if not isinstance(kind, str) or kind not in _MSG_FIELDS or set(message) != _MSG_FIELDS[kind]:
         raise AttachmentSyncError("bad-message")
     if not is_blob_id(message["blob"]) or not _is_int(message["seq"], 0, MAX_CHUNKS - 1):
         raise AttachmentSyncError("bad-message")

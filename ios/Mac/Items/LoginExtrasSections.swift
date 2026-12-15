@@ -32,19 +32,20 @@ struct LoginExtrasSections: View {
     @ViewBuilder private var recoverySection: some View {
         SectionLabel(String(localized: "Recovery codes"))
         if revealedHere, model.codes != nil {
-            let codes = Binding(get: { model.codes ?? [] }, set: { model.codes = $0 })
-            ForEach(codes.indices, id: \.self) { i in
+            ForEach(Array((model.codes ?? []).indices), id: \.self) { i in
                 HStack(spacing: 10) {
-                    TextField("Code", text: codes[i]).textFieldStyle(.roundedBorder)
+                    TextField("Code", text: codeBinding(i)).textFieldStyle(.roundedBorder)
                         .font(.system(size: 13, design: .monospaced))
                     CopyButton(label: String(localized: "Recovery code")) {
-                        let code = codes.wrappedValue.indices.contains(i) ? codes.wrappedValue[i] : ""
+                        let code = codeBinding(i).wrappedValue
                         guard !code.isEmpty else { return }
                         gate.releaseCopy(item, action: String(localized: "Copy recovery code")) { limit in
                             clipboard.copy(code, concealed: true, limit: limit); onCopied(String(localized: "Recovery code"))
                         }
                     }
-                    Button { model.codes?.remove(at: i) } label: { Image(systemName: "minus.circle") }
+                    Button {
+                        if model.codes?.indices.contains(i) == true { model.codes?.remove(at: i) }
+                    } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.plain).foregroundStyle(theme.textMuted).help("Remove this code")
                 }
                 .padding(.vertical, 3)
@@ -74,34 +75,44 @@ struct LoginExtrasSections: View {
         }
     }
 
+    /// Row `i` of the revealed codes. Every read and write checks the index, so a row SwiftUI still draws after
+    /// a code was removed reads "" and writes nothing instead of going past the end of the list.
+    private func codeBinding(_ i: Int) -> Binding<String> {
+        Binding(get: {
+            guard let codes = model.codes, codes.indices.contains(i) else { return "" }
+            return codes[i]
+        }, set: { value in
+            guard model.codes?.indices.contains(i) == true else { return }
+            model.codes?[i] = value
+        })
+    }
+
     // MARK: custom fields
 
+    /// Read only (contract 2026-11-18 F5b): a login's custom fields are edited in one place on the Mac, the item editor
+    /// (`MacEditorView`, through `EditorModel`), so this section only shows, reveals and copies them.
     @ViewBuilder private var customFieldsSection: some View {
         SectionLabel(String(localized: "Custom fields"))
-        if revealedHere, model.fields != nil {
-            let fields = Binding(get: { model.fields ?? [] }, set: { model.fields = $0 })
-            ForEach(fields) { $field in
-                HStack(spacing: 8) {
-                    TextField("Name", text: $field.name).textFieldStyle(.roundedBorder).frame(width: 130)
-                    if field.hidden {
-                        SecureField("Value", text: $field.value).textFieldStyle(.roundedBorder)
-                    } else {
-                        TextField("Value", text: $field.value).textFieldStyle(.roundedBorder)
-                    }
-                    Toggle("Hidden", isOn: $field.hidden).toggleStyle(.checkbox).font(.system(size: 12.5))
+        if revealedHere, let revealed = model.fields {
+            ForEach(revealed) { field in
+                KeyValueRow(label: field.name) {
+                    Text(field.value).font(.system(size: 14, design: field.hidden ? .monospaced : .default))
+                        .textSelection(.disabled).lineLimit(1).truncationMode(.middle)
+                } actions: {
                     CopyButton(label: field.name.isEmpty ? String(localized: "Value") : field.name) {
-                        let value = field.value, hidden = field.hidden
+                        let value = field.value
                         let action = field.name.isEmpty ? String(localized: "Copy value") : String(localized: "Copy \(field.name)")
-                        if hidden {
+                        if field.hidden {
                             gate.releaseCopy(item, action: action) { limit in clipboard.copy(value, concealed: true, limit: limit); onCopied(field.name) }
                         } else {
-                            gate.release(item, action: action) { clipboard.copy(value, concealed: false); onCopied(field.name) }
+                            // Same copy-once path as the other copies; a copy-once item's visible value is
+                            // cleared after the short limit like its secrets.
+                            gate.releaseCopy(item, action: action) { limit in
+                                clipboard.copy(value, concealed: limit != nil, limit: limit); onCopied(field.name)
+                            }
                         }
                     }
-                    Button { model.removeField(field.id) } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.plain).foregroundStyle(theme.textMuted).help("Remove this field")
                 }
-                .padding(.vertical, 3)
             }
         } else if strict {
             Text(LoginExtrasModel.customFieldsLockedText).foregroundStyle(theme.textMuted).padding(.vertical, 6)
@@ -120,7 +131,9 @@ struct LoginExtrasSections: View {
                                 clipboard.copy(field.value, concealed: true, limit: limit); onCopied(field.name)
                             }
                         } else {
-                            clipboard.copy(field.value, concealed: false); onCopied(field.name)
+                            gate.releaseCopy(item, action: String(localized: "Copy \(field.name)")) { limit in
+                                clipboard.copy(field.value, concealed: limit != nil, limit: limit); onCopied(field.name)
+                            }
                         }
                     }
                 }
@@ -130,23 +143,12 @@ struct LoginExtrasSections: View {
             Text(LoginExtrasModel.customFieldsHelp).font(.system(size: 12)).foregroundStyle(theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            if !(revealedHere && model.fields != nil) && (strict || LoginExtrasModel.customFields(of: item).contains { $0.hidden }) {
+            if revealedHere && model.fields != nil {
+                Button("Hide") { model.fields = nil }.buttonStyle(.plain).foregroundStyle(theme.link)
+            } else if strict || LoginExtrasModel.customFields(of: item).contains(where: { $0.hidden }) {
                 Button("Reveal") { model.revealFields(item, gate: gate, onRevealed: onRevealed) }
                     .buttonStyle(.plain).foregroundStyle(theme.link)
             }
-            Button("Add field") {
-                if revealedHere, model.fields != nil { model.addField() }
-                else { model.revealFields(item, gate: gate, onRevealed: { model.addField() }) }
-            }
-            .buttonStyle(.plain).foregroundStyle(theme.link)
-            .disabled(LoginExtrasModel.customFields(of: item).count >= LoginExtrasModel.maxCustomFields
-                      && !(revealedHere && model.fields != nil))
-            Button("Save fields") {
-                guard let store else { return }
-                model.saveFields(item, store: store, clock: SystemClock(), gate: gate, onSaved: onSaved)
-            }
-            .buttonStyle(PillButtonStyle(primary: false))
-            .disabled(store == nil || !(revealedHere && model.fields != nil))
         }
         .padding(.vertical, 6)
     }

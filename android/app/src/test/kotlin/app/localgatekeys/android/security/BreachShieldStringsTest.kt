@@ -10,7 +10,7 @@ import org.junit.Test
 /** strings_breach_shield.xml: every language has every string and plural form set, with the same placeholders. */
 class BreachShieldStringsTest {
     private val res = File(checkNotNull(System.getProperty("lgk.repoRoot")), "android/app/src/main/res")
-    private val locales = listOf("de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-rBR", "b+zh+Hans")
+    private val locales = listOf("de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-rBR", "b+zh+Hans", "sv", "nb")
 
     /** name -> texts (one for a string, every quantity for a plural). */
     private fun read(dir: String): Map<String, List<String>> {

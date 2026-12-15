@@ -417,7 +417,9 @@ class FolderJoinFlowTest {
         assertNull(flow.form.value)
         val text = flow.freshKeyText.value!!
         assertTrue(text, text.startsWith("A Wi-Fi device was removed from this group"))
-        assertTrue(text, text.contains("over Wi-Fi: Laptop · Device kept-1. Afterwards pair each of them again"))
+        // Removal v2: QR-paired devices take the new key over Wi-Fi; no re-pair sentence.
+        assertTrue(text, text.contains("Devices paired by QR code get the new key over Wi-Fi"))
+        assertFalse(text, text.contains("pair each of them again"))
         assertFalse(text, text.contains("Old tablet"))
         assertTrue(text, text.endsWith("Continue?"))
         assertFalse(store.snapshot.sync!!.hasFolder)

@@ -10,7 +10,7 @@
     <string name="security_expl_reused">これらのパスワードは、複数のログインで使われています。1つのサイトから漏えいすると、他のサイトも危険にさらされます。</string>
     <string name="security_expl_weak">これらのパスワードは短いか、推測されやすいものです。</string>
     <string name="security_expl_old">これらのパスワードは、1年以上変更されていません。古いというだけでは、変更する理由にはなりません。</string>
-    <string name="security_expl_no_2fa">このサイトは2要素コードに対応していますが、このログインには設定されていません。</string>
+    <string name="security_expl_no_2fa">このサイトは2FAコードに対応していますが、このログインには設定されていません。</string>
     <string name="security_blocked_offline">厳格オフラインモードがオンのため、漏えいチェックはブロックされています。設定 › 漏えいチェックでオフにしてください。</string>
     <string name="security_blocked_disabled">漏えいチェックはオフです。設定 › 漏えいチェックでオンにしてください。</string>
     <string name="security_status_cancelled">漏えいの確認をキャンセルしました。</string>

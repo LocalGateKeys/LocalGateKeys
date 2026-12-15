@@ -1,0 +1,4 @@
+Personal,Example,alex@example.com,K33per-pass,https://www.example.com,"Line one
+line two",,TFC:Keeper,otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example,Security question,First pet
+Work\Servers,Database,dbadmin,db-pass,https://db.example.test,,,
+,Locker combination,,,,12-34-56,Team Shared

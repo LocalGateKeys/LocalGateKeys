@@ -45,6 +45,8 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import app.localgatekeys.core.records.Namespace
+import app.localgatekeys.core.records.Wrapper
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -162,6 +164,30 @@ class CollectionSyncTest {
         assertEquals(setOf(CAT + FAMILY, CAT + WORK, MEM + N1), stateIds(before.first.keys))
     }
 
+    @Test fun the_membership_of_a_login_syncs_like_any_other() {
+        val a = Dev("dev-a")
+        val b = Dev("dev-b")
+        val login = "22222222-2222-4222-8222-222222222222"
+        a.snap = create(a.snap, FAMILY, "Family")
+        val record = JsonValue.Obj(
+            linkedMapOf(
+                "id" to JsonValue.Str(login), "kind" to JsonValue.Str("web"), "label" to JsonValue.Str("Bank"),
+                "username" to JsonValue.Str("ann"), "password" to JsonValue.Str("pw"),
+                "scope" to JsonValue.Obj(mapOf("origin" to JsonValue.Str("https://bank.example"))),
+                "created_at" to JsonValue.Int(1), "updated_at" to JsonValue.Int(1),
+            ),
+        )
+        a.snap = a.snap.copy(records = a.snap.records + (login to Wrapper.make(Namespace.ENTRY, record)))
+        a.snap = a.snap.copy(records = assertNotNull(CollectionCatalog.setMemberships(login, "web", listOf(FAMILY), a.snap)).records)
+        assertEquals(setOf(CollectionStates.CATALOG_PREFIX + FAMILY, CollectionStates.MEMBERSHIP_PREFIX + login), stateIds(view(a).keys))
+        assertEquals(emptyList(), pull(b, a).issues)
+        assertEquals(listOf(FAMILY), membership(b.snap, login))
+        // B takes it out again; A follows.
+        b.snap = b.snap.copy(records = assertNotNull(CollectionCatalog.setMemberships(login, "web", emptyList(), b.snap)).records)
+        assertEquals(emptyList(), pull(a, b).issues)
+        assertEquals(emptyList(), membership(a.snap, login))
+    }
+
     @Test fun items_without_collections_sync_exactly_as_before() {
         val a = Dev("dev-a")
         a.snap = create(a.snap, FAMILY, "Family")
@@ -202,20 +228,54 @@ class CollectionSyncTest {
         }
     }
 
-    @Test fun same_name_collections_made_on_two_devices_converge() {
+    @Test fun same_name_collections_made_on_two_devices_merge() {
+        // Two devices that each made "Family" (or each added the starters) before syncing end with one collection:
+        // the smaller id stays, and every item of both is in it (desktop test_same_name_collections_..._merge).
         val a = Dev("dev-a")
         val b = Dev("dev-b")
         a.snap = create(a.snap, LOW, "Family")
+        a.snap = note(a.snap, N1, "On A", listOf(LOW))
         b.snap = create(b.snap, OTHER, "family")
+        b.snap = note(b.snap, N2, "On B", listOf(OTHER))
         sync(a, b, rounds = 3)
-        assertEquals(names(a.snap), names(b.snap))
-        assertEquals(mapOf(LOW to "Family", OTHER to "family (2)"), names(a.snap), "the larger id gets the number")
-        // updated_at is untouched by the rename.
-        assertEquals(listOf(NOW, NOW), CollectionCatalog.collections(a.snap).map { it.updatedAt })
+        for (dev in listOf(a, b)) {
+            assertEquals(mapOf(LOW to "Family"), names(dev.snap))
+            assertEquals(listOf(LOW), membership(dev.snap, N1))
+            assertEquals(listOf(LOW), membership(dev.snap, N2))
+            assertEquals(emptyList(), copies(dev.snap))
+        }
         val before = view(a) to view(b)
         sync(a, b)
         assertEquals(before.first, view(a))
         assertEquals(before.second, view(b))
+    }
+
+    @Test fun same_name_merge_reaches_a_third_device() {
+        val a = Dev("dev-a")
+        val b = Dev("dev-b")
+        val c = Dev("dev-c")
+        a.snap = create(a.snap, LOW, "Family")
+        b.snap = create(b.snap, OTHER, "Family")
+        b.snap = note(b.snap, N2, "On B", listOf(OTHER))
+        pull(c, b) // C learns B's Family before the merge
+        sync(a, b, rounds = 3)
+        sync(b, c, rounds = 3)
+        for (dev in listOf(a, b, c)) {
+            assertEquals(mapOf(LOW to "Family"), names(dev.snap))
+            assertEquals(listOf(LOW), membership(dev.snap, N2))
+        }
+    }
+
+    @Test fun a_shared_collection_is_never_merged_with_a_same_name_one() {
+        val a = Dev("dev-a")
+        val b = Dev("dev-b")
+        a.snap = create(a.snap, OTHER, "Family")
+        a.shares = CollectionShares(links = mapOf(OTHER to CollectionShares.Link("edit", "owner")))
+        b.snap = create(b.snap, LOW, "Family")
+        sync(a, b, rounds = 3)
+        for (dev in listOf(a, b)) {
+            assertEquals(mapOf(LOW to "Family", OTHER to "Family (2)"), names(dev.snap))
+        }
     }
 
     @Test fun deleting_a_collection_syncs_and_its_items_stay() {
@@ -1024,6 +1084,8 @@ class CollectionSyncTest {
         // Someone with folder access copies P2's document capability under the collections name.
         folder.files[col.first] = raw
         folder.files[col.second] = sig
+        folder.files.remove(FolderLayout.capabilityV2File(p2.id, FeatureCapability.Feature.COLLECTIONS)!!)
+        folder.files.remove(FolderLayout.capabilityV2SignatureFile(p2.id, FeatureCapability.Feature.COLLECTIONS)!!)
         assertTrue(capable(folder, p2, FeatureCapability.Feature.DOCUMENTS), "the copied files verify as what they are")
         assertFalse(capable(folder, p2, FeatureCapability.Feature.COLLECTIONS))
         p1.store.snapshot = create(p1.store.snapshot, FAMILY, "Family")

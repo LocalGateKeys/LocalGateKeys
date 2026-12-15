@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json.Nodes;
 using LocalGateKeys.PasskeyProvider.Protocol;
 using LocalGateKeys.PasskeyProvider.Tests.Fakes;
@@ -18,7 +19,7 @@ public class PipeClientTests
     };
 
     private static PipeClient Client(FakePipeServer server, int pid, IServerImageCheck check) =>
-        new(() => new AgentState(server.PipeName, Token, pid, Sid), check);
+        new(() => new AgentState(server.PipeName, Encoding.UTF8.GetBytes(Token), pid, Sid), check);
 
     [Fact]
     public async Task SendsTheTokenAndReturnsTheReply()
@@ -32,6 +33,23 @@ public class PipeClientTests
         Assert.Equal("passkey_lock_status_system", (string?)server.Request["action"]);
         Assert.False(request.ContainsKey("token"));  // the caller's object never holds the token
         Assert.Equal([Environment.ProcessId], check.Asked);
+    }
+
+    [Fact]
+    public async Task WireBytesAreTheStringTokenFrameAndTheStateIsZeroed()
+    {
+        // The app reads the same bytes it did when the token was a .NET string; the state's copy is zeroed after.
+        await using var server = new FakePipeServer(_ => new JsonObject { ["ok"] = true, ["locked"] = true });
+        AgentState? state = null;
+        var client = new PipeClient(() => state = new AgentState(server.PipeName, Encoding.UTF8.GetBytes(Token),
+                                                                 Environment.ProcessId, Sid),
+                                    new FakeImageCheck(trusted: true));
+        var request = Request();
+        await client.SendAsync(request, CancellationToken.None);
+        var legacy = request.DeepClone().AsObject();
+        legacy["token"] = Token;
+        Assert.Equal(PipeFraming.Encode(legacy), await server.ReceivedAsync());
+        Assert.Throws<ObjectDisposedException>(() => state!.TokenUtf8.Length);
     }
 
     [Fact]
@@ -67,7 +85,7 @@ public class PipeClientTests
     public async Task MissingPipeIsUnavailable()
     {
         var name = @"\\.\pipe\LocalGateKeys-" + Guid.NewGuid().ToString("N");
-        var client = new PipeClient(() => new AgentState(name, Token, Environment.ProcessId, Sid),
+        var client = new PipeClient(() => new AgentState(name, Encoding.UTF8.GetBytes(Token), Environment.ProcessId, Sid),
                                     new FakeImageCheck(trusted: true));
         var error = await Assert.ThrowsAsync<AgentUnavailableException>(() => client.SendAsync(Request(), CancellationToken.None));
         Assert.Equal("pipe_missing", error.Reason);

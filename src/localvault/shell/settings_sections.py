@@ -128,6 +128,21 @@ def build_locking(form: SettingsForm) -> None:
                 t("settings.idleSource.desc"))
     form.switch("totp_confirm", t("settings.totpConfirm.title"),
                 t("settings.totpConfirm.desc"))
+    totp_lock = _status(form.app, "_settings_totp_lock_state")
+    if isinstance(totp_lock, dict):
+        # 2FA lock (docs/superpowers/specs/2026-12-02-totp-lock.md section 5): the page route opens the
+        # turn on / change / turn off / forgot dialogs; the timer row shows only while it is on.
+        enabled = bool(totp_lock.get("enabled"))
+        desc = t("totpLock.on") if enabled else t("totpLock.desc")
+        shared_plain = totp_lock.get("shared_plain")
+        if type(shared_plain) is int and shared_plain > 0:
+            # Shared collections have their own 2FA lock, set from the collection's share settings (section 8).
+            desc = f"{desc} {t('totpLock.sharedPlainNew', count=shared_plain)}"
+        form.button(t("totpLock.title"), desc,
+                    t("settings.btn.manage") if enabled else t("settings.btn.setUp"),
+                    _call(form.app, "_settings_totp_lock_action"), refresh=True)
+        if enabled:
+            form.choice("totp_unlock_seconds", t("totpLock.unlockFor"), t("totpLock.unlockForDesc"))
 
 
 def _status(app: Any, name: str) -> Any:
@@ -183,7 +198,7 @@ def build_unlocking(form: SettingsForm) -> None:
                     _call(app, "hello_settings_clicked"), refresh=True)
     form.button(t("settings.master.title"), t("settings.master.desc"),
                 t("settings.btn.change"), _call(app, "change_master_clicked"))
-    phrase = None if methods is None else methods.recovery_phrase
+    phrase: Any = None if methods is None else methods.recovery_phrase
     form.button(t("settings.recovery.title"),
                 {True: t("settings.recovery.set"), False: t("settings.notSet")}.get(phrase, ""),
                 t("settings.btn.manage") if phrase else t("settings.btn.setUp"), _call(app, "recovery_center_clicked"), refresh=True)
@@ -362,6 +377,7 @@ def build_plan(form: SettingsForm) -> None:
     form.button(t("settings.licence.title"), headline, t("settings.btn.open"), _call(app, "licence_clicked"))
     form.button(t("settings.sync.title"), t("settings.sync.desc"), t("settings.btn.open"),
                 _call(app, "sync_clicked"))
+    form.text("device_name", t("settings.deviceName.title"), t("settings.deviceName.desc"))
     form.switch("erase_on_sync_removal", t("settings.eraseOnSyncRemoval.title"),
                 t("settings.eraseOnSyncRemoval.desc"))
 

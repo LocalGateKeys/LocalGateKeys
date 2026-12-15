@@ -224,6 +224,42 @@ class WifiHostTest {
         assertEquals(port, saved[0])
     }
 
+    /** A host whose listener start is recorded; [taken] ports are refused as in use, port 0 gets a free loopback port. */
+    private fun CoroutineScope.proberHost(phone: Phone, saved: Int?, tried: MutableList<Int>, taken: Set<Int>): WifiHost {
+        val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        scopes.add(scope)
+        val h = WifiHost(
+            phone.coordinator, phone.coordinator.deps.counters!!, FakePlatform(), scope,
+            readEnabled = { true }, writeEnabled = {}, monotonic = FakeMonotonic(), tickMillis = 3_600_000,
+            readPort = { saved }, writePort = {},
+            listenOn = { srv, inet, port ->
+                tried.add(port)
+                if (port in taken) throw java.io.IOException("port in use")
+                srv.start(inet, 0)
+            },
+        )
+        h.isPro = { true }
+        phone.coordinator.host = h
+        return h
+    }
+
+    @Test fun with_no_saved_port_the_desktop_port_is_asked_for_first_whatever_the_test_machine_has_free() = test {
+        val tried = Collections.synchronizedList(ArrayList<Int>())
+        val host = proberHost(phone("a", LockedStore()), null, tried, taken = emptySet())
+        host.foreground = true
+        until("listening") { host.isListening }
+        assertEquals(listOf(WifiHost.FIRST_PORT), tried.toList())
+    }
+
+    @Test fun a_saved_port_is_asked_for_first_and_a_taken_one_falls_back_to_any_port() = test {
+        val tried = Collections.synchronizedList(ArrayList<Int>())
+        val host = proberHost(phone("a", LockedStore()), 50_123, tried, taken = setOf(50_123))
+        host.foreground = true
+        until("listening") { host.isListening }
+        assertEquals(listOf(50_123, 0), tried.toList())
+        assertTrue(host.status.value.endpoint!!.port > 0)
+    }
+
     @Test fun a_free_host_listens_only_while_a_code_is_shown_and_two_minutes_after() = test {
         val platform = FakePlatform()
         val mono = FakeMonotonic()
@@ -472,5 +508,96 @@ class WifiHostTest {
         val peers = a.store.snapshot.sync!!.lanPeers.associateBy { it.deviceId }
         assertTrue(peers.getValue(firstId).revoked)
         assertFalse(peers.getValue(secondId).revoked)
+    }
+
+    // Spec 2026-11-26 section C/D through the app's own path: the coordinator's LAN run with a LanRemovalSession, over
+    // the app's socket transport to a phone host.
+
+    /** A phone one epoch behind its host takes the new key from it (`key-update`) and then syncs under it: no re-pairing. */
+    @Test fun a_phone_one_epoch_behind_takes_the_key_from_its_host() = test {
+        val platform = FakePlatform()
+        val (id1, rec1) = noteRecord(1, "On the host")
+        val aStore = LockedStore(StoreSnapshot(records = mapOf(id1 to rec1)))
+        val a = phone("a", aStore)
+        val (host, _) = host(a, platform, FakeMonotonic(), pro = true, enabled = true)
+        host.foreground = true
+        until("listening") { host.isListening }
+        val port = { host.status.value.endpoint!!.port }
+        val bStore = LockedStore()
+        val b = phone("b", bStore) { loopbackTransport(it, port) }
+        val bId = pairAccepted(host, b)
+        until("first exchange") { bStore.snapshot.records.containsKey(id1) }
+        b.coordinator.sync(SyncCoordinator.Trigger.MANUAL)
+        val aId = aStore.snapshot.sync!!.deviceId
+        // Both sides learnt that the other takes part in removal v2 (the phone's `features` named it).
+        assertTrue(aStore.snapshot.sync!!.rekeyPeers.toString(), bId in aStore.snapshot.sync!!.rekeyPeers)
+        assertTrue(bStore.snapshot.sync!!.rekeyPeers.toString(), aId in bStore.snapshot.sync!!.rekeyPeers)
+        assertTrue(b.coordinator.issues.value.toString(), b.coordinator.issues.value.isEmpty())
+
+        // The host's key changes (a lost removal elsewhere); it also has a new item.
+        val (id2, rec2) = noteRecord(2, "After the key change")
+        val newKey = SystemRandomSource().bytes(32)
+        aStore.snapshot.let {
+            val st = it.sync!!
+            aStore.commit(
+                StoreChange(
+                    it.revision, it.records + (id2 to rec2), it.meta,
+                    st.copy(
+                        epoch = st.epoch + 1, key = newKey, lastSeen = emptyMap(), peerDigests = emptyMap(),
+                        // Fix wave R1: the key is handed on over Wi-Fi only with its epoch's rotation note.
+                        rotationNote = app.localgatekeys.core.sync.RotationNote.make(
+                            app.localgatekeys.core.group.GroupKey(st.groupId, st.epoch + 1, newKey), emptyList(), st.identity,
+                        ),
+                        noteBound = true,
+                    ),
+                ),
+            )
+        }
+        b.coordinator.sync(SyncCoordinator.Trigger.MANUAL)
+        assertEquals("the phone took the key", aStore.snapshot.sync!!.epoch, bStore.snapshot.sync!!.epoch)
+        org.junit.Assert.assertArrayEquals(newKey, bStore.snapshot.sync!!.key)
+        assertNotNull("still paired", b.slots.pairedPeer())
+        b.coordinator.sync(SyncCoordinator.Trigger.MANUAL)
+        until("the phone got the host's new item") { bStore.snapshot.records.containsKey(id2) }
+        assertTrue(b.coordinator.issues.value.toString(), b.coordinator.issues.value.isEmpty())
+    }
+
+    /** A removal record naming this phone (learnt from any device): Wi-Fi sync stops, nothing is dialled or erased. */
+    @Test fun a_removal_record_naming_this_phone_stops_sync_without_erasing() = test {
+        val platform = FakePlatform()
+        val (id1, rec1) = noteRecord(1, "On the host")
+        val aStore = LockedStore(StoreSnapshot(records = mapOf(id1 to rec1)))
+        val a = phone("a", aStore)
+        val (host, _) = host(a, platform, FakeMonotonic(), pro = true, enabled = true)
+        host.foreground = true
+        until("listening") { host.isListening }
+        val port = { host.status.value.endpoint!!.port }
+        val bStore = LockedStore()
+        val b = phone("b", bStore) { loopbackTransport(it, port) }
+        val bId = pairAccepted(host, b)
+        until("first exchange") { bStore.snapshot.records.containsKey(id1) }
+
+        // The host signs a record removing the phone; the phone keeps it (as a relay or the folder would hand it over).
+        val aState = aStore.snapshot.sync!!
+        val record = app.localgatekeys.core.sync.RemovalRecords.make(
+            aState.identity, app.localgatekeys.core.sync.RemovalRecords.DROP, aState.groupId, bId, aState.epoch, clock.now,
+        )
+        bStore.snapshot.let {
+            val (applied, new) = app.localgatekeys.core.sync.RemovalRecords.apply(it.sync!!, listOf(record), paired = b.slots.pairedPeer())
+            assertEquals(1, new.size)
+            bStore.commit(StoreChange(it.revision, it.records, it.meta, applied))
+        }
+        val (id2, rec2) = noteRecord(2, "Not sent")
+        bStore.snapshot.let { bStore.commit(StoreChange(it.revision, it.records + (id2 to rec2), it.meta, it.sync)) }
+        val served = aStore.snapshot.records.keys
+        b.coordinator.sync(SyncCoordinator.Trigger.MANUAL)
+        val issue = b.coordinator.issues.value.single()
+        assertEquals(SyncWording.REMOVED_BY_DEVICE_KIND, issue.kind)
+        assertEquals(SyncWording.Severity.ERROR, issue.severity)
+        assertFalse(issue.text.contains("erase", ignoreCase = true))
+        // Nothing erased or left: the vault and the group state stay; nothing reached the host.
+        assertNotNull(bStore.snapshot.sync)
+        assertTrue(bStore.snapshot.records.keys.containsAll(listOf(id1, id2)))
+        assertEquals(served, aStore.snapshot.records.keys)
     }
 }

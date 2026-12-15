@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UX fixes 2026-11-18 (Android audit): setup, autofill save, sync wording, editor. -->
+<resources>
+    <string name="master_password_new_phrase_note">Esta es una frase de recuperación nueva. Cualquier frase que imprimiste o anotaste antes ya no funciona: destrúyela y guarda esta.</string>
+    <string name="autofill_password_copied">Contraseña copiada. Pégala en un lugar seguro hasta que puedas guardarla.</string>
+    <string name="autofill_copy_password">Copiar contraseña</string>
+    <string name="autofill_get_pro">Obtener Pro</string>
+    <string name="autofill_app_website_placeholder">Por ejemplo mibanco.com</string>
+    <string name="autofill_app_website_help">El sitio web al que pertenece esta app. LocalGateKeys lo usa para rellenar este acceso aquí y en tu navegador.</string>
+    <string name="setup_autofill_passkeys">Usar LocalGateKeys también para claves de acceso</string>
+    <string name="sync_plain_protect">La sincronización se detuvo para proteger tus elementos.</string>
+    <string name="sync_plain_connection">La sincronización no pudo terminar con uno de tus dispositivos.</string>
+    <string name="sync_plain_folder">La sincronización no pudo usar tu carpeta de sincronización.</string>
+    <string name="sync_plain_safe">Tus elementos en este teléfono están a salvo.</string>
+    <string name="sync_plain_details">Detalles</string>
+    <string name="sync_plain_hide_details">Ocultar detalles</string>
+    <string name="sync_plain_copy_details">Copiar detalles para soporte</string>
+    <string name="sync_plain_copied">Detalles copiados</string>
+    <string name="sync_master_password_which">Cambia tu contraseña maestra en LocalGateKeys en tu PC, y también la contraseña maestra propia de este teléfono si configuraste una (Ajustes).</string>
+    <string name="editor_idn_suggestion">Los navegadores escriben esta dirección como %1$s.</string>
+    <string name="editor_idn_use">Usar esta dirección</string>
+    <string name="access_pick_date">Elegir una fecha</string>
+    <string name="import_keep_export_note">Algunos elementos aún necesitan Pro. Guarda el archivo de exportación en un lugar al que solo tú puedas acceder (no está cifrado), obtén Pro e impórtalo de nuevo, y luego elimina el archivo.</string>
+    <plurals name="autofill_limit_keep_message">
+        <item quantity="one">Tu plan gratuito está lleno (%1$d elemento). Obtén Pro para guardar este acceso, o copia la contraseña ahora para no perderla.</item>
+        <item quantity="many">Tu plan gratuito está lleno (%1$d de elementos). Obtén Pro para guardar este acceso, o copia la contraseña ahora para no perderla.</item>
+        <item quantity="other">Tu plan gratuito está lleno (%1$d elementos). Obtén Pro para guardar este acceso, o copia la contraseña ahora para no perderla.</item>
+    </plurals>
+    <plurals name="duress_duration_hours">
+        <item quantity="one">%d hora</item>
+        <item quantity="other">%d horas</item>
+    </plurals>
+    <plurals name="duress_duration_days">
+        <item quantity="one">%d día</item>
+        <item quantity="other">%d días</item>
+    </plurals>
+    <string name="duress_duration_week">1 semana</string>
+</resources>

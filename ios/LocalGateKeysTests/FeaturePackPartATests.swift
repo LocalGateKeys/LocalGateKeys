@@ -148,6 +148,25 @@ final class FeaturePackPartATests: XCTestCase {
         XCTAssertNotNil(store.snapshot.records[b])
     }
 
+    /// Scan 2026-11-19 ios-app-10: a merge whose keeper is saved but whose other copy can't go to Recently deleted
+    /// says so, instead of "could not be saved".
+    func testAMergeThatCannotMoveTheOtherCopySaysSo() throws {
+        let store = MemoryStore(snapshot([web(a, updated: 2, tags: ["Work"]), web(b, updated: 1, tags: ["Home"])]))
+        let preview = try HygieneActions.preview(keeper: a, other: b, in: store.snapshot, now: clock.now).get()
+        let x = HygieneActions(store: store, now: { 1_800_000_000 }, background: FakeBackgroundTasks(),
+                               moveToTrash: { _ in [] }, restoreFromTrash: { _ in 0 }, recordHistory: { _ in })
+        XCTAssertEqual(x.merge(preview), .mergedNotMoved)
+        XCTAssertEqual(record(store, a)?["tags"], strs(["Work", "Home"]), "the keeper was saved")
+        XCTAssertNotNil(store.snapshot.records[b], "the other copy is still there")
+        XCTAssertNotEqual(HygieneActions.text(.mergedNotMoved), HygieneActions.text(.failed))
+    }
+
+    func testMergeAllConfirmationCountsTheCopiesItMoves() {
+        let findings = [Hygiene.Finding(type: .sameLogin, ids: [a, b, c]), Hygiene.Finding(type: .sameLogin, ids: ["x", "y"]),
+                        Hygiene.Finding(type: .expired, ids: ["z"])]
+        XCTAssertEqual(HygieneView.mergeAllCount(findings), 3)
+    }
+
     func testDifferentKindsCannotBeMerged() {
         let store = MemoryStore(snapshot([web(a), noteItem(b)]))
         guard case .failure(.notMergeable) = HygieneActions.preview(keeper: a, other: b, in: store.snapshot, now: 1) else {

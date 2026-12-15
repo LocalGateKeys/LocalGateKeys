@@ -46,12 +46,12 @@
     <string name="factors_prompt_remember">Mémoriser ce fichier de clé sur ce téléphone</string>
     <string name="factors_prompt_yubikey">Approchez votre YubiKey du dos du téléphone, ou branchez-la et touchez-la (emplacement %1$d).</string>
     <string name="factors_sheet_title">Ouvrez LocalGateKeys pour déverrouiller</string>
-    <string name="factors_sheet_text">Le mot de passe de l’app a besoin de son fichier de clé ou de sa YubiKey, que seule l’app peut demander.</string>
+    <string name="factors_sheet_text">Le mot de passe principal a besoin de son fichier de clé ou de sa YubiKey, que seule l’app peut demander.</string>
     <string name="factors_sheet_open">Ouvrir LocalGateKeys</string>
-    <string name="factors_needs_app_password">Activez le mot de passe de l’app pour ajouter un fichier de clé ou une YubiKey</string>
-    <string name="factors_footer">Un fichier de clé ou une YubiKey sera alors nécessaire en plus du mot de passe de l’app. La phrase de récupération déverrouille toujours sans eux.</string>
+    <string name="factors_needs_app_password">Activez le mot de passe principal pour ajouter un fichier de clé ou une YubiKey</string>
+    <string name="factors_footer">Un fichier de clé ou une YubiKey sera alors nécessaire en plus du mot de passe principal. La phrase de récupération déverrouille toujours sans eux.</string>
     <string name="factors_always_ask_note">Désactive le déverrouillage par empreinte ou visage tant qu’un fichier de clé ou une YubiKey est configuré.</string>
     <string name="factors_remember">Mémoriser l’emplacement du fichier de clé sur ce téléphone</string>
-    <string name="factors_password_text">Saisissez le mot de passe de l’app. Le fichier de clé ou la YubiKey déjà configurés seront aussi demandés.</string>
-    <string name="factors_add_confirm">Désormais, le mot de passe de l’app et ce facteur sont nécessaires pour déverrouiller. La phrase de récupération déverrouille toujours sans lui.</string>
+    <string name="factors_password_text">Saisissez le mot de passe principal. Le fichier de clé ou la YubiKey déjà configurés seront aussi demandés.</string>
+    <string name="factors_add_confirm">Désormais, le mot de passe principal et ce facteur sont nécessaires pour déverrouiller. La phrase de récupération déverrouille toujours sans lui.</string>
 </resources>

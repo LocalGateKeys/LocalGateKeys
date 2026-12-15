@@ -13,6 +13,7 @@ import app.localgatekeys.core.sync.FolderLayout
 import app.localgatekeys.core.sync.FolderSync
 import app.localgatekeys.core.sync.KeptIdentity
 import app.localgatekeys.core.sync.Removal
+import app.localgatekeys.core.sync.RemovalRecords
 import app.localgatekeys.core.sync.StoreSnapshot
 import app.localgatekeys.core.sync.SyncGroupState
 import java.io.File
@@ -106,7 +107,7 @@ class DeviceRemovalTest {
         c.refreshMembership()
         assertEquals(ids.filter { it != ids[0] }.sorted(), c.membership.value.members)
         assertTrue(c.membership.value.names.isNotEmpty())
-        val ok = c.removeDevices(listOf(ids[2]), pw2)
+        val ok = c.removeDevices(listOf(ids[2]), true, pw2)
         assertTrue(c.actionError.value ?: "", ok)
         assertTrue(c.actionInfo.value!!, c.actionInfo.value!!.endsWith("was removed from sync."))
         assertFalse(ids[2] in ringMembers())
@@ -118,18 +119,110 @@ class DeviceRemovalTest {
         assertEquals(listOf(ids[1]), c.membership.value.members)
     }
 
+    // Spec 2026-11-26 (remove a device without a new sync password), section A/B.
+
+    private fun epochOfRing(): Long = SyncVectors.obj(Keyring.parse(folder.get(FolderLayout.KEYRING_PATH)!!))["epoch"].let {
+        (it as JsonValue.Int).v
+    }
+
+    private fun record(id: String) = folder.get(RemovalRecords.path(id)!!)
+
+    @Test fun plainRemoveNeedsNoPassword() = test {
+        val a = phone("A")
+        val b = phone("B")
+        val cPhone = phone("C")
+        val ca = coordinator(a)
+        val cb = coordinator(b)
+        val cc = coordinator(cPhone)
+        ca.sync(); cb.sync(); cc.sync()
+        ca.refreshMembership()
+        val name = SyncWording(EnglishTxt()).deviceLabel(ids[2], ca.membership.value.names)
+        assertTrue(ca.actionError.value ?: "", ca.removeDevices(listOf(ids[2]), lost = false))
+        assertEquals("$name was removed. Your other devices update on their own.", ca.actionInfo.value)
+        // Same key, same password: the key file at epoch 1 without C; a signed record, no erase notice.
+        assertEquals(1L, epochOfRing())
+        assertEquals(1L, a.store.snapshot.sync!!.epoch)
+        assertFalse(ids[2] in ringMembers())
+        assertTrue(ids[1] in ringMembers())
+        assertNotNull(record(ids[2]))
+        assertNull("a plain removal never erases", notice(ids[2]))
+        assertEquals(listOf(ids[1]), ca.membership.value.members)
+        // B carries on without a warning or a new password.
+        cb.sync()
+        assertTrue(cb.issues.value.toString(), cb.issues.value.none { it.kind == "member-dropped" })
+        assertEquals(1L, b.store.snapshot.sync!!.epoch)
+        assertFalse(ids[2] in b.store.snapshot.sync!!.members)
+        // C learns it was removed: it stops syncing and keeps its vault (no erase notice).
+        cc.sync()
+        assertEquals(0, cPhone.notices)
+        val stop = cc.issues.value.firstOrNull { it.kind == SyncWording.REMOVED_BY_DEVICE_KIND }
+        assertNotNull(cc.issues.value.toString(), stop)
+        assertEquals(SyncWording.Severity.ERROR, stop!!.severity)
+        assertFalse(stop.text.contains("erase", ignoreCase = true))
+        assertNotNull(cPhone.store.snapshot.sync)
+    }
+
+    @Test fun lostRemoveNeedsPassword() = test {
+        val a = phone("A")
+        val c = coordinator(a)
+        c.sync()
+        val before = folder.snapshot()
+        assertFalse(c.removeDevices(listOf(ids[2]), lost = true))
+        assertEquals("The sync password needs at least 12 characters and a Strong rating.", c.actionError.value)
+        assertEquals(before, folder.snapshot())
+        assertTrue(c.actionError.value ?: "", c.removeDevices(listOf(ids[2]), lost = true, newPassword = pw2))
+        assertEquals(2L, epochOfRing())
+        assertEquals(2L, a.store.snapshot.sync!!.epoch)
+        assertNotNull("a lost removal writes the erase notice", notice(ids[2]))
+        assertNotNull(record(ids[2]))
+        assertFalse(ids[2] in ringMembers())
+    }
+
+    /** Several devices at once (the bulk "unused members" path): plain, no password, one record each, the key stays. */
+    @Test fun unusedMembersRemoveWithoutPassword() = test {
+        val a = phone("A")
+        val c = coordinator(a)
+        c.sync()
+        c.refreshMembership()
+        val words = SyncWording(EnglishTxt())
+        val shown = listOf(ids[1], ids[2]).map { words.deviceLabel(it, c.membership.value.names) }
+        assertTrue(c.actionError.value ?: "", c.removeDevices(listOf(ids[1], ids[2]), lost = false))
+        assertEquals("Removed: ${shown.joinToString(", ")}.", c.actionInfo.value)
+        assertEquals(setOf(ids[0]), ringMembers())
+        assertEquals(1L, epochOfRing())
+        assertNotNull(record(ids[1]))
+        assertNotNull(record(ids[2]))
+        assertNull(notice(ids[1]))
+        assertNull(notice(ids[2]))
+        assertEquals(emptyList<String>(), c.membership.value.members)
+        // This phone cannot remove itself, plain either.
+        assertFalse(c.removeDevices(listOf(ids[0]), lost = false))
+        assertEquals("This phone cannot remove itself. Use Stop syncing this phone instead.", c.actionError.value)
+    }
+
     @Test fun remove_refusals_change_nothing() = test {
         val a = phone("A")
         val c = coordinator(a)
         c.sync()
         val before = folder.snapshot()
         val epoch = a.store.snapshot.sync!!.epoch
-        assertFalse(c.removeDevices(listOf(ids[2]), "short"))
+        assertFalse(c.removeDevices(listOf(ids[2]), true, "short"))
         assertEquals("The sync password needs at least 12 characters and a Strong rating.", c.actionError.value)
-        assertFalse(c.removeDevices(listOf(ids[0]), pw2))
-        assertEquals("This phone cannot remove itself. Use Leave sync instead.", c.actionError.value)
+        assertFalse(c.removeDevices(listOf(ids[0]), true, pw2))
+        assertEquals("This phone cannot remove itself. Use Stop syncing this phone instead.", c.actionError.value)
         assertEquals(before, folder.snapshot())
         assertEquals(epoch, a.store.snapshot.sync!!.epoch)
+    }
+
+    /** A failed action's message leaves the status line once a later sync works (pending check 2026-11-20). */
+    @Test fun a_later_successful_sync_clears_the_last_action_error() = test {
+        val a = phone("A")
+        val c = coordinator(a)
+        c.sync()
+        assertFalse(c.removeDevices(listOf(ids[2]), true, "short"))
+        assertNotNull(c.actionError.value)
+        c.sync()
+        assertNull("a run that worked drops the old failure", c.actionError.value)
     }
 
     @Test fun removed_phone_reports_the_notice_and_the_guard_erases() = test {
@@ -140,7 +233,7 @@ class DeviceRemovalTest {
         ca.sync()
         cc.sync()
         assertEquals(0, cPhone.notices)
-        assertTrue(ca.removeDevices(listOf(ids[2]), pw2))
+        assertTrue(ca.removeDevices(listOf(ids[2]), true, pw2))
         cc.sync()
         assertEquals("the run reported the verified notice", 1, cPhone.notices)
         assertEquals(SyncWording.REMOVAL_NOTICE_KIND, cc.issues.value.first().kind)
@@ -175,7 +268,7 @@ class DeviceRemovalTest {
         ca.sync(); cc.sync()
         cc.leave() // C left before it was removed: it keeps its identity
         assertEquals(ids[2], cPhone.slots.keptIdentity()?.deviceId)
-        assertTrue(ca.removeDevices(listOf(ids[2]), pw2))
+        assertTrue(ca.removeDevices(listOf(ids[2]), true, pw2))
         assertNotNull(notice(ids[2]))
         // Joining with the new password: the folder holds a removal notice for the kept id, so a new identity joins.
         assertTrue(cc.actionError.value ?: "", cc.joinFolder(uri, pw2))
@@ -186,13 +279,42 @@ class DeviceRemovalTest {
         assertNull(cPhone.slots.keptIdentity())
     }
 
+    /**
+     * A phone left out of a password change (no removal notice) sees "must join sync again"; choosing the folder again
+     * then asks for the current password and joins with it (pending check 2026-11-20: it used to re-pick silently).
+     */
+    @Test fun a_phone_left_out_of_a_password_change_rejoins_with_the_new_password() = test {
+        val a = phone("A")
+        val cPhone = phone("C")
+        val ca = coordinator(a)
+        val cc = coordinator(cPhone)
+        ca.sync(); cc.sync()
+        assertTrue(ca.actionError.value ?: "", ca.removeDevices(emptyList(), true, pw2, keep = listOf(ids[1])))
+        cc.sync()
+        assertTrue("C must join again: ${cc.issues.value.map { it.kind }}", cc.needsRejoin)
+        val flow = app.localgatekeys.android.ui.sync.FolderJoinFlow(cc, EnglishTxt())
+        flow.picked(app.localgatekeys.android.ui.sync.FolderPick.Picked(uri))
+        val form = flow.form.value
+        assertNotNull("the password sheet opens", form)
+        assertTrue(form!!.rejoining)
+        form.update(pw2)
+        val keptBefore = folders.keptAll.size
+        val keptOneBefore = folders.kept.size
+        assertTrue(cc.actionError.value ?: "", flow.join())
+        // Leaving the old group never gives up the folder being joined again (it is the same folder).
+        assertTrue(folders.keptAll.drop(keptBefore).all { uri in it })
+        assertTrue(folders.kept.drop(keptOneBefore).all { it == uri })
+        assertTrue(cPhone.store.snapshot.sync!!.deviceId in ringMembers())
+        assertFalse(cc.needsRejoin)
+    }
+
     @Test fun a_verified_removal_notice_drops_the_kept_identity_and_a_leave_after_it_keeps_none() = test {
         val a = phone("A")
         val cPhone = phone("C")
         val ca = coordinator(a)
         val cc = coordinator(cPhone)
         ca.sync(); cc.sync()
-        assertTrue(ca.removeDevices(listOf(ids[2]), pw2))
+        assertTrue(ca.removeDevices(listOf(ids[2]), true, pw2))
         // An identity of this id still kept (a drop that failed earlier): the run that verifies the notice drops it.
         cPhone.slots.setKeptIdentity(KeptIdentity.of(cPhone.store.snapshot.sync!!))
         cc.sync()
@@ -212,7 +334,7 @@ class DeviceRemovalTest {
         val cb = coordinator(b)
         val cc = coordinator(cPhone)
         ca.sync(); cb.sync(); cc.sync()
-        assertTrue(ca.removeDevices(listOf(ids[2]), pw2))
+        assertTrue(ca.removeDevices(listOf(ids[2]), true, pw2))
         // The notice is gone (the folder holds only the rotation): C sees rejoin-required, which never erases.
         folder.remove("LocalGateKeys Sync/removed/${ids[2]}.lgkremoved")
         cc.sync()
@@ -235,7 +357,7 @@ class DeviceRemovalTest {
         val cb = coordinator(b)
         val cc = coordinator(cPhone)
         ca.sync(); cb.sync(); cc.sync()
-        assertTrue(ca.removeDevices(listOf(ids[2]), pw2))
+        assertTrue(ca.removeDevices(listOf(ids[2]), true, pw2))
         cc.sync()
         val settings = AppSettings(app.localgatekeys.android.settings.MemoryStore())
         var attempts = 0
@@ -259,7 +381,7 @@ class DeviceRemovalTest {
         // A notice written after leaving never erases this phone.
         val ca = coordinator(phone("A"))
         ca.sync()
-        assertTrue(ca.removeDevices(listOf(ids[2]), pw2))
+        assertTrue(ca.removeDevices(listOf(ids[2]), true, pw2))
         assertNotNull(notice(ids[2]))
         var erased = 0
         val guard = RemovalGuard(AppSettings(app.localgatekeys.android.settings.MemoryStore()), cPhone.watch, folders, { erased++; true }, TestClock(0))

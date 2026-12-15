@@ -3,8 +3,12 @@ package app.localgatekeys.core.lan
 import app.localgatekeys.core.json.JsonValue
 import app.localgatekeys.core.primitives.Base64Std
 import app.localgatekeys.core.primitives.Hex
+import app.localgatekeys.core.primitives.Identifier
 import app.localgatekeys.core.primitives.RandomSource
+import app.localgatekeys.core.primitives.UnixClock
 import app.localgatekeys.core.sync.ItemStore
+import app.localgatekeys.core.sync.RemovalRecords
+import app.localgatekeys.core.sync.RunReport
 import app.localgatekeys.core.sync.StoreChange
 import app.localgatekeys.core.sync.SyncGroupState
 import java.security.MessageDigest
@@ -64,6 +68,16 @@ class LanPeer(
             hello?.let { o["hello"] = JsonValue.Int(it) }
             return JsonValue.Obj(o)
         }
+
+    /**
+     * The epoch of the last view this device received from the peer (stored `seen_epoch`, removal v2, desktop
+     * `peer_epoch`); null when none was noted or the stored value is not an integer of at least 1.
+     */
+    val seenEpoch: Long? get() = (extras[LanRemoval.SEEN_EPOCH] as? JsonValue.Int)?.v?.takeIf { it >= 1 }
+
+    /** This entry with `seen_epoch` set to [epoch]. */
+    fun withSeenEpoch(epoch: Long): LanPeer =
+        LanPeer(deviceId, groupId, name, endpoint, signing, exchange, pairedAt, revoked, hello, extras + (LanRemoval.SEEN_EPOCH to JsonValue.Int(epoch)))
 
     fun copy(
         name: String? = this.name,
@@ -205,9 +219,44 @@ object LanPeers {
         false
     }
 
-    /** Device ids a new device may not take: listed peers (revoked ones too), keyring members and this device. */
+    /**
+     * [state] with the listed, unrevoked peer [deviceId] named [name] ([Enrollment.checkDeviceName] rules; desktop
+     * `set_peer_name`); null when not listed, revoked, the name is malformed or already stored. Only for a name the
+     * authenticated [deviceId] sent about itself ([LanMessage.Name]).
+     */
+    fun naming(deviceId: String, name: String, state: SyncGroupState): SyncGroupState? {
+        val checked = try {
+            Enrollment.checkDeviceName(name)
+        } catch (e: Exception) {
+            return null
+        }
+        val i = state.lanPeers.indexOfFirst { it.deviceId == deviceId }
+        if (i < 0 || state.lanPeers[i].revoked || state.lanPeers[i].name == checked) return null
+        val list = state.lanPeers.toMutableList()
+        list[i] = list[i].copy(name = checked)
+        return state.copy(lanPeers = list)
+    }
+
+    /** Saves [naming] in one commit; false when nothing was saved. */
+    fun setName(deviceId: String, name: String, store: ItemStore): Boolean = try {
+        val snap = store.load()
+        val next = snap.sync?.let { naming(deviceId, name, it) }
+        if (next == null) {
+            false
+        } else {
+            store.commit(StoreChange(snap.revision, snap.records, snap.meta, next))
+            true
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Device ids a new device may not take: listed peers (revoked ones too), keyring members, ids named by a kept
+     * removal record (removal v2: a removed device cannot enroll again) and this device.
+     */
     fun reservedIds(state: SyncGroupState): Set<String> =
-        state.lanPeers.map { it.deviceId }.toSet() + state.members + state.deviceId
+        state.lanPeers.map { it.deviceId }.toSet() + state.members + RemovalRecords.removedDeviceIds(state) + state.deviceId
 
     /**
      * The listed entry a known device pairs again with (design 2026-11-17, rule 4): a paired Wi-Fi peer of [state]'s
@@ -216,7 +265,7 @@ object LanPeers {
      * a revoked id, an id known only from the folder member list (no keys to compare here).
      */
     fun rejoining(state: SyncGroupState, request: Enrollment.Request): LanPeer? {
-        if (request.deviceId == state.deviceId) return null
+        if (request.deviceId == state.deviceId || LanRemoval.isGone(state, request.deviceId)) return null
         val peer = entry(state, request.deviceId) ?: return null
         val signing = MessageDigest.isEqual(peer.signingPublic, request.signingPublic)
         val exchange = MessageDigest.isEqual(peer.exchangePublic, request.exchangePublic)
@@ -282,5 +331,47 @@ object LanPeers {
         }
         val reply = Enrollment.sealReply(state.identity, offer, request, state.groupKey(), random)
         return reply to newState
+    }
+
+    /**
+     * Plain removal of Wi-Fi peers, no key change (desktop `drop_lan_peers`): a signed `drop` removal record
+     * ([RemovalRecords.make], this epoch, signed by this device) for each id that has none yet (the first record per
+     * device wins), applied ([RemovalRecords.apply]: the peers are revoked and leave every peer list), then each listed
+     * id is revoked (kept listed, as [revoking]) and dropped from `heirPeers`. One commit. The records reach the other
+     * devices in the `removals` exchange ([LanRemoval]). The host service reads the store per connection, so a removed
+     * peer is refused from its next hello on.
+     *
+     * Refuses before anything is written: `not-joined`, `rejoin-required`, `cannot-remove-self`, and `not-member` (an
+     * invalid id, or one neither listed in `lanPeers` nor named by a kept record), and `removal-records-full` (a record
+     * this device would not keep itself: [RemovalRecords.MAX_PER_SIGNER] or [RemovalRecords.MAX_RECORDS] reached).
+     * [RunReport.wrote]: something was saved.
+     */
+    fun dropLanPeers(store: ItemStore, remove: List<String>, installId: String, clock: UnixClock): RunReport {
+        val snap = store.load()
+        val state = snap.sync ?: throw LanSyncException("not-joined")
+        if (state.installId != installId) throw LanSyncException("rejoin-required", "install-mismatch")
+        val ids = LinkedHashSet(remove).toList()
+        val have = RemovalRecords.removedDeviceIds(state)
+        val listed = state.lanPeers.map { it.deviceId }.toSet()
+        for (dev in ids) {
+            if (dev == state.deviceId) throw LanSyncException("cannot-remove-self", "this device cannot remove itself")
+            if (!Identifier.isValid(dev) || (dev !in listed && dev !in have)) throw LanSyncException("not-member", dev)
+        }
+        val now = clock.now
+        val records = ids.filter { it !in have }.map {
+            RemovalRecords.make(state.identity, RemovalRecords.DROP, state.groupId, it, state.epoch, now)
+        }
+        var next = if (records.isEmpty()) state else RemovalRecords.apply(state, records).state
+        // A record this device would not keep itself (its per-signer quota or the group's is reached): refused before
+        // anything is written (desktop review M1).
+        val gone = RemovalRecords.removedDeviceIds(next)
+        if (ids.any { it !in have && it !in gone }) throw LanSyncException("removal-records-full", "this device cannot remove more devices")
+        for (dev in ids) {
+            next = revoking(dev, next).first
+        }
+        next = next.copy(heirPeers = next.heirPeers.filter { it !in ids })
+        if (next == state) return RunReport()
+        store.commit(StoreChange(snap.revision, snap.records, snap.meta, next))
+        return RunReport(wrote = true)
     }
 }

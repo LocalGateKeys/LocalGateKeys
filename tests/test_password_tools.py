@@ -5,8 +5,6 @@ import re
 
 import pytest
 
-from localvault.site_features import SiteFeatures
-
 from localvault.password_tools import (
     COMMON_PASSWORDS,
     DEFAULT_SYMBOLS,
@@ -24,6 +22,7 @@ from localvault.password_tools import (
     normalize_generator_options,
     vault_health,
 )
+from localvault.site_features import SiteFeatures
 
 
 def test_password_generator_honors_length_and_groups() -> None:
@@ -167,7 +166,8 @@ def test_estimator_reports_guesses_crack_time_and_feedback() -> None:
     assert estimate.warning
     assert estimate_strength("").score == 0 and estimate_strength("").guesses == 1
     strong = estimate_strength(generate_password(32))
-    assert strong.warning == "" and "years" in strong.crack_time_display or "centuries" in strong.crack_time_display
+    assert strong.warning == "" and ("years" in strong.crack_time_display
+                                   or "centuries" in strong.crack_time_display)
 
 
 def test_assess_password_is_backed_by_the_estimator() -> None:

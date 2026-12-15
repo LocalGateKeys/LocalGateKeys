@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from broker_host import BrokerHostBase as RuntimeActions
 
 from localvault.access_policy import is_sign_in_label, may_sign_in, normalized_policy
 from localvault.backup import (
@@ -18,7 +19,6 @@ from localvault.breach_check import BreachCheckError, check_password
 from localvault.browser_broker import BrowserBroker
 from localvault.import_preview import ImportError as PreviewError
 from localvault.import_preview import apply_import, classify, load_import
-from broker_host import BrokerHostBase as RuntimeActions
 from localvault.session_guard import SessionGuard, StaleSession
 from localvault.settings import AppSettings
 from localvault.vault import InvalidMasterPassword, VaultError, create_vault, unlock_vault

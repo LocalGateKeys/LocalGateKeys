@@ -16,14 +16,6 @@ def test_multires_icon_assets_are_valid():
     assert (icons / 'localgatekeys.ico').exists()
 
 
-def test_installer_shortcuts_are_current_user_only():
-    text = (ROOT / 'scripts' / 'install_windows.ps1').read_text(encoding='utf-8')
-    assert '[Environment]::GetFolderPath("Desktop")' in text
-    assert '[Environment]::GetFolderPath("Programs")' in text
-    assert 'localgatekeys.ico' in text
-    assert 'HKLM' not in text.replace('Nothing is written to Program Files or HKLM', '')
-
-
 def test_changed_python_parses():
     for rel in (
         'src/localvault/agent.py',

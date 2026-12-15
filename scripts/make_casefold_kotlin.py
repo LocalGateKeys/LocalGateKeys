@@ -30,6 +30,8 @@ def read_flat(text: str) -> list[int]:
 def validate(flat: list[int]) -> int:
     i = rows = 0
     while i < len(flat):
+        if i + 1 >= len(flat):
+            sys.exit(f"malformed row at {i}: the table ends after the code point")
         n = flat[i + 1]
         if n < 1 or i + 2 + n > len(flat):
             sys.exit(f"malformed row at {i}")
@@ -40,7 +42,10 @@ def validate(flat: list[int]) -> int:
 
 def main() -> None:
     text = SWIFT.read_text(encoding="utf-8")
-    version = re.search(r"Unicode (\d+\.\d+\.\d+)", text).group(1)
+    found = re.search(r"Unicode (\d+\.\d+\.\d+)", text)
+    if found is None:
+        sys.exit(f"no Unicode version found in {SWIFT}")
+    version = found.group(1)
     if version != "15.0.0":
         sys.exit(f"unexpected Unicode version {version}")
     flat = read_flat(text)

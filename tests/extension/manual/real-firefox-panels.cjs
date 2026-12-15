@@ -153,6 +153,10 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
   await check("sign-up generate panel", async () => {
     await goto(base(main) + "/signup"); await clickIcon("[data-localgatekeys-generate-icon]", "#np1");
     await waitBox(); await shot("gen");
+    // The menu focuses its primary button (Fill): Enter fills both new-password fields.
+    await pg.keyboard.press("Enter"); await sleep(600);
+    const a = await iv("#np1"), c = await iv("#np2");
+    assert(a.length >= 8 && a === c, `generated ${a.length} / equal ${a === c}`);
   });
   await check("otp picker mouse", async () => {
     await goto(base(main) + "/otp"); await clickIcon("[data-localgatekeys-otp-icon]", "#otp");
@@ -164,13 +168,27 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
     const b = await waitBox(); assert(!(await fallback()), "Card 1 fallback");
     assert(await pg.evaluate(() => window.find("Holiday Visa")) === false, "find card title");
     await at(b, 122); await sleep(900); await waitBox(); await shot("cardfields");
+    // Fields screen: the last two buttons are Review and approve, then Cancel.
+    await pg.keyboard.press("End"); await sleep(150); await pg.keyboard.press("ArrowUp"); await sleep(150);
+    await pg.keyboard.press("Enter"); await sleep(900);
+    assert(await iv("#ccnum") === "4242424242424242" && await iv("#ccname") === "Alice Test", "card not filled");
+    assert(await iv("#cccsc") === "", "CVV filled without being ticked");
   });
   await check("identity picker", async () => {
     await goto(base(main) + "/identity"); await clickIcon("[data-localgatekeys-identity-icon]", "#name");
     await waitBox(); assert(await pg.evaluate(() => window.find("Home identity")) === false, "find identity");
     await pg.keyboard.press("ArrowDown"); await sleep(150); await pg.keyboard.press("Enter"); await sleep(900); await waitBox(); await shot("idfields");
+    await pg.keyboard.press("End"); await sleep(150); await pg.keyboard.press("ArrowUp"); await sleep(150);
+    await pg.keyboard.press("Enter"); await sleep(900);
+    assert(await iv("#name") === "Alice Test", "identity not filled");
   });
-  await check("error panel", async () => { await goto(base(err) + "/login"); await clickIcon("[data-localvault-field-icon]", "#password"); await waitBox(); await shot("err"); });
+  await check("error panel", async () => {
+    await goto(base(err) + "/login"); await clickIcon("[data-localvault-field-icon]", "#password"); await waitBox(); await shot("err");
+    assert(await pg.evaluate(u => window.find(u), USER) === false, "window.find found username");
+    // A locked vault shows an error, not the picker: Enter fills nothing.
+    await pg.keyboard.press("ArrowDown"); await sleep(150); await pg.keyboard.press("Enter"); await sleep(700);
+    assert(await iv("#password") === "", "filled from a locked vault");
+  });
   await check("save prompt", async () => {
     await goto(base(main) + "/login"); await pg.click("#user"); await pg.keyboard.type("carol.e2e@test.example");
     await pg.click("#password"); await pg.keyboard.type("Typed-Only-Test-1!"); await pg.click("#go");
@@ -207,4 +225,5 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
   await ctx.close(); for (const s of [main, err, look, nocsp]) s.close();
   fs.rmSync(profile, { recursive: true, force: true }); fs.rmSync(ext, { recursive: true, force: true });
   console.log(results.filter(r => r[0] === "PASS").length + "/" + results.length + " passed");
+  if (results.some(r => r[0] === "FAIL")) process.exitCode = 1;
 })();

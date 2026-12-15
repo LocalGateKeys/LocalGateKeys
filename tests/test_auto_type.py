@@ -194,9 +194,11 @@ def test_secure_desktop_mid_run_aborts():
 
 def test_never_into_own_or_elevated_window_at_run_time():
     p = FakePlatform()
-    with pytest.raises(AutoTypeError):
+    with pytest.raises(AutoTypeError) as own:
         run(p, NOTEPAD, sequence("a", "b"), settings=ON, own_pid=42)
+    assert own.value.code == "own_window"
     p.elevated.add(11)
-    with pytest.raises(AutoTypeError):
+    with pytest.raises(AutoTypeError) as elevated:
         run(p, NOTEPAD, sequence("a", "b"), settings=ON, own_pid=OWN)
+    assert elevated.value.code == "elevated"
     assert p.sent == []

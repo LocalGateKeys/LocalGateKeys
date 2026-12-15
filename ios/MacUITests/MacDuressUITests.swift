@@ -160,6 +160,15 @@ final class MacDuressUITests: MacRealVaultUITestCase {
         type(app, secure: "Duress password", Self.duress, in: sheet)
         type(app, secure: "Repeat duress password", Self.duress, in: sheet)
         sheet.buttons["Set up"].click()
+        // Since the UX pass the set-up asks once more, naming the hold ("…stays closed for 1 day…").
+        // macOS shows an alert raised from a sheet as a sheet of that sheet; look for it by its title wherever it is.
+        let title = app.staticTexts["Set up the duress password?"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "Set up the duress password? alert")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'stays closed for' OR value CONTAINS 'stays closed for'")).firstMatch.exists,
+                      "the alert names how long the vault stays closed")
+        let confirm = [sheet.sheets.firstMatch, app.dialogs.firstMatch, app.alerts.firstMatch]
+            .first { $0.exists && $0.staticTexts["Set up the duress password?"].exists } ?? sheet
+        confirm.buttons.matching(NSPredicate(format: "label == 'Set up'")).allElementsBoundByIndex.last?.click()
         let done = text(app, beginningWith: "Set up. After the duress password is used")
         let ok = done.waitForExistence(timeout: 30)
         shot(app, "duress-set-up")

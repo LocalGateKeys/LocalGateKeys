@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">バックアップを読み取れませんでした</string>
     <string name="restore_test_reason_old_password">パスワードで開けませんでした</string>
     <string name="restore_test_reason_no_backup">バックアップが見つかりませんでした</string>
-    <string name="restore_test_weekly">バックアップの復元を毎週テストする</string>
+    <string name="restore_test_weekly">毎週バックアップの復元をテスト</string>
     <string name="restore_test_due">毎週のバックアップ復元テストの時期です。最新のバックアップを選んでテストしてください。</string>
     <string name="restore_test_password">バックアップのパスワード</string>
     <string name="restore_test_start">テスト</string>
@@ -32,7 +32,7 @@
     <string name="health_report_licence">ライセンス</string>
     <string name="health_report_unknown">記録なし</string>
     <string name="health_report_no_secrets">このレポートにはパスワード、項目名、その他の秘密情報は含まれません。</string>
-    <string name="health_report_factor_password">パスワード</string>
+    <string name="health_report_factor_password">マスターパスワード</string>
     <string name="estate_pack">遺産パック</string>
     <string name="estate_pack_hint">遺言書、遺言執行者、解約するアカウント、デバイス、シェア保有者の見出し付きメモを作成します。</string>
     <string name="estate_pack_created">遺産パックのメモを作成しました。</string>

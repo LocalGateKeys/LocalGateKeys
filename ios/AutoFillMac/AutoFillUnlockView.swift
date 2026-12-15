@@ -73,7 +73,7 @@ struct AutoFillUnlockView: View {
     var body: some View {
         AutoFillPasswordPrompt(
             title: String(localized: "Unlock LocalGateKeys"),
-            detail: model.isOneTimeCode ? String(localized: "Unlock to fill a verification code.") : String(localized: "Unlock to fill a password."),
+            detail: model.isOneTimeCode ? String(localized: "Unlock to fill a 2FA code.") : String(localized: "Unlock to fill a password."),
             touchID: model.touchIDAvailable, message: model.message, busy: model.busy,
             onTouchID: { Task { await model.unlockWithTouchID() } },
             onSubmit: { p in Task { await model.unlock(password: p) } },

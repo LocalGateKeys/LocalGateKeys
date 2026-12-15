@@ -1511,6 +1511,246 @@
       "input": {
         "created_at": 1789999900,
         "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "api_key",
+        "payload": {
+          "service": "Cloud",
+          "website": "  https://console.example.com/keys  "
+        },
+        "title": "Norm api_key",
+        "updated_at": 1789999950
+      },
+      "name": "api_key_website",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "api_key",
+        "payload": {
+          "expires": "",
+          "key": "",
+          "notes": "",
+          "secret": "",
+          "service": "Cloud",
+          "template_id": null,
+          "website": "https://console.example.com/keys"
+        },
+        "tags": [],
+        "title": "Norm api_key",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "detail": "website must use http or https",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "api_key",
+        "payload": {
+          "website": "javascript:alert(1)"
+        },
+        "title": "Norm api_key",
+        "updated_at": 1789999950
+      },
+      "name": "api_key_bad_website_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {},
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      },
+      "name": "app_login_minimal",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "android_package": "",
+          "app": "",
+          "notes": "",
+          "password": "",
+          "template_id": null,
+          "username": ""
+        },
+        "tags": [],
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "android_package": "  com.example.app  ",
+          "app": "Steam",
+          "notes": "x",
+          "password": "p",
+          "username": "u"
+        },
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      },
+      "name": "app_login_full",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "android_package": "com.example.app",
+          "app": "Steam",
+          "notes": "x",
+          "password": "p",
+          "template_id": null,
+          "username": "u"
+        },
+        "tags": [],
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "detail": "Android app must be a package name like com.example.app",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "android_package": "com.exämple.app"
+        },
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      },
+      "name": "app_login_bad_package_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "app": "Steam",
+          "password": "p",
+          "totp": {
+            "algorithm": "SHA1",
+            "digits": 6,
+            "period": 30,
+            "secret": "JBSWY3DPEHPK3PXP"
+          },
+          "username": "u"
+        },
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      },
+      "name": "app_login_totp",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "android_package": "",
+          "app": "Steam",
+          "notes": "",
+          "password": "p",
+          "template_id": null,
+          "totp": {
+            "algorithm": "SHA1",
+            "digits": 6,
+            "period": 30,
+            "secret": "JBSWY3DPEHPK3PXP"
+          },
+          "username": "u"
+        },
+        "tags": [],
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "app": "Steam",
+          "totp": null
+        },
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      },
+      "name": "app_login_totp_null_dropped",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "android_package": "",
+          "app": "Steam",
+          "notes": "",
+          "password": "",
+          "template_id": null,
+          "username": ""
+        },
+        "tags": [],
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "detail": "TOTP secret must be text",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "app_login",
+        "payload": {
+          "totp": {
+            "secret": 5
+          }
+        },
+        "title": "Norm app_login",
+        "updated_at": 1789999950
+      },
+      "name": "app_login_bad_totp_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
         "kind": "wifi",
         "payload": {},
         "title": "Norm wifi",
@@ -1707,6 +1947,2338 @@
         "updated_at": 1.5
       },
       "name": "float_timestamp_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "bookmark",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "url": "https://www.example.net/help"
+        },
+        "title": "Norm bookmark",
+        "updated_at": 1789999950
+      },
+      "name": "bookmark_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "bookmark",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "notes": "",
+          "template_id": null,
+          "url": "https://www.example.net/help"
+        },
+        "tags": [],
+        "title": "Norm bookmark",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "license",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm license",
+        "updated_at": 1789999950
+      },
+      "name": "license_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "license",
+        "payload": {
+          "expiration_date": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "license_value": "",
+          "notes": "",
+          "product": "",
+          "purchase_date": "",
+          "template_id": null,
+          "vendor": ""
+        },
+        "tags": [],
+        "title": "Norm license",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "purchase",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm purchase",
+        "updated_at": 1789999950
+      },
+      "name": "purchase_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "purchase",
+        "payload": {
+          "active": true,
+          "amount_minor": 0,
+          "currency": "XXX",
+          "expiration_date": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "notes": "",
+          "product": "",
+          "provider": "",
+          "purchase_date": "",
+          "renewal_date": "",
+          "template_id": null,
+          "vendor": ""
+        },
+        "tags": [],
+        "title": "Norm purchase",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "warranty",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm warranty",
+        "updated_at": 1789999950
+      },
+      "name": "warranty_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "warranty",
+        "payload": {
+          "active": true,
+          "amount_minor": 0,
+          "currency": "XXX",
+          "expiration_date": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "notes": "",
+          "product": "",
+          "provider": "",
+          "purchase_date": "",
+          "renewal_date": "",
+          "template_id": null,
+          "vendor": ""
+        },
+        "tags": [],
+        "title": "Norm warranty",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "subscription",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm subscription",
+        "updated_at": 1789999950
+      },
+      "name": "subscription_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "subscription",
+        "payload": {
+          "active": true,
+          "amount_minor": 0,
+          "currency": "XXX",
+          "expiration_date": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "notes": "",
+          "product": "",
+          "provider": "",
+          "purchase_date": "",
+          "renewal_date": "",
+          "template_id": null,
+          "vendor": ""
+        },
+        "tags": [],
+        "title": "Norm subscription",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "identity",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm identity",
+        "updated_at": 1789999950
+      },
+      "name": "identity_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "identity",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "tags": [],
+        "title": "Norm identity",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "bank_account",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm bank_account",
+        "updated_at": 1789999950
+      },
+      "name": "bank_account_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "bank_account",
+        "payload": {
+          "account_holder": "",
+          "account_number": "",
+          "bank": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "notes": "",
+          "number_format": "",
+          "pin": "",
+          "routing": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm bank_account",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "ssh_key",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm ssh_key",
+        "updated_at": 1789999950
+      },
+      "name": "ssh_key_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "ssh_key",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "fingerprint": "",
+          "key_format": "",
+          "notes": "",
+          "passphrase": "",
+          "private_key": "",
+          "public_key": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm ssh_key",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "api_key",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm api_key",
+        "updated_at": 1789999950
+      },
+      "name": "api_key_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "api_key",
+        "payload": {
+          "expires": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "key": "",
+          "notes": "",
+          "secret": "",
+          "service": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm api_key",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "wifi",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "name": "Branch",
+              "value": ""
+            }
+          ]
+        },
+        "title": "Norm wifi",
+        "updated_at": 1789999950
+      },
+      "name": "wifi_custom_fields",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "wifi",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "Account",
+              "value": "42"
+            },
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            },
+            {
+              "hidden": false,
+              "name": "Branch",
+              "value": ""
+            }
+          ],
+          "hidden": false,
+          "notes": "",
+          "password": "",
+          "security": "wpa2",
+          "ssid": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm wifi",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": []
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_empty_list_omitted",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "bookmark",
+        "payload": {
+          "fields": [],
+          "url": "https://www.example.net/help"
+        },
+        "title": "Norm bookmark",
+        "updated_at": 1789999950
+      },
+      "name": "bookmark_custom_fields_empty_list_omitted",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "bookmark",
+        "payload": {
+          "notes": "",
+          "template_id": null,
+          "url": "https://www.example.net/help"
+        },
+        "tags": [],
+        "title": "Norm bookmark",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": null
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_null_omitted",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_already_normal",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "fields": [
+            {
+              "hidden": true,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ],
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": "yes",
+              "name": "PIN",
+              "value": "1234"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_hidden_not_bool_is_false",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "PIN",
+              "value": "1234"
+            }
+          ],
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_50_rows",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            }
+          ],
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "detail": "template fields must be a list of at most 50 values",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_51_rows_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_name_100",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+              "value": "v"
+            }
+          ],
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "detail": "field name is too long",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_name_101_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "field name cannot be empty",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_empty_name_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "error": null,
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_value_4096",
+      "ns": "item",
+      "output": {
+        "created_at": 1789999900,
+        "favorite": false,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "",
+          "cardholder": "",
+          "cvv": "",
+          "expiry": "",
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+            }
+          ],
+          "last4": "",
+          "notes": "",
+          "number": "",
+          "pin": "",
+          "template_id": null
+        },
+        "tags": [],
+        "title": "Norm card",
+        "updated_at": 1789999950
+      }
+    },
+    {
+      "already_normal": false,
+      "detail": "field value is too long",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_value_4097_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "template field contains unsupported data",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "type": "text",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_unknown_row_key_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "template field must be an object",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            "PIN"
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_row_not_object_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "template fields must be a list of at most 50 values",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": {
+            "name": "PIN"
+          }
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_not_a_list_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "field value must be text",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "card",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": 1234
+            }
+          ]
+        },
+        "title": "Norm card",
+        "updated_at": 1789999950
+      },
+      "name": "card_custom_fields_value_not_text_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "template fields must be a list of at most 50 values",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "identity",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            },
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm identity",
+        "updated_at": 1789999950
+      },
+      "name": "identity_custom_fields_51_rows_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "field value is too long",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "wifi",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+            }
+          ]
+        },
+        "title": "Norm wifi",
+        "updated_at": 1789999950
+      },
+      "name": "wifi_custom_fields_value_4097_rejected",
+      "ns": "item",
+      "output": null
+    },
+    {
+      "already_normal": false,
+      "detail": "passkey payload contains unsupported data",
+      "error": "rejected",
+      "input": {
+        "created_at": 1789999900,
+        "id": "88888888-aaaa-4000-8000-000000000008",
+        "kind": "passkey",
+        "payload": {
+          "fields": [
+            {
+              "hidden": false,
+              "name": "n",
+              "value": "v"
+            }
+          ]
+        },
+        "title": "Norm passkey",
+        "updated_at": 1789999950
+      },
+      "name": "passkey_custom_fields_rejected",
       "ns": "item",
       "output": null
     }

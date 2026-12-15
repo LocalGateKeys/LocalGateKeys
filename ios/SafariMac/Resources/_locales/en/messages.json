@@ -1,48 +1,30 @@
 {
   "bg_err_agent_access_denied": {
-    "message": "Windows denied access to the bridge. Run the browser and LocalGateKeys as the same Windows user without Administrator mode, then repair the current-user bridge."
+    "message": "Windows blocked the connection to LocalGateKeys. Run your browser and LocalGateKeys as the same Windows user, not as administrator, then try again."
   },
   "bg_err_agent_busy": {
-    "message": "The bridge is busy. Finish any open LocalGateKeys dialog and try again."
-  },
-  "bg_err_agent_connection_changed": {
-    "message": "The connection points to a different app instance. Restart LocalGateKeys from the repository used to repair the bridge."
-  },
-  "bg_err_agent_connection_lost": {
-    "message": "The local bridge disconnected before replying. Repair the bridge if this repeats. No automatic retry was made."
+    "message": "LocalGateKeys is busy. Finish any open LocalGateKeys window, then try again."
   },
   "bg_err_agent_offline": {
-    "message": "The older native host could not reach the app. If LocalGateKeys is already open, update the desktop app, repair the bridge, and restart it."
-  },
-  "bg_err_agent_state_invalid": {
-    "message": "The saved bridge connection is invalid or outdated. Exit LocalGateKeys fully, including the tray, and restart the repository copy."
+    "message": "LocalGateKeys could not be reached. Open the app, then try again. If it is already open, update it from the Microsoft Store."
   },
   "bg_err_agent_state_missing": {
-    "message": "No running connection was found. Finish choosing a profile in LocalGateKeys. If the main window is already open, restart the app from the same repository as the bridge."
+    "message": "LocalGateKeys isn't open, or no vault is open in it. Open the app and your vault, then try again."
   },
   "bg_err_agent_unavailable": {
-    "message": "The app connection is not accepting requests. Exit LocalGateKeys fully (including the tray), then restart it from the repository used to repair the bridge."
-  },
-  "bg_err_bridge_dependencies_missing": {
-    "message": "The native host is missing required Python packages. Refresh the repository environment, then run scripts/repair_browser_bridge.ps1."
-  },
-  "bg_err_bridge_internal_error": {
-    "message": "The native bridge encountered an error. Run scripts/test_browser_bridge.ps1 and share its sanitized report."
-  },
-  "bg_err_bridge_protocol_error": {
-    "message": "The local bridge returned an invalid response. Update all bridge files together and restart LocalGateKeys."
+    "message": "LocalGateKeys isn't answering. Open it, then try again. If it is already open, close it fully (also from its icon near the clock) and open it again."
   },
   "bg_err_busy": {
     "message": "Finish the open LocalGateKeys prompt first."
   },
   "bg_err_caller_not_browser": {
-    "message": "LocalGateKeys only accepts requests from a native host started by a signed browser. Restart the browser; if this repeats, repair the bridge from Connections in LocalGateKeys."
+    "message": "LocalGateKeys did not recognise this browser. Restart the browser, then try again. If this keeps happening, open Browser extension in LocalGateKeys and click Repair connection there."
+  },
+  "bg_err_caller_not_allowed": {
+    "message": "LocalGateKeys did not accept this copy of the extension. Install the extension from your browser's add-on store, restart the browser, then try again. If this keeps happening, open Browser extension in LocalGateKeys and click Repair connection there."
   },
   "bg_err_card_not_found": {
     "message": "No payment card is saved in this profile."
-  },
-  "bg_err_client_not_allowed": {
-    "message": "LocalGateKeys rejected the native-host identity. Exit the app, run scripts/repair_browser_bridge.ps1 from the repository, then restart LocalGateKeys."
   },
   "bg_err_destination_changed": {
     "message": "The page or active tab changed. Click the icon again on the intended login form."
@@ -51,7 +33,7 @@
     "message": "The click expired or belongs to another page. Click again."
   },
   "bg_err_gesture_nonce_required": {
-    "message": "Update the browser extension: this action needs a fresh gesture nonce."
+    "message": "Please update the LocalGateKeys extension, then reload this page."
   },
   "bg_err_identity_not_found": {
     "message": "No identity profile is available in this profile."
@@ -63,19 +45,19 @@
     "message": "The identity approval is invalid or expired. Start again."
   },
   "bg_err_invalid_card_fields": {
-    "message": "Choose only the reviewed card fields."
+    "message": "Only the card fields you ticked can be filled. Start again."
   },
   "bg_err_invalid_identity_fields": {
-    "message": "Choose only the reviewed contact or address fields."
+    "message": "Only the contact or address fields you ticked can be filled. Start again."
   },
   "bg_err_invalid_request": {
-    "message": "The identity request was rejected because its page context changed."
+    "message": "The page changed. Start again on the form you want to fill."
   },
   "bg_err_not_found": {
-    "message": "No permitted saved login for this exact website. Save a login or check its fill policy."
+    "message": "No saved login can be filled on this site. If you haven't saved one yet, sign in once and LocalGateKeys offers to save it."
   },
   "bg_err_origin_mismatch": {
-    "message": "The page origin changed. Start identity fill again on the intended page."
+    "message": "The page changed. Open LocalGateKeys again on the form you want to fill."
   },
   "bg_err_rate_limited": {
     "message": "Too many password checks from this site in a short time. Wait a minute and try again."
@@ -84,37 +66,34 @@
     "message": "The vault locked, the profile changed, or this request expired. Click the icon again."
   },
   "bg_err_totp_not_found": {
-    "message": "No saved login for this exact site has a 2FA setup key."
+    "message": "None of your logins for this site has a 2-step code set up in LocalGateKeys."
   },
-  "bg_err_unauthorized": {
-    "message": "The bridge token no longer matches the app. Exit LocalGateKeys fully, restart the repository copy, and reload this page."
+  "bg_err_totp_locked": {
+    "message": "2FA codes are locked. Unlock them in LocalGateKeys, then click again."
   },
   "bg_err_unsupported_request": {
-    "message": "This extension action is not supported by the current bridge."
+    "message": "This needs a newer LocalGateKeys app. Update it from the Microsoft Store, then try again."
   },
   "bg_err_user_cancelled": {
-    "message": "Identity fill was cancelled before any field was released."
+    "message": "Cancelled. Nothing was filled or changed."
   },
   "bg_err_user_gesture_required": {
     "message": "Start this action from the extension or an in-page LocalGateKeys button."
   },
   "bg_err_version_mismatch": {
-    "message": "Update/reload the extension and restart LocalGateKeys. Their versions do not match."
+    "message": "The LocalGateKeys app and this extension are different versions. Update both, restart LocalGateKeys, then try again."
   },
   "bg_full_notice": {
     "message": "Your free vault is full. Upgrade in LocalGateKeys to save more."
   },
-  "bg_host_exited": {
-    "message": "The native host stopped unexpectedly. Open Connections in LocalGateKeys for diagnostics."
-  },
-  "bg_host_failed": {
-    "message": "Browser connection failed. Open Connections in LocalGateKeys."
-  },
   "bg_host_forbidden": {
-    "message": "Extension ID is not allowed by the native-host registration. Repair the bridge."
+    "message": "LocalGateKeys doesn't accept this copy of the extension yet. Update LocalGateKeys from the Microsoft Store, then open Browser extension in it and click Repair connection there."
   },
   "bg_host_not_registered": {
-    "message": "Native host is not registered. Repair the browser connection from LocalGateKeys."
+    "message": "The extension can't find the LocalGateKeys app. Get it for Windows, or if you already have it, open it once and unlock it. Still not connected? Open Browser extension in LocalGateKeys and click Repair connection there."
+  },
+  "bg_host_not_registered_mac": {
+    "message": "The extension can't find the LocalGateKeys app. Get it for Mac from the Mac App Store, or if you already have it, open it once and unlock it. In Safari, LocalGateKeys fills with its own Safari extension instead. Still not connected? Open Browser extension in LocalGateKeys and click Repair connection there."
   },
   "bg_not_waiting": {
     "message": "This login is no longer waiting to be saved."
@@ -178,7 +157,7 @@
     "message": "Card number"
   },
   "content_card_origin": {
-    "message": "Card: $CARD$\nOrigin: $ORIGIN$",
+    "message": "Card: $CARD$\nSite: $ORIGIN$",
     "placeholders": {
       "card": {
         "content": "$1"
@@ -219,7 +198,7 @@
     "message": "Filling is disabled for this login."
   },
   "content_err_generic": {
-    "message": "Could not complete this request. Open Connections in LocalGateKeys."
+    "message": "Something went wrong. Try again. If it keeps happening, close LocalGateKeys fully and open it again."
   },
   "content_err_gesture_required": {
     "message": "Start this action from the extension or an in-page LocalGateKeys button."
@@ -228,13 +207,13 @@
     "message": "The approval is invalid or expired. Start again."
   },
   "content_err_invalid_card_fields": {
-    "message": "Choose only the reviewed card fields."
+    "message": "Only the card fields you ticked can be filled. Start again."
   },
   "content_err_nonce_invalid": {
     "message": "The click expired or belongs to another page. Click again."
   },
   "content_err_nonce_required": {
-    "message": "Update the browser extension and reload this page."
+    "message": "Please update the LocalGateKeys extension, then reload this page."
   },
   "content_err_not_found": {
     "message": "No saved login for this site."
@@ -249,7 +228,10 @@
     "message": "Vault/profile changed. Click the icon again."
   },
   "content_err_totp_not_found": {
-    "message": "No saved login for this exact site has a 2FA setup key."
+    "message": "None of your logins for this site has a 2-step code set up in LocalGateKeys."
+  },
+  "content_err_totp_locked": {
+    "message": "2FA codes are locked. Unlock them in LocalGateKeys, then click again."
   },
   "content_err_user_cancelled": {
     "message": "Unlock or confirmation cancelled."
@@ -283,19 +265,22 @@
     }
   },
   "content_match_domain": {
-    "message": "matches domain"
+    "message": "Saved for this whole site"
   },
   "content_match_host": {
-    "message": "matches host"
+    "message": "Saved for this address"
   },
   "content_match_prefix": {
-    "message": "matches URL prefix"
+    "message": "Saved for this web page"
   },
   "content_never_site": {
     "message": "Never on this site"
   },
   "content_no_new_password": {
-    "message": "No unambiguous new-password fields were found."
+    "message": "No new-password box was found on this form."
+  },
+  "content_generated_not_filled": {
+    "message": "This password could not be filled. Generate a new one and try again."
   },
   "content_no_username": {
     "message": "No username"
@@ -315,7 +300,7 @@
     }
   },
   "content_profile_origin": {
-    "message": "Profile: $PROFILE$\nOrigin: $ORIGIN$",
+    "message": "Profile: $PROFILE$\nSite: $ORIGIN$",
     "placeholders": {
       "profile": {
         "content": "$1"
@@ -329,7 +314,7 @@
     "message": "Password generated"
   },
   "content_pw_generated_body": {
-    "message": "Filled the new-password fields. Save this password before leaving the page."
+    "message": "Password filled. When you finish signing up, LocalGateKeys offers to save it. To be safe, you can save it now."
   },
   "content_reload_extension_and_page": {
     "message": "Reload the extension and this page."
@@ -344,10 +329,10 @@
     "message": "Save"
   },
   "content_save_deferred": {
-    "message": "The login was captured while LocalGateKeys was locked. Unlock the desktop app to review whether it matches a saved login."
+    "message": "LocalGateKeys was locked when you signed in. Unlock it to check this login and save it."
   },
   "content_save_exists": {
-    "message": "This account is already in LocalGateKeys. Send this sign-in to the app? It shows whether anything changed before saving."
+    "message": "You already have this login. If you changed its password, click Update. LocalGateKeys shows what changes before saving."
   },
   "content_save_in_vault": {
     "message": "Save in vault"
@@ -362,13 +347,13 @@
     "message": "Save this login?"
   },
   "content_save_uncertain": {
-    "message": "LocalGateKeys captured a login attempt but could not confirm the site's success state. Save only if the sign-in succeeded."
+    "message": "Did you sign in successfully? Save only if it worked."
   },
   "content_save_update": {
-    "message": "Save / update"
+    "message": "Update"
   },
   "content_save_update_title": {
-    "message": "Save / update in LocalGateKeys?"
+    "message": "Update saved login?"
   },
   "content_signin_question": {
     "message": "Did you just sign in?"
@@ -464,7 +449,7 @@
     "message": "The target field is hidden, covered, or no longer a login field."
   },
   "ext_description": {
-    "message": "Fill and save logins, passkeys and 2FA codes with the LocalGateKeys offline password manager. Talks only to your PC."
+    "message": "Fill and save passwords, passkeys and 2-step codes with the LocalGateKeys app for Windows. Your passwords stay on your PC."
   },
   "ext_description_ios": {
     "message": "Offers to save the logins you sign in with in Safari to LocalGateKeys on this device."
@@ -476,7 +461,7 @@
     "message": "LocalGateKeys"
   },
   "popup_actions_unavailable": {
-    "message": "Field actions are unavailable. Open LocalGateKeys and repair the browser connection, then refresh."
+    "message": "LocalGateKeys isn't connected. Open the app, then click Check again."
   },
   "popup_auto_need_page": {
     "message": "Open an http or https page before changing automatic save."
@@ -488,7 +473,7 @@
     "message": "Automatic save is on. You will be asked before a login is saved."
   },
   "popup_auto_off_hint": {
-    "message": "Off: LocalGateKeys won't offer to save on this site"
+    "message": "Off: no save offers and no icons on this site"
   },
   "popup_auto_on_hint": {
     "message": "On: you're asked after a successful sign-in here"
@@ -515,7 +500,7 @@
     "message": "Finish the open LocalGateKeys prompt, then try again."
   },
   "popup_cmd_cancelled": {
-    "message": "The fill was cancelled before any field was released."
+    "message": "Cancelled. Nothing was filled or changed."
   },
   "popup_cmd_card_form_not_found": {
     "message": "No payment form was found on this page. Open a checkout form with a card-number field and try again."
@@ -539,16 +524,16 @@
     "message": "The click expired or belongs to another page. Choose the action again."
   },
   "popup_cmd_nonce_required": {
-    "message": "Update and reload the extension: this action needs a fresh gesture nonce."
+    "message": "Please update the LocalGateKeys extension, then reload this page."
   },
   "popup_cmd_not_found": {
-    "message": "No saved login was found for this site. Save a login first or check its fill policy."
+    "message": "No saved login can be filled on this site. If you haven't saved one yet, sign in once and LocalGateKeys offers to save it."
   },
   "popup_cmd_offline": {
-    "message": "LocalGateKeys is offline. Open the desktop app and repair the browser connection."
+    "message": "LocalGateKeys isn't open. Open the app, then try again."
   },
   "popup_cmd_origin_mismatch": {
-    "message": "This page changed origin. Open the extension again on the intended page."
+    "message": "The page changed. Open LocalGateKeys again on the form you want to fill."
   },
   "popup_cmd_session_changed": {
     "message": "The vault is locked or the profile changed. Click Fill login again to continue."
@@ -557,51 +542,31 @@
     "message": "Update and reload the extension and LocalGateKeys before filling identity fields."
   },
   "popup_connection_unavailable": {
-    "message": "Connection unavailable. $DETAIL$",
-    "placeholders": {
-      "detail": {
-        "content": "$1"
-      }
-    }
+    "message": "Still not connected. Follow the steps above."
   },
   "popup_diag_agent_offline": {
-    "message": "Open LocalGateKeys, repair the browser connection, then try again."
-  },
-  "popup_diag_connection_lost": {
-    "message": "The bridge disconnected. Repair the browser connection and try again."
+    "message": "Open the LocalGateKeys app, then click Check again. If it is already open, open your vault in it, or close it fully (also from its icon near the clock) and open it again."
   },
   "popup_diag_default": {
-    "message": "Open LocalGateKeys and repair the browser connection, then try again."
-  },
-  "popup_diag_native_host": {
-    "message": "The native host could not be reached. Repair the browser connection in LocalGateKeys."
-  },
-  "popup_diag_state_invalid": {
-    "message": "Restart LocalGateKeys and repair the browser connection."
-  },
-  "popup_diag_state_missing": {
-    "message": "Finish choosing a profile in LocalGateKeys, then try again."
+    "message": "LocalGateKeys needs a quick restart. Close it fully (also from its icon near the clock), open it again, then click Check again. If it still fails, open Browser extension in LocalGateKeys and click Repair connection there, or reinstall LocalGateKeys from the Microsoft Store."
   },
   "popup_diag_timeout": {
-    "message": "The bridge took too long to respond. Close any desktop prompt and try again."
-  },
-  "popup_diag_unavailable": {
-    "message": "Restart LocalGateKeys, then refresh the connection."
+    "message": "LocalGateKeys took too long to answer. Close any open LocalGateKeys window, then try again."
   },
   "popup_diag_version_mismatch": {
-    "message": "Update the extension and LocalGateKeys, then restart both."
+    "message": "The LocalGateKeys app and this extension are different versions. Update both, restart LocalGateKeys, then click Check again."
   },
   "popup_fb_generate": {
-    "message": "No unambiguous new-password fields were found. Open a sign-up or password-change form and try again."
+    "message": "No new-password box was found. Open a sign-up or change-password form and try again."
   },
   "popup_fb_identity": {
-    "message": "No supported contact or address field was found. Open an identity form and try again."
+    "message": "No contact or address form was found on this page. Click into one of its boxes and try again."
   },
   "popup_fb_login": {
-    "message": "No supported login field was found. Open a sign-in form and try again."
+    "message": "No sign-in form was found on this page. Click into the email or password box and try again."
   },
   "popup_fb_save": {
-    "message": "No current login field was found. Enter a login, then try again."
+    "message": "Type your username and password on the page first, then click Save this login."
   },
   "popup_fill_card": {
     "message": "Fill card"
@@ -625,7 +590,7 @@
     "message": "Choose a saved login for this page"
   },
   "popup_finish_setup_refresh": {
-    "message": "Finish LocalGateKeys setup, then refresh the connection before using field actions."
+    "message": "Finish setting up LocalGateKeys on this PC (create or open your vault), then click Check again."
   },
   "popup_footer": {
     "message": "Encrypted locally on this device"
@@ -640,10 +605,10 @@
     "message": "Browser integration is paused. Re-enable it in LocalGateKeys Settings."
   },
   "popup_locked_desc": {
-    "message": "Choose an action to continue; the desktop app will ask before unlocking."
+    "message": "LocalGateKeys is locked. Choose an action; the app asks you to unlock first."
   },
   "popup_looking": {
-    "message": "$ACTION$ is looking for supported fields…",
+    "message": "$ACTION$: looking for the form on this page…",
     "placeholders": {
       "action": {
         "content": "$1"
@@ -663,7 +628,7 @@
     "message": "This page could not be reached. Reload the page and try again."
   },
   "popup_ready_version": {
-    "message": "LocalGateKeys is ready$VERSION$. Nothing is unlocked until you choose an action.",
+    "message": "LocalGateKeys is open and ready$VERSION$.",
     "placeholders": {
       "version": {
         "content": "$1"
@@ -671,13 +636,13 @@
     }
   },
   "popup_refreshed_locked": {
-    "message": "Connection refreshed. Unlock will happen only after you choose an action."
+    "message": "Connected. LocalGateKeys is locked; choose an action and the app asks you to unlock."
   },
   "popup_refreshed_ready": {
-    "message": "Connection refreshed. LocalGateKeys is ready."
+    "message": "Connected. LocalGateKeys is ready."
   },
   "popup_refreshed_setup": {
-    "message": "Connection refreshed. Finish LocalGateKeys setup, then refresh."
+    "message": "Connected, but LocalGateKeys isn't set up yet. Create or open your vault in it, then click Check again."
   },
   "popup_save_login": {
     "message": "Save this login"
@@ -686,7 +651,7 @@
     "message": "Save these login fields"
   },
   "popup_setup_desc": {
-    "message": "LocalGateKeys did not report a ready browser profile. Finish setup, then refresh."
+    "message": "Finish setting up LocalGateKeys on this PC (create or open your vault), then click Check again."
   },
   "popup_started": {
     "message": "$ACTION$ started on this page.",
@@ -700,13 +665,13 @@
     "message": "Locked"
   },
   "popup_state_offline": {
-    "message": "Offline"
+    "message": "Not connected"
   },
   "popup_state_setup": {
     "message": "Setup required"
   },
   "popup_unlock_on_action": {
-    "message": "Unlock is requested only after you choose a field action."
+    "message": "Choose an action; LocalGateKeys asks you to unlock first."
   },
   "popup_version_suffix": {
     "message": " (LocalGateKeys $VERSION$)",
@@ -777,7 +742,7 @@
     "message": "Pick at least one character type."
   },
   "site_verified": {
-    "message": "Verified site"
+    "message": "Saved site"
   },
   "site_related": {
     "message": "Related site"
@@ -786,7 +751,7 @@
     "message": "Lookalike site"
   },
   "site_new": {
-    "message": "New site"
+    "message": "No saved login here yet"
   },
   "content_guard_title": {
     "message": "Is this the right site?"
@@ -855,7 +820,7 @@
     }
   },
   "popup_chip_unlocked": {
-    "message": "Unlocked"
+    "message": "Ready"
   },
   "popup_chip_checking": {
     "message": "Checking"
@@ -870,10 +835,10 @@
     "message": "Your saved logins for this site open on the page, never in this popup. Press Enter to fill."
   },
   "popup_unlock_button": {
-    "message": "Unlock in the desktop app"
+    "message": "Unlock and fill login"
   },
   "popup_unlock_explain": {
-    "message": "Nothing is filled or shown until you unlock."
+    "message": "LocalGateKeys is locked. Nothing is filled or shown until you unlock it in the app. You can also choose another action below; the app asks you to unlock first."
   },
   "popup_check_again": {
     "message": "Check again"
@@ -932,13 +897,13 @@
     "message": "No saved logins for this site yet."
   },
   "popup_popup_only_label": {
-    "message": "Always use this popup on this site"
+    "message": "Show LocalGateKeys on this site's pages"
   },
   "popup_popup_only_on_hint": {
-    "message": "On: no LocalGateKeys icons or menus on this site's pages; fill from here"
+    "message": "Off: nothing appears on this site's pages; fill from this window"
   },
   "popup_popup_only_off_hint": {
-    "message": "Off: icons and menus appear next to this site's login fields"
+    "message": "On: icons and menus can appear next to this site's sign-in boxes"
   },
   "popup_why_no_icon": {
     "message": "Why is there no icon on the page?"
@@ -955,7 +920,7 @@
     }
   },
   "popup_clipboard_clears": {
-    "message": "Copied. The clipboard clears in $SECONDS$ s if this popup stays open.",
+    "message": "Copied. Paste it now. It clears in $SECONDS$ s only if this window stays open; once it closes, it stays copied.",
     "placeholders": {
       "seconds": {
         "content": "$1"
@@ -1008,5 +973,132 @@
   },
   "safari_popup_loading": {
     "message": "Loading…"
+  },
+  "get_app_button": {
+    "message": "Get the Windows app"
+  },
+  "welcome_title": {
+    "message": "Welcome to LocalGateKeys"
+  },
+  "welcome_intro": {
+    "message": "The extension works with the LocalGateKeys app on your Windows PC. Your passwords stay on your computer."
+  },
+  "welcome_step_get": {
+    "message": "Get the LocalGateKeys app for Windows."
+  },
+  "welcome_step_open": {
+    "message": "Open the app and unlock it."
+  },
+  "welcome_step_connect": {
+    "message": "The extension connects by itself. There is nothing else to set up."
+  },
+  "welcome_checking": {
+    "message": "Checking…"
+  },
+  "welcome_connected": {
+    "message": "Connected. LocalGateKeys is ready to fill your logins."
+  },
+  "welcome_locked": {
+    "message": "The app is running. Unlock it to finish."
+  },
+  "bg_err_restart": {
+    "message": "LocalGateKeys needs a quick restart. Close it fully (also from its icon near the clock), open it again, then try again. If this keeps happening, open Browser extension in LocalGateKeys and click Repair connection there, or reinstall LocalGateKeys from the Microsoft Store."
+  },
+  "content_pw_generated_save_now": {
+    "message": "Password filled. Save offers are off on this site, so save it now, before you leave the page."
+  },
+  "popup_state_closed": {
+    "message": "App closed"
+  },
+  "popup_popup_only_now_shown": {
+    "message": "LocalGateKeys can show icons and menus on this site's pages again."
+  },
+  "popup_popup_only_now_hidden": {
+    "message": "LocalGateKeys won't show anything on this site's pages. Fill from this window."
+  },
+  "popup_popup_only_failed": {
+    "message": "Could not change this setting. Try again."
+  },
+  "popup_popup_only_trimmed": {
+    "message": "LocalGateKeys keeps this setting for up to 1,000 sites, so it was switched back on for the site you set longest ago."
+  },
+  "popup_site_lookalike_explain": {
+    "message": "Careful: this address looks like a site you have a login for, but it is a different site. Don't enter your password here unless you're sure."
+  },
+  "popup_filter_logins": {
+    "message": "Search logins"
+  },
+  "popup_copy_username": {
+    "message": "Copy username"
+  },
+  "popup_username_copied": {
+    "message": "Username copied."
+  },
+  "popup_more_logins": {
+    "message": "$COUNT$ more. Search to find them.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "get_mac_app_button": {
+    "message": "Get the Mac app"
+  },
+  "welcome_intro_mac": {
+    "message": "The extension works with the LocalGateKeys app on your Mac. Your passwords stay on your computer."
+  },
+  "welcome_step_get_mac": {
+    "message": "Get LocalGateKeys for Mac from the Mac App Store and open it once."
+  },
+  "popup_gen_copied_app_clears": {
+    "message": "Copied. LocalGateKeys clears it in $SECONDS$ s.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_gen_copied_app": {
+    "message": "Copied."
+  },
+  "popup_gen_not_kept": {
+    "message": "The app is not open, so it could not keep this password."
+  },
+  "popup_gen_kept_later": {
+    "message": "Open LocalGateKeys to keep this password."
+  },
+  "popup_gen_old_app": {
+    "message": "The app could not keep it."
+  },
+  "popup_gen_offer_title": {
+    "message": "Save the password you generated here"
+  },
+  "popup_gen_offer_button": {
+    "message": "Save login"
+  },
+  "popup_gen_offer_failed": {
+    "message": "Could not save this login."
+  },
+  "popup_gen_offer_saved": {
+    "message": "Login saved."
+  },
+  "popup_unlock_app_button": {
+    "message": "Unlock"
+  },
+  "popup_unlock_app_label": {
+    "message": "Unlock LocalGateKeys in the desktop app"
+  },
+  "popup_unlock_waiting": {
+    "message": "Waiting for LocalGateKeys…"
+  },
+  "popup_unlock_wait_retry": {
+    "message": "Wait a few seconds, then try again."
+  },
+  "popup_unlock_unavailable": {
+    "message": "LocalGateKeys can't show its unlock prompt right now. Open the app and unlock it there."
+  },
+  "popup_unlocked_now": {
+    "message": "Unlocked. LocalGateKeys is ready."
   }
 }

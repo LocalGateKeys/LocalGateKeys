@@ -97,7 +97,10 @@
       }
     },
     {
-      "expected_hidden": [],
+      "expected_hidden": [
+        "10000000-0000-4000-8000-000000000407",
+        "10000000-0000-4000-8000-000000000408"
+      ],
       "items": [
         {
           "collections": [
@@ -116,7 +119,7 @@
           "tags": []
         }
       ],
-      "name": "a login row listing a collection is not hidden by it",
+      "name": "a login in a hidden collection is hidden",
       "setting": {
         "collections": [
           "c0000000-0000-4000-8000-000000000001"

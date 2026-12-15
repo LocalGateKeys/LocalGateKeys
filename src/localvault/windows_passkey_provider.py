@@ -588,9 +588,13 @@ class MetadataSync:
                     if digest == self._digest:
                         return
                 result = self._run("--sync")
-                if result.get("ok") is True:
+                skipped = result.get("skipped", 0)
+                if result.get("ok") is True and type(skipped) is int and skipped <= 0:
                     with self._state:
                         self._digest = digest
+                elif result.get("ok") is True:
+                    # Windows refused some entries: keep the old digest so the next run adds them again.
+                    _log.info("Windows passkey metadata sync skipped %s entries", str(skipped)[:12])
                 else:
                     _log.info("Windows passkey metadata sync failed: %s", str(result.get("error", ""))[:40])
         except Exception:  # noqa: BLE001 - a sync never breaks the app

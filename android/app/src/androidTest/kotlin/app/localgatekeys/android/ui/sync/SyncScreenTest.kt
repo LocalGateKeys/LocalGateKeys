@@ -115,7 +115,7 @@ class SyncScreenTest {
         rule.onNodeWithText("Paste code text").assertIsDisplayed()
         rule.onNodeWithTag("sync-list").performScrollToNode(hasText(appTxt().s(SyncScreenText.FOLDER_NOT_JOINED)))
         rule.onNodeWithText(appTxt().s(SyncScreenText.FOLDER_NOT_JOINED)).assertIsDisplayed()
-        rule.onNodeWithText("Leave sync…").assertDoesNotExist()
+        rule.onNodeWithText("Stop syncing this phone…").assertDoesNotExist()
     }
 
     @Test fun camera_denied_explains_and_opens_the_app_settings() {
@@ -178,7 +178,7 @@ class SyncScreenTest {
         rule.onNodeWithText(SyncWording(appTxt()).errorText("bad-offer")).assertIsDisplayed()
     }
 
-    @Test fun leave_takes_two_confirmations_and_keeps_the_items() {
+    @Test fun leave_takes_one_confirmation_and_keeps_the_items() {
         val me = DeviceIdentity.generate(random = SystemRandomSource())
         val state = SyncGroupState("5b0c7d3e-9a41-4f6b-8c2d-3e1a7f905b64", 1, ByteArray(32) { 1 }, me, "install-1", hasFolder = false)
         val store = FakeStore(StoreSnapshot(sync = state))
@@ -186,12 +186,11 @@ class SyncScreenTest {
         show(c, FakePermission(granted = false))
         rule.waitUntil(5_000) { c.membership.value.joined }
         rule.onNodeWithText(appTxt().s(SyncScreenText.WIFI_FOLDER_ONLY)).assertIsDisplayed()
-        rule.onNodeWithTag("sync-list").performScrollToNode(hasText("Leave sync…"))
-        rule.onNodeWithText("Leave sync…").performClick()
+        rule.onNodeWithTag("sync-list").performScrollToNode(hasText("Stop syncing this phone…"))
+        rule.onNodeWithText("Stop syncing this phone…").performClick()
+        rule.onNodeWithText("Stop syncing this phone?").assertIsDisplayed()
         rule.onNodeWithText(appTxt().s(SyncWording.LEAVE_WIFI_TEXT)).assertIsDisplayed()
-        rule.onNodeWithText("Continue").performClick()
-        rule.onNodeWithText(appTxt().s(SyncWording.LEAVE_TEXT_2)).assertIsDisplayed()
-        rule.onNode(hasText("Leave sync") and hasClickAction()).performClick()
+        rule.onNode(hasText("Stop syncing") and hasClickAction()).performClick()
         rule.waitUntil(5_000) { !c.membership.value.joined }
         rule.onNodeWithText(SyncWording(appTxt()).leftText).assertIsDisplayed()
         assertEquals(null, store.snapshot.sync)
@@ -204,6 +203,9 @@ class SyncScreenTest {
         val c = coordinator(store)
         show(c, FakePermission(granted = false))
         rule.waitUntil(5_000) { c.membership.value.joined }
+        rule.onNodeWithText(appTxt().s(SyncScreenText.RESET_BUTTON)).assertDoesNotExist() // under Advanced
+        rule.onNodeWithTag("sync-list").performScrollToNode(hasText("Advanced", substring = true))
+        rule.onNodeWithText("Advanced", substring = true).performClick()
         rule.onNodeWithTag("sync-list").performScrollToNode(hasText(appTxt().s(SyncScreenText.RESET_BUTTON)))
         rule.onNodeWithText(appTxt().s(SyncScreenText.RESET_BUTTON)).performClick()
         rule.onNodeWithText(appTxt().s(SyncWording.RESET_TEXT_1)).assertIsDisplayed()

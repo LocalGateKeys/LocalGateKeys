@@ -36,7 +36,7 @@
 
 <svelte:window onkeydowncapture={kind === 'shortcuts' ? keys : undefined} />
 
-<div class="sheet glass" role="dialog" aria-label={TITLES[kind]}>
+<div class="sheet glass" role="region" aria-label={TITLES[kind]}>
   <header>
     <h2>{data?.title ?? TITLES[kind]}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

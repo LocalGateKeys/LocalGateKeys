@@ -19,6 +19,7 @@ KIND_LABELS = {
     "bank_account": "Bank account",
     "ssh_key": "SSH key",
     "api_key": "API key",
+    "app_login": "App login",
     "wifi": "Wi-Fi network",
     "passkey": "Passkey",
 }
@@ -82,9 +83,17 @@ SECRET_KIND_FIELDS: dict[str, tuple[tuple[str, str, str], ...]] = {
     ),
     "api_key": (
         ("service", "typed.field.api_key.service", "text"),
+        ("website", "detailPane.website", "text"),
         ("key", "typed.field.api_key.key", "text"),
         ("secret", "typed.field.api_key.secret", "text"),
         ("expires", "typed.field.api_key.expires", "text"),
+    ),
+    "app_login": (
+        ("app", "typed.field.app_login.app", "text"),
+        ("username", "typed.field.app_login.username", "text"),
+        ("password", "typed.field.app_login.password", "text"),
+        ("android_package", "typed.field.app_login.android_package", "text"),
+        ("totp", "typed.field.app_login.totp", "text"),
     ),
     "wifi": (
         ("ssid", "typed.field.wifi.ssid", "text"),
@@ -116,6 +125,7 @@ SECRET_KIND_NOTES: dict[str, str] = {
     "bank_account": "typed.note.bank_account",
     "ssh_key": "typed.note.ssh_key",
     "api_key": "typed.note.api_key",
+    "app_login": "typed.note.app_login",
     "wifi": "typed.note.wifi",
     "passkey": "typed.note.passkey",
 }

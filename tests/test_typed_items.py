@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import uuid
 from pathlib import Path
 
 import pytest
 
-from localvault.item_schema import ItemSchemaError
 from localvault.app.typed_schema import KIND_CODE_BY_LABEL, KIND_LABELS, SECRET_KIND_FIELDS
-from localvault.item_schema import PROTECTED_FIELDS_BY_KIND, SECRET_ITEM_KINDS
+from localvault.item_schema import PROTECTED_FIELDS_BY_KIND, SECRET_ITEM_KINDS, ItemSchemaError
 from localvault.vault import VaultError, create_vault
 
 KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
@@ -15,10 +13,8 @@ MASTER = "typed item test master password"
 
 
 @pytest.fixture
-def test_dir() -> Path:
-    path = Path(".m4-test-data") / uuid.uuid4().hex
-    path.mkdir(parents=True, exist_ok=False)
-    return path
+def test_dir(tmp_path: Path) -> Path:
+    return tmp_path
 
 
 @pytest.fixture

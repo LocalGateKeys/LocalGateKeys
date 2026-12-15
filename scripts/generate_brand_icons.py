@@ -1,8 +1,8 @@
 """Generate every LocalGateKeys icon raster from the vault-dial brand masters.
 
 The vector sources live in ``assets/brand``: ``localgatekeys-icon.svg`` is the
-full mark, ``localgatekeys-icon-small.svg`` drops the dial ticks and enlarges
-the keyhole so the mark stays legible at tray sizes.  Each SVG is rendered once
+full mark; ``localgatekeys-icon-small.svg`` is now an identical copy (one logo at every size,
+as the user asked on 2026-12-01).  Each SVG is rendered once
 to a committed 1024 px PNG master (``--render`` redoes that with headless
 Edge or Chrome); everything else is resized from those masters with Pillow, so
 the outputs are deterministic and testable without a browser.

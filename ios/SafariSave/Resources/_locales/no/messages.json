@@ -1,0 +1,1104 @@
+{
+  "bg_err_agent_access_denied": {
+    "message": "Windows blokkerte tilkoblingen til LocalGateKeys. Kjør nettleseren og LocalGateKeys som samme Windows-bruker, ikke som administrator, og prøv igjen."
+  },
+  "bg_err_agent_busy": {
+    "message": "LocalGateKeys er opptatt. Fullfør alle åpne LocalGateKeys-vinduer og prøv igjen."
+  },
+  "bg_err_agent_offline": {
+    "message": "Fikk ikke kontakt med LocalGateKeys. Åpne appen og prøv igjen. Hvis den allerede er åpen, oppdater den fra Microsoft Store."
+  },
+  "bg_err_agent_state_missing": {
+    "message": "LocalGateKeys er ikke åpent, eller så er det ikke noe hvelv åpent i det. Åpne appen og hvelvet ditt og prøv igjen."
+  },
+  "bg_err_agent_unavailable": {
+    "message": "LocalGateKeys svarer ikke. Åpne det og prøv igjen. Hvis det allerede er åpent, lukk det helt (også fra ikonet ved klokken) og åpne det på nytt."
+  },
+  "bg_err_busy": {
+    "message": "Fullfør den åpne LocalGateKeys-dialogen først."
+  },
+  "bg_err_caller_not_browser": {
+    "message": "LocalGateKeys gjenkjente ikke denne nettleseren. Start nettleseren på nytt og prøv igjen. Hvis det fortsetter, åpne Nettleserutvidelse i LocalGateKeys og klikk Reparer tilkoblingen der."
+  },
+  "bg_err_caller_not_allowed": {
+    "message": "LocalGateKeys godtok ikke denne kopien av utvidelsen. Installer utvidelsen fra nettleserens utvidelsesbutikk, start nettleseren på nytt og prøv igjen. Hvis det fortsetter, åpne Nettleserutvidelse i LocalGateKeys og klikk Reparer tilkoblingen der."
+  },
+  "bg_err_card_not_found": {
+    "message": "Ingen betalingskort er lagret i denne profilen."
+  },
+  "bg_err_destination_changed": {
+    "message": "Siden eller den aktive fanen ble endret. Klikk på ikonet igjen i påloggingsskjemaet du vil bruke."
+  },
+  "bg_err_gesture_nonce_invalid": {
+    "message": "Klikket har utløpt eller tilhører en annen side. Klikk igjen."
+  },
+  "bg_err_gesture_nonce_required": {
+    "message": "Oppdater LocalGateKeys-utvidelsen og last deretter inn denne siden på nytt."
+  },
+  "bg_err_identity_not_found": {
+    "message": "Ingen identitetsprofil er tilgjengelig i denne profilen."
+  },
+  "bg_err_integration_disabled": {
+    "message": "Nettleserintegrasjonen er satt på pause i LocalGateKeys."
+  },
+  "bg_err_invalid_approval": {
+    "message": "Identitetsgodkjenningen er ugyldig eller utløpt. Start på nytt."
+  },
+  "bg_err_invalid_card_fields": {
+    "message": "Bare kortfeltene du har merket av kan fylles ut. Start på nytt."
+  },
+  "bg_err_invalid_identity_fields": {
+    "message": "Bare kontakt- eller adressefeltene du har merket av kan fylles ut. Start på nytt."
+  },
+  "bg_err_invalid_request": {
+    "message": "Siden ble endret. Start på nytt i skjemaet du vil fylle ut."
+  },
+  "bg_err_not_found": {
+    "message": "Ingen lagret pålogging kan fylles ut på dette nettstedet. Hvis du ikke har lagret noen ennå, logg inn én gang, så tilbyr LocalGateKeys å lagre den."
+  },
+  "bg_err_origin_mismatch": {
+    "message": "Siden ble endret. Åpne LocalGateKeys igjen i skjemaet du vil fylle ut."
+  },
+  "bg_err_rate_limited": {
+    "message": "For mange passordkontroller fra dette nettstedet på kort tid. Vent et minutt og prøv igjen."
+  },
+  "bg_err_session_changed": {
+    "message": "Hvelvet ble låst, profilen ble endret eller forespørselen har utløpt. Klikk på ikonet igjen."
+  },
+  "bg_err_totp_not_found": {
+    "message": "Ingen av påloggingene dine for dette nettstedet har en 2FA-kode satt opp i LocalGateKeys."
+  },
+  "bg_err_totp_locked": {
+    "message": "2FA-kodene er låst. Lås dem opp i LocalGateKeys, og klikk deretter på nytt."
+  },
+  "bg_err_unsupported_request": {
+    "message": "Dette krever en nyere LocalGateKeys-app. Oppdater den fra Microsoft Store og prøv igjen."
+  },
+  "bg_err_user_cancelled": {
+    "message": "Avbrutt. Ingenting ble fylt ut eller endret."
+  },
+  "bg_err_user_gesture_required": {
+    "message": "Start denne handlingen fra utvidelsen eller fra en LocalGateKeys-knapp på siden."
+  },
+  "bg_err_version_mismatch": {
+    "message": "LocalGateKeys-appen og denne utvidelsen har ulike versjoner. Oppdater begge, start LocalGateKeys på nytt og prøv igjen."
+  },
+  "bg_full_notice": {
+    "message": "Det gratis hvelvet ditt er fullt. Oppgrader i LocalGateKeys for å lagre flere."
+  },
+  "bg_host_forbidden": {
+    "message": "LocalGateKeys godtar ikke denne kopien av utvidelsen ennå. Oppdater LocalGateKeys fra Microsoft Store, åpne deretter Nettleserutvidelse i appen og klikk Reparer tilkoblingen der."
+  },
+  "bg_host_not_registered": {
+    "message": "Utvidelsen finner ikke LocalGateKeys-appen. Hent den for Windows, eller hvis du allerede har den, åpne den én gang og lås opp. Fortsatt ikke tilkoblet? Åpne Nettleserutvidelse i LocalGateKeys og klikk Reparer tilkoblingen der."
+  },
+  "bg_host_not_registered_mac": {
+    "message": "Utvidelsen finner ikke LocalGateKeys-appen. Hent den for Mac fra Mac App Store, eller hvis du allerede har den, åpne den én gang og lås opp. I Safari fyller LocalGateKeys ut med sin egen Safari-utvidelse i stedet. Fortsatt ikke tilkoblet? Åpne Nettleserutvidelse i LocalGateKeys og klikk Reparer tilkoblingen der."
+  },
+  "bg_not_waiting": {
+    "message": "Denne påloggingen venter ikke lenger på å bli lagret."
+  },
+  "bg_rate_limited": {
+    "message": "For mange påloggingskontroller fra dette nettstedet. Vent et minutt og prøv igjen."
+  },
+  "bg_save_inbox_full": {
+    "message": "For mange pålogginger venter. Åpne LocalGateKeys for å importere dem, og logg deretter inn igjen for å lagre den."
+  },
+  "bg_save_invalid": {
+    "message": "Denne påloggingen kunne ikke lagres."
+  },
+  "bg_save_unavailable": {
+    "message": "Åpne LocalGateKeys og lås opp én gang for å slå på lagring fra Safari. Logg deretter inn igjen for å lagre."
+  },
+  "bg_saved_notice": {
+    "message": "Lagret. Det vises i LocalGateKeys neste gang du åpner det."
+  },
+  "bg_timeout": {
+    "message": "Godkjenningen i LocalGateKeys tok for lang tid. Lukk alle åpne LocalGateKeys-dialoger og prøv igjen."
+  },
+  "content_autosignin_skipped": {
+    "message": "Utfylt. Automatisk pålogging ble hoppet over fordi skjemaet ikke støttes eller er uklart. Logg inn manuelt."
+  },
+  "content_cancel": {
+    "message": "Avbryt"
+  },
+  "panel_fill_login": {
+    "message": "Fyll ut",
+    "description": "Button on the right of a login row in the in-page picker; fills that login."
+  },
+  "content_card": {
+    "message": "Kort"
+  },
+  "content_card_approval_invalid": {
+    "message": "Kortgodkjenningen var ugyldig."
+  },
+  "content_card_brand": {
+    "message": "Kortmerke"
+  },
+  "content_card_cvv": {
+    "message": "Sikkerhetskode (CVV)"
+  },
+  "content_card_expiry": {
+    "message": "Utløper"
+  },
+  "content_card_expiry_month": {
+    "message": "Utløpsmåned"
+  },
+  "content_card_expiry_year": {
+    "message": "Utløpsår"
+  },
+  "content_card_name": {
+    "message": "Kortholders navn"
+  },
+  "content_card_no_fields": {
+    "message": "Dette kortet har ingen av feltene i dette betalingsskjemaet."
+  },
+  "content_card_number": {
+    "message": "Kortnummer"
+  },
+  "content_card_origin": {
+    "message": "Kort: $CARD$\nNettsted: $ORIGIN$",
+    "placeholders": {
+      "card": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "content_choose_account": {
+    "message": "Velg en konto"
+  },
+  "content_choose_card": {
+    "message": "Velg et kort"
+  },
+  "content_choose_card_fields": {
+    "message": "Velg kortfelt"
+  },
+  "content_choose_identity": {
+    "message": "Velg identitet"
+  },
+  "content_choose_identity_fields": {
+    "message": "Velg identitetsfelt"
+  },
+  "content_close": {
+    "message": "Lukk"
+  },
+  "content_confirm_in_app": {
+    "message": "Endringer bekreftes i skrivebordsappen."
+  },
+  "content_cvv_note": {
+    "message": "Sikkerhetskoden er ikke avmerket som standard. Merk den av bare når betalingen krever den."
+  },
+  "content_err_card_not_found": {
+    "message": "Ingen betalingskort er lagret i denne profilen."
+  },
+  "content_err_fill_disabled": {
+    "message": "Utfylling er deaktivert for denne påloggingen."
+  },
+  "content_err_generic": {
+    "message": "Noe gikk galt. Prøv igjen. Hvis det fortsetter, lukk LocalGateKeys helt og åpne det på nytt."
+  },
+  "content_err_gesture_required": {
+    "message": "Start denne handlingen fra utvidelsen eller fra en LocalGateKeys-knapp på siden."
+  },
+  "content_err_invalid_approval": {
+    "message": "Godkjenningen er ugyldig eller utløpt. Start på nytt."
+  },
+  "content_err_invalid_card_fields": {
+    "message": "Bare kortfeltene du har merket av kan fylles ut. Start på nytt."
+  },
+  "content_err_nonce_invalid": {
+    "message": "Klikket har utløpt eller tilhører en annen side. Klikk igjen."
+  },
+  "content_err_nonce_required": {
+    "message": "Oppdater LocalGateKeys-utvidelsen og last deretter inn denne siden på nytt."
+  },
+  "content_err_not_found": {
+    "message": "Ingen lagret pålogging for dette nettstedet."
+  },
+  "content_err_entry_required": {
+    "message": "Velg hvilken lagret pålogging som skal få dette passordet. Et passord uten brukernavn lagres aldri som en ny pålogging."
+  },
+  "content_err_entry_not_for_site": {
+    "message": "Den påloggingen er ikke lagret for dette nettstedet, så passordet ble ikke endret."
+  },
+  "content_err_session_changed": {
+    "message": "Hvelvet eller profilen ble endret. Klikk på ikonet igjen."
+  },
+  "content_err_totp_not_found": {
+    "message": "Ingen av påloggingene dine for dette nettstedet har en 2FA-kode satt opp i LocalGateKeys."
+  },
+  "content_err_totp_locked": {
+    "message": "2FA-kodene er låst. Lås dem opp i LocalGateKeys, og klikk deretter på nytt."
+  },
+  "content_err_user_cancelled": {
+    "message": "Opplåsingen eller bekreftelsen ble avbrutt."
+  },
+  "content_fill_card_title": {
+    "message": "Fyll ut kort med LocalGateKeys"
+  },
+  "content_fill_identity_title": {
+    "message": "Fyll ut identitet med LocalGateKeys"
+  },
+  "content_fill_otp_title": {
+    "message": "Fyll ut 2FA-kode med LocalGateKeys"
+  },
+  "content_fill_title": {
+    "message": "Fyll ut med LocalGateKeys"
+  },
+  "content_item_limit": {
+    "message": "Din gratis LocalGateKeys rommer $LIMIT$ element. Oppgrader til Pro for ubegrenset.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
+  "content_login_typed_on": {
+    "message": "En pålogging skrevet inn på $ORIGIN$",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "content_match_domain": {
+    "message": "Lagret for hele nettstedet"
+  },
+  "content_match_host": {
+    "message": "Lagret for denne adressen"
+  },
+  "content_match_prefix": {
+    "message": "Lagret for denne nettsiden"
+  },
+  "content_never_site": {
+    "message": "Aldri på dette nettstedet"
+  },
+  "content_no_new_password": {
+    "message": "Fant ikke noe felt for nytt passord i dette skjemaet."
+  },
+  "content_generated_not_filled": {
+    "message": "Dette passordet kunne ikke fylles inn. Generer et nytt og prøv igjen."
+  },
+  "content_no_username": {
+    "message": "Ikke noe brukernavn"
+  },
+  "content_not_now": {
+    "message": "Ikke nå"
+  },
+  "content_page_changed_click_again": {
+    "message": "Siden ble endret. Klikk igjen."
+  },
+  "content_profile": {
+    "message": "Profil: $PROFILE$",
+    "placeholders": {
+      "profile": {
+        "content": "$1"
+      }
+    }
+  },
+  "content_profile_origin": {
+    "message": "Profil: $PROFILE$\nNettsted: $ORIGIN$",
+    "placeholders": {
+      "profile": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "content_pw_generated": {
+    "message": "Passord generert"
+  },
+  "content_pw_generated_body": {
+    "message": "Passordet er fylt ut. Når du er ferdig med registreringen, tilbyr LocalGateKeys å lagre det. For sikkerhets skyld kan du lagre det nå."
+  },
+  "content_reload_extension_and_page": {
+    "message": "Last inn utvidelsen og denne siden på nytt."
+  },
+  "content_reload_page": {
+    "message": "Last inn denne siden på nytt etter at du har oppdatert utvidelsen."
+  },
+  "content_review_approve": {
+    "message": "Gjennomgå og godkjenn"
+  },
+  "content_save": {
+    "message": "Lagre"
+  },
+  "content_save_deferred": {
+    "message": "LocalGateKeys var låst da du logget inn. Lås opp for å kontrollere påloggingen og lagre den."
+  },
+  "content_save_exists": {
+    "message": "Du har allerede denne påloggingen. Hvis du endret passordet, klikk Oppdater. LocalGateKeys viser hva som endres før det lagres."
+  },
+  "content_save_in_vault": {
+    "message": "Lagre i hvelvet"
+  },
+  "content_save_login": {
+    "message": "Lagre pålogging"
+  },
+  "content_save_new": {
+    "message": "Påloggingen er fullført. Lagre den i ditt lokale krypterte hvelv?"
+  },
+  "content_save_title": {
+    "message": "Lagre denne påloggingen?"
+  },
+  "content_save_uncertain": {
+    "message": "Lyktes påloggingen? Lagre bare hvis den fungerte."
+  },
+  "content_save_update": {
+    "message": "Oppdater"
+  },
+  "content_save_update_title": {
+    "message": "Oppdatere lagret pålogging?"
+  },
+  "content_signin_question": {
+    "message": "Logget du nettopp inn?"
+  },
+  "content_frame_blocked": {
+    "message": "Denne siden blokkerte LocalGateKeys-panelet, så ingenting ble fylt ut. Bruk LocalGateKeys-knappen i nettleserens verktøylinje i stedet."
+  },
+  "content_tampered": {
+    "message": "Denne siden skjulte, flyttet eller dekket til en LocalGateKeys-knapp, så klikket ble ignorert."
+  },
+  "content_totp_waiting": {
+    "message": "Venter et øyeblikk på en ny 2FA-kode…"
+  },
+  "content_unlock_in_desktop": {
+    "message": "Lås opp i LocalGateKeys-vinduet på skrivebordet. Hovedpassordet ditt etterspørres aldri på dette nettstedet."
+  },
+  "content_unlock_review": {
+    "message": "Lås opp for å gjennomgå"
+  },
+  "content_unlock_review_title": {
+    "message": "Lås opp for å gjennomgå denne påloggingen"
+  },
+  "content_waiting_title": {
+    "message": "Venter på LocalGateKeys…"
+  },
+  "content_which_totp": {
+    "message": "Hvilken kontos 2FA-kode?"
+  },
+  "err_card_ambiguous": {
+    "message": "Siden har et manglende eller uklart kortfelt."
+  },
+  "err_card_approved_changed": {
+    "message": "De godkjente kortfeltene ble endret."
+  },
+  "err_card_field_gone": {
+    "message": "Et godkjent kortfelt er ikke lenger synlig."
+  },
+  "err_card_field_hidden": {
+    "message": "Kortfeltet er skjult, dekket til eller ikke lenger en del av et betalingsskjema."
+  },
+  "err_card_form_changed": {
+    "message": "Betalingsskjemaet ble endret før utfyllingen."
+  },
+  "err_card_form_changed_filling": {
+    "message": "Betalingsskjemaet ble endret under utfyllingen."
+  },
+  "err_card_unapproved": {
+    "message": "Kortopplysningene inneholdt ikke-godkjente felt."
+  },
+  "err_code_boxes": {
+    "message": "Dette kodefeltet har et uventet antall bokser."
+  },
+  "err_code_field_hidden": {
+    "message": "Kodefeltet er skjult, dekket til eller ikke lenger et 2FA-felt."
+  },
+  "err_form_other_origin": {
+    "message": "Skjemaet peker til et annet opphav. LocalGateKeys fyller det ikke ut."
+  },
+  "err_form_other_origin_short": {
+    "message": "Skjemaet peker til et annet opphav."
+  },
+  "err_identity_ambiguous": {
+    "message": "Siden har et manglende eller uklart identitetsfelt."
+  },
+  "err_identity_approved_changed": {
+    "message": "De godkjente identitetsfeltene ble endret."
+  },
+  "err_identity_field_gone": {
+    "message": "Et godkjent identitetsfelt er ikke lenger synlig."
+  },
+  "err_identity_field_hidden": {
+    "message": "Identitetsfeltet er skjult, dekket til eller støttes ikke."
+  },
+  "err_identity_form_changed": {
+    "message": "Identitetsskjemaet ble endret før utfyllingen."
+  },
+  "err_login_form_changed": {
+    "message": "Påloggingsskjemaet ble endret under utfyllingen."
+  },
+  "err_request_cancelled": {
+    "message": "Forespørselen ble avbrutt før utfyllingen."
+  },
+  "err_review_required": {
+    "message": "Gjennomgå de obligatoriske feltene før du logger inn."
+  },
+  "err_signin_cancelled_changed": {
+    "message": "Påloggingen ble avbrutt: hvelvet, profilen eller siden ble endret."
+  },
+  "err_signin_cancelled_form": {
+    "message": "Påloggingen ble avbrutt fordi skjemaet ble endret."
+  },
+  "err_target_field_hidden": {
+    "message": "Målfeltet er skjult, dekket til eller ikke lenger et påloggingsfelt."
+  },
+  "ext_description": {
+    "message": "Fyll ut og lagre passord, passnøkler og 2FA-koder med LocalGateKeys-appen for Windows. Passordene dine blir på din PC."
+  },
+  "ext_description_ios": {
+    "message": "Tilbyr å lagre påloggingene du bruker i Safari i LocalGateKeys på denne enheten."
+  },
+  "ext_description_macos": {
+    "message": "Tilbyr å lagre påloggingene du bruker i Safari i LocalGateKeys på denne Macen."
+  },
+  "ext_name": {
+    "message": "LocalGateKeys"
+  },
+  "popup_actions_unavailable": {
+    "message": "LocalGateKeys er ikke tilkoblet. Åpne appen og klikk Sjekk på nytt."
+  },
+  "popup_auto_need_page": {
+    "message": "Åpne en http- eller https-side før du endrer automatisk lagring."
+  },
+  "popup_auto_now_off": {
+    "message": "Automatisk lagring er av for dette nettstedet."
+  },
+  "popup_auto_now_on": {
+    "message": "Automatisk lagring er på. Du blir spurt før en pålogging lagres."
+  },
+  "popup_auto_off_hint": {
+    "message": "Av: ingen lagringstilbud og ingen ikoner på dette nettstedet"
+  },
+  "popup_auto_on_hint": {
+    "message": "På: du blir spurt etter en vellykket pålogging her"
+  },
+  "popup_auto_read_failed": {
+    "message": "Kunne ikke lese innstillingen for automatisk lagring for dette nettstedet. Prøv igjen."
+  },
+  "popup_auto_turn_off": {
+    "message": "Slå av lagringsspørsmål på dette nettstedet"
+  },
+  "popup_auto_turn_on": {
+    "message": "Slå på lagringsspørsmål på dette nettstedet"
+  },
+  "popup_auto_update_failed": {
+    "message": "Kunne ikke oppdatere automatisk lagring for dette nettstedet. Prøv igjen."
+  },
+  "popup_checking_connection_desc": {
+    "message": "Kontakter LocalGateKeys uten å låse opp hvelvet ditt."
+  },
+  "popup_checking_page": {
+    "message": "Sjekker denne siden…"
+  },
+  "popup_cmd_busy": {
+    "message": "Fullfør den åpne LocalGateKeys-dialogen og prøv igjen."
+  },
+  "popup_cmd_cancelled": {
+    "message": "Avbrutt. Ingenting ble fylt ut eller endret."
+  },
+  "popup_cmd_card_form_not_found": {
+    "message": "Fant ikke noe betalingsskjema på denne siden. Åpne et kasseskjema med et kortnummerfelt og prøv igjen."
+  },
+  "popup_cmd_card_not_found": {
+    "message": "Ingen betalingskort er lagret i denne profilen. Legg først til et kort i LocalGateKeys."
+  },
+  "popup_cmd_destination_changed": {
+    "message": "Denne siden ble endret. Åpne popupen igjen i påloggingsskjemaet du vil bruke."
+  },
+  "popup_cmd_identity_not_found": {
+    "message": "Fant ikke noe identitetsfelt på denne siden. Åpne et kontakt- eller adresseskjema og prøv igjen."
+  },
+  "popup_cmd_invalid_card": {
+    "message": "Siden ba om et kortfelt som ikke støttes. Velg bare kortfelt."
+  },
+  "popup_cmd_invalid_identity": {
+    "message": "Siden ba om et identitetsfelt som ikke støttes. Velg bare kontakt- eller adressefelt."
+  },
+  "popup_cmd_nonce_invalid": {
+    "message": "Klikket har utløpt eller tilhører en annen side. Velg handlingen på nytt."
+  },
+  "popup_cmd_nonce_required": {
+    "message": "Oppdater LocalGateKeys-utvidelsen og last deretter inn denne siden på nytt."
+  },
+  "popup_cmd_not_found": {
+    "message": "Ingen lagret pålogging kan fylles ut på dette nettstedet. Hvis du ikke har lagret noen ennå, logg inn én gang, så tilbyr LocalGateKeys å lagre den."
+  },
+  "popup_cmd_offline": {
+    "message": "LocalGateKeys er ikke åpent. Åpne appen og prøv igjen."
+  },
+  "popup_cmd_origin_mismatch": {
+    "message": "Siden ble endret. Åpne LocalGateKeys igjen i skjemaet du vil fylle ut."
+  },
+  "popup_cmd_session_changed": {
+    "message": "Hvelvet er låst eller profilen ble endret. Klikk Fyll ut pålogging igjen for å fortsette."
+  },
+  "popup_cmd_version_mismatch": {
+    "message": "Oppdater og last inn utvidelsen og LocalGateKeys på nytt før du fyller ut identitetsfelt."
+  },
+  "popup_connection_unavailable": {
+    "message": "Fortsatt ikke tilkoblet. Følg trinnene ovenfor."
+  },
+  "popup_diag_agent_offline": {
+    "message": "Åpne LocalGateKeys-appen og klikk Sjekk på nytt. Hvis den allerede er åpen, åpne hvelvet ditt i den, eller lukk den helt (også fra ikonet ved klokken) og åpne den på nytt."
+  },
+  "popup_diag_default": {
+    "message": "LocalGateKeys må startes på nytt. Lukk det helt (også fra ikonet ved klokken), åpne det igjen og klikk deretter Sjekk på nytt. Hvis det fortsatt feiler, åpne Nettleserutvidelse i LocalGateKeys og klikk Reparer tilkoblingen der, eller installer LocalGateKeys på nytt fra Microsoft Store."
+  },
+  "popup_diag_timeout": {
+    "message": "LocalGateKeys brukte for lang tid på å svare. Lukk alle åpne LocalGateKeys-vinduer og prøv igjen."
+  },
+  "popup_diag_version_mismatch": {
+    "message": "LocalGateKeys-appen og denne utvidelsen har ulike versjoner. Oppdater begge, start LocalGateKeys på nytt og klikk deretter Sjekk på nytt."
+  },
+  "popup_fb_generate": {
+    "message": "Fant ikke noe felt for nytt passord. Åpne et registrerings- eller passordendringsskjema og prøv igjen."
+  },
+  "popup_fb_identity": {
+    "message": "Fant ikke noe kontakt- eller adresseskjema på denne siden. Klikk i en av boksene og prøv igjen."
+  },
+  "popup_fb_login": {
+    "message": "Fant ikke noe påloggingsskjema på denne siden. Klikk i e-post- eller passordboksen og prøv igjen."
+  },
+  "popup_fb_save": {
+    "message": "Skriv først inn brukernavn og passord på siden, og klikk deretter Lagre denne påloggingen."
+  },
+  "popup_fill_card": {
+    "message": "Fyll ut kort"
+  },
+  "popup_fill_card_desc": {
+    "message": "Velg et kort, merk av felt, bekreft i appen"
+  },
+  "popup_fill_card_label": {
+    "message": "Fyll ut kort"
+  },
+  "popup_fill_identity": {
+    "message": "Fyll ut identitet"
+  },
+  "popup_fill_identity_desc": {
+    "message": "Gjennomgå kontaktfeltene før utfylling"
+  },
+  "popup_fill_login": {
+    "message": "Fyll ut pålogging"
+  },
+  "popup_fill_login_desc": {
+    "message": "Velg en lagret pålogging for denne siden"
+  },
+  "popup_finish_setup_refresh": {
+    "message": "Fullfør oppsettet av LocalGateKeys på denne PC-en (opprett eller åpne hvelvet ditt), og klikk deretter Sjekk på nytt."
+  },
+  "popup_footer": {
+    "message": "Kryptert lokalt på denne enheten"
+  },
+  "popup_generate_password": {
+    "message": "Generer passord"
+  },
+  "popup_generate_password_desc": {
+    "message": "Lag et passord for registrering"
+  },
+  "popup_integration_disabled": {
+    "message": "Nettleserintegrasjonen er satt på pause. Slå den på igjen i innstillingene i LocalGateKeys."
+  },
+  "popup_locked_desc": {
+    "message": "LocalGateKeys er låst. Velg en handling; appen ber deg låse opp først."
+  },
+  "popup_looking": {
+    "message": "$ACTION$: leter etter skjemaet på denne siden…",
+    "placeholders": {
+      "action": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_need_login_page": {
+    "message": "Åpne først en http- eller https-side med et påloggingsskjema."
+  },
+  "popup_page_unavailable": {
+    "message": "Denne siden er ikke tilgjengelig for LocalGateKeys."
+  },
+  "popup_page_unavailable_hint": {
+    "message": "Åpne en vanlig http- eller https-påloggingsside for å bruke disse handlingene."
+  },
+  "popup_page_unreachable": {
+    "message": "Fikk ikke kontakt med denne siden. Last inn siden på nytt og prøv igjen."
+  },
+  "popup_ready_version": {
+    "message": "LocalGateKeys er åpent og klart$VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_refreshed_locked": {
+    "message": "Tilkoblet. LocalGateKeys er låst; velg en handling, så ber appen deg låse opp."
+  },
+  "popup_refreshed_ready": {
+    "message": "Tilkoblet. LocalGateKeys er klart."
+  },
+  "popup_refreshed_setup": {
+    "message": "Tilkoblet, men LocalGateKeys er ikke satt opp ennå. Opprett eller åpne hvelvet ditt i appen, og klikk deretter Sjekk på nytt."
+  },
+  "popup_save_login": {
+    "message": "Lagre denne påloggingen"
+  },
+  "popup_save_login_desc": {
+    "message": "Lagre disse påloggingsfeltene"
+  },
+  "popup_setup_desc": {
+    "message": "Fullfør oppsettet av LocalGateKeys på denne PC-en (opprett eller åpne hvelvet ditt), og klikk deretter Sjekk på nytt."
+  },
+  "popup_started": {
+    "message": "$ACTION$ ble startet på denne siden.",
+    "placeholders": {
+      "action": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_state_locked": {
+    "message": "Låst"
+  },
+  "popup_state_offline": {
+    "message": "Ikke tilkoblet"
+  },
+  "popup_state_setup": {
+    "message": "Oppsett kreves"
+  },
+  "popup_unlock_on_action": {
+    "message": "Velg en handling; LocalGateKeys ber deg låse opp først."
+  },
+  "popup_version_suffix": {
+    "message": " (LocalGateKeys $VERSION$)",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_wait_checking": {
+    "message": "LocalGateKeys sjekkes fortsatt. Vent på tilkoblingsstatusen og prøv igjen."
+  },
+  "content_generate_password": {
+    "message": "Generer et passord"
+  },
+  "content_generate_title": {
+    "message": "Generer et sterkt passord"
+  },
+  "content_generate_body": {
+    "message": "Fyller ut skjemaets felt for nytt passord med et sterkt passord."
+  },
+  "gen_title": {
+    "message": "Passordgenerator"
+  },
+  "gen_mode_password": {
+    "message": "Passord"
+  },
+  "gen_mode_passphrase": {
+    "message": "Passfrase"
+  },
+  "gen_new": {
+    "message": "Ny"
+  },
+  "gen_length": {
+    "message": "Lengde"
+  },
+  "gen_avoid_ambiguous": {
+    "message": "Unngå like tegn (l, 1, O, 0)"
+  },
+  "gen_words": {
+    "message": "Ord"
+  },
+  "gen_separator": {
+    "message": "Skilletegn"
+  },
+  "gen_sep_space": {
+    "message": "Mellomrom"
+  },
+  "gen_sep_none": {
+    "message": "Ingen"
+  },
+  "gen_capitalize": {
+    "message": "Store bokstaver"
+  },
+  "gen_add_number": {
+    "message": "Legg til et tall"
+  },
+  "gen_copy": {
+    "message": "Kopier"
+  },
+  "gen_fill": {
+    "message": "Fyll ut på siden"
+  },
+  "gen_copy_failed": {
+    "message": "Kunne ikke kopiere. Merk teksten og kopier den."
+  },
+  "gen_pick_group": {
+    "message": "Velg minst én tegntype."
+  },
+  "site_verified": {
+    "message": "Lagret nettsted"
+  },
+  "site_related": {
+    "message": "Relatert nettsted"
+  },
+  "site_lookalike": {
+    "message": "Forvekslingsbart nettsted"
+  },
+  "site_new": {
+    "message": "Ingen lagret pålogging her ennå"
+  },
+  "content_guard_title": {
+    "message": "Er dette riktig nettsted?"
+  },
+  "content_guard_body": {
+    "message": "$HOST$ ligner på $SAVED$, der påloggingen din er lagret, men det er et annet nettsted. Fortsett bare hvis du er sikker.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "saved": {
+        "content": "$2"
+      }
+    }
+  },
+  "content_guard_body_mixed": {
+    "message": "$HOST$ blander bokstaver fra ulike alfabeter, et vanlig lureri for nettfiske. Fortsett bare hvis du er sikker.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "content_guard_continue": {
+    "message": "Fortsett på $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "content_guard_go_back": {
+    "message": "Gå tilbake"
+  },
+  "content_same_account_title": {
+    "message": "Er dette samme konto som $SAVED$?",
+    "placeholders": {
+      "saved": {
+        "content": "$1"
+      }
+    }
+  },
+  "content_same_account_body": {
+    "message": "$HOST$ har samme navn som $SAVED$, der påloggingen din er lagret, men en annen endelse. Fortsett bare hvis det er samme selskap.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "saved": {
+        "content": "$2"
+      }
+    }
+  },
+  "content_same_account_yes": {
+    "message": "Samme konto"
+  },
+  "content_new_site_title": {
+    "message": "Nytt nettsted for dette brukernavnet"
+  },
+  "content_new_site_body": {
+    "message": "Du har lagret dette brukernavnet for et annet nettsted, aldri for $HOST$. Hvis du ikke ventet at denne siden skulle be om passordet ditt, sjekk adressen.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_chip_unlocked": {
+    "message": "Klar"
+  },
+  "popup_chip_checking": {
+    "message": "Sjekker"
+  },
+  "popup_logins_heading": {
+    "message": "Pålogginger for dette nettstedet"
+  },
+  "popup_fill_button": {
+    "message": "Fyll ut"
+  },
+  "popup_logins_note": {
+    "message": "De lagrede påloggingene dine for dette nettstedet åpnes på siden, aldri i denne popupen. Trykk Enter for å fylle ut."
+  },
+  "popup_unlock_button": {
+    "message": "Lås opp og fyll ut pålogging"
+  },
+  "popup_unlock_explain": {
+    "message": "LocalGateKeys er låst. Ingenting fylles ut eller vises før du låser opp i appen. Du kan også velge en annen handling nedenfor; appen ber deg låse opp først."
+  },
+  "popup_check_again": {
+    "message": "Sjekk på nytt"
+  },
+  "popup_auto_label": {
+    "message": "Spør om å lagre pålogginger på dette nettstedet"
+  },
+  "cmd_fill_login": {
+    "message": "Fyll ut påloggingen for denne siden"
+  },
+  "content_use_toolbar": {
+    "message": "Bruk LocalGateKeys-knappen i nettleserens verktøylinje i stedet."
+  },
+  "content_username_label": {
+    "message": "Brukernavn"
+  },
+  "content_update_which": {
+    "message": "Hvilken lagret pålogging skal oppdateres?"
+  },
+  "content_update_pw_title": {
+    "message": "Oppdatere et lagret passord?"
+  },
+  "content_update_pw_one": {
+    "message": "Dette skjemaet satte et nytt passord, men har ikke noe brukernavnfelt. Du bekrefter endringen i skrivebordsappen."
+  },
+  "content_update_pw_many": {
+    "message": "Dette skjemaet satte et nytt passord, men har ikke noe brukernavnfelt. Velg påloggingen det hører til, eller velg Ikke nå."
+  },
+  "content_update_pw_none": {
+    "message": "LocalGateKeys har ingen lagret pålogging som kan oppdateres for dette nettstedet akkurat nå. Ingenting ble endret."
+  },
+  "content_update_pw_for": {
+    "message": "Oppdater passord for $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "content_update_pw_action": {
+    "message": "Oppdater"
+  },
+  "content_passkey_title": {
+    "message": "Dette nettstedet støtter passnøkler"
+  },
+  "content_passkey_body": {
+    "message": "Du kan legge til en passnøkkel i kontoinnstillingene på nettstedet. LocalGateKeys beholder også passordet ditt; ingenting opprettes med mindre du gjør det på nettstedet."
+  },
+  "content_passkey_never": {
+    "message": "Ikke spør for dette nettstedet"
+  },
+  "popup_site_logins_note": {
+    "message": "Velg en pålogging for å fylle den ut på siden. Passord vises aldri her."
+  },
+  "popup_site_logins_empty": {
+    "message": "Ingen lagrede pålogginger for dette nettstedet ennå."
+  },
+  "popup_popup_only_label": {
+    "message": "Vis LocalGateKeys på sidene til dette nettstedet"
+  },
+  "popup_popup_only_on_hint": {
+    "message": "Av: ingenting vises på sidene til dette nettstedet; fyll ut fra dette vinduet"
+  },
+  "popup_popup_only_off_hint": {
+    "message": "På: ikoner og menyer kan vises ved siden av påloggingsboksene til dette nettstedet"
+  },
+  "popup_why_no_icon": {
+    "message": "Hvorfor er det ikke noe ikon på siden?"
+  },
+  "popup_why_no_icon_text": {
+    "message": "LocalGateKeys viser ikke noe ikon når påloggingsskjemaet ligger i en ramme fra et annet nettsted, sender passordet til et annet nettsted, er skjult, eller når ikoner er slått av for dette nettstedet. Utfylling fra denne popupen fungerer fortsatt i nettstedets egne skjemaer."
+  },
+  "popup_frame_origin": {
+    "message": "Denne siden har en påloggingsramme fra $ORIGIN$. LocalGateKeys fyller ikke ut et annet nettsteds ramme herfra.",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_clipboard_clears": {
+    "message": "Kopiert. Lim det inn nå. Det tømmes etter $SECONDS$ s bare hvis dette vinduet forblir åpent; når det lukkes, forblir det kopiert.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_clipboard_cleared": {
+    "message": "Utklippstavlen er tømt."
+  },
+  "safari_popup_fill_title": {
+    "message": "Fyll ut denne påloggingen"
+  },
+  "safari_popup_fill_body": {
+    "message": "Klikk i e-post- eller passordboksen, og velg deretter påloggingen din fra LocalGateKeys i listen Safari viser."
+  },
+  "safari_popup_offer_save": {
+    "message": "Tilby å lagre pålogginger på dette nettstedet"
+  },
+  "safari_popup_waiting_one": {
+    "message": "1 pålogging venter på gjennomgang"
+  },
+  "safari_popup_waiting_many": {
+    "message": "$COUNT$ pålogginger venter på gjennomgang",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "safari_popup_waiting_when": {
+    "message": "ved neste opplåsing"
+  },
+  "safari_popup_open_app": {
+    "message": "Åpne LocalGateKeys"
+  },
+  "safari_popup_open_failed": {
+    "message": "Kunne ikke åpne LocalGateKeys. Åpne det fra Programmer-mappen."
+  },
+  "safari_popup_footer": {
+    "message": "Passordene dine blir værende i appen. Denne knappen ser dem aldri."
+  },
+  "safari_popup_no_site": {
+    "message": "Ikke noe nettsted i denne fanen"
+  },
+  "safari_popup_not_allowed": {
+    "message": "LocalGateKeys er ikke tillatt på dette nettstedet ennå. Tillat det i Safaris utvidelsesinnstillinger."
+  },
+  "safari_popup_offer_save_full": {
+    "message": "Lagringsspørsmål er allerede slått av på 2000 nettsteder, det meste LocalGateKeys beholder. Slå dem først på igjen for et nettsted du ikke lenger bruker."
+  },
+  "safari_popup_loading": {
+    "message": "Laster…"
+  },
+  "get_app_button": {
+    "message": "Hent Windows-appen"
+  },
+  "welcome_title": {
+    "message": "Velkommen til LocalGateKeys"
+  },
+  "welcome_intro": {
+    "message": "Utvidelsen fungerer med LocalGateKeys-appen på Windows-PC-en din. Passordene dine blir på din datamaskin."
+  },
+  "welcome_step_get": {
+    "message": "Hent LocalGateKeys-appen for Windows."
+  },
+  "welcome_step_open": {
+    "message": "Åpne appen og lås den opp."
+  },
+  "welcome_step_connect": {
+    "message": "Utvidelsen kobler til av seg selv. Det er ikke noe mer å sette opp."
+  },
+  "welcome_checking": {
+    "message": "Sjekker…"
+  },
+  "welcome_connected": {
+    "message": "Tilkoblet. LocalGateKeys er klart til å fylle ut påloggingene dine."
+  },
+  "welcome_locked": {
+    "message": "Appen kjører. Lås den opp for å fullføre."
+  },
+  "bg_err_restart": {
+    "message": "LocalGateKeys må startes på nytt. Lukk det helt (også fra ikonet ved klokken), åpne det igjen og prøv deretter på nytt. Hvis det fortsetter, åpne Nettleserutvidelse i LocalGateKeys og klikk Reparer tilkoblingen der, eller installer LocalGateKeys på nytt fra Microsoft Store."
+  },
+  "content_pw_generated_save_now": {
+    "message": "Passordet er fylt ut. Lagringstilbud er slått av på dette nettstedet, så lagre det nå, før du forlater siden."
+  },
+  "popup_state_closed": {
+    "message": "Appen er lukket"
+  },
+  "popup_popup_only_now_shown": {
+    "message": "LocalGateKeys kan vise ikoner og menyer på sidene til dette nettstedet igjen."
+  },
+  "popup_popup_only_now_hidden": {
+    "message": "LocalGateKeys viser ingenting på sidene til dette nettstedet. Fyll ut fra dette vinduet."
+  },
+  "popup_popup_only_failed": {
+    "message": "Kunne ikke endre denne innstillingen. Prøv igjen."
+  },
+  "popup_popup_only_trimmed": {
+    "message": "LocalGateKeys lagrer denne innstillingen for opptil 1000 nettsteder, så den ble slått på igjen for nettstedet du stilte inn for lengst siden."
+  },
+  "popup_site_lookalike_explain": {
+    "message": "Vær forsiktig: denne adressen ligner på et nettsted du har en pålogging for, men det er et annet nettsted. Ikke skriv inn passordet ditt her med mindre du er sikker."
+  },
+  "popup_filter_logins": {
+    "message": "Søk i pålogginger"
+  },
+  "popup_copy_username": {
+    "message": "Kopier brukernavn"
+  },
+  "popup_username_copied": {
+    "message": "Brukernavnet ble kopiert."
+  },
+  "popup_more_logins": {
+    "message": "$COUNT$ til. Søk for å finne dem.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "get_mac_app_button": {
+    "message": "Hent Mac-appen"
+  },
+  "welcome_intro_mac": {
+    "message": "Utvidelsen fungerer med LocalGateKeys-appen på Macen din. Passordene dine blir på din datamaskin."
+  },
+  "welcome_step_get_mac": {
+    "message": "Hent LocalGateKeys for Mac fra Mac App Store og åpne det én gang."
+  },
+  "popup_gen_copied_app_clears": {
+    "message": "Kopiert. LocalGateKeys tømmer det etter $SECONDS$ s.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_gen_copied_app": {
+    "message": "Kopiert."
+  },
+  "popup_gen_not_kept": {
+    "message": "Appen er ikke åpen, så den kunne ikke ta vare på dette passordet."
+  },
+  "popup_gen_kept_later": {
+    "message": "Åpne LocalGateKeys for å ta vare på dette passordet."
+  },
+  "popup_gen_old_app": {
+    "message": "Appen kunne ikke ta vare på det."
+  },
+  "popup_gen_offer_title": {
+    "message": "Lagre passordet du laget her"
+  },
+  "popup_gen_offer_button": {
+    "message": "Lagre pålogging"
+  },
+  "popup_gen_offer_failed": {
+    "message": "Kunne ikke lagre denne påloggingen."
+  },
+  "popup_gen_offer_saved": {
+    "message": "Pålogging lagret."
+  },
+  "popup_unlock_app_button": {
+    "message": "Lås opp"
+  },
+  "popup_unlock_app_label": {
+    "message": "Lås opp LocalGateKeys i skrivebordsappen"
+  },
+  "popup_unlock_waiting": {
+    "message": "Venter på LocalGateKeys…"
+  },
+  "popup_unlock_wait_retry": {
+    "message": "Vent noen sekunder, og prøv igjen."
+  },
+  "popup_unlock_unavailable": {
+    "message": "LocalGateKeys kan ikke vise opplåsingsdialogen akkurat nå. Åpne appen og lås den opp der."
+  },
+  "popup_unlocked_now": {
+    "message": "Låst opp. LocalGateKeys er klart."
+  }
+}

@@ -14,6 +14,7 @@ import time
 from types import SimpleNamespace as NS
 
 import pytest
+from broker_host import BrokerHostBase as RuntimeActions
 
 import localvault.bridge_diagnostics as diag
 import localvault.bridge_status as status
@@ -22,7 +23,6 @@ import localvault.native_host as host
 import localvault.pipe_transport as pipe
 from localvault.browser_broker import BrowserBroker
 from localvault.protocol import MAX_LOCAL_MESSAGE, ProtocolError
-from broker_host import BrokerHostBase as RuntimeActions
 from localvault.session_guard import SessionGuard
 from localvault.settings import AppSettings
 from localvault.vault import create_vault
@@ -87,6 +87,7 @@ def test_unprotect_rejects_foreign_blob_and_wrong_protection(fake_dpapi):
 
 
 def test_plaintext_fallback_when_pywin32_missing(monkeypatch):
+    status.clear_warnings()
     monkeypatch.setattr(pipe, "_dpapi_available", lambda: False)
     fields = pipe.protect_agent_token("p" * 43)
     assert fields == {"token": "p" * 43, "protection": "none"}

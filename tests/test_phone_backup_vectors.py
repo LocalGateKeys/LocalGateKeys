@@ -13,7 +13,12 @@ from pathlib import Path
 import pytest
 from test_sync_vault_bridge import FakeLease, _vault
 
-from localvault.phone_backup import PhoneBackupError, inspect_phone_backup, read_phone_backup, write_phone_backup
+from localvault.phone_backup import (
+    PhoneBackupError,
+    inspect_phone_backup,
+    read_phone_backup,
+    write_phone_backup,
+)
 from localvault.sync.phone_restore import plan_restore, restore
 
 ROOT = Path(__file__).resolve().parents[1]

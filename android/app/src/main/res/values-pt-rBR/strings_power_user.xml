@@ -8,7 +8,7 @@
     <string name="restore_test_reason_unreadable">não foi possível ler o backup</string>
     <string name="restore_test_reason_old_password">a senha não o abriu</string>
     <string name="restore_test_reason_no_backup">nenhum backup encontrado</string>
-    <string name="restore_test_weekly">Testar a restauração do meu backup toda semana</string>
+    <string name="restore_test_weekly">Testar a restauração de um backup toda semana</string>
     <string name="restore_test_due">O teste semanal de restauração está pendente. Escolha seu backup mais recente para testá-lo.</string>
     <string name="restore_test_password">Senha do backup</string>
     <string name="restore_test_start">Testar</string>
@@ -34,7 +34,7 @@
     <string name="health_report_licence">Licença</string>
     <string name="health_report_unknown">não registrado</string>
     <string name="health_report_no_secrets">Este relatório não contém senhas, nomes de itens nem outros segredos.</string>
-    <string name="health_report_factor_password">senha</string>
+    <string name="health_report_factor_password">senha mestra</string>
     <string name="estate_pack">Pacote de herança</string>
     <string name="estate_pack_hint">Cria uma nota com títulos para testamento, inventariante, contas a encerrar, dispositivos e detentores de partes.</string>
     <string name="estate_pack_created">Nota do pacote de herança criada.</string>

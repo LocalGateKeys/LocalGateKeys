@@ -91,7 +91,7 @@ for (const legacy of [false, true]) {
     assert.equal(right.html, wrong.html);
     // The closed-shadow content is the same too: one neutral prompt.
     assert.equal(right.panel, wrong.panel);
-    assert.match(right.panel, /Save \/ update in LocalGateKeys\?/);
+    assert.match(right.panel, /Update saved login\?/);
     assert.doesNotMatch(right.panel, /Update saved password/);
   });
 }
@@ -109,7 +109,7 @@ test("save prompt: the explicit save panel is the same for a right and a wrong p
   };
   const right = await run("correct-horse"), wrong = await run("battery-staple");
   assert.equal(right, wrong);
-  assert.match(right, /Save \/ update in LocalGateKeys\?/);
+  assert.match(right, /Update saved login\?/);
 });
 
 test("save prompt: the observer used above does tell the pre-fix broker's answers apart", async () => {

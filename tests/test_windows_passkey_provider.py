@@ -350,7 +350,10 @@ def test_sync_payload_has_no_key_material(tmp_path) -> None:
     sync.schedule()
     sync.flush()
     assert fake.calls == [("--sync",)]
-    assert "PRIVATE-KEY-MATERIAL" not in json.dumps(session.items.passkey_metadata())
+    rows = session.items.passkey_metadata()
+    assert rows and all(set(row) <= ALLOWED for row in rows)  # names only: a new field must be allowed here first
+    assert "PRIVATE-KEY-MATERIAL" not in json.dumps(rows)
+    assert all(value != "PRIVATE-KEY-MATERIAL" for row in rows for value in row.values())
 
 
 def test_bus_listener_errors_do_not_break_emit() -> None:

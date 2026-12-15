@@ -32,7 +32,7 @@
   const day = (seconds) => formatDate(new Date(seconds * 1000), { dateStyle: 'medium', timeStyle: 'short' });
 </script>
 
-<div class="sheet glass" role="dialog" aria-label={t('trashPage.title')}>
+<div class="sheet glass" role="region" aria-label={t('trashPage.title')}>
   <header>
     <h2>{t('trashPage.title')}</h2>
     <button class="close" aria-label={t('common.close')} onclick={onclose}>✕</button>

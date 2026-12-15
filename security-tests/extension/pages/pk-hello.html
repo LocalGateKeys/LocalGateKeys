@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>passkey hello</title>
+<script>
+window.__pk={hello:[]};
+addEventListener("lgk-passkey-hello",e=>{__pk.hello.push(String(e.detail));},true);
+window.dispatchEvent(new CustomEvent("lgk-passkey-ready"));
+window.dispatchEvent(new CustomEvent("lgk-passkey-hello",{detail:"f".repeat(32)}));
+__pk.wrapped=String(navigator.credentials.get).includes("native code")?"native-looking":"wrapped";
+</script><h1>passkey channel probe</h1>

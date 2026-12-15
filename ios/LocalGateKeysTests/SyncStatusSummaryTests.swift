@@ -125,9 +125,9 @@ final class SyncStatusSummaryTests: XCTestCase {
     func test_share_trash_problems_are_never_busy() throws {
         // A removal that Recently deleted cannot take says so for the removal.
         XCTAssertEqual(SyncWording.shareStatus(SyncIssue("trash-full", "the trash cannot hold this collection's items")).text,
-                       "You were removed from this shared collection, but the trash is full. Empty the trash so its items can be moved there.")
+                       "You were removed from this shared collection, but Recently deleted is full. Empty Recently deleted so its items can be moved there.")
         XCTAssertEqual(SyncWording.shareStatus(SyncIssue("item-error", "Recently deleted is not available")).text,
-                       "You were removed from this shared collection, but some of its items could not be moved to the trash. LocalGateKeys tries again at the next sync.")
+                       "You were removed from this shared collection, but some of its items could not be moved to Recently deleted. LocalGateKeys tries again at the next sync.")
         // A normal share run's commit that Recently deleted refused is that refusal, worded as the sync trash message.
         let full = ShareSync.runIssue(SyncIssue("busy", "\(ShareTrashRefusal.full)"))
         XCTAssertEqual(full, SyncIssue("trash-full", ShareSync.runDetail))

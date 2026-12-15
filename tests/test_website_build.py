@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import sys
+from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -88,7 +89,7 @@ def test_output_paths_and_html_lang(sites):
 
 def test_languages_without_catalog_are_skipped(sites):
     en_only, _ = sites
-    for folder in ("es", "it", "pl", "zh-hans", "ja", "de", "pt-br", "ko", "nl", "fr"):
+    for folder in ("es", "it", "pl", "zh-hans", "ja", "de", "pt-br", "ko", "nl", "fr", "sv", "nb"):
         assert not (en_only / folder).exists()
 
 
@@ -100,6 +101,13 @@ def test_hreflang_sets_are_complete_and_reciprocal(sites):
     _, multi = sites
     for page in PAGES:
         sets = {}
+        if page == "404.html":
+            # The error page is not indexed, so it carries no language alternates.
+            for folder in ("", "de/", "zh-hans/"):
+                doc = (multi / (folder + page)).read_text(encoding="utf-8")
+                assert '<meta name="robots" content="noindex">' in doc, folder + page
+                assert not _alternates(doc), folder + page
+            continue
         for folder, lang in (("", "en"), ("de/", "de"), ("zh-hans/", "zh-Hans")):
             doc = (multi / (folder + page)).read_text(encoding="utf-8")
             alt = _alternates(doc)
@@ -132,8 +140,9 @@ def test_language_switchers_are_plain_links(sites):
     assert f"<span>{switch.group(1)}</span>" in menu.group(1)
     assert re.findall(r"<li>(.*?)</li>", menu.group(2)) == items
     assert 'href="#languages"' not in doc
-    # The switcher needs no script, and site pages load none (Google Analytics removed, owner 2026-11-10).
-    assert "<script" not in doc
+    # The switcher needs no script; the only script is the site's own click counter (Google Analytics removed 2026-11-26).
+    scripts = re.findall(r"<script[^>]*>", doc)
+    assert scripts == ['<script src="../dl.js?v=5" defer>'], scripts
     # Non-English sites note that the English legal texts apply.
     assert "the English version applies" in doc
     assert "the English version applies" not in (multi / "features.html").read_text(encoding="utf-8")
@@ -247,12 +256,18 @@ def test_csp_headers_unchanged(sites):
         assert (site / "_headers").read_bytes() == source
 
 
-def test_no_google_analytics(sites):
-    # Owner 2026-11-10: Google Analytics / Tag Manager removed from the website entirely.
-    banned = re.compile(r"googletagmanager|google-analytics|gtag|dataLayer|G-T8L6TZWSKS")
+def test_download_clicks_are_counted_without_google_analytics(sites):
+    # Owner 2026-11-26: Google Analytics removed; only the site's own counter (/api/dl) and cookieless Cloudflare
+    # Web Analytics remain, and no Google host is allowed by the CSP.
     for site in sites:
-        for page in [*_html(site), site / "_headers"]:
-            assert not banned.search(page.read_text(encoding="utf-8")), page
+        dl = (site / "dl.js").read_text(encoding="utf-8")
+        assert '"/api/dl"' in dl and "notrack" in dl and "apps.microsoft.com" in dl and "apps.apple.com" in dl
+        assert "gtag" not in dl and "<script" not in dl
+        assert not (site / "ga.js").exists()
+        headers = (site / "_headers").read_text(encoding="utf-8")
+        assert "google" not in headers.lower()
+        doc = (site / "download.html").read_text(encoding="utf-8")
+        assert "googletagmanager" not in doc and "ga.js" not in doc
 
 
 def _strip_additions(doc: str) -> str:
@@ -286,7 +301,7 @@ def test_english_only_build_has_no_language_additions(sites):
     assert "hreflang" not in doc and "lang-switch" not in doc and "lang-menu" not in doc
 
 
-def test_sitemap_lastmod_from_sources(sites, monkeypatch):
+def test_sitemap_lastmod_from_sources(sites, monkeypatch, tmp_path):
     """Each sitemap entry carries the day its source last changed (git, else file time), the same in every language."""
     _, multi = sites
     mod = _load_build()
@@ -306,13 +321,11 @@ def test_sitemap_lastmod_from_sources(sites, monkeypatch):
     import os
     import time
     stamp = time.mktime((2026, 3, 4, 12, 0, 0, 0, 0, -1))
-    probe = Path(mod.__file__).parent / "site.config.json"
-    old = probe.stat()
-    try:
-        os.utime(probe, (stamp, stamp))
-        assert mod.source_date(probe) == "2026-03-04"
-    finally:
-        os.utime(probe, (old.st_atime, old.st_mtime))
+    # A copy outside the repository, so no tracked file has its time changed.
+    probe = tmp_path / "site.config.json"
+    shutil.copyfile(Path(mod.__file__).parent / "site.config.json", probe)
+    os.utime(probe, (stamp, stamp))
+    assert mod.source_date(probe) == "2026-03-04"
 
 
 GUIDES = ["windows", "mac", "iphone", "android", "extension"]
@@ -394,7 +407,7 @@ def test_site_has_no_old_price_or_limit(tmp_path):
     for path in _html(mod.OUT):
         rel = path.relative_to(mod.OUT).as_posix()
         doc = old.sub("", path.read_text(encoding="utf-8"))
-        assert "4.99" not in doc, rel
+        assert not re.search(r"(?<!\d)4\.99", doc), rel  # a sale price such as US$14.99 is not the old price
         assert not limit.search(doc), rel
     folders = {"en": ""} | {c: c.lower() for c in ("de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-BR", "zh-Hans")}
     for code, folder in folders.items():
@@ -531,3 +544,83 @@ def test_switch_price_strip_from_config(tmp_path):
         assert "US$31.00" in strip and "9" in strip, code
         trust = re.search(r'<ul class="trust-row"[^>]*>(.*?)</ul>', doc, re.S).group(1)
         assert trust.count("<li>") == 3 and 'security"' in trust, code
+
+
+def _sale_build(tmp_path, today, **settings):
+    mod = _load_build()
+    mod.OUT = tmp_path / "public"
+    config = json.loads(mod.CONFIG.read_text(encoding="utf-8"))
+    config.update({"PRICE": "US$29.99", "SALE_PRICE": "US$14.99", "SALE_ENDS": "2027-01-12",
+                   "PADDLE_DISCOUNT_ID": "dsc_01test"} | settings)
+    mod.CONFIG = tmp_path / "site.config.json"
+    mod.CONFIG.write_text(json.dumps(config), encoding="utf-8")
+    assert mod.build(strict=True, langs=["en", "de", "ja"], today=today) == 0
+    return mod.OUT
+
+
+def test_sale_shows_both_prices_the_end_date_and_the_discount(tmp_path):
+    """A sale (price, last day and Paddle discount all set) is on the pricing, home and buy pages and in JSON-LD."""
+    out = _sale_build(tmp_path, date(2027, 1, 12))
+    for page in ("pricing.html", "index.html"):
+        doc = (out / page).read_text(encoding="utf-8")
+        assert '<p class="price"><del>US$29.99</del> <ins>US$14.99</ins></p>' in doc, page
+        assert "50% off until the end of 12 January 2027. After that the price returns to US$29.99." in doc, page
+        offer = next(o for o in json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', doc, re.S)
+                                           .group(1))["offers"] if o["name"] == "LocalGateKeys Pro")
+        assert (offer["price"], offer["priceValidUntil"]) == ("14.99", "2027-01-12"), page
+    home = (out / "index.html").read_text(encoding="utf-8")
+    assert ('<p class="hero-price"><span class="sale-badge">&minus;50%</span> Free for up to 7 items. Pro is US$14.99 '
+            "once instead of US$29.99 until the end of 12 January 2027, no subscription.</p>") in home
+    assert "Pro is US$29.99 once, no subscription." not in home
+    assert "Pro is US$14.99 once, with every update free, forever." in home
+    assert "bis einschließlich 12. Januar 2027" in (out / "de" / "pricing.html").read_text(encoding="utf-8")
+    assert "2027年1月12日まで50%オフ" in (out / "ja" / "pricing.html").read_text(encoding="utf-8")
+    buy = (out / "buy.html").read_text(encoding="utf-8")
+    assert 'data-discount-id="dsc_01test"' in buy and 'data-sale-ends="2027-01-12"' in buy
+    assert 'id="sale-note">Sale: US$14.99 instead of US$29.99 until the end of 12 January 2027.' in buy
+    for path in _html(out):
+        assert "SALE_" not in path.read_text(encoding="utf-8"), path
+
+
+@pytest.mark.parametrize("today, settings", [
+    (date(2027, 1, 13), {}),                              # the day after its last day
+    (date(2026, 12, 20), {"PADDLE_DISCOUNT_ID": ""}),     # the checkout would still charge the full price
+    (date(2026, 12, 20), {"SALE_PRICE": "", "SALE_ENDS": "", "PADDLE_DISCOUNT_ID": ""}),
+])
+def test_no_sale_after_its_last_day_or_without_every_setting(tmp_path, today, settings):
+    out = _sale_build(tmp_path, today, **settings)
+    for path in _html(out):
+        doc = path.read_text(encoding="utf-8")
+        rel = path.relative_to(out).as_posix()
+        assert "sale-note" not in doc and "<del>" not in doc and "data-discount-id" not in doc, rel
+        assert "14.99" not in doc and "priceValidUntil" not in doc, rel
+    assert '<p class="price">US$29.99</p>' in (out / "pricing.html").read_text(encoding="utf-8")
+    home = (out / "index.html").read_text(encoding="utf-8")
+    assert "Pro is US$29.99 once, with every update free, forever." in home
+    assert '<p class="hero-price">Free for up to 7 items. Pro is US$29.99 once, no subscription.</p>' in home
+
+
+@pytest.mark.parametrize("settings, message", [
+    ({"SALE_PRICE": "US$29.99"}, "must be below PRICE"),
+    ({"SALE_PRICE": "14.99"}, "not in the form"),
+    ({"SALE_ENDS": "12 January 2027"}, "not a date"),
+    ({"PADDLE_DISCOUNT_ID": "SAVE50"}, "not a Paddle discount id"),
+])
+def test_sale_settings_are_checked(tmp_path, settings, message):
+    with pytest.raises(SystemExit, match=message):
+        _sale_build(tmp_path, date(2026, 12, 20), **settings)
+
+
+def test_sale_date_in_each_language():
+    mod = _load_build()
+    assert {code for code, *_ in mod.LANGUAGES} == set(mod.DATE_FORMATS)
+    day = date(2027, 3, 1)
+    assert mod.format_date(day, "en") == "1 March 2027"
+    assert mod.format_date(day, "fr") == "1er mars 2027"
+    assert mod.format_date(day, "de") == "1. März 2027"
+    assert mod.format_date(day, "es") == "1 de marzo de 2027"
+    assert mod.format_date(day, "pl") == "1 marca 2027"
+    assert mod.format_date(day, "ko") == "2027년 3월 1일"
+    assert mod.format_date(day, "zh-Hans") == "2027年3月1日"
+    for _pattern, months in mod.DATE_FORMATS.values():
+        assert months is None or len(months) == 12

@@ -17,3 +17,4 @@ rootProject.name = "localgatekeys-android"
 
 include(":lgk-core")
 include(":app")
+include(":wear")

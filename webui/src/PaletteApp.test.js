@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import PaletteApp from './PaletteApp.svelte';
 import { LOCKED, emit, fakeApi } from './test/fakeApi.js';
+import { t } from './lib/i18n.svelte.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -220,5 +221,21 @@ describe('Quick-search palette', () => {
     await screen.findByTestId('agent-purpose');
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(api.modal_answer).toHaveBeenCalledWith('g2', { approved: false });
+  });
+
+  it('Ctrl+T on a locked 2FA code asks for the 2FA password, then copies', async () => {
+    const api = mount({ palette_copy: vi.fn()
+      .mockResolvedValueOnce({ ok: false, error: { code: 'totp_locked', message: 'locked' } })
+      .mockResolvedValue({ ok: true, message: 'Code copied.' }) });
+    const box = await screen.findByRole('searchbox');
+    await screen.findByText('Alpha app');
+    await fireEvent.keyDown(box, { key: 't', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: t('totpLock.unlockTitle') })).toBeInTheDocument();
+    await fireEvent.input(screen.getByLabelText(t('totpLock.password')), { target: { value: 'two-factor-pw' } });
+    await fireEvent.click(screen.getByRole('button', { name: t('totpLock.unlockBtn') }));
+    await waitFor(() => expect(api.palette_copy).toHaveBeenCalledTimes(2));
+    expect(api.totp_lock_unlock).toHaveBeenCalledWith('two-factor-pw');
+    expect(api.palette_copy).toHaveBeenLastCalledWith(ROWS[0].ref, 'totp');
+    await waitFor(() => expect(api.palette_hide).toHaveBeenCalled());
   });
 });

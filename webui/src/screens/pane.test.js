@@ -7,8 +7,8 @@ afterEach(() => { delete window.pywebview; });
 
 // Each route() target that opens a page, and the name that page carries.
 const PAGES = [
-  ['security', 'Security center'], ['health', 'Password health'], ['settings', 'Settings'], ['licence', 'Licence'],
-  ['connections', 'Connections'], ['profiles', 'Profiles'], ['sync', 'Sync'], ['reminders', 'Reminders'],
+  ['security', 'Security center'], ['health', 'Password health'], ['settings', 'Settings'], ['licence', 'License'],
+  ['connections', 'Browser extension'], ['profiles', 'Profiles'], ['sync', 'Sync & devices'], ['reminders', 'Reminders'],
   ['activity', 'Activity history'], ['shortcuts', 'Keyboard shortcuts'], ['collections', 'Collections'],
   ['onboarding', 'Set up LocalGateKeys'], ['desktop-bind', 'Desktop app login'], ['import', 'Import'], ['export', 'Export'],
   ['transfer', 'Encrypted transfer'], ['phone-backup', 'Restore phone backup'], ['recovery', 'Backup & restore'],
@@ -26,7 +26,7 @@ describe('sidebar pages open in the content pane', () => {
     render(Home, { vault: UNLOCKED });
     await screen.findByRole('option', { name: /Alpha/ });
     open(target);
-    const page = await screen.findByRole(name === 'Import and export page' ? 'region' : 'dialog', { name });
+    const page = await screen.findByRole(['Set up LocalGateKeys', 'Backup & restore'].includes(name) ? 'dialog' : 'region', { name });
     expect(pane().contains(page)).toBe(true);
     expect(sidebar()).toBeVisible();
     expect(document.querySelector('.home > .side').contains(sidebar())).toBe(true);
@@ -37,7 +37,7 @@ describe('sidebar pages open in the content pane', () => {
     render(Home, { vault: UNLOCKED });
     const trash = await screen.findByRole('button', { name: 'Trash' });
     await fireEvent.click(trash);
-    await screen.findByRole('dialog', { name: 'Recently deleted' });
+    await screen.findByRole('region', { name: 'Recently deleted' });
     expect(trash).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: /All items/ })).not.toHaveAttribute('aria-current');
     await fireEvent.click(screen.getByRole('button', { name: /Favorites/ }));
@@ -48,10 +48,10 @@ describe('sidebar pages open in the content pane', () => {
   it('clicking another entry replaces the page instead of stacking', async () => {
     render(Home, { vault: UNLOCKED });
     await fireEvent.click(await screen.findByRole('button', { name: 'Trash' }));
-    await screen.findByRole('dialog', { name: 'Recently deleted' });
+    await screen.findByRole('region', { name: 'Recently deleted' });
     await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    await screen.findByRole('dialog', { name: 'Settings' });
-    expect(screen.queryByRole('dialog', { name: 'Recently deleted', hidden: true })).toBeNull();
+    await screen.findByRole('region', { name: 'Settings' });
+    expect(screen.queryByRole('region', { name: 'Recently deleted', hidden: true })).toBeNull();
     expect(pane().querySelectorAll('.page-slot')).toHaveLength(1);
     await fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(pane()).toBeNull()); // back to the list, not to Trash
@@ -61,16 +61,16 @@ describe('sidebar pages open in the content pane', () => {
     render(Home, { vault: UNLOCKED });
     await screen.findByRole('option', { name: /Alpha/ });
     open('security');
-    await screen.findByRole('dialog', { name: 'Security center' });
+    await screen.findByRole('region', { name: 'Security center' });
     open('health'); // opened from the security page: stacks
-    await screen.findByRole('dialog', { name: 'Password health' });
+    await screen.findByRole('region', { name: 'Password health' });
     await fireEvent.keyDown(document.body, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Password health' })).toBeNull());
-    expect(screen.getByRole('dialog', { name: 'Security center' })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Password health' })).toBeNull());
+    expect(screen.getByRole('region', { name: 'Security center' })).toBeVisible();
     await fireEvent.keyDown(document.body, { key: ']', ctrlKey: true });
-    expect(await screen.findByRole('dialog', { name: 'Password health' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Password health' })).toBeInTheDocument();
     await fireEvent.keyDown(document.body, { key: '[', ctrlKey: true });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Password health' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Password health' })).toBeNull());
     await fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(pane()).toBeNull());
     expect(screen.getByRole('option', { name: /Alpha/ })).toBeVisible();

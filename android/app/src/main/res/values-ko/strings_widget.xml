@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">고정된 코드</string>
-    <string name="widget_codes_description">고정한 2단계 인증 코드입니다.</string>
+    <string name="widget_codes_description">고정한 2FA 코드입니다.</string>
     <string name="widget_codes_locked">코드를 보려면 잠금을 해제하세요</string>
     <string name="widget_codes_empty">LocalGateKeys에서 코드를 고정하세요</string>
     <string name="detail_pin_code">위젯에 표시</string>

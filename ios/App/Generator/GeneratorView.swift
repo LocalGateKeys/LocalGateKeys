@@ -5,10 +5,17 @@ import AppShared
 /// strength, glass controls (regenerate, copy, Password | Passphrase), and a solid options card.
 struct GeneratorView: View {
     let onUse: @MainActor (String) -> Void
+    /// The editor's website and title, kept with a taken value in Recently generated (contract 2026-12-01).
+    let historyOrigin: String?
+    let historyLabel: String?
     @Environment(\.dismiss) private var dismiss
     @State private var model = GeneratorModel()
 
-    init(onUse: @escaping @MainActor (String) -> Void) { self.onUse = onUse }
+    init(origin: String? = nil, label: String? = nil, onUse: @escaping @MainActor (String) -> Void) {
+        self.onUse = onUse
+        historyOrigin = origin
+        historyLabel = label
+    }
 
     var body: some View {
         NavigationStack {
@@ -17,6 +24,7 @@ struct GeneratorView: View {
                     GeneratorHeroCard(model: model)
                     controls
                     GeneratorOptionsCard(options: $model.options)
+                    GeneratedHistorySection()
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -35,7 +43,11 @@ struct GeneratorView: View {
                         .disabled(!model.canUse)
                 }
             }
-            .onAppear { model.start() }
+            .onAppear {
+                model.historyOrigin = historyOrigin
+                model.historyLabel = historyLabel
+                model.start()
+            }
         }
         .lgkAuroraBackground()
         .presentationBackground { AuroraBackground() }

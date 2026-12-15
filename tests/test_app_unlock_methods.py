@@ -321,13 +321,15 @@ def test_hung_hello_prompt_keeps_later_prompts_out(env, monkeypatch):
     monkeypatch.setattr("localvault.hello_unlock.unlock_with_hello", hang)
     env.hello._timeout = 0.2
     env.controller.lock()
-    with pytest.raises(ApiError) as first:
-        env.hello.unlock()
-    assert first.value.code == "timeout"
-    with pytest.raises(ApiError) as second:
-        env.hello.unlock()
-    assert second.value.code == "busy"
-    release.set()
+    try:
+        with pytest.raises(ApiError) as first:
+            env.hello.unlock()
+        assert first.value.code == "timeout"
+        with pytest.raises(ApiError) as second:
+            env.hello.unlock()
+        assert second.value.code == "busy"
+    finally:
+        release.set()
 
 
 def test_marker_written_elsewhere_refreshes_the_offer(env, tmp_path, monkeypatch):

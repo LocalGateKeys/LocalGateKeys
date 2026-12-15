@@ -34,6 +34,27 @@ final class ImportExportModelTests: XCTestCase {
 
     private func fixture(_ path: String) -> URL { Self.repo.appendingPathComponent(path) }
 
+    /// The rating prompt counts an import that saved items once, when its report closes (never over the report);
+    /// a review cancelled before Import counts nothing.
+    func testSavedImportCountsForTheRatingPromptWhenItsReportCloses() async throws {
+        let settings = AppSettings(defaults: scratchDefaults("review"))
+        let prompt = ReviewPrompt(settings: settings, now: { [now] in now }, version: { "1.4" },
+                                  suspended: { false }, enabled: true)
+        let m = model(MemoryStore())
+        m.reviewPrompt = prompt
+        let csv = "Title,URL,Username,Password,Notes,OTPAuth\nExample,https://example.com,ada,pw,,\n"
+        await m.importFile(url: try tempFile(csv))
+        m.cancelReview()
+        XCTAssertEqual(settings.reviewWins, 0, "cancelled before Import")
+        await m.importFile(url: try tempFile(csv))
+        _ = await m.commitReview()
+        XCTAssertEqual(settings.reviewWins, 0, "not while the report is open")
+        m.closeReport()
+        XCTAssertEqual(settings.reviewWins, 1)
+        m.reset()
+        XCTAssertEqual(settings.reviewWins, 1, "counted once")
+    }
+
     func testAppleCSVOpensReviewThenImports() async throws {
         let store = MemoryStore()
         var committed = 0
@@ -55,7 +76,7 @@ final class ImportExportModelTests: XCTestCase {
         XCTAssertFalse(m.hasImportStep)
         XCTAssertEqual(store.commits, 1)
         XCTAssertEqual(committed, 1, "the sync is told about the import")
-        XCTAssertEqual(m.message, "1 record(s) written. Added 1, updated 0, skipped 0.")
+        XCTAssertEqual(m.message, "Import finished: 1 new, 0 updated.")
     }
 
     /// One fixture per format the Mac imports (the LGKCore vectors' inputs), through the iPhone path into review rows.
@@ -90,7 +111,9 @@ final class ImportExportModelTests: XCTestCase {
             }
             XCTAssertNil(m.passwordRequest, c.path)
             let review = try XCTUnwrap(m.review, "\(c.path): \(m.message ?? "no review")")
-            XCTAssertEqual(m.reviewSource, ImportReviewModel.formatLabel(c.format), c.path)
+            // The label reads the file too: a Bitwarden CSV says "Bitwarden CSV", its JSON export "Bitwarden JSON".
+            let bytes = try Data(contentsOf: fixture(c.path))
+            XCTAssertEqual(m.reviewSource, ImportReviewModel.formatLabel(c.format, data: bytes), c.path)
             XCTAssertFalse(review.rows.isEmpty, c.path)
             XCTAssertEqual(store.commits, 0, c.path)
             let out = await m.commitReview()
@@ -172,6 +195,19 @@ final class ImportExportModelTests: XCTestCase {
         if review.rows.filter({ $0.decision != .skip }).count > ItemLimit.freeItems {
             XCTAssertTrue(review.rows.contains(where: \.limited))
         }
+
+        // A generated file that is always past the limit, so the limiting itself is checked every run.
+        let extra = 3
+        let lines = (0..<(ItemLimit.freeItems + extra)).map { "Site \($0),https://site\($0).example.com,ada,pw\($0),," }
+        let csv = "Title,URL,Username,Password,Notes,OTPAuth
+" + lines.joined(separator: "
+") + "
+"
+        let big = model(MemoryStore(), isPro: false)
+        await big.importFile(url: try tempFile(csv))
+        let bigReview = try XCTUnwrap(big.review)
+        XCTAssertEqual(bigReview.rows.count, ItemLimit.freeItems + extra)
+        XCTAssertEqual(bigReview.rows.filter(\.limited).count, extra, "rows past the free limit are limited")
     }
 
     func testOversizeFileRefused() async throws {
@@ -187,20 +223,50 @@ final class ImportExportModelTests: XCTestCase {
         XCTAssertEqual(m.message, ImportError.tooLarge.message)
     }
 
-    /// CSV export asks the same owner check as CXF, also with the app password off (scan APL-I2).
-    func testCSVExportAsksTheOwnerFirst() async {
+    /// CSV export asks the same owner check as CXF, also with the app password off (scan APL-I2). The model asks it
+    /// itself: a declined check writes no file.
+    func testCSVExportAsksTheOwnerFirst() async throws {
         let store = MemoryStore()
         let importer = VaultImporter(store: store, isPro: { true }, now: { [now] in now }, random: SystemRandomSource())
         let exporter = VaultExporter(store: store, isPro: { true }, appVersion: "1.0", fallbackDeviceID: { "device-1" },
                                      now: { [now] in now }, random: SystemRandomSource())
         let check = OwnerCheck()
         let m = ImportExportModel(importer: importer, exporter: exporter, confirmOwner: { check.ask($0) })
-        let declined = await m.confirmCSVExport()
-        XCTAssertFalse(declined)
-        XCTAssertEqual(check.reasons.count, 1)
+        let declined = await m.exportCSV()
+        XCTAssertNil(declined)
+        XCTAssertEqual(m.exportMessage, ImportExportModel.cxfDeclined)
+        XCTAssertEqual(check.reasons, [ImportExportModel.csvReason])
+        XCTAssertEqual(ImportExportModel.csvReason, String(localized: "Export as CSV"))
+        XCTAssertFalse(m.exporting)
+
         check.answer = true
-        let allowed = await m.confirmCSVExport()
-        XCTAssertTrue(allowed)
+        let made = await m.exportCSV()
+        let url = try XCTUnwrap(made, m.exportMessage ?? "no file")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(check.reasons.count, 2)
+    }
+
+    /// Scan 2026-11-19 ios-app-4: the encrypted backup holds travel-hidden and view-only items, so it asks the same
+    /// owner check as CSV and CXF before anything is sealed.
+    func testEncryptedBackupAsksTheOwnerFirst() async throws {
+        let store = MemoryStore()
+        let importer = VaultImporter(store: store, isPro: { true }, now: { [now] in now }, random: SystemRandomSource())
+        let exporter = VaultExporter(store: store, isPro: { true }, appVersion: "1.0", fallbackDeviceID: { "device-1" },
+                                     now: { [now] in now }, random: SystemRandomSource())
+        let check = OwnerCheck()
+        let m = ImportExportModel(importer: importer, exporter: exporter, confirmOwner: { check.ask($0) })
+        let password = "a backup password"
+        let declined = await m.exportBackup(password: password, confirmation: password)
+        XCTAssertNil(declined)
+        XCTAssertEqual(m.exportMessage, ImportExportModel.cxfDeclined)
+        XCTAssertEqual(check.reasons, [ImportExportModel.backupReason])
+        XCTAssertFalse(m.exporting)
+
+        check.answer = true
+        let made = await m.exportBackup(password: password, confirmation: password)
+        let url = try XCTUnwrap(made, m.exportMessage ?? "no file")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(check.reasons.count, 2)
     }
 
     func testCXFExportAsksTheOwnerFirst() async throws {
@@ -252,5 +318,14 @@ final class ImportExportModelTests: XCTestCase {
             let t = UTType(filenameExtension: ext)
             XCTAssertTrue(types.contains { t?.conforms(to: $0) ?? false }, ext)
         }
+    }
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
     }
 }

@@ -57,14 +57,37 @@ public static class MetadataSync
         var removed = context.Api.RemoveAllCredentials(context.Clsid);
         if (removed is not (HResults.SOk or HResults.NteNotFound))
             return Failure("sync_failed", removed);
-        if (details.Count > 0)
+        if (details.Count == 0)
         {
-            var added = context.Api.AddCredentials(context.Clsid, details);
-            if (added != HResults.SOk)
-                return Failure("sync_failed", added);
+            ok = true;
+            return new JsonObject { ["ok"] = true, ["count"] = 0 };
         }
+        var added = context.Api.AddCredentials(context.Clsid, details);
+        if (added == HResults.SOk)
+        {
+            ok = true;
+            return new JsonObject { ["ok"] = true, ["count"] = details.Count };
+        }
+        // The cache is empty now: add the entries one by one so a single entry Windows rejects does not leave the
+        // user with no passkeys in the picker. A partial result says so, and the app can sync again later.
+        var count = 0;
+        var lastError = added;
+        foreach (var detail in details)
+        {
+            var one = context.Api.AddCredentials(context.Clsid, [detail]);
+            if (one == HResults.SOk)
+                count++;
+            else
+                lastError = one;
+        }
+        if (count == 0)
+            return Failure("sync_failed", lastError);
         ok = true;
-        return new JsonObject { ["ok"] = true, ["count"] = details.Count };
+        var partial = Failure("partial", lastError);
+        partial["ok"] = true;
+        partial["count"] = count;
+        partial["skipped"] = details.Count - count;
+        return partial;
     }
 
     /// <summary>

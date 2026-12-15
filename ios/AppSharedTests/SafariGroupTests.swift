@@ -58,6 +58,27 @@ final class SafariGroupTests: XCTestCase {
         XCTAssertFalse(exists(SafariSaveFiles.planFullURL(in: out)), "a delete makes room again")
     }
 
+    /// Scan 2026-11-19 L1: travel mode hides items from the index, but the free plan still counts them, so the marker
+    /// comes from the whole snapshot.
+    func test_plan_full_marker_counts_travel_hidden_items() throws {
+        let vault = InMemoryKeychainVault()
+        try vault.write(.safariIndexKey, indexKey)
+        let out = root.appendingPathComponent("SafariSave", isDirectory: true)
+        var records: [String: JSONValue] = [:]
+        for i in 0..<ItemLimit.freeItems {
+            records["n\(i)"] = .object(["ns": .string("item"), "record": .object([
+                "id": .string("n\(i)"), "kind": .string("note"), "tags": .array(i < 2 ? [.string("trip")] : []),
+            ])])
+        }
+        let full = StoreSnapshot(records: records, revision: 1)
+        XCTAssertTrue(LocalStore.isPlanFull(full))
+        let travel = TravelMode(on: true, tags: ["trip"])
+        XCTAssertEqual(travel.hiddenIDs(in: full), ["n0", "n1"])
+
+        TravelSafariIndex(base: SafariIndexPublisher(keychain: vault, directory: { out }), travel: { travel }).publish(full)
+        XCTAssertTrue(exists(SafariSaveFiles.planFullURL(in: out)), "hidden items still count against the free plan")
+    }
+
     func test_erase_pending_is_reported_by_shared_style_settings_only() {
         final class Seen: @unchecked Sendable { var values: [Bool] = [] }
         let seen = Seen()

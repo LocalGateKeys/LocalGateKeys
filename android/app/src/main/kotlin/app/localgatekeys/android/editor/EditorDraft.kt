@@ -28,6 +28,11 @@ data class EditorDraft(
     val baseHash: String?,
     val values: Map<String, String>,
     val createdAt: Long,
+    /**
+     * The Custom fields section's rows (contract 2026-11-18 F4), stored as an optional `fields` list beside `values`.
+     * Null: a draft written before custom fields, which reopens with the record's own rows.
+     */
+    val fields: List<CustomFieldRow>? = null,
 ) {
     /** What the draft's item looks like now: [Status.SAME_ITEM] reopens it, the others continue as a new item. */
     enum class Status { NEW_ITEM, SAME_ITEM, ITEM_CHANGED, ITEM_DELETED }
@@ -49,7 +54,8 @@ data class EditorDraft(
         else -> false
     }
 
-    override fun toString(): String = "EditorDraft(kind=$kind, isNew=${itemId == null}, fields=${values.keys.sorted()})"
+    override fun toString(): String =
+        "EditorDraft(kind=$kind, isNew=${itemId == null}, fields=${values.keys.sorted()}, customFields=${fields?.size})"
 
     companion object {
         /** Hex SHA-256 of the record's canonical JSON (null when it cannot be encoded). */
@@ -110,17 +116,20 @@ class EditorDraftStore(
             val blob = nonce + CryptoBox.sealGcm(key, nonce, plain, AAD)
             val tmp = File(file.parentFile, file.name + ".tmp")
             file.parentFile?.mkdirs()
-            tmp.writeBytes(blob)
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                if (!tmp.renameTo(file)) {
-                    tmp.delete()
-                    false
-                } else {
-                    true
+            try {
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(blob)
+                    out.flush()
+                    out.fd.sync()
                 }
-            } else {
+                // One atomic replace: the earlier draft stays until the new one is in place (never deleted first).
+                java.nio.file.Files.move(
+                    tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
                 true
+            } catch (e: java.io.IOException) {
+                tmp.delete()
+                false
             }
         } finally {
             plain.fill(0)
@@ -201,31 +210,47 @@ class EditorDraftStore(
             return !file.exists() || file.delete() || !file.exists()
         }
 
-        internal fun encode(d: EditorDraft): ByteArray = CanonicalJson.encode(
-            JsonValue.Obj(
-                mapOf(
-                    "v" to JsonValue.Int(1),
-                    "kind" to JsonValue.Str(d.kind.raw),
-                    "item_id" to (d.itemId?.let { JsonValue.Str(it) } ?: JsonValue.Null),
-                    "base_hash" to (d.baseHash?.let { JsonValue.Str(it) } ?: JsonValue.Null),
-                    "values" to JsonValue.Obj(d.values.mapValues { JsonValue.Str(it.value) }),
-                    "created_at" to JsonValue.Int(d.createdAt),
-                ),
-            ),
-            Dialect.UTF8,
-        )
+        /**
+         * Format `v` 1. The optional `fields` list (`[{name, value, hidden}]`, custom fields as typed) was added
+         * compatibly: an older draft without it still loads, and an older build reading a newer draft ignores it.
+         */
+        internal fun encode(d: EditorDraft): ByteArray {
+            val o = linkedMapOf<String, JsonValue>(
+                "v" to JsonValue.Int(1),
+                "kind" to JsonValue.Str(d.kind.raw),
+                "item_id" to (d.itemId?.let { JsonValue.Str(it) } ?: JsonValue.Null),
+                "base_hash" to (d.baseHash?.let { JsonValue.Str(it) } ?: JsonValue.Null),
+                "values" to JsonValue.Obj(d.values.mapValues { JsonValue.Str(it.value) }),
+                "created_at" to JsonValue.Int(d.createdAt),
+            )
+            d.fields?.let { rows ->
+                o["fields"] = JsonValue.Arr(
+                    rows.map {
+                        JsonValue.Obj(mapOf("name" to JsonValue.Str(it.name), "value" to JsonValue.Str(it.value), "hidden" to JsonValue.Bool(it.hidden)))
+                    },
+                )
+            }
+            return CanonicalJson.encode(JsonValue.Obj(o), Dialect.UTF8)
+        }
 
         internal fun decode(b: ByteArray): EditorDraft {
             val o = (CanonicalJson.parse(b) as JsonValue.Obj).fields
             require((o["v"] as JsonValue.Int).v == 1L)
             val kind = EditorKind.of((o["kind"] as JsonValue.Str).v) ?: throw IllegalArgumentException("kind")
             val values = (o["values"] as JsonValue.Obj).fields.mapValues { (it.value as JsonValue.Str).v }
+            val fields = o["fields"]?.let { raw ->
+                (raw as JsonValue.Arr).items.mapIndexed { i, row ->
+                    val f = (row as JsonValue.Obj).fields
+                    CustomFieldRow(i.toLong(), (f["name"] as JsonValue.Str).v, (f["value"] as JsonValue.Str).v, (f["hidden"] as JsonValue.Bool).v)
+                }
+            }
             return EditorDraft(
                 kind = kind,
                 itemId = (o["item_id"] as? JsonValue.Str)?.v,
                 baseHash = (o["base_hash"] as? JsonValue.Str)?.v,
                 values = values,
                 createdAt = (o["created_at"] as JsonValue.Int).v,
+                fields = fields,
             )
         }
     }

@@ -9,7 +9,8 @@ public enum EmergencyAccessText {
     public static let notHome = String(localized: "This plan was made on another of your devices and reached this one by sync. You can deny or grant requests here; the emergency access backups come from the device that made it.")
     public static let planSection = String(localized: "Your plan")
     public static let noPlan = String(localized: "Plans are made in LocalGateKeys on your computer. Once your devices sync, the plan shows here and you can deny or grant requests from this phone.")
-    public static let footer = String(localized: "Requests from the people who hold shards of your plan, and shards someone gave you.")
+    public static let footer = String(localized: "emergency.footer",
+                                      defaultValue: "Requests from your trusted people, and recovery pieces someone gave you.")
     public static let folder = String(localized: "Shared folder")
     public static let noFolder = String(localized: "none chosen")
     public static let chooseFolder = String(localized: "Choose folder")

@@ -154,10 +154,11 @@ class PreparedEnrollment:
         if not self.committed:
             try:
                 self.provider.delete(self.record["id"])
-            except Exception:
+            except Exception as exc:
                 # Before commit no vault key has been persisted under this key.
                 # Failure can leave an unused OS key, not an unlocked vault.
-                pass
+                from .error_log import log_exception
+                log_exception("Windows Hello key cleanup", exc)
 
 
 def prepare_enrollment(profile_id: str, context: str, hwnd: int, cancelled: threading.Event,
@@ -205,9 +206,10 @@ def prepare_enrollment(profile_id: str, context: str, hwnd: int, cancelled: thre
             if created:
                 try:
                     provider.delete(record_id)
-                except Exception:
+                except Exception as exc:
                     # Best-effort optional step: it must never break the caller, so any error is ignored.
-                    pass
+                    from .error_log import log_exception
+                    log_exception("Windows Hello key cleanup", exc)
             raise
 
 

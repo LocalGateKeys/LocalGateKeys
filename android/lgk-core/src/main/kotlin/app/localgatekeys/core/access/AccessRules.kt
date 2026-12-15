@@ -32,6 +32,11 @@ object AccessRules {
         val expired: Boolean,
         val unknownRule: Boolean = false,
         val expiresOn: String = "",
+        /**
+         * Not an access rule: the item waits for Pro on this device (contract 2026-12-01 "free-import-locked-items"),
+         * so a phone refuses every reveal, copy, fill and edit of it. Never synced, never part of [anyRule].
+         */
+        val waiting: Boolean = false,
     ) {
         /** Whether a phone refuses copy, autofill, share and export ([phoneView]). */
         fun phoneRefuses(device: DeviceClass): Boolean = phoneView && device == DeviceClass.PHONE
@@ -41,6 +46,9 @@ object AccessRules {
     }
 
     val KEYS: Set<String> = setOf("copy", "phones", "expires")
+
+    /** What the settings form shows for an `expires` that is present but not a date: a day long past, so still expired. */
+    const val DAMAGED_EXPIRY = "1970-01-01"
     val NONE = Effective(reauth = false, autofill = true, copyOnce = false, phoneView = false, expired = false)
 
     private val isoDay: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
@@ -117,7 +125,14 @@ object AccessRules {
                 if (raw == null) return Settings()
                 val a = obj(raw)
                 if (a == null || !KEYS.containsAll(a.keys)) return Settings(copyOnce = true, phonesView = true)
-                val exp = (a["expires"] as? JsonValue.Str)?.v ?: ""
+                val e = a["expires"]
+                // A present expiry that is not a date (a number, a damaged string) counts as expired in [effective], so
+                // the form shows the earliest date: saving it keeps the rule enforced instead of dropping it.
+                val exp = when {
+                    e == null || e == JsonValue.Str("") -> ""
+                    (e as? JsonValue.Str)?.v?.let(::isoDate) != null -> (e as JsonValue.Str).v
+                    else -> DAMAGED_EXPIRY
+                }
                 return Settings(
                     copyOnce = a["copy"]?.let { it != JsonValue.Str("normal") } ?: false,
                     phonesView = a["phones"]?.let { it != JsonValue.Str("full") } ?: false,

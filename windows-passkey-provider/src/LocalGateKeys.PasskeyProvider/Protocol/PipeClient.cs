@@ -40,7 +40,9 @@ public sealed class PipeClient : IPipeConnector
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
         PipeProgress.Mark("state");
-        var state = _loadState();  // fresh each time: the app may have restarted with a new pipe and pid
+        // Fresh each time: the app may have restarted with a new pipe and pid. Disposed (token bytes zeroed) as soon
+        // as the frame is built, and on every early exit.
+        using var state = _loadState();
         if (!AgentState.ValidPipeName(state.PipeName))
             throw new AgentRejectedException("agent_state_invalid", "state_pipe_name");
         PipeProgress.Mark("connect");
@@ -57,11 +59,9 @@ public sealed class PipeClient : IPipeConnector
         }
         await using var stream = new NamedPipeClientStream(PipeDirection.InOut, isAsync: true, isConnected: true, handle);
 
-        var outbound = request.DeepClone().AsObject();
-        outbound["token"] = state.Token;
-        var frame = PipeFraming.Encode(outbound);
+        var frame = PipeFraming.Encode(request, state.TokenUtf8);
+        state.Dispose();
         PipeProgress.Mark("send");
-        outbound.Clear();
         try
         {
             await stream.WriteAsync(frame, ct).ConfigureAwait(false);

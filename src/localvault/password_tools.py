@@ -13,8 +13,10 @@ import math
 import re
 import secrets
 import string
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from math import comb
@@ -22,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .i18n import t
+from .secret_text import scrub_text
 
 DEFAULT_SYMBOLS = "!@#$%^&*()-_=+[]{}:,.?"
 AMBIGUOUS = set("Il1O0o|`'\"")
@@ -366,6 +369,38 @@ class StrengthEstimate:
     matches: tuple[PatternMatch, ...]
 
 
+_COPIES = threading.local()
+
+
+def _keep(text: str) -> str:
+    """Note a ``str`` the estimator derived from the password, for ``scrubbed_copies``; returns it unchanged."""
+    kept = getattr(_COPIES, "kept", None)
+    if kept is not None:
+        kept.append(text)
+    return text
+
+
+@contextmanager
+def scrubbed_copies() -> Iterator[None]:
+    """Every ``str`` the estimator derives from a password inside this block (slices, lower-case, reversed and
+    l33t forms, pattern details) is overwritten when the block ends (``secret_text.scrub_text``).
+
+    For the master password's strength line: nothing made inside may be used after the block.  Left as they
+    are: one-character strings (shared interpreter objects for Latin-1; one character each otherwise) and the
+    integers of digit runs read as dates.
+    """
+    previous = getattr(_COPIES, "kept", None)
+    kept: list[str] = []
+    _COPIES.kept = kept
+    try:
+        yield
+    finally:
+        _COPIES.kept = previous
+        for text in kept:
+            scrub_text(text)
+        kept.clear()
+
+
 def _uppercase_variations(token: str) -> int:
     letters = [ch for ch in token if ch.isalpha()]
     if not letters or all(ch.islower() for ch in letters):
@@ -382,14 +417,21 @@ def _l33t_variants(lower_token: str, limit: int = 32) -> list[tuple[str, int]]:
     """Return (candidate, substitution_count) pairs with l33t characters restored."""
     if not any(ch in _L33T_REVERSE for ch in lower_token):
         return []
-    variants: list[tuple[str, int]] = [("", 0)]
+    # Built as character lists and joined once, so no partial copies of the password are made.
+    variants: list[tuple[list[str], int]] = [([], 0)]
     for ch in lower_token:
         options = _L33T_REVERSE.get(ch)
         if options:
-            variants = [(prefix + letter, count + 1) for prefix, count in variants for letter in options][:limit]
+            variants = [([*prefix, letter], count + 1) for prefix, count in variants for letter in options][:limit]
         else:
-            variants = [(prefix + ch, count) for prefix, count in variants]
-    return [variant for variant in variants if variant[0] != lower_token]
+            for prefix, _count in variants:
+                prefix.append(ch)
+    found: list[tuple[str, int]] = []
+    for chars, count in variants:
+        candidate = _keep("".join(chars))
+        if candidate != lower_token:
+            found.append((candidate, count))
+    return found
 
 
 def _dictionary_rank(candidate: str) -> tuple[int, str] | None:
@@ -406,11 +448,12 @@ def _dictionary_matches(password: str) -> list[PatternMatch]:
     n = len(password)
     for i in range(n):
         for j in range(i + 2, n):
-            token = password[i:j + 1]
-            lower = token.lower()
-            candidates: list[tuple[str, int, bool]] = [(lower, 0, False), (lower[::-1], 0, True)]
+            token = _keep(password[i:j + 1])
+            lower = _keep(token.lower())
+            backwards = _keep(lower[::-1])
+            candidates: list[tuple[str, int, bool]] = [(lower, 0, False), (backwards, 0, True)]
             candidates += [(variant, subs, False) for variant, subs in _l33t_variants(lower)]
-            candidates += [(variant, subs, True) for variant, subs in _l33t_variants(lower[::-1])]
+            candidates += [(variant, subs, True) for variant, subs in _l33t_variants(backwards)]
             best: PatternMatch | None = None
             for candidate, substitutions, reversed_ in candidates:
                 found = _dictionary_rank(candidate)
@@ -456,7 +499,7 @@ def _sequence_matches(password: str) -> list[PatternMatch]:
                 _char_class(password[j + 1]) == _char_class(password[i]):
             j += 1
         if j - i + 1 >= 3:
-            token = password[i:j + 1]
+            token = _keep(password[i:j + 1])
             first = token[0]
             if first in "aAzZ019":
                 base = 4
@@ -491,8 +534,8 @@ def _repeat_matches(password: str, depth: int) -> list[PatternMatch]:
         chosen = None
         chosen_guesses = math.inf
         for candidate in candidates:
-            base = candidate.group(1)
-            repeat_count = len(candidate.group(0)) // len(base)
+            base = _keep(candidate.group(1))
+            repeat_count = (candidate.end() - candidate.start()) // len(base)
             if repeat_count < 2:
                 continue
             base_guesses = _estimate(base, depth + 1).guesses
@@ -502,8 +545,9 @@ def _repeat_matches(password: str, depth: int) -> list[PatternMatch]:
         if chosen is None:
             position = lazy.start() + 1
             continue
-        matches.append(PatternMatch("repeat", chosen.start(), chosen.end() - 1, chosen.group(0), chosen_guesses,
-                                    f"base={chosen.group(1)!r}"))
+        detail = _keep("base=" + _keep(repr(_keep(chosen.group(1)))))
+        matches.append(PatternMatch("repeat", chosen.start(), chosen.end() - 1, _keep(chosen.group(0)), chosen_guesses,
+                                    detail))
         position = chosen.end()
     return matches
 
@@ -561,7 +605,7 @@ def _spatial_matches(password: str) -> list[PatternMatch]:
             previous = (nxt[0], nxt[1])
             j += 1
         if j - i + 1 >= 3:
-            token = password[i:j + 1]
+            token = _keep(password[i:j + 1])
             matches.append(PatternMatch("spatial", i, j, token, _spatial_guesses(len(token), turns, shifted),
                                         f"turns={turns}"))
             i = j
@@ -599,7 +643,7 @@ def _date_candidates(token: str) -> list[tuple[int, int, int]]:
         if 1900 <= year <= 2050:
             candidates.append((1, 1, year))
     for a, b in _DATE_SPLITS.get(len(token), ()):
-        parts = (token[:a], token[a:b], token[b:])
+        parts = (_keep(token[:a]), _keep(token[a:b]), _keep(token[b:]))
         if not all(part.isdigit() for part in parts):
             continue
         p0, p1, p2 = (int(part) for part in parts)
@@ -622,30 +666,31 @@ def _date_guesses(year: int, separated: bool) -> float:
 def _date_matches(password: str) -> list[PatternMatch]:
     matches: list[PatternMatch] = []
     for found in _DATE_NO_SEP_RE.finditer(password):
-        token = found.group(0)
+        token = _keep(found.group(0))
         for length in range(len(token), 3, -1):
             for offset in range(0, len(token) - length + 1):
-                sub = token[offset:offset + length]
+                sub = _keep(token[offset:offset + length])
                 candidates = _date_candidates(sub)
                 if not candidates:
                     continue
                 year = min(candidates, key=lambda c: abs(c[2] - _REFERENCE_YEAR))[2]
                 i = found.start() + offset
-                matches.append(PatternMatch("date", i, i + length - 1, sub, _date_guesses(year, False), str(year)))
+                matches.append(PatternMatch("date", i, i + length - 1, sub, _date_guesses(year, False),
+                                            _keep(str(year))))
     for found in _DATE_SEP_RE.finditer(password):
-        p0, _sep, p1, p2 = found.group(1), found.group(2), found.group(3), found.group(4)
+        p0, p1, p2 = _keep(found.group(1)), _keep(found.group(3)), _keep(found.group(4))
         for day, month, year in ((int(p1), int(p2), int(p0)), (int(p0), int(p1), int(p2)), (int(p1), int(p0), int(p2))):
             resolved = _valid_date(day, month, year)
             if resolved is None:
                 continue
-            matches.append(PatternMatch("date", found.start(), found.end() - 1, found.group(0),
-                                        _date_guesses(resolved[2], True), str(resolved[2])))
+            matches.append(PatternMatch("date", found.start(), found.end() - 1, _keep(found.group(0)),
+                                        _date_guesses(resolved[2], True), _keep(str(resolved[2]))))
             break
     return matches
 
 
 def _bruteforce(password: str, i: int, j: int) -> PatternMatch:
-    token = password[i:j + 1]
+    token = _keep(password[i:j + 1])
     guesses = float(_BRUTEFORCE_CARDINALITY) ** len(token)
     minimum = _MIN_SUBMATCH_SINGLE if len(token) == 1 else _MIN_SUBMATCH_MULTI
     return PatternMatch("bruteforce", i, j, token, max(guesses, float(minimum)))
@@ -756,7 +801,7 @@ def _feedback(score: int, sequence: list[PatternMatch]) -> tuple[str, tuple[str,
             suggestions.append(t("strength.fb.l33t"))
         if "+reversed" in longest.detail:
             suggestions.append(t("strength.fb.reversed"))
-        if longest.token != longest.token.lower() and _uppercase_variations(longest.token) == 2:
+        if longest.token != _keep(longest.token.lower()) and _uppercase_variations(longest.token) == 2:
             suggestions.append(t("strength.fb.caps"))
     elif longest.pattern == "spatial":
         warning = t("strength.fb.shortKeys") if "turns=1" in longest.detail else \
@@ -779,7 +824,7 @@ def _feedback(score: int, sequence: list[PatternMatch]) -> tuple[str, tuple[str,
 
 
 def _estimate(password: str, depth: int = 0) -> StrengthEstimate:
-    analyzed = password[:_MAX_ANALYZED]
+    analyzed = _keep(password[:_MAX_ANALYZED])
     overflow = len(password) - len(analyzed)
     matches: list[PatternMatch] = []
     if analyzed:

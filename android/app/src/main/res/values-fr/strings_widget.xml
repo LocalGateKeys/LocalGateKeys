@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_codes_name">Codes épinglés</string>
-    <string name="widget_codes_description">Vos codes à deux facteurs épinglés.</string>
+    <string name="widget_codes_description">Vos codes 2FA épinglés.</string>
     <string name="widget_codes_locked">Déverrouillez pour voir les codes</string>
     <string name="widget_codes_empty">Épinglez un code dans LocalGateKeys</string>
     <string name="detail_pin_code">Afficher dans le widget</string>

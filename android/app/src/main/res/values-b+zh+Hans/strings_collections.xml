@@ -3,7 +3,7 @@
 <resources>
     <string name="collections_title">集合</string>
     <string name="collections_none">还没有集合。</string>
-    <string name="collections_footer">笔记、卡片和其他类型的项目可以添加到集合。登录信息不能。</string>
+    <string name="collections_footer">任何项目都可以添加到集合。在共享集合中，登录信息和文档保留在你的设备上，不会被共享。</string>
     <string name="collections_add_starters">添加初始集合</string>
     <string name="collections_new">新建集合</string>
     <string name="collections_name">名称</string>
@@ -22,7 +22,6 @@
     <string name="collections_read_only">此集合以仅查看方式共享给你，因此无法在此设备上更改。</string>
     <string name="collections_shared_delete">共享集合无法删除。请先停止共享或退出该集合。</string>
     <string name="collections_limit">你最多可以有 500 个集合。</string>
-    <string name="collections_not_member">登录信息和文档无法添加到集合。</string>
     <string name="collections_bad_name">无法使用此名称。</string>
     <string name="collections_gone">该集合已不存在。</string>
     <string name="collections_failed">无法更改该集合。</string>

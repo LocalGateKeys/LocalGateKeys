@@ -13,6 +13,13 @@ struct MacWindowActions {
     var save: (() -> Void)?
     /// File › Receive a Shared Item… (a `.lgkshare` file or pasted QR text).
     var receiveShare: () -> Void = {}
+    /// Item › Move to Recently deleted (⌘⌫): the same ask-first path as the list's ⌫ and the detail's Delete.
+    var moveToTrash: (() -> Void)? = nil
+    /// Item › Select All Items (the list itself handles ⌘A).
+    var selectAll: (() -> Void)? = nil
+    /// The bulk actions while two or more items are marked (nil otherwise).
+    var bulk: BulkItemActions? = nil
+    var markedCount: Int = 0
 }
 
 extension FocusedValues {
@@ -87,6 +94,21 @@ struct MacCommands: Commands {
             Button("Save") { actions?.save?() }
                 .keyboardShortcut(MacKey.save.shortcut)
                 .disabled(actions?.save == nil)
+            Divider()
+            // Enabled only while the item list has focus, so ⌘⌫ in a text field keeps deleting to the line start.
+            Button("Move to Recently deleted") { actions?.moveToTrash?() }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(actions?.moveToTrash == nil)
+            Divider()
+            // No ⌘A here: a menu key equivalent would take ⌘A from text fields (search, save panels). The focused
+            // list handles ⌘A itself (ItemListView's onKeyPress).
+            Button(String(localized: "Select All Items")) { actions?.selectAll?() }
+                .disabled(actions?.selectAll == nil)
+            if let bulk = actions?.bulk, let count = actions?.markedCount {
+                Menu(ItemMultiSelection.countText(count)) {
+                    BulkActionMenuItems(count: count, actions: bulk)
+                }
+            }
         }
     }
 }

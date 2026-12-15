@@ -10,7 +10,7 @@ final class AppLockModelTests: XCTestCase {
 
     override func setUp() async throws {
         clock = TestClock(1_790_000_000); scheduler = ManualScheduler(clock: clock); unlocker = FakeUnlocker()
-        defaults = UserDefaults(suiteName: "lock-\(UUID().uuidString)")!
+        defaults = scratchDefaults("lock")
         settings = AppSettings(defaults: defaults); eraser = FakeEraser()
         pasteboard = FakePasteboard(); clipboard = SecretClipboard(pasteboard: pasteboard, clock: clock)
     }
@@ -456,5 +456,14 @@ final class FakeEraser: VaultErasing, @unchecked Sendable {
     func erase() async throws {
         calls += 1
         if failuresLeft > 0 { failuresLeft -= 1; throw VaultEraseFailure(steps: ["local-key"]) }
+    }
+}
+
+private extension XCTestCase {
+    /// A fresh UserDefaults suite whose plist is removed again when the test ends.
+    func scratchDefaults(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix)-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
     }
 }

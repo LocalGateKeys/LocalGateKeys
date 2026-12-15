@@ -4,6 +4,7 @@ import app.localgatekeys.android.R
 import app.localgatekeys.android.i18n.Txt
 import androidx.annotation.StringRes
 import app.localgatekeys.android.detail.SecretClipboard
+import app.localgatekeys.core.password.GeneratedHistoryRules
 import app.localgatekeys.core.primitives.RandomSource
 import app.localgatekeys.core.primitives.SystemRandomSource
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,10 @@ class GeneratorModel(
     private val wordlist: List<String>,
     private val post: (() -> Unit) -> Unit,
     private val t: Txt,
+    /** Recently generated (contract 2026-12-01): null shows no list and records nothing. */
+    private val history: GeneratedHistory? = null,
+    /** Runs blocking history work off the main thread; its results come back through [post]. */
+    private val io: (() -> Unit) -> Unit = { it() },
 ) {
     data class State(
         val options: GeneratorOptions,
@@ -39,10 +44,16 @@ class GeneratorModel(
         val copied: Boolean = false,
         /** Use was tapped: the sheet is closing and the value has been handed over (or is about to be). */
         val used: Boolean = false,
+        /** Recently generated, newest first (empty while locked or without a history). */
+        val recent: List<GeneratedHistoryRules.Entry> = emptyList(),
+        /** The ids of the recent rows shown in clear (in memory only; gone with the sheet). */
+        val revealed: Set<String> = emptySet(),
+        /** The id of the recent row just copied (null: none). */
+        val copiedRecent: String? = null,
     ) {
         /** Never shows the value. */
         override fun toString(): String =
-            "State(options=$options, value=<${value.length} chars>, error=$error, copied=$copied, used=$used)"
+            "State(options=$options, value=<${value.length} chars>, error=$error, copied=$copied, used=$used, recent=${recent.size})"
     }
 
     private val generator = PasswordGenerator(random) { wordlist }
@@ -70,7 +81,61 @@ class GeneratorModel(
     val canUse: Boolean get() = value.isNotEmpty() && !used
 
     /** The first value, when the sheet appears (not in the constructor: the sheet may build the model more than once). */
-    fun start() { if (value.isEmpty() && error == null) regenerate() }
+    fun start() {
+        if (value.isEmpty() && error == null) regenerate()
+        refreshRecent()
+    }
+
+    /** Reads the list again (off the main thread) and shows it; revealed rows that went away are forgotten. */
+    fun refreshRecent() {
+        val h = history ?: return
+        io {
+            val rows = h.entries()
+            post { _state.update { s -> s.copy(recent = rows, revealed = s.revealed.filterTo(HashSet()) { id -> rows.any { it.id == id } }) } }
+        }
+    }
+
+    private fun recordTaken(v: String) {
+        val h = history ?: return
+        io {
+            h.record(v)
+            val rows = h.entries()
+            post { _state.update { it.copy(recent = rows) } }
+        }
+    }
+
+    /** Show or hide one recent row. */
+    fun toggleReveal(id: String) = _state.update { s -> s.copy(revealed = if (id in s.revealed) s.revealed - id else s.revealed + id) }
+
+    /** A recent row onto the secret clipboard (sensitive, auto-cleared). */
+    fun copyRecent(id: String) {
+        val e = _state.value.recent.firstOrNull { it.id == id } ?: return
+        clipboard.copy(e.value)
+        _state.update { it.copy(copiedRecent = id) }
+    }
+
+    fun deleteRecent(id: String) {
+        val h = history ?: return
+        _state.update { s -> s.copy(recent = s.recent.filter { it.id != id }, revealed = s.revealed - id) }
+        io {
+            h.delete(id)
+            val rows = h.entries()
+            post { _state.update { it.copy(recent = rows) } }
+        }
+    }
+
+    fun clearRecent() {
+        val h = history ?: return
+        _state.update { it.copy(recent = emptyList(), revealed = emptySet(), copiedRecent = null) }
+        io {
+            h.clear()
+            val rows = h.entries()
+            post { _state.update { it.copy(recent = rows) } }
+        }
+    }
+
+    /** Hides every revealed row (the sheet went to the background). */
+    fun hideAll() = _state.update { it.copy(revealed = emptySet()) }
 
     fun regenerate() {
         val next = try {
@@ -91,7 +156,10 @@ class GeneratorModel(
         val v = value
         if (v.isEmpty()) return
         clipboard.copy(v)
+        val first = !_state.value.copied
         _state.update { it.copy(copied = true) }
+        // G3: a copy is a take (once per value: copying the same value again does not move it).
+        if (first) recordTaken(v)
     }
 
     /**

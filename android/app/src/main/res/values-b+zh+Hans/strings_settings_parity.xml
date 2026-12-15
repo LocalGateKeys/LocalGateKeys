@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings parity with the iPhone (2026-12-02): What's new, Rate, the Autofill setup guide. -->
+<resources>
+    <string name="settings_whats_new">新功能</string>
+    <string name="settings_rate">为 LocalGateKeys 评分</string>
+    <string name="whats_new_title">LocalGateKeys %1$s 的新功能</string>
+    <string name="whats_new_master_password_title">主密码</string>
+    <string name="whats_new_master_password_detail">LocalGateKeys 现在使用你自己设定的主密码打开，并由 24 个单词的恢复短语保护。指纹或人脸解锁仍可作为快捷方式。</string>
+    <string name="whats_new_select_title">选择多个项目</string>
+    <string name="whats_new_select_detail">在密码库中点“选择”，即可一次删除、移入集合、设为收藏或导出多个项目。</string>
+    <string name="whats_new_history_title">项目历史记录</string>
+    <string name="whats_new_history_detail">查看并恢复项目的早期版本。</string>
+    <string name="whats_new_rules_title">访问规则</string>
+    <string name="whats_new_rules_detail">可为每个登录设置：显示或复制前确认身份、仅可复制一次或仅可查看。</string>
+    <string name="whats_new_travel_title">旅行模式</string>
+    <string name="whats_new_travel_detail">在此手机上隐藏你选择的集合和标签，直到你将其关闭。</string>
+    <string name="whats_new_cleanup_title">清理</string>
+    <string name="whats_new_cleanup_detail">找到重复的登录并合并，或一次删除多个。</string>
+    <string name="whats_new_codes_title">填充时的 2FA 验证码</string>
+    <string name="whats_new_codes_detail">自动填充填写登录信息后，会复制其 2FA 验证码，方便你在下一个屏幕粘贴。</string>
+    <string name="whats_new_import_title">更好的导入</string>
+    <string name="whats_new_import_detail">支持 NordPass、Keeper、Enpass 和 RoboForm，同一登录有不同密码时可选择，并可“撤销此次导入”。最多 20,000 个项目，速度大幅提升。</string>
+    <string name="whats_new_sync_title">按名称同步</string>
+    <string name="whats_new_sync_detail">设备按名称显示，设备再次加入仍保留原位置，并可关闭“自动同步”。请在所有设备上更新 LocalGateKeys。</string>
+    <string name="autofill_setup_title">设置自动填充</string>
+    <string name="autofill_setup_on">自动填充已开启</string>
+    <string name="autofill_setup_checking">正在检查自动填充</string>
+    <string name="autofill_setup_step_open">轻触下方的“打开自动填充设置”。</string>
+    <string name="autofill_setup_step_choose">选择 LocalGateKeys 作为自动填充服务。在较新的手机上，它是“密码、通行密钥和账号”中的首选服务。</string>
+    <string name="autofill_setup_step_return">回到这里。开启后会显示一个勾号。</string>
+    <string name="autofill_setup_done">现在轻点登录栏时，LocalGateKeys 会提供您的登录信息和通行密钥。</string>
+    <string name="autofill_setup_chrome_title">在 Chrome 中填充</string>
+    <string name="autofill_setup_chrome_step1">在 Chrome 中打开“设置” › “自动填充服务”。</string>
+    <string name="autofill_setup_chrome_step2">选择“使用其他服务自动填充”，并在提示时重启 Chrome。</string>
+</resources>

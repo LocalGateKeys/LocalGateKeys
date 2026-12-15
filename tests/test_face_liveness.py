@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from localvault.face_models import EMBEDDING_SIZE, FaceObservation, best_match, normalize_embedding
 from localvault.app.face_capture import PassiveLiveness
+from localvault.face_models import EMBEDDING_SIZE, FaceObservation, best_match, normalize_embedding
 
 
 def observation(yaw=0.0, scale=0.30, x=100):

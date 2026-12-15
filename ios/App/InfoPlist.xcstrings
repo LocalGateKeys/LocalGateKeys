@@ -47,6 +47,12 @@
             "value" : "YubiKey를 읽어 보관함을 잠금 해제합니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les YubiKey-en din for å låse opp hvelvet ditt."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -63,6 +69,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Leia sua YubiKey para desbloquear seu cofre."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läs din YubiKey för att låsa upp ditt valv."
           }
         },
         "zh-Hans" : {
@@ -119,6 +131,12 @@
             "value" : "사용자의 PC에 표시되는 페어링 QR 코드를 스캔하여 동기화 그룹에 참여하거나, 웹사이트에 표시되는 2FA 설정 QR 코드를 스캔합니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skann QR-koden for paring som PC-en din viser, for å bli med i synkroniseringsgruppen, og QR-kodene for 2FA-oppsett som nettsteder viser."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -135,6 +153,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Escaneie o QR code de pareamento que seu PC mostra para entrar no grupo de sincronização dele e os QR codes de configuração 2FA que os sites mostram."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skanna parkopplings-QR-koden som din PC visar för att ansluta till dess synkgrupp, och QR-koderna för 2FA-konfiguration som webbplatser visar."
           }
         },
         "zh-Hans" : {
@@ -191,6 +215,12 @@
             "value" : "Face ID로 보관함의 잠금을 해제합니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lås opp hvelvet ditt med Face ID."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -207,6 +237,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Desbloqueie seu cofre com o Face ID."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lås upp ditt valv med Face ID."
           }
         },
         "zh-Hans" : {
@@ -263,6 +299,12 @@
             "value" : "집 Wi-Fi를 통해 다른 기기와 동기화합니다."
           }
         },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synkroniser med de andre enhetene dine over hjemme-Wi-Fi."
+          }
+        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
@@ -279,6 +321,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sincronize com seus outros dispositivos pelo Wi-Fi de casa."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synka med dina andra enheter över ditt hemma-Wi-Fi."
           }
         },
         "zh-Hans" : {

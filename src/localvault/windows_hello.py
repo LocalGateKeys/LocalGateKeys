@@ -175,7 +175,7 @@ class WindowsHello:
             finally:
                 self.dll.NCryptFreeObject(key)
 
-    def _set(self, key: HANDLE, name: str, value: object) -> None:
+    def _set(self, key: HANDLE, name: str, value: Any) -> None:  # a ctypes value
         self._check(self.dll.NCryptSetProperty(key, name, ct.byref(value), ct.sizeof(value), 0),
                     f"setting {name}")
 
@@ -310,6 +310,7 @@ class WindowsHello:
         with self._key(record_id) as key:
             self._policy(key)
             public = self._public_key(key)
+        scheme: padding.AsymmetricPadding
         if oaep_hash == "PKCS1":
             scheme = padding.PKCS1v15()
         else:

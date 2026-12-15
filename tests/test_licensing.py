@@ -199,8 +199,8 @@ def test_coverage_note_for_uncovered_release():
 
     note = licensing.update_coverage_note("2027-10-16T00:00:00Z", _pro_status())
     assert note == (
-        "This update isn't covered by your licence: the free plan would apply (7 items, no device sync). "
-        f"Get a current licence, or stay on {APP_VERSION}."
+        "This update isn't covered by your license: the free plan would apply (7 items, no device sync). "
+        f"Get a current license, or stay on {APP_VERSION}."
     )
     assert "desktop" not in note
 
@@ -241,7 +241,7 @@ def test_update_result_published_defaults_empty():
 
 # --- reason-specific messages -------------------------------------------------
 
-_DAMAGED = "The licence key looks incomplete or damaged. Copy the whole key from your purchase email or page and try again."
+_DAMAGED = "The license key looks incomplete or damaged. Copy the whole key from your purchase email or page and try again."
 
 
 @pytest.mark.parametrize(
@@ -251,10 +251,10 @@ _DAMAGED = "The licence key looks incomplete or damaged. Copy the whole key from
         ("not-json", _DAMAGED),
         ("license-shape", _DAMAGED),
         ("duplicate-field", _DAMAGED),
-        ("unknown-key", "This licence was issued for a newer LocalGateKeys version. Update the app, then enter it again."),
-        ("bad-signature", "This licence key is not valid."),
-        ("bad-alg", "The licence could not be verified."),
-        ("whatever", "The licence could not be verified."),
+        ("unknown-key", "This license was issued for a newer LocalGateKeys version. Update the app, then enter it again."),
+        ("bad-signature", "This license key is not valid."),
+        ("bad-alg", "The license could not be verified."),
+        ("whatever", "The license could not be verified."),
     ],
 )
 def test_reason_text_mapping(reason, expected):
@@ -271,7 +271,7 @@ def test_errors_carry_reason_specific_message(signer):
     bundle["license"]["name"] = "Mallory"
     with pytest.raises(licensing.LicenseError) as exc:
         licensing.verify_bundle(bundle)
-    assert str(exc.value) == "This licence key is not valid."
+    assert str(exc.value) == "This license key is not valid."
 
 
 def test_invalid_status_includes_reason_text(signer):
@@ -280,7 +280,7 @@ def test_invalid_status_includes_reason_text(signer):
     licensing.license_path().write_text(json.dumps(bundle), encoding="utf-8")
     st = licensing.status(build_date=ISSUED)
     assert st.state == "invalid"
-    assert "This licence key is not valid." in st.message
+    assert "This license key is not valid." in st.message
     licensing.license_path().write_text("{not json", encoding="utf-8")
     assert _DAMAGED in licensing.status(build_date=ISSUED).message
 
@@ -412,18 +412,15 @@ def test_is_pro_false_for_expired_revoked_invalid(signer, monkeypatch):
 
 # --- item-limit model, lifetime licences, vault copy ---------------------------------
 
-import uuid  # noqa: E402
-from pathlib import Path  # noqa: E402
-
 from localvault.vault import VaultError, create_vault  # noqa: E402
 
 _KDF = {"time_cost": 1, "memory_cost_kib": 8192, "parallelism": 1, "hash_len": 32}
 
 
 @pytest.fixture
-def vault_session():
-    directory = Path(".m5-test-data") / uuid.uuid4().hex
-    directory.mkdir(parents=True, exist_ok=False)
+def vault_session(workspace_tmp):
+    directory = workspace_tmp / "a"
+    directory.mkdir()
     return create_vault(directory / "vault.json", "licence vault test password", kdf_overrides=_KDF)
 
 
@@ -502,9 +499,9 @@ def test_malformed_vault_licence_copy_never_blocks_unlock(vault_session, monkeyp
     # or damaged build might have left it.
     payload = vault_session._require_typed_catalog()
     payload["license"] = ["not", "a", "dict"]
-    monkeypatch.setattr(vault_module, "_validate_payload", lambda value, version=None: value)
-    vault_session.save()
-    monkeypatch.undo()
+    with monkeypatch.context() as mp:
+        mp.setattr(vault_module, "_validate_payload", lambda value, version=None: value)
+        vault_session.save()
 
     with caplog.at_level("WARNING", logger="localvault.vault"):
         reopened = vault_module.unlock_vault(vault_session.path, "licence vault test password")
@@ -530,12 +527,12 @@ def test_store_in_vault_restores_previous_copy_when_save_fails(signer, vault_ses
     def failing_save():
         raise VaultError("disk full")
 
-    monkeypatch.setattr(vault_session, "save", failing_save)
-    with pytest.raises(VaultError):
-        licensing.store_in_vault(vault_session, make_bundle(signer, license_id="lic-second"))
-    assert vault_session._require_typed_catalog()["license"] == first
+    with monkeypatch.context() as mp:
+        mp.setattr(vault_session, "save", failing_save)
+        with pytest.raises(VaultError):
+            licensing.store_in_vault(vault_session, make_bundle(signer, license_id="lic-second"))
+        assert vault_session._require_typed_catalog()["license"] == first
 
-    monkeypatch.undo()
     licensing.clear_vault_copy(vault_session)
     monkeypatch.setattr(vault_session, "save", failing_save)
     with pytest.raises(VaultError):
@@ -663,11 +660,11 @@ def test_reconcile_noop_when_unconfigured(vault_session, tmp_path, monkeypatch):
     assert licensing.vault_copy(vault_session) is None
 
 
-def test_removed_licence_does_not_return_from_another_profile(signer, vault_session):
+def test_removed_licence_does_not_return_from_another_profile(signer, vault_session, workspace_tmp):
     from localvault.vault import create_vault
 
-    other_dir = Path(".m5-test-data") / uuid.uuid4().hex
-    other_dir.mkdir(parents=True, exist_ok=False)
+    other_dir = workspace_tmp / "b"
+    other_dir.mkdir()
     vault_b = create_vault(other_dir / "vault.json", "licence vault test password", kdf_overrides=_KDF)
     bundle = make_bundle(signer)
     licensing.install_license(licensing.encode_paste(bundle))

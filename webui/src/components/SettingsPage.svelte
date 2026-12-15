@@ -128,7 +128,7 @@
             {/each}
           </div>
         {:else if row.type === 'text'}
-          <input class="textbox" aria-label={row.title} value={drafts[row.key] ?? row.value}
+          <input class="textbox" aria-label={row.title} value={drafts[row.key] ?? row.value} placeholder={row.placeholder ?? ''}
             oninput={(e) => (drafts = { ...drafts, [row.key]: e.currentTarget.value })}
             onchange={(e) => { const v = e.currentTarget.value; drafts = { ...drafts, [row.key]: undefined }; set(row, v); }} />
         {:else if row.type === 'folder'}
@@ -148,7 +148,7 @@
 
 <svelte:window onkeydowncapture={searchKeys} />
 
-<div class="sheet glass" role="dialog" aria-label={t('settingsPage.title')} bind:this={sheetEl}>
+<div class="sheet glass" role="region" aria-label={t('settingsPage.title')} bind:this={sheetEl}>
   <header>
     <h2>{t('settingsPage.title')}</h2>
     <input class="search" type="search" placeholder={t('settingsPage.search')} aria-label={t('settingsPage.search')}
