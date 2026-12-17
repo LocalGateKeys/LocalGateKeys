@@ -141,7 +141,8 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "platforms;android-37" "build-tools;36.0.0"
+          # The API 37 platform is published as "android-37.0".
+          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Android core and app JVM tests
         working-directory: android
@@ -223,6 +224,19 @@ jobs:
       # Test vectors come from the desktop's tests/vectors/ in this checkout.
       - name: swift test (LGKCore)
         run: swift test --package-path ios/LGKCore
+
+      # When the package tests fail, keep what this build writes for tests/vectors/sync/from_ios, so a stale
+      # vector can be compared with the desktop reader and replaced after review. Never committed from here.
+      - name: Write the from_ios vectors this build produces
+        if: failure()
+        run: LGK_WRITE_FROM_IOS=1 swift test --package-path ios/LGKCore --filter test_writes_from_ios_vectors || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: from-ios-vectors
+          path: tests/vectors/sync/from_ios
+          if-no-files-found: warn
 
       # XcodeGen from its GitHub release, pinned by version and by the sha256
       # GitHub publishes for the asset (not Homebrew, which floats). Bumping it:
@@ -355,13 +369,18 @@ jobs:
       # Microsoft Store; there is no installer). Unsigned by design.
       - name: Build frozen executables
         shell: pwsh
-        run: .\scripts\build_personal_installer.ps1 -SkipInstaller -OutputRoot ci-build
+        # The build refuses an output folder other accounts can write to (the checkout on the runner is one),
+        # so it goes under the runner account's own profile.
+        run: |
+          $out = Join-Path $env:LOCALAPPDATA "lgk-ci-build"
+          "LGK_BUILD_OUT=$out" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          .\scripts\build_personal_installer.ps1 -SkipInstaller -OutputRoot $out
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-smoke-manifest
           path: |
-            ci-build/dist-installer/*.manifest.json
-            ci-build/dist-installer/*.sbom.cdx.json
-            ci-build/dist-installer/*.sha256
+            ${{ env.LGK_BUILD_OUT }}/dist-installer/*.manifest.json
+            ${{ env.LGK_BUILD_OUT }}/dist-installer/*.sbom.cdx.json
+            ${{ env.LGK_BUILD_OUT }}/dist-installer/*.sha256
           if-no-files-found: error
