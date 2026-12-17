@@ -523,8 +523,8 @@ class KeyringTest {
         }
         assertEquals(g1, Keyring.unwrap(v1, pwKey("1")))
         assertEquals(names("1"), Keyring.memberNames(v1, g1))
-        // The from_ios keyring (format 1) is read too.
-        assertEquals(JsonValue.Int(1), obj(Keyring.parse(Vectors.sync("from_ios/keyring.lgkkeys").readBytes()))["format"])
+        // The from_ios keyring (format 2 since the iPhone app lists signing keys) is read too.
+        assertEquals(JsonValue.Int(2), obj(Keyring.parse(Vectors.sync("from_ios/keyring.lgkkeys").readBytes()))["format"])
     }
 
     @Test

@@ -224,12 +224,16 @@ final class KeyringTests: XCTestCase {
     }
 
     func test_format1_keyrings_of_other_apps_still_parse() throws {
-        for file in ["from_ios/keyring.lgkkeys", "from_android/keyring.lgkkeys"] {
+        for file in ["from_android/keyring.lgkkeys"] {
             let raw = Array(try Vectors.data(file))
             let ring = try Keyring.parse(raw)
             XCTAssertEqual(Self.obj(ring)["format"], .int(1), file)
             XCTAssertEqual(Keyring.memberSigningKeys(ring), [:], file)
         }
+        // The from_ios keyring is format 2 and lists a signing key for each of its four members.
+        let ios = try Keyring.parse(Array(try Vectors.data("from_ios/keyring.lgkkeys")))
+        XCTAssertEqual(Self.obj(ios)["format"], .int(2))
+        XCTAssertEqual(Keyring.memberSigningKeys(ios).count, 4)
     }
 
     func test_listed_signing_key_of_another_device_is_key_mismatch() throws {
