@@ -7,7 +7,7 @@ import AppSharedMac
 @MainActor @Observable
 final class MacProfileSession {
     nonisolated static let removeTitle = String(localized: "Remove this profile?")
-    nonisolated static let removeText = String(localized: "Its vault, Touch ID and sync settings are deleted from this Mac. Scheduled backups are kept in LocalGateKeys Kept backups. Enter the profile's master password to confirm.")
+    nonisolated static let removeText = String(localized: "Its vault, Touch ID and sync settings are deleted from this Mac. Scheduled backups that can be moved are kept in LocalGateKeys Kept backups; any that can't be moved are deleted with the vault. A kept backup needs the backup password you chose and the profile's master password. Enter the profile's master password to confirm.")
     nonisolated static let nameError = String(localized: "Enter a name of up to 40 characters.")
     nonisolated static let lastProfileError = String(localized: "The last profile can't be removed.")
     nonisolated static let saveError = String(localized: "The profile list couldn't be saved.")

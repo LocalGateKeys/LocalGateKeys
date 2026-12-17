@@ -14,7 +14,7 @@ run yourself with that secret. Everything runs on your PC: there is no LocalGate
 
 1. LocalGateKeys Pro, Windows app, unlocked.
 2. Settings › Developer › **Allow AI agents to use LocalGateKeys**. Optional: **Require Windows Hello for each
-   approval**.
+   approval**, **Passkeys only** and **Allow commands that receive secrets** (see below).
 3. Add the server to your MCP client. Claude Code:
 
    ```
@@ -56,6 +56,31 @@ the site's passkey sign-in, which goes through the system passkey dialog as usua
 waiting grant; while the app is locked, tools answer `locked`.
 
 The per-login switch *AI agents may use this login* is set in the Windows app for now; it syncs to the Mac.
+The two switches below exist only in the Windows app for now.
+
+## Limit what an approved agent receives
+
+Two more switches on the Developer page, both kept in the vault (this device only) and checked by the app before an
+approval is shown and again before anything is released:
+
+- **Passkeys only** (off by default). An agent can sign in only with a passkey. The site receives a one-time
+  signature and the passkey's private key never leaves LocalGateKeys, so nothing reusable reaches the page or the
+  agent. Every other path is refused: a site without a saved passkey answers `passkey_required` (there is no
+  password fallback), a password sign-in approved before the switch was turned on is never filled, and
+  `list_secrets` and `run_with_secrets` answer `passkeys_only`. A passkey protects the key, not the session: once
+  signed in, an agent that drives the browser can still act as you on that site.
+- **Allow commands that receive secrets** (off by default, also when agent access is on). Without it,
+  `list_secrets` and `run_with_secrets` answer `commands_off` before you are asked, and the command is never
+  started. A command you approve receives the real value in its environment, whatever the masking hides in the
+  output. On a vault that had agent access on before this switch existed, it starts on, so a run you set up keeps
+  working; the page shows it on and you can turn it off.
+
+Where the receiving service supports it, prefer credentials that cannot be reused: short-lived tokens issued for
+one job, or signing instead of a secret. For SSH and Git, the LocalGateKeys SSH agent (Settings › Developer) signs
+with the key and never hands it out, so a command needs no private key in its environment.
+
+With **Require Windows Hello for each approval** on, a run always asks for Windows Hello (or the master password)
+again, even if you confirmed something else a moment before.
 
 ## Choose the logins an agent may use
 
@@ -99,7 +124,9 @@ The fields an agent can name are, for an API key, `key`, `secret` and `service`;
    full path, so the approval shows the exact program that will run.
 2. LocalGateKeys shows the approval: the agent, its program, the exact command line, the working folder, each
    variable with its item and field, the time limit and the purpose as quoted text. *Approve once* is the only yes;
-   with **Require Windows Hello for each approval** on, Windows Hello (or the master password) follows.
+   with **Require Windows Hello for each approval** on, Windows Hello (or the master password) follows, always
+   asked again for a run. With **Allow commands that receive secrets** off, or **Passkeys only** on, the request is
+   refused before this step and nothing runs.
 3. The values go back over the local pipe to that `lgk mcp` process only, once, within 60 seconds. One approval is one
    run; it cannot be used by another agent session or a second time.
 4. `lgk mcp` starts the program directly (no shell, no window) with the values in its environment, waits at most
@@ -129,7 +156,7 @@ command runs, the server answers no other tool call.
   (strict), or one set to never fill.
 - Get the password of a login that has a passkey for the site: the passkey signs in instead. The remaining limit:
   the password of an allowed login **without** a passkey is filled into the page, where an agent driving the
-  browser can read it.
+  browser can read it. **Passkeys only** removes that limit by refusing such sign-ins.
 - Use a grant on another site or host. The page's host must be one of the exact hosts in the approval, on https
   (an approval for `login.example.com` does not work on `files.example.com` or `examp1e.com`), and only the
   approved logins are offered.

@@ -25,6 +25,7 @@ from .vault import (
     unlock_context_for_header,
 )
 from .windows_hello import (
+    ENROLL_PADDINGS,
     NTE_INVALID_PARAMETER,
     OAEP_HASHES,
     HelloCancelled,
@@ -142,6 +143,24 @@ def has_envelope(path: Path, profile_id: str) -> bool:
         return False
 
 
+def padding_note(path: Path, profile_id: str) -> str | None:
+    """A note for Settings when this profile's Hello record uses a compatibility padding.
+
+    ``None`` for OAEP-SHA256 (the default) and when there is no valid record. A record is
+    never re-wrapped: the provider refused the stronger paddings when it was set up.
+    """
+    try:
+        record = _load(path, profile_id)
+    except HelloError:
+        return None
+    padding = record.get("oaep")
+    if padding == "SHA1":
+        return t("hello.compat.sha1")
+    if padding == "PKCS1":
+        return t("hello.compat.pkcs1")
+    return None
+
+
 @dataclass(repr=False)
 class PreparedEnrollment:
     record: dict[str, Any]
@@ -175,10 +194,12 @@ def prepare_enrollment(profile_id: str, context: str, hwnd: int, cancelled: thre
             created = True
             _cancel_check(cancelled)
             # Providers differ in the paddings they accept (0x80090027 = invalid
-            # parameter). Try each in order of strength; a refusal comes before any
-            # Hello prompt, so the user still sees one prompt.
-            for position, oaep_hash in enumerate(OAEP_HASHES):
-                last = position == len(OAEP_HASHES) - 1
+            # parameter). Try OAEP-SHA256, then OAEP-SHA1, then PKCS#1 v1.5 for a provider
+            # that refuses OAEP outright (each fallback is recorded in the sidecar and shown
+            # as a compatibility exception); a refusal comes before any Hello prompt, so the
+            # user still sees one prompt.
+            for position, oaep_hash in enumerate(ENROLL_PADDINGS):
+                last = position == len(ENROLL_PADDINGS) - 1
                 try:
                     wrapped = (provider.wrap(record_id, secret) if position == 0
                                else provider.wrap(record_id, secret, oaep_hash))
@@ -198,8 +219,8 @@ def prepare_enrollment(profile_id: str, context: str, hwnd: int, cancelled: thre
                 wipe(recovered)
             record = {"version": 1, "scheme": SCHEME, "profile": profile_id,
                       "context": context, "id": record_id, "wrapped_secret": _encode(wrapped)}
-            if oaep_hash != OAEP_HASHES[0]:
-                record["oaep"] = oaep_hash
+            if oaep_hash != ENROLL_PADDINGS[0]:
+                record["oaep"] = oaep_hash  # the compatibility exception, shown by ``padding_note``
             return PreparedEnrollment(record, secret, provider)
         except BaseException:
             wipe(secret)

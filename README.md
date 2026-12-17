@@ -41,7 +41,7 @@ What is sent, and to whom: the [privacy policy](docs/legal/privacy-policy.md)
 The apps are available in English, German, Spanish, French, Italian, Japanese, Korean,
 Dutch, Polish, Brazilian Portuguese, Simplified Chinese, Swedish and Norwegian Bokmål.
 
-Windows app version **0.4.13** (sent to Microsoft Store certification on 2026-11-23); iPhone, iPad and Mac app 1.4 on the App Store and Mac App Store (1.5 being prepared). History: [CHANGELOG.md](CHANGELOG.md). Website:
+Current versions: Windows app **1.6.0.0** in the Microsoft Store (live 2026-12-08); iPhone, iPad and Mac app 1.6 on the App Store and Mac App Store (live 2026-12-07); Android app 1.6 on Google Play (live 2026-12-04); browser extension 0.4.14 in the Chrome, Edge and Firefox stores, with 1.6.0 submitted. What each release can be checked against: [docs/RELEASES.md](docs/RELEASES.md). History: [CHANGELOG.md](CHANGELOG.md). Website:
 <https://localgatekeys.app>. Windows download: the
 [Microsoft Store](https://apps.microsoft.com/detail/9PNWCNLQ6597) only.
 
@@ -368,15 +368,21 @@ Start the local test page in a second PowerShell window with
 Manual one-time save and fill:
 
 1. Enter a test password in the page.
-2. Click the LocalGateKeys extension and choose **Save the filled login**.
+2. Click the LocalGateKeys extension and choose **Save this login**.
 3. Approve the exact origin and username in the desktop prompt.
-4. Clear both page fields, click the extension and choose **Fill once on this page**.
+4. Clear both page fields, click the extension and choose **Fill** under
+   **Logins for this site**.
 5. Verify that the fields are filled but the form is not submitted.
 
-Manual actions use Chrome's temporary `activeTab` access; the extension does
-not need permanent access to every website. **Enable automatic prompts on this
-site** requests persistent access for that exact origin (with its explicit
-port) and shows the in-page save prompt after a detected sign-in.
+The extension has access to every http and https site, and its content script
+runs on each page. Save prompts are on by default. With them on, a detected
+sign-in sends the username and password to the LocalGateKeys app on this
+computer before you choose Save. The app holds them in memory for at most 90
+seconds and writes nothing until the vault is unlocked and you confirm the save.
+Nothing leaves the device. **Turn off save prompts on this site** in the popup
+stops this on that site, but it does not remove the browser permission; change
+the extension's site access in the browser settings for that. Details:
+[SECURITY.md](SECURITY.md) "Browser boundary".
 
 ### Safe desktop demo
 

@@ -203,7 +203,7 @@ def parse_route_print(text: str) -> frozenset[str]:
     found: set[str] = set()
     for line in (text or "").splitlines():
         parts = line.split()
-        if len(parts) < 4 or parts[0] != "0.0.0.0" or parts[1] != "0.0.0.0" or not parts[-1].isdigit():
+        if len(parts) < 4 or parts[0] != "0.0.0.0" or parts[1] != "0.0.0.0" or not parts[-1].isdigit():  # nosec B104 - reads the default route row, binds nothing
             continue
         try:
             address = ipaddress.ip_address(parts[-2])

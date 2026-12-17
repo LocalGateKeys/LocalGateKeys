@@ -25,6 +25,13 @@ command line, the working folder and each ``lgk://`` reference; the user approve
 which starts the command with them in its environment. The command can send them anywhere: masking only hides them
 in the output returned to the agent. The activity log gets each item id (``agent.request``, ``agent.read``,
 ``agent.complete``); the field names and the command line go to the run log (``run_log``), never a value.
+
+Two switches narrow this further, both checked here before any approval is shown and again before a release:
+``agent_commands`` ("Allow commands that receive secrets", off by default) must be on for ``list_secrets`` and
+``run_with_secrets`` (else ``commands_off``), and ``agent_passkeys_only`` ("Passkeys only") refuses every path that
+hands a reusable secret to the agent or to a page: a site without a passkey is ``passkey_required`` (no password
+fallback), a password grant approved earlier is never armed or handed out, and runs and listings are
+``passkeys_only``. Passkey sign-ins still work: the private key never leaves the app.
 """
 from __future__ import annotations
 
@@ -211,7 +218,7 @@ class Grant:
 @dataclass(frozen=True)
 class Refusal:
     reason: str  # disabled, pro, locked, not_found, denied, invalid, expired, used, not_yours, not_allowed, no_tab,
-    # no_passkey
+    # no_passkey, passkey_required, passkeys_only, commands_off
 
 
 @dataclass(frozen=True)
@@ -443,6 +450,26 @@ class AgentGate:
                 return session
         return None
 
+    def _switch(self, name: str) -> bool | None:
+        """A boolean agent switch as stored (only exactly ``True`` is on); None when the settings cannot be read."""
+        try:
+            return getattr(self._settings(), name, False) is True
+        except Exception:  # noqa: BLE001 - unknown: the caller fails closed
+            return None
+
+    def _passkeys_only(self) -> bool:
+        """"Passkeys only" is on, or the settings cannot be read (then it counts as on: fail closed)."""
+        return self._switch("agent_passkeys_only") is not False
+
+    def _commands_refused(self) -> Refusal | None:
+        """Why no command may receive secrets now: "Passkeys only" is on, or "Allow commands that receive secrets"
+        is off. Checked before any approval is shown, and again when the values would be released."""
+        if self._passkeys_only():
+            return Refusal("passkeys_only")
+        if self._switch("agent_commands") is not True:
+            return Refusal("commands_off")
+        return None
+
     def _hinted(self) -> bool:
         """This device's "agents" unlock prompt hint: lets a locked-vault request open the unlock prompt only."""
         try:
@@ -602,6 +629,10 @@ class AgentGate:
         passkeys = self._passkeys(session)
         passkey_ids: frozenset[str] = frozenset().union(
             *(site_passkeys(row[4], hosts, domain, passkeys) for row in matches))
+        if not passkey_ids and self._passkeys_only():
+            # "Passkeys only": no password fallback. Refused before the owner is asked.
+            self._log("agent.request", "denied")
+            return Refusal("passkey_required")
         if not self._take_turn(client):
             self._log("agent.request", "denied")
             return Refusal("rate_limited")
@@ -682,6 +713,11 @@ class AgentGate:
         session, refused = self._ready("agent.search")
         if refused is not None:
             return refused
+        refused = self._commands_refused()
+        if refused is not None:
+            # Nothing on the list could be used: no listing approval is asked for either.
+            self._log("agent.search", "denied")
+            return refused
         refused = self._listing_allowed(client)
         if refused is not None:
             return refused
@@ -729,10 +765,16 @@ class AgentGate:
         session, refused = self._ready("agent.request")
         if refused is not None:
             return refused
-        targets = self._run_targets(session, env)
         record: dict[str, Any] = {"run": run_id, "agent": clean_text(client.name, 80) or "MCP client",
                                   "process": clean_text(client.process, 80), "command": command_line(command),
                                   "cwd": cwd, "purpose": clean_text(purpose, MAX_PURPOSE), "timeout": int(timeout)}
+        refused = self._commands_refused()
+        if refused is not None:
+            # Refused before the owner is asked and before any item is read: the command is never started.
+            self._log("agent.request", "denied")
+            self._record_run(record, "refused", result=refused.reason, items=[])
+            return refused
+        targets = self._run_targets(session, env)
         if isinstance(targets, Refusal):
             self._log("agent.request", "failed" if targets.reason == "invalid" else "not_found")
             self._record_run(record, "refused", result=targets.reason, items=[])
@@ -772,12 +814,21 @@ class AgentGate:
     def release_run(self, client: ClientInfo, grant_id: Any) -> dict[str, str] | Refusal:
         """The values of an approved run, keyed by reference: once, to the session that asked, before it expires.
         The items are read again, so a switch turned off since the approval is ``not_found``."""
-        refused = self._gate()
+        if not isinstance(grant_id, str):
+            refused = self._gate()
+            if refused is not None:
+                self._log("agent.read", "denied")
+            return refused or Refusal("invalid")
+        refused = self._gate() or self._commands_refused()
         if refused is not None:
+            # A switch changed after the approval (agents off, Pro ended, commands off, passkeys only): the grant
+            # dies unused, so turning the switch back on does not revive it.
+            with self._lock:
+                gone = self._runs.get(grant_id)
+                if gone is not None and gone.client_id == client.client_id:
+                    self._runs.pop(grant_id, None)
             self._log("agent.read", "denied")
             return refused
-        if not isinstance(grant_id, str):
-            return Refusal("invalid")
         with self._lock:
             grant = self._runs.get(grant_id)
             if grant is None:
@@ -886,6 +937,12 @@ class AgentGate:
             return {"filled": signed, "site": grant.domain, "method": "passkey",
                     **({} if signed else {"note": "The passkey sign-in did not complete. Ask again with "
                                                   "request_login."})}
+        if self._passkeys_only():
+            # "Passkeys only" turned on after a password grant was approved: it is never armed.
+            with self._lock:
+                self._grants.pop(grant.id, None)
+            self._log("agent.fill", "denied")
+            return Refusal("passkeys_only")
         with self._lock:
             grant.armed_until = min(grant.expires, self._clock() + ARM_TTL)
         if not grant.done.wait(self._fill_wait):
@@ -925,8 +982,8 @@ class AgentGate:
         Nothing is handed out when agent access was turned off, or Pro ended, after the grant was approved.
         """
         page = self._page(origin)
-        if page is None:
-            return None
+        if page is None or self._passkeys_only():
+            return None  # "Passkeys only": no password reaches a page for an agent
         with self._lock:
             for grant in self._armed_for(page, passkey=False):
                 grant.used = True

@@ -15,6 +15,10 @@ from localvault.settings import VAULT_SWITCHES, AppSettings
 LEGACY = {"developer_cli": True, "developer_cli_items": ["cli-1"], "developer_ssh_agent": True,
           "developer_ssh_keys": ["key-1"], "agents_enabled": True, "require_hello_for_agents": True,
           "agent_items": ["item-1"]}
+# Switches added later: a save that does not name them keeps them off; a record or file from before they existed
+# keeps runs on when it had agents on (settings.agent_switch_upgrade).
+SAVED = {**LEGACY, "agent_passkeys_only": False, "agent_commands": False}
+MIGRATED = {**LEGACY, "agent_passkeys_only": False, "agent_commands": True}
 
 
 @pytest.fixture
@@ -61,12 +65,12 @@ def test_hooks_run_before_every_other_hook(env):
 def test_locked_vault_reads_every_switch_off_and_unlock_restores_them(env):
     controller, settings_file = env
     developer_prefs.save(controller, **LEGACY)
-    assert _switches(controller.settings) == LEGACY
+    assert _switches(controller.settings) == SAVED
     controller.lock()
     assert _switches(controller.settings) == developer_prefs.off()
     assert all(not value for value in _switches(controller.settings).values())
     controller.unlock(MASTER)
-    assert _switches(controller.settings) == LEGACY
+    assert _switches(controller.settings) == SAVED
     controller.settings.save()  # a general settings save never writes them to the file
     assert not any(name in json.loads(settings_file.read_text(encoding="utf-8")) for name in VAULT_SWITCHES)
 
@@ -92,13 +96,13 @@ def test_one_time_migration_moves_plain_values_into_the_vault(env):
     controller.settings.save()  # an unrelated save keeps the old values until an unlock moves them
     assert json.loads(settings_file.read_text(encoding="utf-8"))["developer_cli"] is True
     controller.unlock(MASTER)
-    assert _switches(controller.settings) == LEGACY
-    assert developer_prefs.stored(controller.session) == LEGACY
+    assert _switches(controller.settings) == MIGRATED
+    assert developer_prefs.stored(controller.session) == MIGRATED
     raw = json.loads(settings_file.read_text(encoding="utf-8"))
     assert not any(name in raw for name in VAULT_SWITCHES) and raw["version"] == 8
     controller.lock()
     controller.unlock(MASTER)
-    assert _switches(controller.settings) == LEGACY
+    assert _switches(controller.settings) == MIGRATED
 
 
 def test_a_vault_opened_once_never_takes_switches_from_the_file(env):

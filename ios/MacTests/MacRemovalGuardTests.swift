@@ -259,6 +259,66 @@ final class MacRemovalGuardTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: inside.path))
     }
 
+    /// `keep` names every backup it moved and every one it left behind, so the notice can count them.
+    func testKeepReportsWhatItMovedAndWhatItLeft() throws {
+        let name = try scheduledFiles()
+        let inside = dir.appendingPathComponent("Kept", isDirectory: true)
+        let refused = keepingEraser(keychain: InMemoryKeychainVault(), kept: inside).keep(now: when, calendar: utc)
+        XCTAssertNil(refused.folder)
+        XCTAssertEqual(refused.kept, [])
+        XCTAssertEqual(refused.notKept, [name], "the real container, not the look-alikes or another vault's file")
+        let moved = keepingEraser(keychain: InMemoryKeychainVault()).keep(now: when, calendar: utc)
+        XCTAssertNotNil(moved.folder)
+        XCTAssertEqual(moved.kept, [name])
+        XCTAssertEqual(moved.notKept, [])
+    }
+
+    func testKeepTallyCountsKeptAndLostAcrossAttempts() {
+        var tally = RemovalKeepTally()
+        tally.add(MacVaultEraser.KeepResult(kept: ["a"], notKept: ["b", "c"]))
+        XCTAssertEqual(tally.kept, 1); XCTAssertEqual(tally.lost, 0); XCTAssertEqual(tally.unkept, ["b", "c"])
+        // The retry moves b; c is gone (erased by the failed attempt): lost.
+        tally.add(MacVaultEraser.KeepResult(kept: ["b"]))
+        XCTAssertEqual(tally.kept, 2); XCTAssertEqual(tally.lost, 1); XCTAssertEqual(tally.unkept, [])
+        tally.add(MacVaultEraser.KeepResult(notKept: ["d"]))
+        tally.finish()   // the vault is gone: d went with it
+        XCTAssertEqual(tally.kept, 2); XCTAssertEqual(tally.lost, 2); XCTAssertEqual(tally.unkept, [])
+        XCTAssertEqual(RemovalKeepTally(stored: tally.stored), tally)
+        XCTAssertNil(RemovalKeepTally(stored: nil))
+        XCTAssertNil(RemovalKeepTally(stored: "not json"))
+    }
+
+    /// A backup that cannot be moved is erased with the vault, and the notice says so (it used to go silently).
+    func testEraseCountsTheBackupsItCouldNotKeep() async throws {
+        let m = await unlockedModel()
+        try scheduledFiles()
+        let inside = dir.appendingPathComponent("Kept", isDirectory: true)
+        let removal = MacRemovalGuard(lock: m, settings: settings, keychain: nil, folders: NoFolders(),
+                                      eraser: keepingEraser(keychain: InMemoryKeychainVault(), kept: inside))
+        await removal.erase()
+        XCTAssertEqual(m.state, .noVault)
+        XCTAssertNil(settings.syncRemovalKeptBackups)
+        let tally = try XCTUnwrap(RemovalKeepTally(stored: settings.syncRemovalKeepCounts))
+        XCTAssertEqual(tally.kept, 0); XCTAssertEqual(tally.lost, 1); XCTAssertEqual(tally.unkept, [])
+        let message = DeviceRemoval.erasedMessage(keptFolders: nil, keptCount: tally.kept, lostCount: tally.lost)
+        XCTAssertTrue(message.hasPrefix(DeviceRemoval.erasedMessage))
+        XCTAssertTrue(message.contains("Scheduled backups kept: 0."), message)
+        XCTAssertTrue(message.contains("erased with the vault: 1."), message)
+    }
+
+    func testEraseThatKeepsEverythingCountsIt() async throws {
+        let m = await unlockedModel()
+        try scheduledFiles()
+        let removal = MacRemovalGuard(lock: m, settings: settings, keychain: nil, folders: NoFolders(),
+                                      eraser: keepingEraser(keychain: InMemoryKeychainVault()))
+        await removal.erase()
+        let tally = try XCTUnwrap(RemovalKeepTally(stored: settings.syncRemovalKeepCounts))
+        XCTAssertEqual(tally.kept, 1); XCTAssertEqual(tally.lost, 0)
+        let message = DeviceRemoval.erasedMessage(keptFolders: settings.syncRemovalKeptBackups, keptCount: tally.kept, lostCount: tally.lost)
+        XCTAssertTrue(message.contains("Scheduled backups kept: 1."), message)
+        XCTAssertTrue(message.contains("erased with the vault: 0."), message)
+    }
+
     func testNoScheduledBackupsKeepsNothingAndShowsThePlainNotice() async throws {
         let m = await unlockedModel()
         let removal = MacRemovalGuard(lock: m, settings: settings, keychain: nil, folders: NoFolders(),
@@ -266,6 +326,7 @@ final class MacRemovalGuardTests: XCTestCase {
         await removal.erase()
         XCTAssertEqual(m.state, .noVault)
         XCTAssertNil(settings.syncRemovalKeptBackups)
+        XCTAssertNil(settings.syncRemovalKeepCounts, "no scheduled backups: no counts")
         XCTAssertFalse(FileManager.default.fileExists(atPath: keptRoot.path))
         XCTAssertEqual(DeviceRemoval.erasedMessage(keptFolders: nil), DeviceRemoval.erasedMessage)
     }

@@ -29,7 +29,9 @@ The apps contain no telemetry, analytics, advertising identifiers or automatic c
 
 ### 2.3 Browser extension
 
-The extension communicates only with the LocalGateKeys app on the same computer, through a local helper program. It does not send page content, browsing history or logins to us or to anyone else. The Chrome Web Store, Microsoft Edge Add-ons and Firefox Add-ons may process data about installations under their own privacy policies.
+The extension communicates only with the LocalGateKeys app on the same computer, through a local helper program. It does not send page content, browsing history or logins to us or to anyone else.
+
+The extension has access to all http and https websites, so that it can find sign-in forms. Save prompts are on by default. With them on, when you sign in on a website, the extension passes the username and password you entered to the LocalGateKeys app on your computer before you choose Save, so the app can offer to save them. The app keeps them in memory only, for at most 90 seconds, and deletes them sooner if you dismiss the prompt. It writes nothing until your vault is unlocked and you confirm the save in the app. Nothing is sent off your device. You can turn save prompts off for a website in the extension's menu. That stops this on that website, but it does not remove the extension's browser permission for it; you can change that in your browser's extension settings. The Chrome Web Store, Microsoft Edge Add-ons and Firefox Add-ons may process data about installations under their own privacy policies.
 
 ### 2.4 Sync (Pro)
 

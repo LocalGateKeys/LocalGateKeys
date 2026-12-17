@@ -35,14 +35,14 @@ public enum ProfileScope {
         AppSettings.Key.erasePending, AppSettings.Key.identityRemovalPending, AppSettings.Key.planFullRevision,
         AppSettings.Key.importCardDismissed, AppSettings.Key.setupDone, AppSettings.Key.setupSeen,
         AppSettings.Key.setupCardHidden, AppSettings.Key.eraseOnSyncRemoval, AppSettings.Key.syncRemovalErasedAt,
-        AppSettings.Key.syncRemovalKeptBackups, AppSettings.Key.syncRemovalErasePending, AppSettings.Key.autoSync,
+        AppSettings.Key.syncRemovalKeptBackups, AppSettings.Key.syncRemovalKeepCounts, AppSettings.Key.syncRemovalErasePending, AppSettings.Key.autoSync,
         // Unlock throttle (`AppPasswordThrottle`), backup history and scheduled backups.
         "settings.unlockFailures", "settings.unlockFailureAt", "settings.unlockFailureBoot", "settings.unlockFailureUptime",
         "recoveryCentre.lastBackupAt", "recoveryCentre.lastVerifiedAt",
         "scheduledBackup.frequency", "scheduledBackup.time", "scheduledBackup.weekday", "scheduledBackup.keep",
         "scheduledBackup.seenRecord", "scheduledBackup.confirmKeyID", "scheduledBackup.protectOld",
         "scheduledBackup.protectOldPending", "scheduledBackup.upgradeNoticeDismissedAt",
-        "scheduledBackup.upgradeReminderDismissedAt",
+        "scheduledBackup.upgradeReminderDismissedAt", "scheduledBackup.withoutFactorsAccepted",
     ]
 
     /// Every per-vault key of profile `id` as stored (to delete a removed profile's settings).

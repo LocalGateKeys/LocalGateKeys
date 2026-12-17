@@ -262,12 +262,27 @@ struct ScheduleControls: View {
     @State private var timeError: String?
     @State private var settingPassword = false
     @State private var keySheet: BackupKeySheet.Mode?
+    /// The frequency waiting for the "without the key file / YubiKey" choice.
+    @State private var pendingFrequency: String?
     @Environment(\.macTheme) private var theme
+
+    /// Turning on from off for a vault with factors asks first (default: stays off).
+    private var frequencyChoice: Binding<String> {
+        Binding(get: { schedule.frequency }, set: { value in
+            if schedule.needsWithoutFactorsChoice(toTurnOn: value) { pendingFrequency = value } else { schedule.frequency = value }
+        })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text(BackupScheduleModel.restoreNeedsText).font(.system(size: 12)).foregroundStyle(theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if schedule.vaultHasFactors {
+                Text(BackupScheduleModel.withoutFactorsText).font(.system(size: 12)).foregroundStyle(theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 12) {
-                Picker("Scheduled backups", selection: $schedule.frequency) {
+                Picker("Scheduled backups", selection: frequencyChoice) {
                     ForEach(Array(BackupSchedule.frequencies.enumerated()), id: \.element) { i, f in
                         Text(BackupScheduleModel.frequencyTitles[i]).tag(f)
                     }
@@ -319,6 +334,17 @@ struct ScheduleControls: View {
         }
         .onAppear { timeText = schedule.time }
         .onChange(of: schedule.frequency) { _, _ in onChange() }
+        .alert(BackupScheduleModel.withoutFactorsTitle,
+               isPresented: Binding(get: { pendingFrequency != nil }, set: { if !$0 { pendingFrequency = nil } })) {
+            Button(BackupScheduleModel.withoutFactorsButton) {
+                let value = pendingFrequency
+                pendingFrequency = nil
+                if let value { schedule.acceptWithoutFactors(frequency: value) }
+            }
+            Button("Cancel", role: .cancel) { pendingFrequency = nil }
+        } message: {
+            Text(BackupScheduleModel.withoutFactorsText + "\n\n" + BackupScheduleModel.withoutFactorsDetail)
+        }
         .sheet(isPresented: $settingPassword, onDismiss: onChange) {
             SchedulePasswordSheet(schedule: schedule, onClose: { settingPassword = false }).macThemed()
         }
@@ -473,8 +499,10 @@ struct FullBackupPasswordSheet: View {
         switch form.kind {
         case .create(let folder):
             String(localized: "Saved in \(folder.lastPathComponent). Choose a backup password different from your master password, at least 12 characters. To restore, you'll need this backup password and the master password you used on the day of the backup. Keep both in your Emergency Kit.")
+                + " " + RecoveryCentreModel.restoreNeedsText
         case .verify(let url):
             String(localized: "\(url.lastPathComponent): opened and checked item by item. Nothing on this Mac is changed.")
+                + " " + RecoveryCentreModel.restoreNeedsText
         case .restore(let url):
             String(localized: "\(url.lastPathComponent): you see what it holds before anything changes.")
         }

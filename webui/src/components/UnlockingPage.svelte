@@ -23,6 +23,7 @@
   let started = false;
   let factors = $state(null);
   let slot = $state(2);
+  let offerAlwaysAsk = $state(false);
   const keyfileSet = $derived(!!factors?.factors?.some((f) => f.kind === 'keyfile'));
   const yubikeySet = $derived(factors?.factors?.find((f) => f.kind === 'yubikey-hmac'));
   // "Always ask" is on for this vault: Windows Hello, the security key and the camera are not offered.
@@ -44,8 +45,11 @@
     message = '';
     const result = await call(method, ...args);
     busy = '';
+    offerAlwaysAsk = false;
     if (result.ok) {
       message = result.message;
+      // A factor was added while Windows Hello, a security key or the camera still open the vault: ask, never switch.
+      offerAlwaysAsk = !!result.offer_always_ask;
       if (result.phrase_card) {
         card = result.phrase_card;
         phraseNotes = Array.isArray(card.notes) ? card.notes.filter((n) => typeof n === 'string' && n) : [];
@@ -114,6 +118,15 @@
         {/if}
       </footer>
       {#if yubikeySet}<p class="note">{t('factors.page.backupHint')}</p>{/if}
+      {#if offerAlwaysAsk && !factors.always_ask}
+        <div role="group" aria-label={t('factors.alwaysAskTitle')}>
+          <p class="note">{t('factors.page.offerAlwaysAsk')}</p>
+          <footer>
+            <Button label={t('factors.page.offerAlwaysAskNo')} onclick={() => { offerAlwaysAsk = false; }} disabled={!!busy} />
+            <Button label={t('factors.page.offerAlwaysAskYes')} variant="primary" onclick={() => run('factors_set_always_ask', 'factors', true)} disabled={!!busy} />
+          </footer>
+        </div>
+      {/if}
       {#if keyfileSet || yubikeySet}
         <label class="toggle"><input type="checkbox" checked={factors.always_ask} onchange={(e) => toggle('factors_set_always_ask', e)} disabled={!!busy} /> {t('factors.alwaysAskTitle')}</label>
         <p class="note">{t('factors.page.alwaysAskNote')}</p>
@@ -128,6 +141,7 @@
       <p class="status {hello.tone}">{hello.status}</p>
       {#if hello.supported}
         <p class="note">{hello.guidance}</p>
+        {#if hello.padding_note}<p class="note" role="note">{hello.padding_note}</p>{/if}
         {#if busy === 'hello'}<p class="note" role="status">{t('unlockingPage.helloPrompt')}</p>{/if}
         <label class="toggle"><input type="checkbox" checked={hello.auto_start} onchange={autoStart} /> {t('unlockingPage.helloAuto')}</label>
         <p class="note">{t('unlockingPage.helloManage')}</p>

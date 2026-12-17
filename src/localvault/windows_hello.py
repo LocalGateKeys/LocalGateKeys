@@ -32,13 +32,18 @@ NTE_SILENT_CONTEXT = 0x80090022
 MISSING_KEY_CODES = {0x8009000D, 0x80090016}
 CANCEL_CODES = {0x80090036, 0x800704C7}
 NTE_INVALID_PARAMETER = 0x80090027
+# The paddings an existing record may use. Every one keeps unlocking.
 # Some Passport providers (for example TPM 1.2 backed keys) refuse OAEP with
 # SHA-256 as an invalid parameter; OAEP with SHA-1 is still sound for wrapping
 # a random 32-byte secret.
-# "PKCS1" is the last resort for providers that refuse OAEP outright. It only wraps a
-# random 32-byte secret, and every private-key use needs a fresh Hello gesture, so a
-# padding oracle cannot be driven at any useful rate.
+# "PKCS1" (RSA PKCS#1 v1.5) is the last resort for providers that refuse OAEP outright.
+# It only wraps a random 32-byte secret, and every private-key use needs a fresh Hello
+# gesture, so a padding oracle cannot be driven at any useful rate.
 OAEP_HASHES = ("SHA256", "SHA1", "PKCS1")
+# The paddings a new setup tries, strongest first; the next one only after the provider
+# refused the one before as an invalid parameter. Anything but SHA-256 is recorded in the
+# sidecar and shown in Settings as a compatibility exception.
+ENROLL_PADDINGS = OAEP_HASHES
 NCRYPT_PAD_PKCS1_FLAG = 0x02
 RSA_PUBLIC_MAGIC = 0x31415352  # "RSA1", BCRYPT_RSAPUBLIC_MAGIC
 CACHE_PROPERTIES = ("NgcCacheType", "NgcCacheTypeProperty")
@@ -300,10 +305,11 @@ class WindowsHello:
 
         Some Passport providers reject NCryptEncrypt parameters (0x80090027) even
         though the public operation needs no hardware; doing it here avoids that.
+        Only new setups wrap, so only ``ENROLL_PADDINGS`` are accepted.
         """
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import padding
-        if oaep_hash not in OAEP_HASHES:
+        if oaep_hash not in ENROLL_PADDINGS:
             raise HelloError(t("hello.error.damaged"))
         if len(secret) != 32:
             raise HelloError(t("hello.error.keyLength"))
@@ -312,9 +318,12 @@ class WindowsHello:
             public = self._public_key(key)
         scheme: padding.AsymmetricPadding
         if oaep_hash == "PKCS1":
+            # Only for a provider that refused both OAEP variants; the record keeps "oaep": "PKCS1".
             scheme = padding.PKCS1v15()
         else:
-            algorithm = hashes.SHA256() if oaep_hash == "SHA256" else hashes.SHA1()  # noqa: S303 - OAEP-SHA1 is sound for key wrapping
+            # OAEP-SHA1 only for a provider that refused OAEP-SHA256 (some TPM 1.2 keys); the record keeps
+            # "oaep": "SHA1". It wraps a random 32-byte key, not a password, so SHA-1 collisions do not matter.
+            algorithm = hashes.SHA256() if oaep_hash == "SHA256" else hashes.SHA1()  # noqa: S303  # nosec B303
             scheme = padding.OAEP(mgf=padding.MGF1(algorithm), algorithm=algorithm, label=None)
         wrapped = public.encrypt(bytes(secret), scheme)
         if len(wrapped) != RSA_BYTES:

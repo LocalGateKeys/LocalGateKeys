@@ -146,6 +146,14 @@ class AppSettings:
     # Every sign-in or read still needs the user's approval; with ``require_hello_for_agents`` also Windows Hello.
     agents_enabled: bool = False
     require_hello_for_agents: bool = False
+    # "Passkeys only": an agent may sign in only with a passkey (one signature; the key stays in the app). Every path
+    # that hands a reusable secret to an agent or to a page for it is refused (password fill, run_with_secrets and
+    # list_secrets), with no password fallback.
+    agent_passkeys_only: bool = False
+    # "Allow commands that receive secrets" (run_with_secrets, list_secrets): off by default, also with agents on. A
+    # vault that stored its switches before this one existed keeps runs working when it had agents on
+    # (``agent_switch_upgrade``).
+    agent_commands: bool = False
     # "AI agents may use this item" for API keys, SSH keys and notes (run_with_secrets): the item ids, this device
     # only. Never exported or restored (a restore clears it); a transfer import drops the ids it writes.
     agent_items: list[str] = field(default_factory=list)
@@ -284,8 +292,21 @@ class AppSettings:
 
 # Developer switches kept in the open vault's encrypted preferences (``app.developer_prefs``), not in this file.
 VAULT_SWITCHES = ("developer_cli", "developer_cli_items", "developer_ssh_agent", "developer_ssh_keys",
-                  "agents_enabled", "require_hello_for_agents", "agent_items")
+                  "agents_enabled", "require_hello_for_agents", "agent_items", "agent_passkeys_only",
+                  "agent_commands")
 _VAULT_SWITCH_LISTS = frozenset({"developer_cli_items", "developer_ssh_keys", "agent_items"})
+
+
+def agent_switch_upgrade(raw: Any) -> dict[str, Any]:
+    """Switches a record stored before ``agent_commands`` existed did not name, as that version behaved.
+
+    Before the switch, "Allow AI agents" alone let approved commands receive secrets. A record without
+    ``agent_commands`` therefore keeps runs on when its ``agents_enabled`` is exactly ``true`` (an owner choice that
+    was confirmed with Windows Hello or the master password) and off otherwise. Nothing else is turned on. Only for
+    stored records: a change the owner makes now never passes through here."""
+    if not isinstance(raw, dict) or "agent_commands" in raw:
+        return {}
+    return {"agent_commands": raw.get("agents_enabled") is True}
 
 
 def validated_vault_switches(raw: Any) -> dict[str, Any]:

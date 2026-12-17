@@ -92511,78 +92511,78 @@
         }
       }
     },
-    "Its vault, Touch ID and sync settings are deleted from this Mac. Scheduled backups are kept in LocalGateKeys Kept backups. Enter the profile's master password to confirm." : {
+    "Its vault, Touch ID and sync settings are deleted from this Mac. Scheduled backups that can be moved are kept in LocalGateKeys Kept backups; any that can't be moved are deleted with the vault. A kept backup needs the backup password you chose and the profile's master password. Enter the profile's master password to confirm." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sein Tresor, Touch ID und die Sync-Einstellungen werden von diesem Mac gelöscht. Geplante Backups bleiben in „LocalGateKeys Kept backups“. Geben Sie zur Bestätigung das Master-Passwort des Profils ein."
+            "value" : "Sein Tresor, Touch ID und die Sync-Einstellungen werden von diesem Mac gelöscht. Geplante Backups, die sich verschieben lassen, bleiben in „LocalGateKeys Kept backups“; was sich nicht verschieben lässt, wird mit dem Tresor gelöscht. Ein aufbewahrtes Backup braucht das Backup-Passwort, das Sie gewählt haben, und das Master-Passwort des Profils. Geben Sie zur Bestätigung das Master-Passwort des Profils ein."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su bóveda, Touch ID y los ajustes de sincronización se eliminan de este Mac. Las copias programadas se conservan en «LocalGateKeys Kept backups». Escribe la contraseña maestra del perfil para confirmar."
+            "value" : "Su bóveda, Touch ID y los ajustes de sincronización se eliminan de este Mac. Las copias programadas que se pueden mover se conservan en «LocalGateKeys Kept backups»; las que no se pueden mover se eliminan con la bóveda. Una copia conservada necesita la contraseña de copia de seguridad que elegiste y la contraseña maestra del perfil. Escribe la contraseña maestra del perfil para confirmar."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son coffre, Touch ID et ses réglages de synchronisation sont supprimés de ce Mac. Les sauvegardes planifiées sont conservées dans « LocalGateKeys Kept backups ». Saisissez le mot de passe principal du profil pour confirmer."
+            "value" : "Son coffre, Touch ID et ses réglages de synchronisation sont supprimés de ce Mac. Les sauvegardes planifiées qui peuvent être déplacées sont conservées dans « LocalGateKeys Kept backups » ; celles qui ne peuvent pas l’être sont supprimées avec le coffre. Une sauvegarde conservée demande le mot de passe de sauvegarde que vous avez choisi et le mot de passe principal du profil. Saisissez le mot de passe principal du profil pour confirmer."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sua cassaforte, Touch ID e le impostazioni di sincronizzazione vengono eliminati da questo Mac. I backup pianificati restano in «LocalGateKeys Kept backups». Inserisci la password principale del profilo per confermare."
+            "value" : "La sua cassaforte, Touch ID e le impostazioni di sincronizzazione vengono eliminati da questo Mac. I backup pianificati che si possono spostare restano in «LocalGateKeys Kept backups»; quelli che non si possono spostare vengono eliminati con la cassaforte. Un backup conservato richiede la password del backup che hai scelto e la password principale del profilo. Inserisci la password principale del profilo per confermare."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このプロファイルの保管庫、Touch ID、同期設定がこの Mac から削除されます。スケジュールされたバックアップは「LocalGateKeys Kept backups」に残ります。確認のため、プロファイルのマスターパスワードを入力してください。"
+            "value" : "このプロファイルの保管庫、Touch ID、同期設定がこの Mac から削除されます。移動できるスケジュールされたバックアップは「LocalGateKeys Kept backups」に残り、移動できないものは保管庫と一緒に削除されます。残したバックアップには、自分で選んだバックアップパスワードとプロファイルのマスターパスワードが必要です。確認のため、プロファイルのマスターパスワードを入力してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 프로필의 보관함, Touch ID와 동기화 설정이 이 Mac에서 삭제됩니다. 예약된 백업은 'LocalGateKeys Kept backups'에 보관됩니다. 확인하려면 프로필의 마스터 암호를 입력하세요."
+            "value" : "이 프로필의 보관함, Touch ID와 동기화 설정이 이 Mac에서 삭제됩니다. 옮길 수 있는 예약된 백업은 'LocalGateKeys Kept backups'에 보관되고, 옮길 수 없는 백업은 보관함과 함께 삭제됩니다. 보관된 백업을 열려면 직접 정한 백업 암호와 프로필의 마스터 암호가 필요합니다. 확인하려면 프로필의 마스터 암호를 입력하세요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hvelvet, Touch ID og synkroniseringsinnstillingene slettes fra denne Macen. Planlagte sikkerhetskopier beholdes i LocalGateKeys Kept backups. Skriv inn profilens hovedpassord for å bekrefte."
+            "value" : "Hvelvet, Touch ID og synkroniseringsinnstillingene slettes fra denne Macen. Planlagte sikkerhetskopier som kan flyttes, beholdes i LocalGateKeys Kept backups; de som ikke kan flyttes, slettes sammen med hvelvet. En beholdt sikkerhetskopi trenger passordet for sikkerhetskopien som du valgte, og profilens hovedpassord. Skriv inn profilens hovedpassord for å bekrefte."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De kluis, Touch ID en synchronisatie-instellingen worden van deze Mac verwijderd. Geplande back-ups blijven in 'LocalGateKeys Kept backups'. Voer het hoofdwachtwoord van het profiel in om te bevestigen."
+            "value" : "De kluis, Touch ID en synchronisatie-instellingen worden van deze Mac verwijderd. Geplande back-ups die verplaatst kunnen worden, blijven in 'LocalGateKeys Kept backups'; wat niet verplaatst kan worden, wordt met de kluis verwijderd. Voor een bewaarde back-up hebt u het back-upwachtwoord dat u koos en het hoofdwachtwoord van het profiel nodig. Voer het hoofdwachtwoord van het profiel in om te bevestigen."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jego sejf, Touch ID i ustawienia synchronizacji zostaną usunięte z tego Maca. Zaplanowane kopie zapasowe zostaną zachowane w „LocalGateKeys Kept backups”. Wpisz hasło główne profilu, aby potwierdzić."
+            "value" : "Jego sejf, Touch ID i ustawienia synchronizacji zostaną usunięte z tego Maca. Zaplanowane kopie zapasowe, które da się przenieść, zostaną zachowane w „LocalGateKeys Kept backups”; te, których nie da się przenieść, zostaną usunięte razem z sejfem. Zachowana kopia wymaga wybranego przez Ciebie hasła kopii zapasowej i hasła głównego profilu. Wpisz hasło główne profilu, aby potwierdzić."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O cofre, o Touch ID e as configurações de sincronização dele são apagados deste Mac. Os backups agendados ficam em “LocalGateKeys Kept backups”. Digite a senha mestra do perfil para confirmar."
+            "value" : "O cofre, o Touch ID e as configurações de sincronização dele são apagados deste Mac. Os backups agendados que podem ser movidos ficam em “LocalGateKeys Kept backups”; os que não podem ser movidos são apagados com o cofre. Um backup mantido precisa da senha do backup que você escolheu e da senha mestra do perfil. Digite a senha mestra do perfil para confirmar."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dess valv, Touch ID och synkinställningar tas bort från den här Macen. Schemalagda säkerhetskopior behålls i LocalGateKeys Kept backups. Ange profilens huvudlösenord för att bekräfta."
+            "value" : "Dess valv, Touch ID och synkinställningar tas bort från den här Macen. Schemalagda säkerhetskopior som kan flyttas behålls i LocalGateKeys Kept backups; de som inte kan flyttas tas bort med valvet. En behållen säkerhetskopia kräver lösenordet för säkerhetskopior som du valde och profilens huvudlösenord. Ange profilens huvudlösenord för att bekräfta."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它的保险库、触控 ID 和同步设置将从这台 Mac 上删除。计划备份会保留在“LocalGateKeys Kept backups”中。请输入该配置文件的主密码以确认。"
+            "value" : "它的保险库、触控 ID 和同步设置将从这台 Mac 上删除。能够移动的计划备份会保留在“LocalGateKeys Kept backups”中；无法移动的会随保险库一起删除。保留的备份需要你设置的备份密码和该配置文件的主密码。请输入该配置文件的主密码以确认。"
           }
         }
       }
@@ -205713,85 +205713,168 @@
         }
       }
     },
+    "app.erasedBackupCounts.mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufbewahrte geplante Backups: %lld. Nicht verschoben und daher mit dem Tresor gelöscht: %lld."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled backups kept: %lld. Not moved, so erased with the vault: %lld."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copias de seguridad programadas conservadas: %lld. No movidas, y por eso borradas con la bóveda: %lld."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sauvegardes planifiées conservées : %lld. Non déplacées, donc effacées avec le coffre-fort : %lld."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup programmati conservati: %lld. Non spostati, quindi cancellati con la cassaforte: %lld."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "残したスケジュールされたバックアップ: %lld 件。移動できず保管庫と一緒に消去: %lld 件。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관된 예약된 백업: %lld개. 옮기지 못해 보관함과 함께 지워짐: %lld개."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planlagte sikkerhetskopier beholdt: %lld. Ikke flyttet, og derfor slettet sammen med hvelvet: %lld."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewaarde geplande back-ups: %lld. Niet verplaatst en dus met de kluis gewist: %lld."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zachowane zaplanowane kopie zapasowe: %lld. Nieprzeniesione, więc wymazane razem z sejfem: %lld."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups agendados mantidos: %lld. Não movidos e, por isso, apagados com o cofre: %lld."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schemalagda säkerhetskopior som behölls: %lld. Inte flyttade och därför raderade med valvet: %lld."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保留的定时备份：%lld 个。无法移动、已随保管库清除：%lld 个。"
+          }
+        }
+      }
+    },
     "app.erasedKeptBackups.mac" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die geplanten Backups dieses Tresors wurden aufbewahrt, in:\n%@\nZum Wiederherstellen brauchen Sie das Backup-Passwort und das Master-Passwort des Tresors."
+            "value" : "Die geplanten Backups dieses Tresors, die sich verschieben ließen, wurden aufbewahrt, in:\n%@\nWas dieser Mac für geplante Backups gespeichert hatte, wurde mit dem Tresor gelöscht. Zum Wiederherstellen brauchen Sie also das Backup-Passwort, das Sie gewählt haben, und das Master-Passwort des Tresors."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The scheduled backups of this vault were kept, in:\n%@\nTo restore one you need its backup password and the vault's master password."
+            "value" : "The scheduled backups of this vault that could be moved were kept, in:\n%@\nWhat this Mac stored for scheduled backups was erased with the vault, so to restore one you need the backup password you chose and the vault's master password."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las copias de seguridad programadas de esa bóveda se conservaron en:\n%@\nPara restaurar una necesitas la contraseña de la copia de seguridad y la contraseña maestra de la bóveda."
+            "value" : "Las copias de seguridad programadas de esa bóveda que se pudieron mover se conservaron en:\n%@\nLo que este Mac guardaba para las copias programadas se borró con la bóveda, así que para restaurar una necesitas la contraseña de copia de seguridad que elegiste y la contraseña maestra de la bóveda."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les sauvegardes planifiées de ce coffre-fort ont été conservées, dans :\n%@\nPour en restaurer une, il vous faut son mot de passe de sauvegarde et le mot de passe principal du coffre-fort."
+            "value" : "Les sauvegardes planifiées de ce coffre-fort qui ont pu être déplacées ont été conservées, dans :\n%@\nCe que ce Mac avait enregistré pour les sauvegardes planifiées a été effacé avec le coffre-fort : pour en restaurer une, il vous faut le mot de passe de sauvegarde que vous avez choisi et le mot de passe principal du coffre-fort."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I backup programmati di quella cassaforte sono stati conservati in:\n%@\nPer ripristinarne uno servono la password del backup e la password principale della cassaforte."
+            "value" : "I backup programmati di quella cassaforte che è stato possibile spostare sono stati conservati in:\n%@\nCiò che questo Mac aveva salvato per i backup programmati è stato cancellato con la cassaforte, quindi per ripristinarne uno servono la password del backup che hai scelto e la password principale della cassaforte."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "その保管庫のスケジュールされたバックアップは次の場所に残してあります:\n%@\n復元するには、バックアップパスワードと保管庫のマスターパスワードが必要です。"
+            "value" : "移動できたその保管庫のスケジュールされたバックアップは、次の場所に残してあります:\n%@\nこの Mac がスケジュールされたバックアップ用に保存していた情報は保管庫と一緒に消去されたため、復元するには自分で選んだバックアップパスワードと保管庫のマスターパスワードが必要です。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "그 보관함의 예약된 백업은 다음 위치에 보관되었습니다:\n%@\n복원하려면 백업 비밀번호와 보관함의 마스터 비밀번호가 필요합니다."
+            "value" : "옮길 수 있었던 그 보관함의 예약된 백업은 다음 위치에 보관되었습니다:\n%@\n이 Mac이 예약된 백업을 위해 저장한 정보는 보관함과 함께 지워졌으므로, 복원하려면 직접 정한 백업 비밀번호와 보관함의 마스터 비밀번호가 필요합니다."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De planlagte sikkerhetskopiene av dette hvelvet ble beholdt, i:\n%@\nFor å gjenopprette en trenger du passordet for sikkerhetskopien og hovedpassordet til hvelvet."
+            "value" : "De planlagte sikkerhetskopiene av dette hvelvet som kunne flyttes, ble beholdt, i:\n%@\nDet denne Macen lagret for planlagte sikkerhetskopier, ble slettet sammen med hvelvet, så for å gjenopprette en trenger du passordet for sikkerhetskopien som du valgte, og hovedpassordet til hvelvet."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De geplande back-ups van die kluis zijn bewaard in:\n%@\nOm er een terug te zetten hebt u het back-upwachtwoord en het hoofdwachtwoord van de kluis nodig."
+            "value" : "De geplande back-ups van die kluis die verplaatst konden worden, zijn bewaard in:\n%@\nWat deze Mac voor geplande back-ups had opgeslagen, is met de kluis gewist. Om er een terug te zetten hebt u dus het back-upwachtwoord dat u koos en het hoofdwachtwoord van de kluis nodig."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zaplanowane kopie zapasowe tego sejfu zostały zachowane w:\n%@\nAby przywrócić kopię, potrzebujesz hasła kopii zapasowej i hasła głównego sejfu."
+            "value" : "Zaplanowane kopie zapasowe tego sejfu, które dało się przenieść, zostały zachowane w:\n%@\nTo, co ten Mac zapisał na potrzeby zaplanowanych kopii, zostało wymazane razem z sejfem, więc aby przywrócić kopię, potrzebujesz wybranego przez siebie hasła kopii zapasowej i hasła głównego sejfu."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os backups agendados desse cofre foram mantidos em:\n%@\nPara restaurar um, você precisa da senha do backup e da senha mestra do cofre."
+            "value" : "Os backups agendados desse cofre que puderam ser movidos foram mantidos em:\n%@\nO que este Mac guardava para os backups agendados foi apagado com o cofre, então para restaurar um você precisa da senha do backup que escolheu e da senha mestra do cofre."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De schemalagda säkerhetskopiorna av det här valvet behölls i:\n%@\nFör att återställa en behöver du dess lösenord för säkerhetskopior och valvets huvudlösenord."
+            "value" : "De schemalagda säkerhetskopiorna av det här valvet som kunde flyttas behölls i:\n%@\nDet som den här Macen sparade för schemalagda säkerhetskopior raderades med valvet, så för att återställa en behöver du lösenordet för säkerhetskopior som du valde och valvets huvudlösenord."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "该保管库的定时备份已保留在：\n%@\n要恢复其中一个，你需要备份密码和保管库的主密码。"
+            "value" : "该保管库中能够移动的定时备份已保留在：\n%@\n这台 Mac 为定时备份保存的内容已随保管库一起清除，因此要恢复其中一个，你需要自己设置的备份密码和保管库的主密码。"
           }
         }
       }
@@ -226739,79 +226822,79 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ab jetzt braucht dieser Tresor zum Entsperren das Master-Passwort und diesen Faktor.\n\nDie Wiederherstellungsphrase öffnet den Tresor weiterhin ohne den Faktor. Frühere Kopien des Tresors und vollständige Backups (die zusätzlich ihr Backup-Passwort brauchen) öffnen sich weiterhin nur mit dem Master-Passwort: Ändern Sie auch das Master-Passwort, wenn es bekannt geworden sein könnte."
+            "value" : "Ab jetzt braucht dieser Tresor zum Entsperren das Master-Passwort und diesen Faktor.\n\nDie Wiederherstellungsphrase öffnet den Tresor weiterhin ohne den Faktor. Vollständige Backups, die Sie ab jetzt erstellen, brauchen auch den Faktor. Geplante Backups enthalten ihn nie: Sie öffnen sich allein mit dem Backup-Passwort und dem Master-Passwort. Frühere Kopien des Tresors und Backups öffnen sich weiterhin nur mit dem Master-Passwort: Ändern Sie auch das Master-Passwort, wenn es bekannt geworden sein könnte."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "From now on this vault needs the master password and this factor to unlock.\n\nThe recovery phrase still opens the vault without the factor. Copies of the vault made before, and full backups (which also need their backup password), still open with the master password alone: change the master password too if you think it leaked."
+            "value" : "From now on this vault needs the master password and this factor to unlock.\n\nThe recovery phrase still opens the vault without the factor. Full backups you create from now on need the factor too. Scheduled backups never include it: they open with the backup password and master password alone. Copies of the vault and backups made before still open with the master password alone: change the master password too if you think it leaked."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A partir de ahora esta bóveda necesita la contraseña maestra y este factor para desbloquearse.\n\nLa frase de recuperación sigue abriendo la bóveda sin el factor. Las copias de la bóveda hechas antes y las copias de seguridad completas (que además necesitan su contraseña de copia) siguen abriéndose solo con la contraseña maestra: cambia también la contraseña maestra si crees que se filtró."
+            "value" : "A partir de ahora esta bóveda necesita la contraseña maestra y este factor para desbloquearse.\n\nLa frase de recuperación sigue abriendo la bóveda sin el factor. Las copias de seguridad completas que crees a partir de ahora también necesitan el factor. Las copias de seguridad programadas nunca lo incluyen: se abren solo con la contraseña de la copia de seguridad y la contraseña maestra. Las copias de la bóveda y las copias de seguridad hechas antes siguen abriéndose solo con la contraseña maestra: cambia también la contraseña maestra si crees que se filtró."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Désormais, ce coffre demande le mot de passe principal et ce facteur pour se déverrouiller.\n\nLa phrase de récupération ouvre toujours le coffre sans le facteur. Les copies du coffre faites avant et les sauvegardes complètes (qui demandent aussi leur mot de passe de sauvegarde) s’ouvrent toujours avec le seul mot de passe principal : changez aussi le mot de passe principal si vous pensez qu’il a fuité."
+            "value" : "Désormais, ce coffre demande le mot de passe principal et ce facteur pour se déverrouiller.\n\nLa phrase de récupération ouvre toujours le coffre sans le facteur. Les sauvegardes complètes que vous créez à partir de maintenant demandent aussi le facteur. Les sauvegardes planifiées ne l’incluent jamais : elles s’ouvrent avec le seul mot de passe de sauvegarde et le mot de passe principal. Les copies du coffre et les sauvegardes faites avant s’ouvrent toujours avec le seul mot de passe principal : changez aussi le mot de passe principal si vous pensez qu’il a fuité."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "D’ora in poi questa cassaforte richiede la password principale e questo fattore per sbloccarsi.\n\nLa frase di recupero apre comunque la cassaforte senza il fattore. Le copie della cassaforte fatte prima e i backup completi (che richiedono anche la loro password di backup) si aprono ancora con la sola password principale: cambia anche la password principale se pensi che sia trapelata."
+            "value" : "D’ora in poi questa cassaforte richiede la password principale e questo fattore per sbloccarsi.\n\nLa frase di recupero apre comunque la cassaforte senza il fattore. Anche i backup completi che crei da ora in poi richiedono il fattore. I backup programmati non lo includono mai: si aprono con la sola password del backup e la password principale. Le copie della cassaforte e i backup fatti prima si aprono ancora con la sola password principale: cambia anche la password principale se pensi che sia trapelata."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "今後、この保管庫のロック解除にはマスターパスワードとこの要素が必要です。\n\nリカバリーフレーズは、この要素がなくても保管庫を開けます。以前に作成した保管庫のコピーとフルバックアップ (バックアップパスワードも必要) は、引き続きマスターパスワードだけで開けます。パスワードが漏れたと思われる場合は、マスターパスワードも変更してください。"
+            "value" : "今後、この保管庫のロック解除にはマスターパスワードとこの要素が必要です。\n\nリカバリーフレーズは、この要素がなくても保管庫を開けます。今後作成するフルバックアップにもこの要素が必要です。スケジュールされたバックアップにはこの要素は含まれず、バックアップパスワードとマスターパスワードだけで開けます。以前に作成した保管庫のコピーとバックアップは、引き続きマスターパスワードだけで開けます。パスワードが漏れたと思われる場合は、マスターパスワードも変更してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이제부터 이 보관함을 잠금 해제하려면 마스터 비밀번호와 이 요소가 필요합니다.\n\n복구 문구는 이 요소 없이도 보관함을 엽니다. 이전에 만든 보관함 사본과 전체 백업(백업 비밀번호도 필요)은 여전히 마스터 비밀번호만으로 열립니다. 비밀번호가 유출되었다고 생각되면 마스터 비밀번호도 변경하세요."
+            "value" : "이제부터 이 보관함을 잠금 해제하려면 마스터 비밀번호와 이 요소가 필요합니다.\n\n복구 문구는 이 요소 없이도 보관함을 엽니다. 지금부터 만드는 전체 백업에도 이 요소가 필요합니다. 예약된 백업에는 이 요소가 포함되지 않으며, 백업 비밀번호와 마스터 비밀번호만으로 열립니다. 이전에 만든 보관함 사본과 백업은 여전히 마스터 비밀번호만으로 열립니다. 비밀번호가 유출되었다고 생각되면 마스터 비밀번호도 변경하세요."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fra nå av trenger dette hvelvet hovedpassordet og denne faktoren for å låses opp.\n\nGjenopprettingsfrasen åpner fortsatt hvelvet uten faktoren. Kopier av hvelvet laget tidligere, og fullstendige sikkerhetskopier (som også trenger passordet sitt), åpnes fortsatt med hovedpassordet alene: endre hovedpassordet også hvis du tror det har lekket."
+            "value" : "Fra nå av trenger dette hvelvet hovedpassordet og denne faktoren for å låses opp.\n\nGjenopprettingsfrasen åpner fortsatt hvelvet uten faktoren. Fullstendige sikkerhetskopier du lager fra nå av, trenger også faktoren. Planlagte sikkerhetskopier tar den aldri med: de åpnes med sikkerhetskopipassordet og hovedpassordet alene. Kopier av hvelvet og sikkerhetskopier laget tidligere åpnes fortsatt med hovedpassordet alene: endre hovedpassordet også hvis du tror det har lekket."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vanaf nu heeft deze kluis het hoofdwachtwoord en deze factor nodig om te ontgrendelen.\n\nDe herstelzin opent de kluis nog steeds zonder de factor. Eerder gemaakte kopieën van de kluis en volledige back-ups (die ook hun back-upwachtwoord nodig hebben) openen nog steeds met alleen het hoofdwachtwoord: wijzig ook het hoofdwachtwoord als je denkt dat het is uitgelekt."
+            "value" : "Vanaf nu heeft deze kluis het hoofdwachtwoord en deze factor nodig om te ontgrendelen.\n\nDe herstelzin opent de kluis nog steeds zonder de factor. Volledige back-ups die je vanaf nu maakt, hebben ook de factor nodig. Geplande back-ups bevatten hem nooit: ze openen met alleen het back-upwachtwoord en het hoofdwachtwoord. Eerder gemaakte kopieën van de kluis en back-ups openen nog steeds met alleen het hoofdwachtwoord: wijzig ook het hoofdwachtwoord als je denkt dat het is uitgelekt."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Od teraz ten sejf wymaga do odblokowania hasła głównego i tego czynnika.\n\nFraza odzyskiwania nadal otwiera sejf bez tego czynnika. Wcześniejsze kopie sejfu i pełne kopie zapasowe (które wymagają też swojego hasła kopii zapasowej) nadal otwierają się samym hasłem głównym: zmień też hasło główne, jeśli uważasz, że mogło wyciec."
+            "value" : "Od teraz ten sejf wymaga do odblokowania hasła głównego i tego czynnika.\n\nFraza odzyskiwania nadal otwiera sejf bez tego czynnika. Pełne kopie zapasowe tworzone od teraz też wymagają tego czynnika. Zaplanowane kopie zapasowe nigdy go nie zawierają: otwierają się samym hasłem kopii zapasowej i hasłem głównym. Wcześniejsze kopie sejfu i kopie zapasowe nadal otwierają się samym hasłem głównym: zmień też hasło główne, jeśli uważasz, że mogło wyciec."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A partir de agora este cofre precisa da senha mestra e deste fator para desbloquear.\n\nA frase de recuperação continua abrindo o cofre sem o fator. Cópias do cofre feitas antes e backups completos (que também precisam da senha do backup) continuam abrindo só com a senha mestra: altere também a senha mestra se achar que ela vazou."
+            "value" : "A partir de agora este cofre precisa da senha mestra e deste fator para desbloquear.\n\nA frase de recuperação continua abrindo o cofre sem o fator. Os backups completos que você criar a partir de agora também precisam do fator. Os backups agendados nunca o incluem: eles abrem só com a senha do backup e a senha mestra. Cópias do cofre e backups feitos antes continuam abrindo só com a senha mestra: altere também a senha mestra se achar que ela vazou."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Från och med nu kräver det här valvet huvudlösenordet och den här faktorn för att låsas upp.\n\nÅterställningsfrasen öppnar fortfarande valvet utan faktorn. Kopior av valvet som gjordes tidigare, och fullständiga säkerhetskopior (som också kräver sitt lösenord för säkerhetskopior), öppnas fortfarande med bara huvudlösenordet: byt även huvudlösenord om du tror att det läckt."
+            "value" : "Från och med nu kräver det här valvet huvudlösenordet och den här faktorn för att låsas upp.\n\nÅterställningsfrasen öppnar fortfarande valvet utan faktorn. Fullständiga säkerhetskopior som du skapar från och med nu kräver också faktorn. Schemalagda säkerhetskopior innehåller den aldrig: de öppnas med bara lösenordet för säkerhetskopian och huvudlösenordet. Kopior av valvet och säkerhetskopior som gjordes tidigare öppnas fortfarande med bara huvudlösenordet: byt även huvudlösenord om du tror att det läckt."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从现在起，解锁此保管库需要主密码和此因素。\n\n恢复短语仍可在没有此因素的情况下打开保管库。之前制作的保管库副本和完整备份（还需要其备份密码）仍只需主密码即可打开：如果你认为密码已泄露，请同时更改主密码。"
+            "value" : "从现在起，解锁此保管库需要主密码和此因素。\n\n恢复短语仍可在没有此因素的情况下打开保管库。从现在起你创建的完整备份也需要此因素。定时备份从不包含它：只需备份密码和主密码即可打开。之前制作的保管库副本和备份仍只需主密码即可打开：如果你认为密码已泄露，请同时更改主密码。"
           }
         }
       }
@@ -250589,6 +250672,89 @@
         }
       }
     },
+    "recoveryPage.restoreNeeds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Wiederherstellen brauchen Sie das Backup-Passwort und das Master-Passwort, dazu die Schlüsseldatei oder den YubiKey des Tresors, falls er einen hat. Die Wiederherstellungsphrase kann Master-Passwort und Schlüsseldatei / YubiKey ersetzen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To restore it you need the backup password and the master password, plus the vault's key file or YubiKey if it has one. The recovery phrase can replace the master password and the key file / YubiKey."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para restaurarla necesitas la contraseña de la copia de seguridad y la contraseña maestra, además del archivo de clave o la YubiKey de la bóveda si tiene. La frase de recuperación puede sustituir a la contraseña maestra y al archivo de clave / YubiKey."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour la restaurer, il faut le mot de passe de sauvegarde et le mot de passe principal, ainsi que le fichier de clé ou la YubiKey du coffre s’il en a un. La phrase de récupération peut remplacer le mot de passe principal et le fichier de clé / la YubiKey."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per ripristinarlo servono la password del backup e la password principale, più il file chiave o la YubiKey della cassaforte se ne ha uno. La frase di recupero può sostituire la password principale e il file chiave / la YubiKey."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復元には、バックアップパスワードとマスターパスワード、さらに保管庫にキーファイルまたは YubiKey があればそれが必要です。リカバリーフレーズは、マスターパスワードとキーファイル / YubiKey の代わりになります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복원하려면 백업 비밀번호와 마스터 비밀번호가 필요하며, 보관함에 키 파일 또는 YubiKey가 있으면 그것도 필요합니다. 복구 문구는 마스터 비밀번호와 키 파일 / YubiKey를 대신할 수 있습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For å gjenopprette trenger du sikkerhetskopipassordet og hovedpassordet, og i tillegg hvelvets nøkkelfil eller YubiKey hvis det har en. Gjenopprettingsfrasen kan erstatte hovedpassordet og nøkkelfilen / YubiKey-en."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Om terug te zetten heb je het back-upwachtwoord en het hoofdwachtwoord nodig, plus het sleutelbestand of de YubiKey van de kluis als die er een heeft. De herstelzin kan het hoofdwachtwoord en het sleutelbestand / de YubiKey vervangen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do przywrócenia potrzebne są hasło kopii zapasowej i hasło główne, a także plik klucza lub klucz YubiKey sejfu, jeśli go ma. Fraza odzyskiwania może zastąpić hasło główne i plik klucza / YubiKey."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para restaurar, você precisa da senha do backup e da senha mestra, além do arquivo de chave ou da YubiKey do cofre, se houver. A frase de recuperação pode substituir a senha mestra e o arquivo de chave / a YubiKey."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "För att återställa behöver du lösenordet för säkerhetskopian och huvudlösenordet, och dessutom valvets nyckelfil eller YubiKey om det har en. Återställningsfrasen kan ersätta huvudlösenordet och nyckelfilen / YubiKey."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复时需要备份密码和主密码；如果保管库设有密钥文件或 YubiKey，也需要它。恢复短语可以代替主密码和密钥文件 / YubiKey。"
+          }
+        }
+      }
+    },
     "removed soon" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -250994,6 +251160,421 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制用户名"
+          }
+        }
+      }
+    },
+    "schedule.mac.restoreNeeds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Wiederherstellen eines geplanten Backups brauchen Sie sein Backup-Passwort und das Master-Passwort."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To restore a scheduled backup you need its backup password and the master password."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para restaurar una copia de seguridad programada necesitas su contraseña de copia de seguridad y la contraseña maestra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour restaurer une sauvegarde planifiée, il faut son mot de passe de sauvegarde et le mot de passe principal."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per ripristinare un backup programmato servono la sua password del backup e la password principale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スケジュールされたバックアップを復元するには、そのバックアップパスワードとマスターパスワードが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "예약된 백업을 복원하려면 해당 백업 비밀번호와 마스터 비밀번호가 필요합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For å gjenopprette en planlagt sikkerhetskopi trenger du passordet for sikkerhetskopien og hovedpassordet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Om een geplande back-up terug te zetten heb je het back-upwachtwoord en het hoofdwachtwoord nodig."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aby przywrócić zaplanowaną kopię zapasową, potrzebujesz jej hasła kopii zapasowej i hasła głównego."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para restaurar um backup agendado, você precisa da senha do backup e da senha mestra."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "För att återställa en schemalagd säkerhetskopia behöver du dess lösenord för säkerhetskopior och huvudlösenordet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要恢复定时备份，你需要它的备份密码和主密码。"
+          }
+        }
+      }
+    },
+    "schedule.mac.withoutFactors" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geplante Backups ohne Schlüsseldatei / YubiKey: Sie öffnen sich allein mit dem Backup-Passwort und dem Master-Passwort."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled backups without the key file / YubiKey: they open with the backup password and master password alone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copias de seguridad programadas sin el archivo de clave / YubiKey: se abren solo con la contraseña de la copia de seguridad y la contraseña maestra."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sauvegardes planifiées sans le fichier de clé / la YubiKey : elles s’ouvrent avec le seul mot de passe de sauvegarde et le mot de passe principal."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup programmati senza il file chiave / la YubiKey: si aprono con la sola password del backup e la password principale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーファイル / YubiKey なしのスケジュールされたバックアップ: バックアップパスワードとマスターパスワードだけで開けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 파일 / YubiKey 없는 예약된 백업: 백업 비밀번호와 마스터 비밀번호만으로 열립니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planlagte sikkerhetskopier uten nøkkelfilen / YubiKey-en: de åpnes med passordet for sikkerhetskopien og hovedpassordet alene."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geplande back-ups zonder het sleutelbestand / de YubiKey: ze openen met alleen het back-upwachtwoord en het hoofdwachtwoord."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaplanowane kopie zapasowe bez pliku klucza / YubiKey: otwierają się samym hasłem kopii zapasowej i hasłem głównym."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups agendados sem o arquivo de chave / a YubiKey: eles abrem só com a senha do backup e a senha mestra."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schemalagda säkerhetskopior utan nyckelfilen / YubiKey: de öppnas med bara lösenordet för säkerhetskopior och huvudlösenordet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不含密钥文件 / YubiKey 的定时备份：只需备份密码和主密码即可打开。"
+          }
+        }
+      }
+    },
+    "schedule.mac.withoutFactorsButton" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne sie einschalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on without them"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activar sin ellos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer sans eux"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva senza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それらなしでオンにする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "없이 켜기"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå på uten dem"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aanzetten zonder"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włącz bez nich"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ativar sem eles"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå på utan dem"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不含它们，仍然开启"
+          }
+        }
+      }
+    },
+    "schedule.mac.withoutFactorsDetail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Mac speichert nie die Schlüsseldatei oder eine YubiKey-Antwort, daher können geplante Backups sie nicht enthalten. Vollständige Backups, die Sie selbst erstellen, brauchen zum Wiederherstellen die Schlüsseldatei / den YubiKey."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac never stores the key file or a YubiKey answer, so scheduled backups can't include them. Full backups you create yourself need the key file / YubiKey to restore."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac nunca guarda el archivo de clave ni una respuesta de la YubiKey, así que las copias de seguridad programadas no pueden incluirlos. Las copias de seguridad completas que creas tú necesitan el archivo de clave / la YubiKey para restaurarse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac n’enregistre jamais le fichier de clé ni une réponse de la YubiKey : les sauvegardes planifiées ne peuvent donc pas les inclure. Les sauvegardes complètes que vous créez vous-même demandent le fichier de clé / la YubiKey pour être restaurées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo Mac non salva mai il file chiave né una risposta della YubiKey, quindi i backup programmati non possono includerli. I backup completi che crei tu richiedono il file chiave / la YubiKey per il ripristino."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Mac はキーファイルや YubiKey の応答を保存しないため、スケジュールされたバックアップにはそれらを含められません。自分で作成するフルバックアップの復元には、キーファイル / YubiKey が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac은 키 파일이나 YubiKey 응답을 저장하지 않으므로 예약된 백업에는 포함할 수 없습니다. 직접 만든 전체 백업을 복원하려면 키 파일 / YubiKey가 필요합니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denne Macen lagrer aldri nøkkelfilen eller et YubiKey-svar, så planlagte sikkerhetskopier kan ikke ta dem med. Fullstendige sikkerhetskopier du lager selv, trenger nøkkelfilen / YubiKey-en for å gjenopprettes."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze Mac slaat het sleutelbestand of een YubiKey-antwoord nooit op, dus geplande back-ups kunnen ze niet bevatten. Volledige back-ups die je zelf maakt, hebben het sleutelbestand / de YubiKey nodig om terug te zetten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten Mac nigdy nie zapisuje pliku klucza ani odpowiedzi klucza YubiKey, więc zaplanowane kopie zapasowe nie mogą ich zawierać. Pełne kopie zapasowe tworzone przez Ciebie wymagają do przywrócenia pliku klucza / YubiKey."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac nunca guarda o arquivo de chave nem uma resposta da YubiKey, então os backups agendados não podem incluí-los. Os backups completos que você mesmo cria precisam do arquivo de chave / da YubiKey para restaurar."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här Macen sparar aldrig nyckelfilen eller ett YubiKey-svar, så schemalagda säkerhetskopior kan inte innehålla dem. Fullständiga säkerhetskopior som du skapar själv kräver nyckelfilen / YubiKey för att återställas."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 从不保存密钥文件或 YubiKey 的应答，因此定时备份无法包含它们。你自己创建的完整备份在恢复时需要密钥文件 / YubiKey。"
+          }
+        }
+      }
+    },
+    "schedule.mac.withoutFactorsTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geplante Backups ohne Schlüsseldatei / YubiKey einschalten?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on scheduled backups without the key file / YubiKey?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Activar las copias de seguridad programadas sin el archivo de clave / YubiKey?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer les sauvegardes planifiées sans le fichier de clé / la YubiKey ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attivare i backup programmati senza il file chiave / la YubiKey?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーファイル / YubiKey なしでスケジュールされたバックアップをオンにしますか?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 파일 / YubiKey 없이 예약된 백업을 켤까요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå på planlagte sikkerhetskopier uten nøkkelfilen / YubiKey-en?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geplande back-ups aanzetten zonder het sleutelbestand / de YubiKey?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włączyć zaplanowane kopie zapasowe bez pliku klucza / YubiKey?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ativar os backups agendados sem o arquivo de chave / a YubiKey?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slå på schemalagda säkerhetskopior utan nyckelfilen / YubiKey?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要在不含密钥文件 / YubiKey 的情况下开启定时备份吗？"
           }
         }
       }
@@ -253494,79 +254075,79 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn ein anderes Ihrer Geräte diesen Mac aus der Synchronisierung entfernt, löscht dieser Mac seinen Tresor, sobald er den Synchronisierungsordner wieder erreicht. Geplante Backups bleiben erhalten, da sie zusätzlich das Backup-Passwort brauchen. Das klappt nur, wenn der Mac mit laufendem LocalGateKeys online geht. Von Ihnen exportierte Backups werden nie angetastet."
+            "value" : "Wenn ein anderes Ihrer Geräte diesen Mac aus der Synchronisierung entfernt, löscht dieser Mac seinen Tresor, sobald er den Synchronisierungsordner wieder erreicht. Das klappt nur, wenn der Mac mit laufendem LocalGateKeys online geht. Geplante Backups bleiben erhalten, wenn sie verschoben werden können; was sich nicht verschieben lässt, wird mit dem Tresor gelöscht. Auch was dieser Mac für geplante Backups gespeichert hat, wird gelöscht, ein aufbewahrtes Backup braucht also das Backup-Passwort, das Sie kennen. Von Ihnen exportierte Backups werden nie angetastet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When another of your devices removes this Mac from sync, this Mac erases its vault the next time it reaches the sync folder. Scheduled backups are kept, because they also need the backup password. It only works if the Mac goes online with LocalGateKeys running. Backups you exported are never touched."
+            "value" : "When another of your devices removes this Mac from sync, this Mac erases its vault the next time it reaches the sync folder. It only works if the Mac goes online with LocalGateKeys running. Scheduled backups are kept when they can be moved; any that cannot be moved are erased with the vault. What this Mac stored for scheduled backups is erased too, so a kept backup needs the backup password you know. Backups you exported are never touched."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cuando otro de tus dispositivos quita este Mac de la sincronización, este Mac borra su bóveda la próxima vez que llegue a la carpeta de sincronización. Las copias de seguridad programadas se conservan, porque además necesitan la contraseña de la copia de seguridad. Solo funciona si el Mac se conecta con LocalGateKeys en ejecución. Las copias de seguridad que exportaste nunca se tocan."
+            "value" : "Cuando otro de tus dispositivos quita este Mac de la sincronización, este Mac borra su bóveda la próxima vez que llegue a la carpeta de sincronización. Solo funciona si el Mac se conecta con LocalGateKeys en ejecución. Las copias de seguridad programadas se conservan cuando se pueden mover; las que no se pueden mover se borran con la bóveda. Lo que este Mac guardaba para las copias programadas también se borra, así que una copia conservada necesita la contraseña de copia de seguridad que tú conoces. Las copias de seguridad que exportaste nunca se tocan."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quand un autre de vos appareils retire ce Mac de la synchronisation, ce Mac efface son coffre-fort la prochaine fois qu’il atteint le dossier de synchronisation. Les sauvegardes planifiées sont conservées, car elles nécessitent aussi le mot de passe de sauvegarde. Cela ne fonctionne que si le Mac se connecte avec LocalGateKeys en cours d’exécution. Les sauvegardes que vous avez exportées ne sont jamais touchées."
+            "value" : "Quand un autre de vos appareils retire ce Mac de la synchronisation, ce Mac efface son coffre-fort la prochaine fois qu’il atteint le dossier de synchronisation. Cela ne fonctionne que si le Mac se connecte avec LocalGateKeys en cours d’exécution. Les sauvegardes planifiées sont conservées si elles peuvent être déplacées ; celles qui ne peuvent pas l’être sont effacées avec le coffre-fort. Ce que ce Mac a enregistré pour les sauvegardes planifiées est aussi effacé : une sauvegarde conservée demande le mot de passe de sauvegarde que vous connaissez. Les sauvegardes que vous avez exportées ne sont jamais touchées."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando un altro dei tuoi dispositivi rimuove questo Mac dalla sincronizzazione, questo Mac cancella la sua cassaforte la prossima volta che raggiunge la cartella di sincronizzazione. I backup programmati vengono conservati, perché richiedono anche la password del backup. Funziona solo se il Mac va online con LocalGateKeys in esecuzione. I backup che hai esportato non vengono mai toccati."
+            "value" : "Quando un altro dei tuoi dispositivi rimuove questo Mac dalla sincronizzazione, questo Mac cancella la sua cassaforte la prossima volta che raggiunge la cartella di sincronizzazione. Funziona solo se il Mac va online con LocalGateKeys in esecuzione. I backup programmati vengono conservati se è possibile spostarli; quelli che non si possono spostare vengono cancellati con la cassaforte. Anche ciò che questo Mac ha salvato per i backup programmati viene cancellato, quindi un backup conservato richiede la password del backup che conosci. I backup che hai esportato non vengono mai toccati."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ほかのデバイスがこのMacを同期から削除すると、このMacは次に同期フォルダーに届いたときに保管庫を消去します。スケジュールされたバックアップは、開くのにバックアップパスワードも必要なため残されます。LocalGateKeysを実行した状態でMacがオンラインになった場合にのみ機能します。書き出したバックアップには一切影響しません。"
+            "value" : "ほかのデバイスがこのMacを同期から削除すると、このMacは次に同期フォルダーに届いたときに保管庫を消去します。LocalGateKeysを実行した状態でMacがオンラインになった場合にのみ機能します。スケジュールされたバックアップは移動できれば残されますが、移動できなかったものは保管庫と一緒に消去されます。このMacがスケジュールされたバックアップ用に保存していた情報も消去されるため、残したバックアップにはあなたが覚えているバックアップパスワードが必要です。書き出したバックアップには一切影響しません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다른 기기에서 이 Mac을 동기화에서 제거하면, 이 Mac은 다음에 동기화 폴더에 연결될 때 보관함을 지웁니다. 예약된 백업은 백업 비밀번호도 있어야 열 수 있으므로 보관됩니다. LocalGateKeys가 실행 중인 상태로 Mac이 온라인이 되어야 작동합니다. 내보낸 백업은 절대 건드리지 않습니다."
+            "value" : "다른 기기에서 이 Mac을 동기화에서 제거하면, 이 Mac은 다음에 동기화 폴더에 연결될 때 보관함을 지웁니다. LocalGateKeys가 실행 중인 상태로 Mac이 온라인이 되어야 작동합니다. 예약된 백업은 옮길 수 있으면 보관되고, 옮길 수 없는 백업은 보관함과 함께 지워집니다. 이 Mac이 예약된 백업을 위해 저장한 정보도 지워지므로 보관된 백업을 열려면 직접 알고 있는 백업 비밀번호가 필요합니다. 내보낸 백업은 절대 건드리지 않습니다."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Når en annen av enhetene dine fjerner denne Macen fra synkroniseringen, sletter denne Macen hvelvet sitt neste gang den når synkroniseringsmappen. Planlagte sikkerhetskopier beholdes, fordi de også trenger passordet for sikkerhetskopier. Det fungerer bare hvis Macen kommer på nett mens LocalGateKeys kjører. Sikkerhetskopier du har eksportert, berøres aldri."
+            "value" : "Når en annen av enhetene dine fjerner denne Macen fra synkroniseringen, sletter denne Macen hvelvet sitt neste gang den når synkroniseringsmappen. Det fungerer bare hvis Macen kommer på nett mens LocalGateKeys kjører. Planlagte sikkerhetskopier beholdes når de kan flyttes; de som ikke kan flyttes, slettes sammen med hvelvet. Det denne Macen lagret for planlagte sikkerhetskopier, slettes også, så en beholdt sikkerhetskopi trenger passordet for sikkerhetskopier som du kan. Sikkerhetskopier du har eksportert, berøres aldri."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Als een ander apparaat van u deze Mac uit de synchronisatie verwijdert, wist deze Mac zijn kluis zodra hij de synchronisatiemap weer bereikt. Geplande back-ups blijven bewaard, omdat ze ook het back-upwachtwoord nodig hebben. Dit werkt alleen als de Mac online komt terwijl LocalGateKeys draait. Back-ups die u hebt geëxporteerd worden nooit aangeraakt."
+            "value" : "Als een ander apparaat van u deze Mac uit de synchronisatie verwijdert, wist deze Mac zijn kluis zodra hij de synchronisatiemap weer bereikt. Dit werkt alleen als de Mac online komt terwijl LocalGateKeys draait. Geplande back-ups blijven bewaard als ze verplaatst kunnen worden; wat niet verplaatst kan worden, wordt met de kluis gewist. Wat deze Mac voor geplande back-ups had opgeslagen, wordt ook gewist, dus voor een bewaarde back-up hebt u het back-upwachtwoord nodig dat u kent. Back-ups die u hebt geëxporteerd worden nooit aangeraakt."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gdy inne z Twoich urządzeń usunie ten Mac z synchronizacji, ten Mac wymaże swój sejf, gdy następnym razem dotrze do folderu synchronizacji. Zaplanowane kopie zapasowe są zachowywane, ponieważ wymagają też hasła kopii zapasowej. Działa to tylko wtedy, gdy Mac połączy się z siecią przy uruchomionym LocalGateKeys. Wyeksportowane przez Ciebie kopie zapasowe nigdy nie są ruszane."
+            "value" : "Gdy inne z Twoich urządzeń usunie ten Mac z synchronizacji, ten Mac wymaże swój sejf, gdy następnym razem dotrze do folderu synchronizacji. Działa to tylko wtedy, gdy Mac połączy się z siecią przy uruchomionym LocalGateKeys. Zaplanowane kopie zapasowe są zachowywane, jeśli da się je przenieść; te, których nie da się przenieść, są wymazywane razem z sejfem. To, co ten Mac zapisał na potrzeby zaplanowanych kopii, też jest wymazywane, więc zachowana kopia wymaga hasła kopii zapasowej, które znasz. Wyeksportowane przez Ciebie kopie zapasowe nigdy nie są ruszane."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando outro dos seus dispositivos remove este Mac da sincronização, este Mac apaga o cofre na próxima vez que alcançar a pasta de sincronização. Os backups agendados são mantidos, porque também exigem a senha do backup. Só funciona se o Mac ficar online com o LocalGateKeys em execução. Os backups que você exportou nunca são alterados."
+            "value" : "Quando outro dos seus dispositivos remove este Mac da sincronização, este Mac apaga o cofre na próxima vez que alcançar a pasta de sincronização. Só funciona se o Mac ficar online com o LocalGateKeys em execução. Os backups agendados são mantidos quando podem ser movidos; os que não podem ser movidos são apagados com o cofre. O que este Mac guardava para os backups agendados também é apagado, então um backup mantido precisa da senha do backup que você sabe. Os backups que você exportou nunca são alterados."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "När en annan av dina enheter tar bort den här Macen från synkroniseringen raderar den här Macen sitt valv nästa gång den når synkmappen. Schemalagda säkerhetskopior behålls, eftersom de också kräver lösenordet för säkerhetskopior. Det fungerar bara om Macen går online med LocalGateKeys igång. Säkerhetskopior du exporterat berörs aldrig."
+            "value" : "När en annan av dina enheter tar bort den här Macen från synkroniseringen raderar den här Macen sitt valv nästa gång den når synkmappen. Det fungerar bara om Macen går online med LocalGateKeys igång. Schemalagda säkerhetskopior behålls när de kan flyttas; de som inte kan flyttas raderas med valvet. Det som den här Macen sparade för schemalagda säkerhetskopior raderas också, så en behållen säkerhetskopia kräver lösenordet för säkerhetskopior som du kan. Säkerhetskopior du exporterat berörs aldrig."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当你的另一台设备将这台 Mac从同步中移除时，这台 Mac会在下次访问同步文件夹时清除其保管库。定时备份会保留，因为打开它们还需要备份密码。仅当这台 Mac 在运行 LocalGateKeys 的情况下联网时才有效。你导出的备份绝不会被改动。"
+            "value" : "当你的另一台设备将这台 Mac 从同步中移除时，这台 Mac 会在下次访问同步文件夹时清除其保管库。仅当这台 Mac 在运行 LocalGateKeys 的情况下联网时才有效。定时备份能移动时会保留；无法移动的会随保管库一起清除。这台 Mac 为定时备份保存的内容也会被清除，因此保留的备份需要你记得的备份密码。你导出的备份绝不会被改动。"
           }
         }
       }

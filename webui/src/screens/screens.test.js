@@ -137,6 +137,25 @@ describe('App', () => {
     expect(message.textContent).toContain('master password');
   });
 
+  it('says how many scheduled backups were kept and how many were lost', async () => {
+    const folder = 'C:\\Users\\x\\AppData\\Local\\LocalGateKeys\\Kept backups\\Work 2026-10-31';
+    const erased = { ...locked, erased: { erased_at: 1, kept_folders: [folder], backups_kept: 2, backups_lost: 1 } };
+    window.pywebview.api.vault_state = vi.fn().mockResolvedValue(erased);
+    render(App);
+    expect(await screen.findByText('A vault was erased from this PC')).toBeInTheDocument();
+    const message = screen.getByText((text) => text.includes(folder));
+    expect(message.textContent).toContain('2 scheduled backups');
+    expect(message.textContent).toContain('1 scheduled backup could not be moved');
+  });
+
+  it('says scheduled backups were lost when none could be kept', async () => {
+    const erased = { ...locked, erased: { erased_at: 1, backups_kept: 0, backups_lost: 3 } };
+    window.pywebview.api.vault_state = vi.fn().mockResolvedValue(erased);
+    render(App);
+    expect(await screen.findByText('A vault was erased from this PC')).toBeInTheDocument();
+    expect(screen.getByText((text) => text.includes('3 scheduled backups could not be moved'))).toBeInTheDocument();
+  });
+
   it('renders a confirm modal.request and answers it', async () => {
     render(App);
     await screen.findByLabelText('Master password');

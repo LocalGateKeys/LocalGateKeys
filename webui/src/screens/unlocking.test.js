@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import UnlockingPage from '../components/UnlockingPage.svelte';
 import CameraView from '../components/CameraView.svelte';
 import Unlock from './Unlock.svelte';
@@ -191,4 +191,31 @@ describe('Key file and YubiKey on the Unlocking page', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Enable for this profile' })).not.toBeInTheDocument());
     expect(screen.getByText(/are off while/)).toBeInTheDocument();
   });
+
+  for (const answer of ['not now', 'turn on']) {
+    it(`asks about "Always ask" after a factor is added while shortcuts remain (${answer})`, async () => {
+      const set = [{ kind: 'keyfile', slot: null }];
+      const factors_status = vi.fn().mockResolvedValueOnce(STATUS)
+        .mockResolvedValue({ ...STATUS, factors: set, keyfile_name: 'vault.keyx' });
+      const factors_add_keyfile = vi.fn().mockResolvedValue({ ok: true, message: 'Key file vault.keyx added.',
+        offer_always_ask: true });
+      const factors_set_always_ask = vi.fn().mockResolvedValue({ ok: true, always_ask: true, message: 'Saved.' });
+      fakeApi({ hello_status: vi.fn().mockResolvedValue(HELLO_OFF), face_status: vi.fn().mockResolvedValue(FACE_OFF),
+        factors_status, factors_add_keyfile, factors_set_always_ask });
+      render(UnlockingPage, { onclose: vi.fn() });
+      await fireEvent.click(await screen.findByRole('button', { name: 'Add key file…' }));
+      const offer = await screen.findByRole('group', { name: 'Always ask for the key file / YubiKey' });
+      expect(factors_set_always_ask).not.toHaveBeenCalled(); // never switched on by adding a factor
+      const [notNow, turnOn] = within(offer).getAllByRole('button');
+      if (answer === 'not now') {
+        await fireEvent.click(notNow);
+        await waitFor(() => expect(screen.queryByRole('group', { name: 'Always ask for the key file / YubiKey' }))
+          .not.toBeInTheDocument());
+        expect(factors_set_always_ask).not.toHaveBeenCalled();
+      } else {
+        await fireEvent.click(turnOn);
+        await waitFor(() => expect(factors_set_always_ask).toHaveBeenCalledWith(true));
+      }
+    });
+  }
 });

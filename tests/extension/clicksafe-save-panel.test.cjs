@@ -758,3 +758,91 @@ test("W-L2: a trusted Enter in a password-only form counts as the user's own sub
   await p.tick(6);
   assert.deepEqual(state.captured, { username: "", password: "N3w-pw!" });
 });
+
+// ---- Every dismissal of a save or update prompt erases the capture in the
+// app at once (discard_pending_browser), not only at its 90 s expiry.
+
+test("dismissal: Escape on the save prompt discards the capture in the app", async () => {
+  const state = { status: "new" };
+  const p = await savePanel(state);
+  assert.match(p.panelText(), /Save this login/);
+  p.trusted(p.panelRoot().querySelector("button"), "keydown", { key: "Escape", composed: true }, p.impls.KeyboardEventImpl);
+  await p.tick(8);
+  assert.equal(p.panelVisible(), false);
+  assert.equal(state.discarded, "tok-1");
+});
+
+test("dismissal: Escape in the page while the save prompt is shown discards the capture", async () => {
+  const state = { status: "new" };
+  const p = await savePanel(state);
+  p.trusted(p.document.body, "keydown", { key: "Escape", bubbles: true }, p.impls.KeyboardEventImpl);
+  await p.tick(8);
+  assert.equal(state.discarded, "tok-1");
+});
+
+test("dismissal: Escape with no save prompt open discards nothing", async () => {
+  const state = {};
+  const p = await loaded({ html: LOGIN_FORM, respond: responder(state) });
+  p.trusted(p.document.body, "keydown", { key: "Escape", bubbles: true }, p.impls.KeyboardEventImpl);
+  await p.tick(4);
+  assert.equal(state.discarded, undefined);
+  assert.equal(p.sent("discard_pending_browser").length, 0);
+});
+
+test("dismissal: turning save prompts off for the site while a prompt waits discards the capture", async () => {
+  const state = { status: "new" };
+  const p = await savePanel(state);
+  for (const f of p.storageListeners) f({ automatic_save_blocked_origins: { newValue: ["https://example.test"] } }, "local");
+  await p.tick(4);
+  assert.equal(p.panelVisible(), false);
+  assert.equal(state.discarded, "tok-1");
+  assert.ok(state.cleared >= 1, "the site's capture is cleared too");
+});
+
+test("dismissal: switching the site to popup-only while a prompt waits discards the capture", async () => {
+  const state = { status: "new" };
+  const p = await savePanel(state);
+  for (const f of p.storageListeners) f({ popup_only_origins: { newValue: ["https://example.test"] } }, "local");
+  await p.tick(4);
+  assert.equal(state.discarded, "tok-1");
+});
+
+test("dismissal: Close after the save was cancelled in the app discards the capture", async () => {
+  const state = { status: "new" };
+  const p = await savePanel(state, { save_pending_browser: () => ({ ok: false, error: "user_cancelled" }) });
+  click(p, "Save login");
+  await p.tick(8);
+  assert.equal(state.discarded, undefined, "the error panel alone keeps it");
+  click(p, "Close");
+  await p.tick(4);
+  assert.equal(state.discarded, "tok-1");
+});
+
+test("dismissal: Close after a full-vault error keeps the capture for after an upgrade", async () => {
+  const state = { status: "new" };
+  const p = await savePanel(state, { save_pending_browser: () => ({ ok: false, error: "item_limit", limit: 7 }) });
+  click(p, "Save login");
+  await p.tick(8);
+  click(p, "Close");
+  await p.tick(4);
+  assert.equal(state.discarded, undefined);
+});
+
+test("dismissal: Go back on the lookalike question after Save discards the capture", async () => {
+  const state = { status: "deferred" };
+  const p = await savePanel(state, { save_pending_browser: () => ({ ok: false, error: "lookalike_site", kind: "lookalike", reason: "edit-distance", matched: "example.com" }) });
+  click(p, "Unlock");
+  await p.tick(8);
+  click(p, "Go back");
+  await p.tick(4);
+  assert.equal(state.discarded, "tok-1");
+});
+
+test("dismissal: Escape on the password update offer discards the capture", async () => {
+  const state = {};
+  const p = await changeSubmitted(state, { site_logins_browser: () => ({ ok: true, logins: [LOGINS[0]] }) });
+  assert.match(p.panelText(), /Update/);
+  p.trusted(p.panelRoot().querySelector("button"), "keydown", { key: "Escape", composed: true }, p.impls.KeyboardEventImpl);
+  await p.tick(8);
+  assert.equal(state.discarded, "tok-1");
+});

@@ -123,7 +123,12 @@ class AgentGateService:
             approved = _confirm_with_deadline(host.ui, t("agents.approve.title"), self.describe(request))
         if approved and request.hello:
             lease = host._controller.guard.lease()
-            approved = host.reauthenticate(t("agents.approve.hello"), lease, allow_hello=True)
+            if request.action == "run":
+                # The command receives reusable secrets: always a fresh check, never the routine grace another
+                # approval or action left.
+                approved = host.reauthenticate(t("agents.approve.hello"), lease, allow_hello=True, fresh=True)
+            else:
+                approved = host.reauthenticate(t("agents.approve.hello"), lease, allow_hello=True)
         return approved is True
 
     @staticmethod
@@ -249,5 +254,11 @@ def _refused(refusal: Refusal, override: dict[str, str] | None = None) -> dict[s
         "no_tab": "No sign-in page for the approved site took the fill. Open the sign-in page and call fill_login again.",
         "no_passkey": "The site's passkey sign-in was not used yet. Choose the passkey sign-in on the approved site's "
                       "sign-in page, then call fill_login again.",
+        "passkey_required": "The user allows AI agents to sign in with passkeys only, and no passkey is saved for "
+                            "that site. No password is filled.",
+        "passkeys_only": "The user allows AI agents to sign in with passkeys only. Passwords, secrets and commands "
+                         "that receive secrets are not available.",
+        "commands_off": "Commands that receive secrets are off. The user can turn on Settings > Developer > Allow "
+                        "commands that receive secrets.",
     }
     return {"ok": False, "error": refusal.reason, "message": messages.get(refusal.reason, refusal.reason)}

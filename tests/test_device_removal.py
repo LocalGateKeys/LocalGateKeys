@@ -276,7 +276,9 @@ def test_erase_keeps_scheduled_backups_and_erases_the_rest(tmp_path: Path, fast_
     try:
         assert sorted(p.name for p in kept.iterdir()) == [made.name]  # only the real scheduled backup moved
         assert outside.read_bytes() == before and sorted(p.name for p in mirror.iterdir()) == [made.name]
-        assert device_erase.erased_notice() == {"erased_at": int(WHEN), "kept_folders": [str(kept)]}
+        # The look-alikes (plain file, another profile's tag) are neither kept nor counted.
+        assert device_erase.erased_notice() == {"erased_at": int(WHEN), "kept_folders": [str(kept)],
+                                                "backups_kept": 1, "backups_lost": 0}
         assert not list(data_dir().glob("erase-kept-*.json"))
         # Restoring needs the backup password and the master password.
         with pytest.raises(Exception):  # noqa: B017 - any refusal
@@ -369,12 +371,258 @@ def test_a_retry_after_a_failed_erase_still_reports_the_kept_folder(tmp_path: Pa
         assert (kept / made.name).is_file() and device_erase.erased_notice() is None
         monkeypatch.setattr(device_erase, "_overwrite_and_delete", real)
         assert device_erase.erase_profile(manager, pid, delete_hello_key=lambda _r: None, now=lambda: WHEN) == []
-        assert device_erase.erased_notice()["kept_folders"] == [str(kept)]
+        notice = device_erase.erased_notice()
+        assert notice["kept_folders"] == [str(kept)]
+        assert (notice["backups_kept"], notice["backups_lost"]) == (1, 0)  # not counted twice
         assert not (data_dir() / "Kept backups" / "Busy 2026-10-31 (2)").exists()
         assert not list(data_dir().glob("erase-kept-*.json"))
     finally:
         device_erase.dismiss_erased_notice()
         shutil.rmtree(data_dir() / "Kept backups", ignore_errors=True)
+
+
+# --- keeping is best effort, and counted ----------------------------------------------------------
+
+
+def _two_scheduled_backups(manager: ProfileManager, name: str) -> tuple[str, Path, Path, Path]:
+    """A vault with two real scheduled backups (a v3 and an older v2) and the look-alikes."""
+    pid, folder, v3 = _vault_with_scheduled_backup(manager, name)
+    v2 = folder / "Backups" / bs.SCHEDULED_DIR_NAME / bs.scheduled_filename(bs.profile_tag(pid),
+                                                                              datetime(2026, 10, 28, 9))
+    backup_module.export_full_backup(v2, profile_dir=folder, profile_name=name, backup_password="old v2 password!")
+    return pid, folder, v3, v2
+
+
+def _refuse_moves(monkeypatch, names: set[str] | None = None) -> list[str]:
+    """Moves of *names* (all when None) are refused as by a file held open; returns the names tried."""
+    tried: list[str] = []
+    real = device_erase.rename_with_retry
+
+    def refuse(source: Path, target: Path) -> None:
+        tried.append(Path(source).name)
+        if names is None or Path(source).name in names:
+            raise PermissionError("in use")
+        real(source, target)
+
+    monkeypatch.setattr(device_erase, "rename_with_retry", refuse)
+    return tried
+
+
+def _erase(manager: ProfileManager, pid: str) -> list[str]:
+    return device_erase.erase_profile(manager, pid, delete_hello_key=lambda _r: None, now=lambda: WHEN)
+
+
+@pytest.fixture
+def clean_kept():
+    yield
+    device_erase.dismiss_erased_notice()
+    shutil.rmtree(data_dir() / "Kept backups", ignore_errors=True)
+
+
+def test_erase_completes_when_the_kept_folder_cannot_be_made(tmp_path: Path, monkeypatch, fast_backup_kdf,
+                                                             clean_kept) -> None:
+    manager = ProfileManager(tmp_path / "data")
+    pid, folder, _made = _vault_with_scheduled_backup(manager, "NoRoom")
+    (data_dir() / "Kept backups").write_bytes(b"a file where the folder would go")
+    made: list[Path] = []
+    real_mkdir = Path.mkdir
+
+    def spy(self: Path, *args, **kwargs):
+        made.append(self)
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", spy)
+    assert _erase(manager, pid) == [] and not folder.exists()
+    monkeypatch.setattr(Path, "mkdir", real_mkdir)
+    assert len([p for p in made if p.parent.name == "Kept backups"]) == device_erase._MKDIR_TRIES  # tried again
+    assert device_erase.erased_notice() == {"erased_at": int(WHEN), "backups_kept": 0, "backups_lost": 1}
+    (data_dir() / "Kept backups").unlink()
+
+
+def test_erase_completes_when_no_backup_can_be_moved(tmp_path: Path, monkeypatch, fast_backup_kdf,
+                                                     clean_kept) -> None:
+    manager = ProfileManager(tmp_path / "data")
+    pid, folder, v3, v2 = _two_scheduled_backups(manager, "Stuck")
+    tried = _refuse_moves(monkeypatch)
+    assert _erase(manager, pid) == [] and not folder.exists()
+    assert sorted(tried) == sorted([v3.name, v2.name])  # only the real scheduled backups are tried
+    assert not (data_dir() / "Kept backups" / "Stuck 2026-10-31").exists()  # the empty folder went
+    assert device_erase.erased_notice() == {"erased_at": int(WHEN), "backups_kept": 0, "backups_lost": 2}
+    assert not list(data_dir().glob("erase-kept-*.json"))
+
+
+def test_some_backups_kept_some_lost(tmp_path: Path, monkeypatch, fast_backup_kdf, clean_kept) -> None:
+    manager = ProfileManager(tmp_path / "data")
+    pid, folder, v3, v2 = _two_scheduled_backups(manager, "Half")
+    _refuse_moves(monkeypatch, {v2.name})
+    assert _erase(manager, pid) == [] and not folder.exists()
+    kept = data_dir() / "Kept backups" / "Half 2026-10-31"
+    assert [p.name for p in kept.iterdir()] == [v3.name]
+    assert device_erase.erased_notice() == {"erased_at": int(WHEN), "kept_folders": [str(kept)],
+                                            "backups_kept": 1, "backups_lost": 1}
+
+
+def test_a_move_across_volumes_is_copied_checked_and_deleted(tmp_path: Path, monkeypatch, fast_backup_kdf,
+                                                             clean_kept) -> None:
+    import errno
+
+    manager = ProfileManager(tmp_path / "data")
+    pid, folder, made = _vault_with_scheduled_backup(manager, "Far")
+    original = made.read_bytes()
+
+    def other_volume(source: Path, target: Path) -> None:
+        raise OSError(errno.EXDEV, "not the same device")
+
+    monkeypatch.setattr(device_erase, "rename_with_retry", other_volume)
+    assert _erase(manager, pid) == [] and not folder.exists()
+    kept = data_dir() / "Kept backups" / "Far 2026-10-31"
+    assert (kept / made.name).read_bytes() == original
+    assert device_erase.erased_notice()["backups_kept"] == 1
+
+
+def test_a_copy_that_does_not_match_is_not_kept(tmp_path: Path, monkeypatch, fast_backup_kdf, clean_kept) -> None:
+    import errno
+
+    manager = ProfileManager(tmp_path / "data")
+    pid, folder, made = _vault_with_scheduled_backup(manager, "Bad")
+    monkeypatch.setattr(device_erase, "rename_with_retry",
+                        lambda s, t: (_ for _ in ()).throw(OSError(errno.EXDEV, "not the same device")))
+    real = device_erase._sha256
+    monkeypatch.setattr(device_erase, "_sha256", lambda p: "x" if "Kept backups" in str(p) else real(p))
+    assert _erase(manager, pid) == [] and not folder.exists()
+    assert not (data_dir() / "Kept backups" / "Bad 2026-10-31").exists()
+    assert device_erase.erased_notice() == {"erased_at": int(WHEN), "backups_kept": 0, "backups_lost": 1}
+
+
+_REAL_RENAME = device_erase.rename_with_retry
+_REAL_OVERWRITE = device_erase._overwrite_and_delete
+
+
+def _busy(monkeypatch, names: set[str]) -> None:
+    def busy(path: Path) -> None:
+        if path.name in names:
+            raise PermissionError("in use")
+        _REAL_OVERWRITE(path)
+
+    monkeypatch.setattr(device_erase, "_overwrite_and_delete", busy)
+
+
+def _restore(monkeypatch) -> None:
+    """The next attempt: moves and deletes work again."""
+    monkeypatch.setattr(device_erase, "rename_with_retry", _REAL_RENAME)
+    monkeypatch.setattr(device_erase, "_overwrite_and_delete", _REAL_OVERWRITE)
+
+
+def test_a_retry_counts_a_backup_lost_by_the_first_attempt_once(tmp_path: Path, monkeypatch, fast_backup_kdf,
+                                                                clean_kept) -> None:
+    manager = ProfileManager(tmp_path / "data")
+    pid, _folder, v3, v2 = _two_scheduled_backups(manager, "Twice")
+    _refuse_moves(monkeypatch, {v2.name})
+    _busy(monkeypatch, {"vault.json"})
+    assert _erase(manager, pid)  # interrupted: v3 kept, v2 erased, the vault still there
+    assert device_erase.erased_notice() is None
+    _restore(monkeypatch)
+    assert _erase(manager, pid) == []
+    kept = data_dir() / "Kept backups" / "Twice 2026-10-31"
+    assert device_erase.erased_notice() == {"erased_at": int(WHEN), "kept_folders": [str(kept)],
+                                            "backups_kept": 1, "backups_lost": 1}
+    assert [p.name for p in kept.iterdir()] == [v3.name]
+
+
+def test_a_retry_keeps_a_backup_the_first_attempt_could_not(tmp_path: Path, monkeypatch, fast_backup_kdf,
+                                                            clean_kept) -> None:
+    manager = ProfileManager(tmp_path / "data")
+    pid, _folder, v3, v2 = _two_scheduled_backups(manager, "Later")
+    _refuse_moves(monkeypatch, {v2.name})
+    _busy(monkeypatch, {"vault.json", v2.name})  # v2 is neither moved nor erased the first time
+    assert _erase(manager, pid)
+    _restore(monkeypatch)
+    assert _erase(manager, pid) == []
+    first = data_dir() / "Kept backups" / "Later 2026-10-31"
+    second = data_dir() / "Kept backups" / "Later 2026-10-31 (2)"
+    assert [p.name for p in first.iterdir()] == [v3.name] and [p.name for p in second.iterdir()] == [v2.name]
+    assert device_erase.erased_notice() == {"erased_at": int(WHEN), "kept_folders": [str(first), str(second)],
+                                            "backups_kept": 2, "backups_lost": 0}
+
+
+def test_a_copy_kept_whose_source_stays_is_not_kept_twice(tmp_path: Path, monkeypatch, fast_backup_kdf,
+                                                          clean_kept) -> None:
+    import errno
+
+    manager = ProfileManager(tmp_path / "data")
+    pid, _folder, made = _vault_with_scheduled_backup(manager, "Copy")
+    monkeypatch.setattr(device_erase, "rename_with_retry",
+                        lambda s, t: (_ for _ in ()).throw(OSError(errno.EXDEV, "not the same device")))
+    _busy(monkeypatch, {"vault.json", made.name})
+    real_unlink = Path.unlink
+
+    def stuck(self: Path, *args, **kwargs):
+        if self == made:
+            raise PermissionError("in use")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", stuck)
+    assert _erase(manager, pid)  # copied and checked, the source could not go, nor could the vault
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    _restore(monkeypatch)
+    assert made.is_file()  # still there: a retry must not keep it a second time
+    assert _erase(manager, pid) == []
+    assert device_erase.erased_notice()["backups_kept"] == 1
+    assert not (data_dir() / "Kept backups" / "Copy 2026-10-31 (2)").exists()
+
+
+def test_older_pending_and_notice_files_without_counts(tmp_path: Path, fast_backup_kdf, clean_kept) -> None:
+    manager = ProfileManager(tmp_path / "data")
+    pid, _folder, _made = _vault_with_scheduled_backup(manager, "Old")
+    older = str(data_dir() / "Kept backups" / "Old 2026-10-30")
+    atomic_write_json(device_erase._pending_path(pid), {"version": 1, "kept_folders": [older]})
+    assert _erase(manager, pid) == []
+    notice = device_erase.erased_notice()
+    # The older attempt did not count what it kept: the folders are listed, no count is made up.
+    assert notice == {"erased_at": int(WHEN),
+                      "kept_folders": [older, str(data_dir() / "Kept backups" / "Old 2026-10-31")]}
+    atomic_write_json(data_dir() / device_erase.NOTICE_NAME, {"version": 1, "erased_at": 7, "kept_folders": [older]})
+    assert device_erase.erased_notice() == {"erased_at": 7, "kept_folders": [older]}
+
+
+def test_guard_with_an_invalid_notice_keeps_and_erases_nothing(tmp_path: Path, root: Path, fast_backup_kdf,
+                                                               clean_kept) -> None:
+    manager, pid, install = _removed_profile(tmp_path, root)
+    folder = manager.profile_dir(pid)
+    scheduled = folder / "Backups" / bs.SCHEDULED_DIR_NAME
+    scheduled.mkdir(parents=True)
+    backup = scheduled / bs.scheduled_filename(bs.profile_tag(pid), datetime(2026, 10, 30, 9))
+    backup.write_bytes(b"stand-in")
+    notices = list((root / ft.SYNC_DIR_NAME / removal.REMOVED_DIR_NAME).iterdir())
+    assert notices
+    for notice in notices:  # a changed byte: the signature no longer verifies
+        raw = bytearray(notice.read_bytes())
+        raw[len(raw) // 2] ^= 0x01
+        notice.write_bytes(bytes(raw))
+    guard = RemovalGuard(FakeController(manager), install_id=lambda: install,
+                         erase=lambda *a: (_ for _ in ()).throw(AssertionError("must not erase")))
+    assert guard.check() == []
+    assert backup.read_bytes() == b"stand-in" and (folder / "vault.json").is_file()
+    assert not (data_dir() / "Kept backups").exists() and device_erase.erased_notice() is None
+
+
+def test_guard_completes_the_erase_when_nothing_can_be_kept(tmp_path: Path, root: Path, monkeypatch,
+                                                            fast_backup_kdf, clean_kept) -> None:
+    a, b, c = _group(tmp_path, root)
+    watch = removal.watch_path(c.session.path)
+    ft.rotate_folder_group(root, a.session, a.lease, PW2, remove=[c.device_id], install_id=a.install, now=NOW,
+                           _kdf_override=CHEAP)
+    manager = ProfileManager(tmp_path / "data")
+    pid, folder, _made = _vault_with_scheduled_backup(manager, "Revoked")
+    manager.create_profile("Other")
+    shutil.copy(watch, removal.watch_path(folder / "vault.json"))
+    _refuse_moves(monkeypatch)
+    guard = RemovalGuard(FakeController(manager), install_id=lambda: c.install,
+                         erase=lambda profiles, profile_id: device_erase.erase_profile(
+                             profiles, profile_id, delete_hello_key=lambda _r: None, now=lambda: WHEN))
+    assert guard.check() == [pid]
+    assert not folder.exists() and pid not in {p.id for p in manager.list_profiles()}
+    assert device_erase.erased_notice() == {"erased_at": int(WHEN), "backups_kept": 0, "backups_lost": 1}
 
 
 def test_no_scheduled_backups_means_no_kept_folder(tmp_path: Path) -> None:

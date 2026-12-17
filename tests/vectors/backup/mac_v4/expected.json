@@ -1,0 +1,245 @@
+{
+  "factor_secrets": {
+    "keyfile": {
+      "check": "10ed9c05250cf31b",
+      "file": "composite_key/keyfiles/xml_v2.keyx",
+      "secret_hex": "b639caa6546d2001c52c9e9401a708033e25e99a3cbb8c88915a6417d56fc988"
+    },
+    "yubikey": {
+      "challenge_hex": "c05359d74919120739f641308863507d259ab55bd6401b04098c50989be6b5fb",
+      "check": "d4cceb1d258554e0",
+      "hmac_secret": "vector-hmac-secret",
+      "padded_challenge_hex": "c05359d74919120739f641308863507d259ab55bd6401b04098c50989be6b5fb2020202020202020202020202020202020202020202020202020202020202020",
+      "response_hex": "32c1c73745d1873a0dc5dfc174e7822e3e5e40f9",
+      "secret_hex": "4d735bdee6508193d77b87754386f50267e5433cb462e58ae5673f2ca183474d",
+      "slot": 2
+    }
+  },
+  "factors": [
+    {
+      "check": "10ed9c05250cf31b",
+      "kind": "keyfile"
+    },
+    {
+      "challenge": "c05359d74919120739f641308863507d259ab55bd6401b04098c50989be6b5fb",
+      "check": "d4cceb1d258554e0",
+      "kind": "yubikey-hmac",
+      "slot": 2
+    }
+  ],
+  "files": {
+    "v3": "vault_v3.json",
+    "v4": "vault_v4.json"
+  },
+  "items": [
+    {
+      "created_at": 1792996400,
+      "custom_fields": [],
+      "favorite": false,
+      "id": "9967b8fe-2fef-47ef-bbe5-75eec218a2de",
+      "kind": "web",
+      "label": "Mail",
+      "notes": "Main inbox",
+      "password": "Correct-Horse-1",
+      "policy": {
+        "fill": "click",
+        "require_master_password": false,
+        "save_prompts": true,
+        "sign_in": "inherit"
+      },
+      "recovery_codes": [],
+      "scope": {
+        "origin": "https://mail.example.com",
+        "urls": [
+          {
+            "match": "exact_origin",
+            "url": "https://mail.example.com"
+          }
+        ]
+      },
+      "tags": [
+        "personal"
+      ],
+      "totp": null,
+      "updated_at": 1792996400,
+      "username": "alex@example.com"
+    },
+    {
+      "collection_ids": [],
+      "created_at": 1792996400,
+      "favorite": false,
+      "id": "ae24ea03-c08a-4d3e-be15-418236693239",
+      "kind": "note",
+      "payload": {
+        "body": "Wi-Fi: example-net\nsecond line",
+        "fields": [],
+        "template_id": null
+      },
+      "revision": 1,
+      "tags": [],
+      "title": "Router",
+      "updated_at": 1792996400
+    },
+    {
+      "collection_ids": [],
+      "created_at": 1792996400,
+      "favorite": false,
+      "id": "e6641964-c71d-4203-b180-042d52df4f6b",
+      "kind": "card",
+      "payload": {
+        "billing_address_id": "",
+        "brand": "visa",
+        "cardholder": "Alex Example",
+        "cvv": "",
+        "expiry": "01/30",
+        "last4": "1111",
+        "notes": "",
+        "number": "4111111111111111",
+        "pin": "",
+        "template_id": null
+      },
+      "revision": 1,
+      "tags": [],
+      "title": "Visa",
+      "updated_at": 1792996400
+    }
+  ],
+  "kdf": {
+    "memory_cost_kib": 8192,
+    "parallelism": 1,
+    "time_cost": 1
+  },
+  "note": "TEST ONLY. Every password, key and secret here is public. A Mac format-4 vault.json (inside a full backup) and the same inputs sealed without factors (format 3). Written by scripts/make_mac_v4_vault_vectors.py; Swift seals the same inputs with random_hex replayed and must give vault_v4.json and vault_v3.json byte for byte.",
+  "now": 1797000000,
+  "password": "synthetic mac v4 master password",
+  "payload": {
+    "attachments": [],
+    "catalog": "localgatekeys-catalog",
+    "collections": [],
+    "created_at": 1797000000,
+    "entries": [
+      {
+        "created_at": 1792996400,
+        "custom_fields": [],
+        "favorite": false,
+        "id": "9967b8fe-2fef-47ef-bbe5-75eec218a2de",
+        "kind": "web",
+        "label": "Mail",
+        "notes": "Main inbox",
+        "password": "Correct-Horse-1",
+        "policy": {
+          "fill": "click",
+          "require_master_password": false,
+          "save_prompts": true,
+          "sign_in": "inherit"
+        },
+        "recovery_codes": [],
+        "scope": {
+          "origin": "https://mail.example.com",
+          "urls": [
+            {
+              "match": "exact_origin",
+              "url": "https://mail.example.com"
+            }
+          ]
+        },
+        "tags": [
+          "personal"
+        ],
+        "totp": null,
+        "updated_at": 1792996400,
+        "username": "alex@example.com"
+      }
+    ],
+    "events": [],
+    "generation": 1,
+    "history": [],
+    "items": [
+      {
+        "collection_ids": [],
+        "created_at": 1792996400,
+        "favorite": false,
+        "id": "ae24ea03-c08a-4d3e-be15-418236693239",
+        "kind": "note",
+        "payload": {
+          "body": "Wi-Fi: example-net\nsecond line",
+          "fields": [],
+          "template_id": null
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Router",
+        "updated_at": 1792996400
+      },
+      {
+        "collection_ids": [],
+        "created_at": 1792996400,
+        "favorite": false,
+        "id": "e6641964-c71d-4203-b180-042d52df4f6b",
+        "kind": "card",
+        "payload": {
+          "billing_address_id": "",
+          "brand": "visa",
+          "cardholder": "Alex Example",
+          "cvv": "",
+          "expiry": "01/30",
+          "last4": "1111",
+          "notes": "",
+          "number": "4111111111111111",
+          "pin": "",
+          "template_id": null
+        },
+        "revision": 1,
+        "tags": [],
+        "title": "Visa",
+        "updated_at": 1792996400
+      }
+    ],
+    "ocr_derivatives": [],
+    "relationships": [],
+    "reminders": [],
+    "smart_views": [],
+    "sync_protocol_state": {
+      "item_revisions": {},
+      "next_counter": 1
+    },
+    "sync_receipts": [],
+    "templates": [],
+    "trash": [],
+    "updated_at": 1797000000,
+    "version": 2
+  },
+  "random_hex": "53e804a5132e404ab65931c45c6f1eaccd528f1cc7455059246b24ceb6d7b8183d68a41f09d82b134da24232def129ee40e66ef851b5b11c27e22e8a7fee21caa30712fd0d11d3159786fbc8cde4d264de53d7e7af4a9d35b2faacd1d0bc5704df19de34",
+  "random_order": [
+    "salt:16",
+    "data_key:32",
+    "vault_id:16",
+    "password_nonce:12",
+    "recovery_nonce:12",
+    "catalog_nonce:12"
+  ],
+  "recovery": {
+    "entropy_hex": "3b18ce65228013e8559cdd909aa15380fc5b3522bb213cb7b70b3618d0fdc538",
+    "phrase": "deposit shoe off eagle abuse vintage filter option mountain steak female acid shield once memory goddess device sad security history minimum leave belt antenna",
+    "salt_hex": "a856b333e2b37f269882730eef3e94ba"
+  },
+  "settings": {
+    "trash": []
+  },
+  "v3_keys": {
+    "argon_out_hex": "1aa47b1b4565172b8faf6056689a1102707f5efd51b70d1615c219c2e93d921f",
+    "catalog_aad_b64": "bG9jYWxnYXRla2V5c3x2YXVsdHx2M3x7ImNhdGFsb2ciOiJsb2NhbGdhdGVrZXlzLWNhdGFsb2ciLCJjYXRhbG9nX3ZlcnNpb24iOjIsImNpcGhlciI6eyJuYW1lIjoiYWVzLTI1Ni1nY20ifSwiZm9ybWF0IjoibG9jYWxnYXRla2V5cy12YXVsdC12MyIsImdlbmVyYXRpb24iOjEsImtleV9nZW5lcmF0aW9uIjoxLCJ2YXVsdF9pZCI6IjQwZTY2ZWY4NTFiNWIxMWMyN2UyMmU4YTdmZWUyMWNhIiwidmVyc2lvbiI6M30=",
+    "data_key_hex": "cd528f1cc7455059246b24ceb6d7b8183d68a41f09d82b134da24232def129ee",
+    "kek_hex": "1aa47b1b4565172b8faf6056689a1102707f5efd51b70d1615c219c2e93d921f",
+    "recovery_aad_b64": "bG9jYWxnYXRla2V5c3x2YXVsdC1rZXktd3JhcHBlcnx2M3x7ImNhdGFsb2ciOiJsb2NhbGdhdGVrZXlzLWNhdGFsb2ciLCJjYXRhbG9nX3ZlcnNpb24iOjIsImZvcm1hdCI6ImxvY2FsZ2F0ZWtleXMtdmF1bHQtdjMiLCJrZXlfZ2VuZXJhdGlvbiI6MSwibWV0YWRhdGEiOnsia2luZCI6ImJpcDM5LWVuZ2xpc2gtMjQiLCJzYWx0IjoicUZhek0rS3pmeWFZZ25NTzd6NlV1Zz09In0sInZhdWx0X2lkIjoiNDBlNjZlZjg1MWI1YjExYzI3ZTIyZThhN2ZlZTIxY2EiLCJ2ZXJzaW9uIjozLCJ3cmFwcGVyIjoicmVjb3ZlcnkifQ==",
+    "wrapper_aad_b64": "bG9jYWxnYXRla2V5c3x2YXVsdC1rZXktd3JhcHBlcnx2M3x7ImNhdGFsb2ciOiJsb2NhbGdhdGVrZXlzLWNhdGFsb2ciLCJjYXRhbG9nX3ZlcnNpb24iOjIsImZvcm1hdCI6ImxvY2FsZ2F0ZWtleXMtdmF1bHQtdjMiLCJrZXlfZ2VuZXJhdGlvbiI6MSwibWV0YWRhdGEiOnsia2RmIjp7Imhhc2hfbGVuIjozMiwibWVtb3J5X2Nvc3Rfa2liIjo4MTkyLCJuYW1lIjoiYXJnb24yaWQiLCJwYXJhbGxlbGlzbSI6MSwic2FsdCI6IlUrZ0VwUk11UUVxMldUSEVYRzhlckE9PSIsInRpbWVfY29zdCI6MX19LCJ2YXVsdF9pZCI6IjQwZTY2ZWY4NTFiNWIxMWMyN2UyMmU4YTdmZWUyMWNhIiwidmVyc2lvbiI6Mywid3JhcHBlciI6InBhc3N3b3JkIn0="
+  },
+  "v4_keys": {
+    "argon_out_hex": "1aa47b1b4565172b8faf6056689a1102707f5efd51b70d1615c219c2e93d921f",
+    "catalog_aad_b64": "bG9jYWxnYXRla2V5c3x2YXVsdHx2M3x7ImNhdGFsb2ciOiJsb2NhbGdhdGVrZXlzLWNhdGFsb2ciLCJjYXRhbG9nX3ZlcnNpb24iOjIsImNpcGhlciI6eyJuYW1lIjoiYWVzLTI1Ni1nY20ifSwiZm9ybWF0IjoibG9jYWxnYXRla2V5cy12YXVsdC12MyIsImdlbmVyYXRpb24iOjEsImtleV9nZW5lcmF0aW9uIjoxLCJ2YXVsdF9pZCI6IjQwZTY2ZWY4NTFiNWIxMWMyN2UyMmU4YTdmZWUyMWNhIiwidmVyc2lvbiI6M30=",
+    "data_key_hex": "cd528f1cc7455059246b24ceb6d7b8183d68a41f09d82b134da24232def129ee",
+    "kek_hex": "13dc09b9c77ded76b322be13731b6d3c773d0e412f4ab061bc3b53ff3832b0cf",
+    "recovery_aad_b64": "bG9jYWxnYXRla2V5c3x2YXVsdC1rZXktd3JhcHBlcnx2M3x7ImNhdGFsb2ciOiJsb2NhbGdhdGVrZXlzLWNhdGFsb2ciLCJjYXRhbG9nX3ZlcnNpb24iOjIsImZvcm1hdCI6ImxvY2FsZ2F0ZWtleXMtdmF1bHQtdjMiLCJrZXlfZ2VuZXJhdGlvbiI6MSwibWV0YWRhdGEiOnsia2luZCI6ImJpcDM5LWVuZ2xpc2gtMjQiLCJzYWx0IjoicUZhek0rS3pmeWFZZ25NTzd6NlV1Zz09In0sInZhdWx0X2lkIjoiNDBlNjZlZjg1MWI1YjExYzI3ZTIyZThhN2ZlZTIxY2EiLCJ2ZXJzaW9uIjozLCJ3cmFwcGVyIjoicmVjb3ZlcnkifQ==",
+    "wrapper_aad_b64": "bG9jYWxnYXRla2V5c3x2YXVsdC1rZXktd3JhcHBlcnx2M3x7ImNhdGFsb2ciOiJsb2NhbGdhdGVrZXlzLWNhdGFsb2ciLCJjYXRhbG9nX3ZlcnNpb24iOjIsImZvcm1hdCI6ImxvY2FsZ2F0ZWtleXMtdmF1bHQtdjMiLCJrZXlfZ2VuZXJhdGlvbiI6MSwibWV0YWRhdGEiOnsiZmFjdG9ycyI6W3siY2hlY2siOiIxMGVkOWMwNTI1MGNmMzFiIiwia2luZCI6ImtleWZpbGUifSx7ImNoYWxsZW5nZSI6ImMwNTM1OWQ3NDkxOTEyMDczOWY2NDEzMDg4NjM1MDdkMjU5YWI1NWJkNjQwMWIwNDA5OGM1MDk4OWJlNmI1ZmIiLCJjaGVjayI6ImQ0Y2NlYjFkMjU4NTU0ZTAiLCJraW5kIjoieXViaWtleS1obWFjIiwic2xvdCI6Mn1dLCJrZGYiOnsiaGFzaF9sZW4iOjMyLCJtZW1vcnlfY29zdF9raWIiOjgxOTIsIm5hbWUiOiJhcmdvbjJpZCIsInBhcmFsbGVsaXNtIjoxLCJzYWx0IjoiVStnRXBSTXVRRXEyV1RIRVhHOGVyQT09IiwidGltZV9jb3N0IjoxfX0sInZhdWx0X2lkIjoiNDBlNjZlZjg1MWI1YjExYzI3ZTIyZThhN2ZlZTIxY2EiLCJ2ZXJzaW9uIjozLCJ3cmFwcGVyIjoicGFzc3dvcmQifQ=="
+  }
+}

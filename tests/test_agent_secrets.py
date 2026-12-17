@@ -87,10 +87,12 @@ ALLOWED = [API_ID, NOTE_ID, SSH_ID, CARD_ID, PASSKEY_ID]
 COMMAND = ["C:\\Tools\\deploy.exe", "--env", "prod & del *"]
 
 
-def _gate(*, enabled=True, pro=True, ui=None, session=None, log=None, runs=None, allowed=None, clock=None):
+def _gate(*, enabled=True, pro=True, ui=None, session=None, log=None, runs=None, allowed=None, clock=None,
+          commands=True, passkeys_only=False, settings=None):
     session = session if session is not None else FakeSession()
-    settings = SimpleNamespace(agents_enabled=enabled, require_hello_for_agents=False,
-                               agent_items=list(ALLOWED if allowed is None else allowed))
+    settings = settings if settings is not None else SimpleNamespace(
+        agents_enabled=enabled, require_hello_for_agents=False, agent_commands=commands,
+        agent_passkeys_only=passkeys_only, agent_items=list(ALLOWED if allowed is None else allowed))
     events = log if log is not None else []
     kwargs = {"clock": clock} if clock else {}
     return AgentGate(lambda: session, settings, ui or FakeUi(),
@@ -226,7 +228,8 @@ def test_release_of_an_unknown_or_expired_grant_is_refused() -> None:
 def test_release_rechecks_the_switch() -> None:
     session = FakeSession()
     settings_items = list(ALLOWED)
-    settings = SimpleNamespace(agents_enabled=True, require_hello_for_agents=False, agent_items=settings_items)
+    settings = SimpleNamespace(agents_enabled=True, require_hello_for_agents=False, agent_commands=True,
+                               agent_items=settings_items)
     gate = AgentGate(lambda: session, settings, FakeUi(), None, is_pro=lambda: True)
     grant = _request(gate)
     settings_items.remove(API_ID)
@@ -278,7 +281,8 @@ class _Host:
     def __init__(self, approve=True):
         self.session = SimpleNamespace(item_service=_ItemService(), activity=_Activity(),
                                        summaries=lambda: [], get_entry=lambda _id: None)
-        self.settings = SimpleNamespace(agents_enabled=True, require_hello_for_agents=False, agent_items=list(ALLOWED))
+        self.settings = SimpleNamespace(agents_enabled=True, require_hello_for_agents=False, agent_commands=True,
+                                        agent_items=list(ALLOWED))
         self.ui = SimpleNamespace(confirm=lambda title, message: approve)
         self._port = None
         self.messages = []
@@ -459,3 +463,156 @@ def test_agent_item_eligibility() -> None:
     assert agent_gate.agent_item_allowed(SimpleNamespace(agent_items=[API_ID]), API_ID)
     assert not agent_gate.agent_item_allowed(SimpleNamespace(agent_items=[API_ID]), NOTE_ID)
     assert not agent_gate.agent_item_allowed(SimpleNamespace(agent_items="x"), "x")
+
+
+# ---------------------------------------------------------------- limits: command switch, passkeys only, grants
+def _settings(**changes):
+    values = {"agents_enabled": True, "require_hello_for_agents": False, "agent_commands": True,
+              "agent_passkeys_only": False, "agent_items": list(ALLOWED)}
+    values.update(changes)
+    return SimpleNamespace(**values)
+
+
+@pytest.mark.parametrize(("changes", "reason"), [
+    ({"agent_commands": False}, "commands_off"),
+    ({"agent_commands": "yes"}, "commands_off"),  # only exactly True is on
+    ({"agent_passkeys_only": True}, "passkeys_only"),
+    ({"agent_passkeys_only": True, "agent_commands": False}, "passkeys_only"),
+], ids=["off", "not-a-bool", "passkeys-only", "both"])
+def test_run_and_listing_are_refused_before_the_owner_is_asked(changes, reason) -> None:
+    ui = FakeUi()
+    session = FakeSession()
+    log: list = []
+    runs: list = []
+    gate = _gate(ui=ui, session=session, log=log, runs=runs, settings=_settings(**changes))
+    assert _request(gate) == Refusal(reason)
+    assert gate.list_secrets(CLIENT) == Refusal(reason)
+    assert ui.requests == [] and session.reads == []  # nobody asked, no item read
+    assert ("agent.request", "denied", None) in log and ("agent.search", "denied", None) in log
+    assert runs[-1]["stage"] == "refused" and runs[-1]["result"] == reason
+    assert API_SECRET not in json.dumps(runs) + json.dumps(log)
+
+
+def test_commands_switch_missing_reads_as_off() -> None:
+    settings = SimpleNamespace(agents_enabled=True, require_hello_for_agents=False, agent_items=list(ALLOWED))
+    assert _request(_gate(settings=settings)) == Refusal("commands_off")
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ({"agent_commands": False}, "commands_off"),
+    ({"agent_passkeys_only": True}, "passkeys_only"),
+    ({"agents_enabled": False}, "disabled"),
+], ids=["commands-off", "passkeys-only", "agents-off"])
+def test_release_rechecks_every_switch_and_the_grant_dies(change, reason) -> None:
+    settings = _settings()
+    log: list = []
+    gate = _gate(settings=settings, log=log)
+    grant = _request(gate)
+    assert isinstance(grant, RunGrant)
+    for name, value in change.items():
+        setattr(settings, name, value)
+    assert gate.release_run(CLIENT, grant.id) == Refusal(reason)
+    for name in change:
+        setattr(settings, name, getattr(_settings(), name))
+    assert gate.release_run(CLIENT, grant.id) == Refusal("expired")  # switching back does not revive it
+    assert ("agent.read", "denied", None) in log
+    assert not any(e[0] == "agent.read" and e[1] == "ok" for e in log)
+
+
+def test_release_refused_while_locked() -> None:
+    sessions = [FakeSession()]
+    gate = _gate(session=None, settings=_settings())
+    gate._session = lambda: sessions[0]
+    grant = _request(gate)
+    sessions[0] = None
+    assert gate.release_run(CLIENT, grant.id) == Refusal("locked")
+    sessions[0] = FakeSession()
+    assert gate.release_run(CLIENT, grant.id) == Refusal("used")  # a refused release still used the grant
+
+
+def test_grant_is_bound_to_session_single_use_and_expires() -> None:
+    now = [5000.0]
+    gate = _gate(clock=lambda: now[0], settings=_settings())
+    grant = _request(gate)
+    assert gate.release_run(OTHER, grant.id) == Refusal("not_yours")
+    assert isinstance(gate.release_run(CLIENT, grant.id), dict)
+    assert gate.release_run(CLIENT, grant.id) == Refusal("used")  # replayed
+    late = _request(gate, run_id="run-2")
+    now[0] += agent_gate.RUN_TTL + 0.5
+    assert gate.release_run(CLIENT, late.id) == Refusal("expired")
+    assert gate.release_run(CLIENT, 123) == Refusal("invalid")
+    # Bound to the exact items and fields approved: the release reads only those.
+    third = _request(gate, run_id="run-3", env={"K": f"lgk://{API_ID}/key"})
+    assert gate.release_run(CLIENT, third.id) == {f"lgk://{API_ID}/key": API_SECRET}
+
+
+def test_hello_setting_makes_a_run_ask_for_a_fresh_check() -> None:
+    service, host, client = _service()
+    host.settings.require_hello_for_agents = True
+    asked: list = []
+    host._controller = SimpleNamespace(guard=SimpleNamespace(lease=lambda: "lease"))
+    host.reauthenticate = lambda title, lease, allow_hello=False, fresh=False: asked.append(fresh) or True
+    reply = service.dispatch(_run_request(), client)
+    assert reply["ok"] is True and asked == [True]
+    host.reauthenticate = lambda title, lease, allow_hello=False, fresh=False: asked.append(fresh) or False
+    refused = service.dispatch(_run_request(run="r2", session="s2"), client)
+    assert refused["error"] == "denied" and API_SECRET not in json.dumps(refused)
+
+
+@pytest.mark.parametrize(("changes", "reason"), [
+    ({"agent_commands": False}, "commands_off"),
+    ({"agent_passkeys_only": True}, "passkeys_only"),
+], ids=["commands-off", "passkeys-only"])
+def test_mcp_refused_run_never_spawns_the_command(monkeypatch, caplog, changes, reason) -> None:
+    import sys
+
+    from localvault.cli import mcp_server
+
+    spawned: list = []
+    monkeypatch.setattr(mcp_server, "run_captured", lambda *args, **kwargs: spawned.append(args) or {})
+    service, host, client = _service()
+    for name, value in changes.items():
+        setattr(host.settings, name, value)
+    caplog.set_level("DEBUG")
+    server = _mcp(service, client)
+    result = _tool(server, "run_with_secrets", command=[sys.executable, "-c", "pass"],
+                   env={"STRIPE_KEY": f"lgk://{API_ID}/key"}, purpose="deploy")
+    listed = _tool(server, "list_secrets")
+    assert spawned == []
+    assert result["isError"] is True and result["structuredContent"]["error"] == reason
+    assert listed["isError"] is True and listed["structuredContent"]["error"] == reason
+    text = json.dumps(result) + json.dumps(listed) + json.dumps(host.session.activity.rows) \
+        + json.dumps(service.runs.recent(20)) + caplog.text
+    assert API_SECRET not in text and NOTE_SECRET not in text
+    assert not any(row[0] == "agent.read" for row in host.session.activity.rows)
+
+
+def test_mcp_allowed_run_spawns_once_and_logs_no_value(monkeypatch, caplog) -> None:
+    import sys
+
+    from localvault.cli import mcp_server
+
+    spawned: list = []
+
+    def fake_run(argv, env, cwd, timeout, forms):
+        spawned.append(sorted(env))
+        return {"exit_code": 0, "stdout": f"key={env['STRIPE_KEY']}", "stderr": "", "truncated": False,
+                "timed_out": False}
+
+    monkeypatch.setattr(mcp_server, "run_captured", fake_run)
+    service, host, client = _service()
+    caplog.set_level("DEBUG")
+    result = _tool(_mcp(service, client), "run_with_secrets", command=[sys.executable, "-c", "pass"],
+                   env={"STRIPE_KEY": f"lgk://{API_ID}/key"}, purpose="deploy")
+    assert spawned == [["STRIPE_KEY"]] and result["isError"] is False
+    text = json.dumps(result) + json.dumps(host.session.activity.rows) + json.dumps(service.runs.recent(20)) \
+        + caplog.text
+    assert API_SECRET not in text
+
+
+def test_refusal_messages_name_the_switch() -> None:
+    from localvault.app.agent_gate_service import _refused
+
+    for reason in ("commands_off", "passkeys_only", "passkey_required"):
+        reply = _refused(Refusal(reason))
+        assert reply["error"] == reason and reply["message"] != reason

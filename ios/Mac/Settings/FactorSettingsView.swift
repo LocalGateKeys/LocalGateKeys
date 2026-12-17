@@ -62,7 +62,7 @@ enum FactorTexts {
     static var remember: String { String(localized: "factors.mac.rememberPage", defaultValue: "Remember the key file location on this Mac") }
     static var addConfirm: String {
         String(localized: "factors.mac.addConfirm",
-               defaultValue: "From now on this vault needs the master password and this factor to unlock.\n\nThe recovery phrase still opens the vault without the factor. Copies of the vault made before, and full backups (which also need their backup password), still open with the master password alone: change the master password too if you think it leaked.")
+               defaultValue: "From now on this vault needs the master password and this factor to unlock.\n\nThe recovery phrase still opens the vault without the factor. Full backups you create from now on need the factor too. Scheduled backups never include it: they open with the backup password and master password alone. Copies of the vault and backups made before still open with the master password alone: change the master password too if you think it leaked.")
     }
     static var removeConfirm: String { String(localized: "factors.removeConfirm", defaultValue: "After this, the vault no longer needs this factor to unlock.") }
     static var addKeyFileTitle: String { String(localized: "factors.addKeyFileTitle", defaultValue: "Add a key file") }

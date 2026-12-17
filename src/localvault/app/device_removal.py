@@ -7,7 +7,9 @@ every ``CHECK_INTERVAL_SECONDS`` while the app runs (locked or not), and soon af
 reports ``removal-notice``.  The ambiguous sync issues (``removed-or-conflict``...) never get here.
 
 The erase itself is ``device_erase.erase_profile``; the vault is locked first when it is open.  The
-next screen (and the next start) shows a plain notice until it is dismissed.
+next screen (and the next start) shows a plain notice until it is dismissed: ``controller.state()``
+carries ``device_erase.erased_notice()``, with how many scheduled backups were kept and where, and
+how many could not be moved and were erased.  Keeping them never stops or delays the erase.
 """
 from __future__ import annotations
 

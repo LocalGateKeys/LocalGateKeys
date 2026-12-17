@@ -140,6 +140,31 @@ stays frozen at 0.4.11 (see [UPDATES.md](UPDATES.md)).
       Settings, Sync status and setup pages, in the dark and the light theme.
 - [ ] `npm test` in webui/ passes `a11y.test.js` (axe audit and 4.5:1 token contrast, both themes).
 
+## 8c. Release evidence (every channel, every release)
+
+Record these in the row for this channel in [RELEASES.md](RELEASES.md) before the upload.
+Write only values you have checked; leave a cell "not recorded" rather than guess.
+
+- [ ] Private source commit: `git rev-parse HEAD` of the clean tree the package was built from.
+- [ ] Public snapshot commit: the commit of github.com/LocalGateKeys/LocalGateKeys made from that
+      private commit with `scripts/public_snapshot/make_snapshot.sh`.
+- [ ] Package version as the store will show it (MSIX `Identity Version`, extension
+      `manifest.json` version, Android `versionName` and `versionCode`, Apple marketing version
+      and build).
+- [ ] SHA-256 of the exact file uploaded (`Get-FileHash -Algorithm SHA256 <file>` or
+      `shasum -a 256 <file>`): the `.msix`, the extension `.zip`, the `.aab`, the Apple archive's
+      exported package.
+- [ ] SBOM: Windows has one (CycloneDX, `cyclonedx-bom` from the dev lock, written by
+      `scripts/build_personal_installer.ps1`, also `scripts/generate_sbom.ps1`). Record its SHA-256.
+      The extension, Android and Apple builds have no SBOM tool in this repository yet; write "none".
+- [ ] Reproducible build: whether section 4 was run for this release, and the result.
+- [ ] After the store publishes it, install from the store and check identity, publisher and
+      version as described in RELEASES.md "How to check what you installed".
+- [ ] GitHub build attestation: none. CI builds the Windows executables only as a smoke test,
+      not the uploaded package. If a workflow ever builds a package that is uploaded, add
+      `actions/attest-build-provenance` (pinned by SHA, with `id-token: write` and
+      `attestations: write`) to that job.
+
 ## 9. Announce
 
 - [ ] Release notes = the CHANGELOG section plus the manifest/SBOM hashes.

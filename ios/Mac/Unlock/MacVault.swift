@@ -363,6 +363,37 @@ final class MacVault {
         }
     }
 
+    /// What a manual full backup seals its `vault.json` with: the recovery key (nil without a phrase) and this vault's
+    /// key-file / YubiKey factors with their secrets (none without factors). `clear()` zeroes the keys and secrets.
+    struct BackupSealing {
+        var recovery: RecoveryWrapper.VaultKey? = nil
+        var factors = FactorSet()
+        mutating func clear() { recovery?.wipe(); factors.clear() }
+    }
+
+    /// `recoveryVaultKey` that also keeps the factors the password check used (the held key file, else asked through
+    /// `provideFactors`; the YubiKey is touched), so the backup's `vault.json` is sealed as format 4 with the same
+    /// factor list and needs the same key file / YubiKey at restore. A factor that cannot be had throws
+    /// `FactorError.required` (never a backup without the factors). The caller clears the result.
+    func backupSealing(password: String) async throws -> BackupSealing {
+        try await exclusive {
+            var opened = try await openKeyWithFactors(password)
+            defer { opened.clear() }
+            var sealing = BackupSealing()
+            if let wrapper = opened.file.recovery {
+                do { sealing.recovery = try RecoveryWrapper.vaultKey(for: wrapper, localKey: opened.key) } catch { throw Self.damagedRecovery }
+            }
+            // A copy: `opened.clear()` zeroes its own secrets, not these (arrays are values).
+            sealing.factors = FactorSet(specs: opened.factors.specs, secrets: opened.factors.secrets.map { Array($0) })
+            let listed = opened.file.factors ?? []
+            guard sealing.factors.specs.count == sealing.factors.secrets.count, sealing.factors.specs == listed else {
+                sealing.clear()
+                throw FactorError.required(listed.map(\.kind))
+            }
+            return sealing
+        }
+    }
+
     // MARK: - Key rotation
 
     private enum RecoveryChange { case keep, remove }

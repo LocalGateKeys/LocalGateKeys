@@ -402,10 +402,16 @@ confirmed member that it trusted before the removal, and whose folder key file
 no longer lists it,
 erases that vault from the PC (vault file, sidecars, attachments, pre-restore
 safety copies, the stored backup password and sync state, each overwritten once,
-then deleted) and says so on the next screen. Its scheduled backups are kept:
-they are moved first to `Kept backups/<vault name> <date>/` in the data folder,
-because opening one needs the separate backup password as well as the master
-password. The notice says where they are. Settings > Plan & sync > **Erase this device if it is removed from
+then deleted) and says so on the next screen. Keeping its scheduled backups is
+best effort: they are moved first to `Kept backups/<vault name> <date>/` in the
+data folder when they can be, because opening one needs the separate backup
+password as well as the master password. A move refused for a moment is tried
+again for a few seconds, and a move to another drive is copied, checked and then
+deleted. A backup that still cannot be moved is erased with the vault; the
+erase never waits for it. The stored backup password is erased with the vault,
+so a kept backup needs the backup password you know. The notice says how many
+backups were kept and where, and how many were lost. Before you turn on sync,
+keep an encrypted backup somewhere outside this PC. Settings > Plan & sync > **Erase this device if it is removed from
 sync** (on by default) turns this off on that PC. It checks at start, every
 5 minutes while the app runs (locked or not) and when a sync run stops.
 

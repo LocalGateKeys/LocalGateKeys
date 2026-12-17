@@ -30,6 +30,14 @@ enum MacAppEnvironment {
     static func dismissRemovalNotice() {
         AppSettings.shared.syncRemovalErasedAt = nil
         AppSettings.shared.syncRemovalKeptBackups = nil
+        AppSettings.shared.syncRemovalKeepCounts = nil
+    }
+
+    /// The erase notice: kept folders, and how many scheduled backups were kept and lost.
+    static func removalNoticeMessage() -> String {
+        let tally = RemovalKeepTally(stored: AppSettings.shared.syncRemovalKeepCounts)
+        return DeviceRemoval.erasedMessage(keptFolders: AppSettings.shared.syncRemovalKeptBackups,
+                                           keptCount: tally?.kept ?? 0, lostCount: tally?.lost ?? 0)
     }
 
     static func makeLockModel() -> MacLockModel {
@@ -241,7 +249,7 @@ struct MacRootView: View {
         .alert(DeviceRemoval.erasedTitle, isPresented: Binding(get: { model.state == .noVault && AppSettings.shared.syncRemovalErasedAt != nil },
                                                                set: { if !$0 { MacAppEnvironment.dismissRemovalNotice() } })) {
             Button("OK") { MacAppEnvironment.dismissRemovalNotice() }
-        } message: { Text(DeviceRemoval.erasedMessage(keptFolders: AppSettings.shared.syncRemovalKeptBackups)) }
+        } message: { Text(MacAppEnvironment.removalNoticeMessage()) }
         .onAppear {
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel, .mouseMoved]) { event in
                 MainActor.assumeIsolated { model.noteActivity() }

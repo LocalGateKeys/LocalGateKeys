@@ -97,6 +97,8 @@ final class RecoveryCentreModel {
     nonisolated static let kitSavedText = String(localized: "Recovery kit saved. Keep it with your encrypted backup.")
     nonisolated static let kitNeedsBackup = String(localized: "Create or verify a backup first; the recovery kit describes that backup.")
     nonisolated static let folderUnusable = String(localized: "Backup directory must be a regular local directory")
+    /// Windows `recoveryPage.restoreNeeds`: a full backup of a vault with a key file / YubiKey needs it at restore.
+    nonisolated static let restoreNeedsText = String(localized: "recoveryPage.restoreNeeds", defaultValue: "To restore it you need the backup password and the master password, plus the vault's key file or YubiKey if it has one. The recovery phrase can replace the master password and the key file / YubiKey.")
     nonisolated static let minimumBackupPassword = 12
     /// Windows `DEFAULT_ROTATION_COUNT`.
     nonisolated static let rotationKeep = 3
@@ -108,7 +110,7 @@ final class RecoveryCentreModel {
         [title, intro, phraseTitle, phraseSetText, phraseNotSetText, fullBackupTitle, fullBackupText, scheduleTitle,
          scheduleText, oldBackupsTitle, oldBackupsText, safetyText, setAsideText, noBackupWarning, staleWarning,
          noPhraseWarning, enterCreate, enterBoth, mismatch, tooShort, verifiedText, kitSavedText, kitNeedsBackup,
-         folderUnusable, masterAlsoText, RecoveryPhraseSheet.intro, RecoveryPhraseSheet.cardIntro, RecoveryPhraseSheet.removeIntro,
+         folderUnusable, restoreNeedsText, masterAlsoText, RecoveryPhraseSheet.intro, RecoveryPhraseSheet.cardIntro, RecoveryPhraseSheet.removeIntro,
          MacFullBackup.restoredMessage, MacFullBackup.keptDataUnreadable.message]
     }
 

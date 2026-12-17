@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from localvault import hello_unlock as hello
+from localvault.i18n import t
 from localvault.vault import InvalidMasterPassword, VaultError, create_vault, unlock_vault
 from localvault.windows_hello import HelloCancelled, HelloError, NativeError, native_operation
 
@@ -381,12 +382,77 @@ def test_provider_without_any_oaep_falls_back_to_pkcs1(vault):
     enroll(vault, provider)
     record = json.loads(hello.envelope_path(vault.path).read_bytes())
     assert record["oaep"] == "PKCS1"
+    # The last resort is never silent: Settings names it.
+    assert hello.padding_note(vault.path, PROFILE) == t("hello.compat.pkcs1")
     vault.lock()
     result = unlock(vault, provider)
     assert result.find_web("https://example.test")[0]["password"] == "Test-Only-Site-Secret"
     result.lock()
+    # PKCS#1 v1.5 only after the provider refused both OAEP variants.
     assert provider.calls == ["create", "wrap:SHA256", "unwrap:SHA256", "wrap:SHA1", "unwrap:SHA1",
                               "wrap:PKCS1", "unwrap:PKCS1", "unwrap:PKCS1"]
+
+
+def test_cancel_between_paddings_stops_setup(vault):
+    provider = Sha1OnlyProvider()
+    cancelled = threading.Event()
+    original_wrap = provider.wrap
+
+    def wrap(record_id, secret, oaep_hash="SHA256"):
+        try:
+            return original_wrap(record_id, secret, oaep_hash)
+        finally:
+            cancelled.set()  # the user cancels while the first padding is refused
+
+    provider.wrap = wrap
+    with pytest.raises(HelloCancelled):
+        hello.prepare_enrollment(PROFILE, vault.unlock_context(), 123, cancelled,
+                                 provider_factory=lambda: provider)
+    assert provider.calls == ["create", "wrap:SHA256", "delete"] and provider.keys == {}
+    assert not hello.envelope_path(vault.path).exists()
+
+
+def _legacy_pkcs1_enroll(session, provider):
+    """A record written by an older version for a provider that refused every OAEP variant."""
+    record_id = "b" * 32
+    provider.create(record_id, 123)
+    secret = bytearray(b"\x07" * 32)
+    wrapped = provider.wrap(record_id, secret, "PKCS1")
+    record = {"version": 1, "scheme": hello.SCHEME, "profile": PROFILE, "context": session.unlock_context(),
+              "id": record_id, "wrapped_secret": hello._encode(wrapped), "oaep": "PKCS1"}
+    hello.commit_enrollment(session, hello.PreparedEnrollment(record, secret, provider))
+
+
+def test_existing_pkcs1_record_still_unlocks(vault):
+    provider = Pkcs1OnlyProvider()
+    _legacy_pkcs1_enroll(vault, provider)
+    assert json.loads(hello.envelope_path(vault.path).read_bytes())["oaep"] == "PKCS1"
+    assert hello.padding_note(vault.path, PROFILE) == t("hello.compat.pkcs1")
+    vault.lock()
+    provider.calls.clear()
+    result = unlock(vault, provider)
+    assert result.find_web("https://example.test")[0]["password"] == "Test-Only-Site-Secret"
+    result.lock()
+    assert provider.calls == ["unwrap:PKCS1"]  # read as it was written; no re-wrap
+    assert json.loads(hello.envelope_path(vault.path).read_bytes())["oaep"] == "PKCS1"
+
+
+def test_padding_note_names_only_compatibility_paddings(vault, provider):
+    assert hello.padding_note(vault.path, PROFILE) is None  # no record
+    enroll(vault, provider)
+    assert hello.padding_note(vault.path, PROFILE) is None  # OAEP-SHA256
+    hello.disable_enrollment(vault, provider_factory=lambda: provider)
+    enroll(vault, Sha1OnlyProvider())
+    assert hello.padding_note(vault.path, PROFILE) == t("hello.compat.sha1")
+
+
+def test_native_wrap_refuses_unknown_padding():
+    from localvault import windows_hello as wh
+
+    hello_obj = object.__new__(wh.WindowsHello)
+    assert wh.ENROLL_PADDINGS == ("SHA256", "SHA1", "PKCS1")  # strongest first, v1.5 last
+    with pytest.raises(wh.HelloError):
+        hello_obj.wrap("a" * 32, bytearray(32), "MD5")  # refused before the key is opened
 
 
 def test_public_key_blob_is_parsed_and_checked():

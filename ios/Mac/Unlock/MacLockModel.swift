@@ -610,6 +610,9 @@ protocol MasterPasswordService: AnyObject {
     func removeRecoveryPhrase(password: String) async throws
     /// Checks the master password; the recovery key for a `vault.json` this Mac seals, or nil without a phrase.
     func recoveryVaultKey(password: String) async throws -> RecoveryWrapper.VaultKey?
+    /// `recoveryVaultKey` plus this vault's key-file / YubiKey factors and their secrets (asked when not held), so a
+    /// manual full backup's `vault.json` needs the same factors at restore. The caller clears the result.
+    func backupSealing(password: String) async throws -> MacVault.BackupSealing
     /// True once after a key rotation relocked and reopened the window (it returns to the page it was on).
     func takeRotationReturn() -> Bool
     /// Runs just before a key rotation relocks the window (the window remembers where it was).
@@ -624,6 +627,11 @@ extension MasterPasswordService {
     func recoveryVaultKey(password: String) async throws -> RecoveryWrapper.VaultKey? {
         try await verifyPassword(password)
         return nil
+    }
+    /// A service that cannot give factor secrets: refused when it reports factors, so a backup never silently drops them.
+    func backupSealing(password: String) async throws -> MacVault.BackupSealing {
+        if let specs = (self as? any FactorService)?.factorSpecs, !specs.isEmpty { throw FactorError.required(specs.map(\.kind)) }
+        return MacVault.BackupSealing(recovery: try await recoveryVaultKey(password: password))
     }
     var routineTouchIDEnabled: Bool { false }
     func verifyWithTouchID(reason: String) async throws { throw MacVaultError.biometricUnavailable }
@@ -747,6 +755,20 @@ extension MacLockModel: MasterPasswordService {
         var key = try await vault.recoveryVaultKey(password: password)
         guard state == .unlocked, generation == lockGeneration else { key?.wipe(); throw CancellationError() }
         return key
+    }
+
+    func backupSealing(password: String) async throws -> MacVault.BackupSealing {
+        guard state == .unlocked else { throw CancellationError() }
+        let generation = lockGeneration
+        if isSecondSession {
+            // As `recoveryVaultKey`: the second vault's backups are sealed under its password alone.
+            try await vault.verifySecondPassword(password)
+            guard state == .unlocked, generation == lockGeneration else { throw CancellationError() }
+            return MacVault.BackupSealing()
+        }
+        var sealing = try await vault.backupSealing(password: password)
+        guard state == .unlocked, generation == lockGeneration else { sealing.clear(); throw CancellationError() }
+        return sealing
     }
     var sessionGeneration: Int { lockGeneration }
 

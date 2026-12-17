@@ -82,6 +82,22 @@
     call('modal_answer', id, value);
   }
 
+  // The erase notice (device_erase.erased_notice): a notice written before the counts lists only folders.
+  function erasedMessage(erased) {
+    const parts = [t('app.erasedMessage')];
+    const folders = (erased.kept_folders ?? []).join('\n');
+    const kept = erased.backups_kept;
+    if (folders && typeof kept === 'number' && kept > 0) {
+      parts.push(t('app.erasedKeptBackupsCount', { count: kept, folders }));
+    } else if (folders) {
+      parts.push(t('app.erasedKeptBackups', { folders }));
+    }
+    if (typeof erased.backups_lost === 'number' && erased.backups_lost > 0) {
+      parts.push(t('app.erasedLostBackups', { count: erased.backups_lost }));
+    }
+    return parts.join('\n\n');
+  }
+
   const showChooser = $derived(vault && (vault.state === 'no_profile' || ((choosingProfile || vault.choose_profile) && vault.state !== 'unlocked')));
 </script>
 
@@ -104,11 +120,10 @@
 
 {#if vault?.erased && !modals.length}
   <!-- A vault erased after a verified sync removal (app.device_removal): said once, until OK. -->
-  <!-- Scheduled backups (backup password + master password) are kept, not erased: say where. -->
+  <!-- Scheduled backups (backup password + master password) are kept when they can be moved: say how -->
+  <!-- many and where, and how many were erased because they could not be moved. -->
   <Modal title={t('app.erasedTitle')}
-    message={vault.erased.kept_folders?.length
-      ? `${t('app.erasedMessage')}\n\n${t('app.erasedKeptBackups', { folders: vault.erased.kept_folders.join('\n') })}`
-      : t('app.erasedMessage')} allowLabel={t('common.ok')} denyLabel=""
+    message={erasedMessage(vault.erased)} allowLabel={t('common.ok')} denyLabel=""
     onanswer={() => call('vault_dismiss_erased').then((r) => { if (r.ok) vault = r; })} />
 {/if}
 

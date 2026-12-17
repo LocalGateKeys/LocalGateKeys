@@ -174,9 +174,25 @@
     }catch{automaticSaveEnabled=false;}
   }
   api.storage.onChanged.addListener((changes,area)=>{
-    if(area==="local" && changes[automaticOriginKey])applyAutomaticSaveSetting(changes[automaticOriginKey].newValue);
-    if(area==="local" && changes[popupOnlyKey])applyPopupOnlySetting(changes[popupOnlyKey].newValue);
+    if(area!=="local" || !(changes[automaticOriginKey] || changes[popupOnlyKey]))return;
+    const token=lastPromptToken||pendingAttempt?.token||null;
+    if(changes[automaticOriginKey])applyAutomaticSaveSetting(changes[automaticOriginKey].newValue);
+    if(changes[popupOnlyKey])applyPopupOnlySetting(changes[popupOnlyKey].newValue);
+    // Prompts turned off here (or popup-only): the app drops a waiting capture now.
+    if(!automaticPanels())dropPending(token,true);
   });
+  // The user dismissed a save or update prompt, or turned prompts off for the
+  // site: the app erases the capture now instead of at its 90 s expiry.
+  function dropPending(token,clearSite=false){
+    if(token){closedToken=token;void msg("discard_pending_browser",{pending_token:token},{id:newId()});}
+    if(clearSite)void msg("clear_pending_browser",{}, {id:newId()});
+    pendingAttempt=null;lastPromptToken=null;
+  }
+  // Escape on a save or update prompt is "Not now".
+  function dismissSavePrompt(){
+    const token=(pendingView||currentView)?.pendingToken;
+    if(token)dropPending(token);
+  }
   // App logo (the 48 px toolbar icon) for the in-page panel header.
   const PANEL_MARK="data:image/png;base64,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";
   const styles=`
@@ -506,7 +522,7 @@
   // still be intact at the click point, exactly as for an in-page click.
   function frameEvent(rec,r){
     if(uiFrame!==rec || !rec.ready || currentView!==rec.view)return;
-    if(r.id==="__escape"){reset();return;}
+    if(r.id==="__escape"){dismissSavePrompt();reset();return;}
     const row=rec.view.rows.find(x=>x.id===r.id && x.kind!=="note");
     if(!row)return;
     const box=panelHost.getBoundingClientRect();
@@ -1375,7 +1391,7 @@
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")reset();else schedulePendingChecks([120,500,1200]);});
   // Only the user's own Escape closes our UI: a page-dispatched key event must
   // not dismiss the save panel (or learn from closing it).
-  document.addEventListener("keydown",e=>{if(e.isTrusted && e.key==="Escape")reset();},true);
+  document.addEventListener("keydown",e=>{if(e.isTrusted && e.key==="Escape"){dismissSavePrompt();reset();}},true);
   // Safari: filling stays off unless the background's status reply turns it on.
   if(safariBackground()){fillEnabled=false;void msg("status").then(r=>{applyFeatures(r);return fillEnabled?null:msg("agent_status_browser");}).then(r=>{if(r)applyAgent(r);});}
   syncIcons();
@@ -1444,7 +1460,8 @@
   // softer "Is this the same account as ...?", remembered per origin pair).
   // "Go back" is the default; "Continue on <this host>" names the page the
   // user is really on (Ruling T4) and continues the interrupted action.
-  function showGuard(v,proceed,target=null){
+  // declined: run on "Go back" (a save prompt behind the guard drops its capture).
+  function showGuard(v,proceed,target=null,declined=null){
     const host=location.hostname;
     const soft=v.reason==="other-suffix" && !!v.matched;
     // v.matched is a saved host: shown in the frame only, masked in the page.
@@ -1453,7 +1470,7 @@
       :v.matched?secret(tr("content_guard_body",host,v.matched),tr("content_guard_body",host,MASK)):tr("content_guard_body_mixed",host);
     guardOpen=true;
     panel(title,text,[
-      {label:tr("content_guard_go_back"),primary:true,run:()=>{guardOpen=false;hidePanel();leavePage(target?.form||null);}},
+      {label:tr("content_guard_go_back"),primary:true,run:()=>{guardOpen=false;hidePanel();declined?.();leavePage(target?.form||null);}},
       {label:soft?tr("content_same_account_yes"):tr("content_guard_continue",host),run:async()=>{
         guardConfirmed=true;guardOpen=false;hidePanel();
         if(soft && v.pair)await rememberSameAccount(v.pair);
@@ -1474,7 +1491,8 @@
     const retry=async()=>done(await gestured(action,{...payload,lookalike_confirmed:true},op,stillValid));
     if(v.reason==="other-suffix" && v.pair && (await rememberedPairs()).includes(v.pair))return retry();
     siteVerdict=v;verdictAt=Date.now();guardConfirmed=false;markIcons();
-    showGuard(v,()=>{if(stillValid())void retry();});
+    const declined=action==="save_pending_browser" && payload.pending_token?()=>dropPending(payload.pending_token):null;
+    showGuard(v,()=>{if(stillValid())void retry();},null,declined);
   }
   document.addEventListener("focusin",e=>{
     if(!e.isTrusted)return;
@@ -1775,7 +1793,7 @@
     const updateOnly=response.status==="update_only";
     // This page's list is for its own origin, not the one the capture was
     // typed on: no offer for a handed-off password-only capture (it expires).
-    if(handoff && updateOnly)return;
+    if(handoff && updateOnly){dropPending(token);return;}
     if(!handoff && (updateOnly || typeof response.username!=="string" || !response.username.trim())){
       // No username anywhere (a change-password form): the user may pick one
       // of this site's saved logins to update. Never guessed: with no list
@@ -1809,7 +1827,7 @@
     if(outcome==="wait" || outcome==="failure")return;
     if(lastPromptToken===token && panelShown())return;
     const verdict=await loadVerdict();
-    if(guarded(verdict)){if(!(guardOpen && panelShown()))showGuard(verdict,()=>{lastPromptToken=null;void showPendingSave(force);});return;}
+    if(guarded(verdict)){if(!(guardOpen && panelShown()))showGuard(verdict,()=>{lastPromptToken=null;void showPendingSave(force);},null,()=>dropPending(token));return;}
     lastPromptToken=token;
     // A capture made while the vault was locked has no trustworthy account
     // classification yet.  The native save path reclassifies after unlock;
@@ -1854,7 +1872,7 @@
     const view=panel(title,editable?secret(statusText,pageText):(pageText===text?text:secret(text,pageText)),[],null,savedFor);
     // One height for every save prompt (finding L2): the page must not learn
     // from the host's size whether the login exists or how many are listed.
-    view.fixed=true;
+    view.fixed=true;view.pendingToken=token;
     if(editable)view.add({kind:"input",label:tr("content_username_label"),value:secret(response.username,"")});
     if(listed && listed.length>1){
       view.add({kind:"note",label:secret(tr("content_update_which"),"")});
@@ -1870,7 +1888,7 @@
       if(chosen)payload.entry_id=chosen.entryId;
       await guardedSave("save_pending_browser",payload,{id:newId()},()=>true,saved=>{
         if(saved.ok){closedToken=token;pendingAttempt=null;lastPromptToken=null;showNoticeOrHide(saved);if(!panelShown() && !uncertain && !deferred)void maybePasskeyHint();}
-        else panel("LocalGateKeys",error(saved),[{label:tr("content_close"),run:hidePanel}]);
+        else panel("LocalGateKeys",error(saved),[{label:tr("content_close"),run:closeAfterSaveError(token,saved)}]);
       });
     }});
     for(const action of [{label:tr("content_not_now"),run:()=>{closedToken=token;msg("discard_pending_browser",{pending_token:token},{id:newId()});pendingAttempt=null;lastPromptToken=null;hidePanel();}},
@@ -1906,7 +1924,7 @@
     const save=l=>async()=>{
       await guardedSave("save_pending_browser",{pending_token:token,entry_id:l.entry_id},{id:newId()},()=>true,saved=>{
         if(saved.ok){closedToken=token;pendingAttempt=null;lastPromptToken=null;showNoticeOrHide(saved);}
-        else panel("LocalGateKeys",error(saved),[{label:tr("content_close"),run:hidePanel}]);
+        else panel("LocalGateKeys",error(saved),[{label:tr("content_close"),run:closeAfterSaveError(token,saved)}]);
       });
     };
     const notNow=declineUpdate(token);
@@ -1914,16 +1932,22 @@
       const l=logins[0];
       // The list height too (finding L2): sized to its text, the host would
       // show the page the length of the login's name.
-      panel(tr("content_update_pw_title"),tr("content_update_pw_one"),[
+      const one=panel(tr("content_update_pw_title"),tr("content_update_pw_one"),[
         {label:secret(tr("content_update_pw_for",loginName(l)),tr("content_update_pw_for",MASK)),primary:true,run:save(l)},
-        {label:tr("content_not_now"),run:notNow}]).fixed=true;
+        {label:tr("content_not_now"),run:notNow}]);
+      one.fixed=true;one.pendingToken=token;
       return;
     }
     const view=panel(tr("content_update_pw_title"),tr("content_update_pw_many"),[]);
     for(const l of logins)view.add({kind:"account",label:secret(typeof l.title==="string" && l.title.trim()?l.title:loginName(l),MASK),
       secondary:secret(l.username||tr("content_no_username"),""),action:tr("content_update_pw_action"),run:save(l)});
     view.add({label:tr("content_not_now"),run:notNow});
-    view.fixed=true;
+    view.fixed=true;view.pendingToken=token;
+  }
+  // The user cancelled the save in the app (or its unlock): Close drops the
+  // capture. Other errors (a full vault) keep it until it expires.
+  function closeAfterSaveError(token,saved){
+    return ()=>{if(saved?.error==="user_cancelled")dropPending(token);hidePanel();};
   }
   function declineUpdate(token){
     return ()=>{closedToken=token;msg("discard_pending_browser",{pending_token:token},{id:newId()});pendingAttempt=null;lastPromptToken=null;hidePanel();};
@@ -1932,7 +1956,8 @@
   // same fixed host as the offer, with a short note and Close. No passkey
   // note follows on this path, so its presence tells the page nothing either.
   function offerNoUpdate(token){
-    panel(tr("content_update_pw_title"),tr("content_update_pw_none"),[{label:tr("content_close"),run:declineUpdate(token)}]).fixed=true;
+    const view=panel(tr("content_update_pw_title"),tr("content_update_pw_none"),[{label:tr("content_close"),run:declineUpdate(token)}]);
+    view.fixed=true;view.pendingToken=token;
   }
   // ---- Passkey hint. After a password sign-in that worked, on a site the
   // app's passkey directory lists as supporting passkeys and for which the

@@ -69,6 +69,18 @@ final class BackupScheduleModel {
     nonisolated static let pausedRefusedText = String(localized: "Scheduled backups are paused. Enter the backup password last set on this Mac, or reset it with the recovery phrase.")
     nonisolated static let masterNeededText = String(localized: "Enter your master password too: the backup key on this Mac has to be written again.")
     nonisolated static let testOlderKeyText = String(localized: "The backup password is right. The scheduled backups in the folder use an older backup password, so none was opened.")
+    // Review 2026-12-17 "factors" 4.3: scheduled backups never store a key-file / YubiKey secret, so they don't carry
+    // the factors. A vault with factors turns them on only after this explicit choice (default: not on).
+    nonisolated static let restoreNeedsText = String(localized: "schedule.mac.restoreNeeds",
+                                                     defaultValue: "To restore a scheduled backup you need its backup password and the master password.")
+    nonisolated static let withoutFactorsText = String(localized: "schedule.mac.withoutFactors",
+                                                       defaultValue: "Scheduled backups without the key file / YubiKey: they open with the backup password and master password alone.")
+    nonisolated static let withoutFactorsTitle = String(localized: "schedule.mac.withoutFactorsTitle",
+                                                        defaultValue: "Turn on scheduled backups without the key file / YubiKey?")
+    nonisolated static let withoutFactorsDetail = String(localized: "schedule.mac.withoutFactorsDetail",
+                                                         defaultValue: "This Mac never stores the key file or a YubiKey answer, so scheduled backups can't include them. Full backups you create yourself need the key file / YubiKey to restore.")
+    nonisolated static let withoutFactorsButton = String(localized: "schedule.mac.withoutFactorsButton",
+                                                         defaultValue: "Turn on without them")
 
     nonisolated static var copy: [String] {
         [offText, lockedText, needsPasswordText, noneYetText, skippedText, failedText, savedText, mirroredText, chooseAgainText,
@@ -77,7 +89,8 @@ final class BackupScheduleModel {
          upgradeReminderText, keyMigratedText, notSetText, damagedText, damagedSkippedText, pausedSkippedText, migrationFailedText,
          alreadySetText, enterChangeText, enterNewText, changedText, resetUnavailableText, rebindNeededText, noPhraseResetText,
          reboundText, removeRefusedText, confirmedText, testOKText, testNoBackupText, busyText, relockNoteText,
-         unreadableText, changedMeanwhileText, pausedRefusedText, masterNeededText, testOlderKeyText]
+         unreadableText, changedMeanwhileText, pausedRefusedText, masterNeededText, testOlderKeyText,
+         restoreNeedsText, withoutFactorsText, withoutFactorsTitle, withoutFactorsDetail, withoutFactorsButton]
     }
 
     /// "Backup password set on <date>".
@@ -128,6 +141,8 @@ final class BackupScheduleModel {
     nonisolated static let upgradeDismissedKey = "scheduledBackup.upgradeNoticeDismissedAt"
     nonisolated static let upgradeReminderDismissedKey = "scheduledBackup.upgradeReminderDismissedAt"
     nonisolated static let reminderSeconds: TimeInterval = 30 * 86_400
+    /// The person chose scheduled backups without the key file / YubiKey (`withoutFactorsText`) for this vault.
+    nonisolated static let withoutFactorsAcceptedKey = "scheduledBackup.withoutFactorsAccepted"
 
     /// `off`, `daily` or `weekly`; the page offers only those (anything else counts as off).
     var frequency: String { didSet { defaults.set(frequency, forKey: ProfileScope.key(Self.frequencyKey)); changed() } }
@@ -137,6 +152,26 @@ final class BackupScheduleModel {
     var weekday: Int { didSet { defaults.set(weekday, forKey: ProfileScope.key(Self.weekdayKey)); changed() } }
     /// 1 or 2.
     var keep: Int { didSet { defaults.set(keep, forKey: ProfileScope.key(Self.keepKey)); changed() } }
+    /// Set once the person confirmed `withoutFactorsTitle`; never set on its own (default: not accepted).
+    private(set) var withoutFactorsAccepted: Bool {
+        didSet { defaults.set(withoutFactorsAccepted, forKey: ProfileScope.key(Self.withoutFactorsAcceptedKey)) }
+    }
+
+    /// The vault has a key file or YubiKey. Scheduled backups don't carry them (they never store a factor secret), so
+    /// the page says so (`withoutFactorsText`).
+    var vaultHasFactors: Bool { !((passwords as? any FactorService)?.factorSpecs ?? []).isEmpty }
+
+    /// Turning scheduled backups on (from off) for a vault with factors needs the explicit choice first. Schedules
+    /// already on keep running; the page shows the statement.
+    func needsWithoutFactorsChoice(toTurnOn newFrequency: String) -> Bool {
+        frequency == "off" && newFrequency != "off" && vaultHasFactors && !withoutFactorsAccepted
+    }
+
+    /// The person chose "Turn on without them": records the choice, then turns scheduled backups on.
+    func acceptWithoutFactors(frequency newFrequency: String) {
+        withoutFactorsAccepted = true
+        frequency = newFrequency
+    }
 
     /// A typed time: kept when it is a 24-hour time, else the error to show (Windows `parse_time`).
     @discardableResult
@@ -201,6 +236,7 @@ final class BackupScheduleModel {
         weekday = (0...6).contains(w) ? w : 0
         let k = defaults.object(forKey: ProfileScope.key(Self.keepKey)) as? Int ?? 1
         keep = BackupSchedule.keepChoices.contains(k) ? k : 1
+        withoutFactorsAccepted = defaults.bool(forKey: ProfileScope.key(Self.withoutFactorsAcceptedKey))
         folder = BackupFolderBookmark.load(.scheduledBackupFolder, from: keychain)
         mirror = BackupFolderBookmark.load(.scheduledBackupMirror, from: keychain)
     }

@@ -81,6 +81,20 @@ struct MacVaultEraser: Sendable {
     /// `<root>/Vault <YYYY-MM-DD>[ (n)]` folder, which is returned (nil: nothing moved). A file that cannot be moved
     /// stays and is erased with the rest. Never moves anything from outside the vault folder.
     func keepScheduledBackups(now: Date = Date(), calendar: Calendar = .current) -> URL? {
+        keep(now: now, calendar: calendar).folder
+    }
+
+    /// What `keep` did (desktop `KeepResult`): the kept folder (nil: nothing kept) and the backup names moved there
+    /// and left behind (erased with the vault unless a retry moves them), so the notice can say how many were lost.
+    struct KeepResult: Equatable, Sendable {
+        var folder: URL? = nil
+        var kept: [String] = []
+        var notKept: [String] = []
+    }
+
+    /// `keepScheduledBackups`, reporting every backup it could not move (no kept folder available or made, or a move
+    /// that failed) instead of dropping it silently.
+    func keep(now: Date = Date(), calendar: Calendar = .current) -> KeepResult {
         let fm = FileManager.default
         let source = MacFullBackup.backupsFolder(directory)
             .appendingPathComponent(BackupSchedule.scheduledDirName, isDirectory: true)
@@ -88,11 +102,13 @@ struct MacVaultEraser: Sendable {
             guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
             return (try? FullBackup.inspect(data)) != nil   // v2, or v3 (scheduled to a public key)
         }
-        guard !files.isEmpty, let root = keptBackupsRoot()?.standardizedFileURL else { return nil }
+        guard !files.isEmpty else { return KeepResult() }
+        let none = KeepResult(notKept: files.map(\.lastPathComponent))
+        guard let root = keptBackupsRoot()?.standardizedFileURL else { return none }
         // The kept folder must survive the erase: never inside the vault folder or another folder erased below.
         for erased in [directory] + extraDirectories() {
             let path = erased.standardizedFileURL.path
-            if root.path == path || root.path.hasPrefix(path.hasSuffix("/") ? path : path + "/") { return nil }
+            if root.path == path || root.path.hasPrefix(path.hasSuffix("/") ? path : path + "/") { return none }
         }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -102,19 +118,22 @@ struct MacVaultEraser: Sendable {
         let base = "Vault \(f.string(from: now))"
         guard let target = (1..<1000).lazy
             .map({ root.appendingPathComponent($0 == 1 ? base : "\(base) (\($0))", isDirectory: true) })
-            .first(where: { !fm.fileExists(atPath: $0.path) }) else { return nil }
-        do { try fm.createDirectory(at: target, withIntermediateDirectories: true) } catch { return nil }
-        var moved = 0
+            .first(where: { !fm.fileExists(atPath: $0.path) }) else { return none }
+        do { try fm.createDirectory(at: target, withIntermediateDirectories: true) } catch { return none }
+        var result = KeepResult()
         for url in files {
-            do { try fm.moveItem(at: url, to: target.appendingPathComponent(url.lastPathComponent)) } catch { continue }
-            moved += 1
+            do { try fm.moveItem(at: url, to: target.appendingPathComponent(url.lastPathComponent)) } catch {
+                result.notKept.append(url.lastPathComponent)
+                continue
+            }
+            result.kept.append(url.lastPathComponent)
             let manifest = url.appendingPathExtension("sha256.json")
             if fm.fileExists(atPath: manifest.path) {
                 try? fm.moveItem(at: manifest, to: target.appendingPathComponent(manifest.lastPathComponent))
             }
         }
-        if moved == 0 { try? fm.removeItem(at: target); return nil }
-        return target
+        if result.kept.isEmpty { try? fm.removeItem(at: target) } else { result.folder = target }
+        return result
     }
 
     @discardableResult
@@ -229,21 +248,60 @@ final class MacRemovalGuard {
         await coordinator?.shutdownAndWait()   // nothing commits or writes the watch file after this
         QuickAccessBridge.shared.pending = nil   // a copy the menu bar asked for goes too
         let eraser = eraser
-        // Scheduled backups (backup password + master password) move out first; everything else is erased.
-        let (failed, kept): ([String], URL?) = await withCheckedContinuation { c in
+        // Scheduled backups (backup password + master password) move out first when they can; everything else is erased.
+        let (failed, kept): ([String], MacVaultEraser.KeepResult) = await withCheckedContinuation { c in
             DispatchQueue.global(qos: .userInitiated).async {
-                let kept = eraser.keepScheduledBackups()
+                let kept = eraser.keep()
                 c.resume(returning: (eraser.erase(), kept))
             }
         }
         // Remembered even when the erase must be retried: the retry finds nothing left to move.
-        if let kept {
-            settings.syncRemovalKeptBackups = [settings.syncRemovalKeptBackups, kept.path].compactMap { $0 }.joined(separator: "\n")
+        if let folder = kept.folder {
+            settings.syncRemovalKeptBackups = [settings.syncRemovalKeptBackups, folder.path].compactMap { $0 }.joined(separator: "\n")
         }
+        var tally = RemovalKeepTally(stored: settings.syncRemovalKeepCounts) ?? RemovalKeepTally()
+        tally.add(kept)
         // A step that failed is retried by the next check (the watch file is deleted last, and only on success).
         let watchGone = !FileManager.default.fileExists(atPath: SyncDependencies.watchFileURL(in: lock.vaultDirectory).path)
         lock.endErase(erased: failed.isEmpty || watchGone)
         // The one-time notice only once the vault is really gone (desktop: written after `erase_tree` succeeded).
-        if lock.state == .noVault { settings.syncRemovalErasedAt = Int64(Date().timeIntervalSince1970) }
+        if lock.state == .noVault {
+            tally.finish()   // what was not moved went with the vault
+            settings.syncRemovalErasedAt = Int64(Date().timeIntervalSince1970)
+        }
+        // No scheduled backups at all: no counts, so the notice stays the plain one.
+        settings.syncRemovalKeepCounts = tally == RemovalKeepTally() ? nil : tally.stored
+    }
+}
+
+/// The scheduled backups an erase after a removal from sync kept and lost, across its attempts (desktop
+/// `device_erase` `kept`, `lost`, `unkept`): a backup that could not be moved stays for the retry; one an attempt left
+/// behind and the next no longer finds was erased (lost); once the erase succeeds, every one still left is lost. Names
+/// are backup file names (a date and a profile tag, never a secret). Kept until the notice is read.
+struct RemovalKeepTally: Codable, Equatable, Sendable {
+    var kept = 0
+    var lost = 0
+    var unkept: [String] = []
+
+    init() {}
+
+    /// The stored tally (`AppSettings.syncRemovalKeepCounts`); nil when there is none or it does not read.
+    init?(stored: String?) {
+        guard let stored, let tally = try? JSONDecoder().decode(RemovalKeepTally.self, from: Data(stored.utf8)) else { return nil }
+        self = tally
+    }
+
+    var stored: String { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+
+    mutating func add(_ result: MacVaultEraser.KeepResult) {
+        let found = Set(result.kept).union(result.notKept)
+        lost += unkept.filter { !found.contains($0) }.count
+        kept += result.kept.count
+        unkept = result.notKept
+    }
+
+    mutating func finish() {
+        lost += unkept.count
+        unkept = []
     }
 }

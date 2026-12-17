@@ -228,7 +228,7 @@ DEVICE_ONLY_SETTINGS = ("language", "developer_ssh_agent", "developer_ssh_keys",
                         "developer_saved_git", "developer_cli", "developer_cli_items", "developer_last_scan",
                         "unlock_keyfile_paths", "unlock_factors_always_ask", "agent_items",
                         "agent_exposure_dismissed", "device_name", "login_fill_count",
-                        "developer_prompt_hints")
+                        "developer_prompt_hints", "agent_passkeys_only", "agent_commands")
 # Per-device choices a restore turns off instead of keeping: restored items arrive with "AI agents may use this
 # item" off (agent_gate), even when this device had allowed items with the same ids.
 RESET_ON_RESTORE: dict[str, list[str]] = {"agent_items": [], "agent_exposure_dismissed": []}

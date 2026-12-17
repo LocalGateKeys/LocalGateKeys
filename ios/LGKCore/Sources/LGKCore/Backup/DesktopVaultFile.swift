@@ -16,7 +16,8 @@ public struct DesktopVaultError: Error, Equatable, Sendable {
 ///   `throttle_binding` when present.
 ///
 /// Formats 1 and 2 (the Argon2id output used directly as the catalog key, AAD binding the KDF) are opened too, as
-/// `vault.py` does, because Windows backups copy `vault.json` as it is; writing is format 3 only.
+/// `vault.py` does, because Windows backups copy `vault.json` as it is; writing is format 3, or format 4 when
+/// `seal` is given factors.
 ///
 /// Format 4 (docs/formats/COMPOSITE_KEY_V1.md §5) is format 3 plus a key-file / YubiKey factor list in
 /// `wrappers.password.factors`: the password wrapper's key is the composite key (§4) and its AAD metadata also holds
@@ -53,26 +54,34 @@ public enum DesktopVaultFile {
     /// `settings` is an object of further catalog fields Windows keeps beside the records (for example `trash`,
     /// `license`, `sync_meta`), copied as given. `kdf` other than `.default` is for tests. `recovery` adds a
     /// `wrappers.recovery` (Windows `create_recovery_phrase`) so the Mac's recovery phrase opens the vault too.
+    ///
+    /// `factors` (key file first, then YubiKey) with their 32-byte `factorSecrets` in the same order write format 4
+    /// (COMPOSITE_KEY_V1.md §5, as `vault.py` writes it): the password wrapper's key is the composite key and the
+    /// wrapper lists the factors, so the vault opens only with the master password and the same key file / YubiKey,
+    /// or with the recovery phrase. The secrets are checked against the specs first (`FactorError.mismatch`), so a
+    /// wrong secret never gives a vault. No factors: format 3, byte for byte as before.
     public static func seal(items: [JSONValue], settings: JSONValue, password: String, random: any RandomSource,
-                            now: Int64? = nil, kdf: KDF = .default, recovery: RecoveryWrapper.VaultKey? = nil) throws -> Data {
+                            now: Int64? = nil, kdf: KDF = .default, recovery: RecoveryWrapper.VaultKey? = nil,
+                            factors: [FactorSpec] = [], factorSecrets: [[UInt8]] = []) throws -> Data {
         guard (12...4096).contains(password.unicodeScalars.count) else {
             throw DesktopVaultError("Use a master password between 12 and 4096 characters")
         }
         guard kdf.isAccepted else { throw DesktopVaultError("Invalid KDF parameters") }
         return try sealCore(items: items, settings: settings, random: random, now: now, kdf: kdf, recovery: recovery,
+                            factors: factors, factorSecrets: factorSecrets,
                             salt: { random.bytes(count: 16) }, kek: { try derive(password, kdf: kdf, salt: $0) })
     }
 
     /// The same vault sealed with a key derived earlier from the master password (`derivePasswordKey`), so a scheduled
     /// backup is written without the master password at hand. The result is the same format: it opens with the master
-    /// password on any device.
+    /// password on any device. Always format 3: a stored password key never carries factors.
     public static func seal(items: [JSONValue], settings: JSONValue, passwordKey: PasswordKey, random: any RandomSource,
                             now: Int64? = nil, recovery: RecoveryWrapper.VaultKey? = nil) throws -> Data {
         guard passwordKey.kdf.isAccepted, passwordKey.salt.count == 16, passwordKey.key.count == 32 else {
             throw DesktopVaultError("Invalid KDF parameters")
         }
         return try sealCore(items: items, settings: settings, random: random, now: now, kdf: passwordKey.kdf, recovery: recovery,
-                            salt: { passwordKey.salt }, kek: { _ in passwordKey.key })
+                            factors: [], factorSecrets: [], salt: { passwordKey.salt }, kek: { _ in passwordKey.key })
     }
 
     /// Argon2id(master password) over a new salt: the wrapper key a `vault.json` header with that salt and `kdf` opens with.
@@ -118,9 +127,17 @@ public enum DesktopVaultFile {
     }
 
     private static func sealCore(items: [JSONValue], settings: JSONValue, random: any RandomSource, now: Int64?, kdf: KDF,
-                                 recovery: RecoveryWrapper.VaultKey?, salt makeSalt: () -> [UInt8],
+                                 recovery: RecoveryWrapper.VaultKey?, factors: [FactorSpec], factorSecrets: [[UInt8]],
+                                 salt makeSalt: () -> [UInt8],
                                  kek makeKEK: ([UInt8]) throws -> [UInt8]) throws -> Data {
         guard case .object(let extra) = settings else { throw DesktopVaultError("Vault settings must be an object") }
+        // Format 4 only with every factor's secret, each matching its check (no Argon2id, no random byte used yet).
+        let v4 = !factors.isEmpty
+        if v4 {
+            try CompositeKey.verify(factors, secrets: factorSecrets)
+        } else {
+            guard factorSecrets.isEmpty else { throw CompositeKeyError("One secret per factor is required") }
+        }
         let time = now ?? SystemClock().now
         var entries: [JSONValue] = [], typed: [JSONValue] = []
         var ids = Set<String>()
@@ -149,18 +166,28 @@ public enum DesktopVaultFile {
             "name": .string("argon2id"), "time_cost": .int(Int64(kdf.timeCost)), "memory_cost_kib": .int(Int64(kdf.memoryKiB)),
             "parallelism": .int(Int64(kdf.parallelism)), "hash_len": .int(32), "salt": .string(Base64.encode(salt)),
         ])
+        // v4 changes only `version` and `format`; every AAD uses the literal v3 identity (`identity`), so the catalog
+        // and the recovery wrapper are sealed exactly as in v3 and the recovery phrase opens the vault without factors.
         var header: [String: JSONValue] = [
-            "version": .int(formatVersion), "format": .string(formatID), "catalog": .string(catalogFormat),
+            "version": .int(v4 ? formatV4 : formatVersion), "format": .string(v4 ? formatV4ID : formatID),
+            "catalog": .string(catalogFormat),
             "catalog_version": .int(2), "vault_id": .string(vaultID), "generation": .int(1), "key_generation": .int(1),
             "kdf": kdfValue,
         ]
         var kek = try makeKEK(salt)
         defer { FullBackupV2.wipe(&kek) }
+        if v4 {
+            // §4: HKDF over the Argon2id output and the factor secrets; the Argon2id output is wiped once replaced.
+            var composite = try CompositeKey.combine(argonOut: kek, specs: factors, secrets: factorSecrets)
+            swap(&kek, &composite)
+            FullBackupV2.wipe(&composite)
+        }
         let wrapperNonce = random.bytes(count: 12)
         let wrapped = try CryptoBox.sealGCM(key: kek, nonce: wrapperNonce, plaintext: dataKey,
-                                            aad: try wrapperAADFor(header, kdf: kdfValue))
-        var wrappers: [String: JSONValue] = ["password": .object(["nonce": .string(Base64.encode(wrapperNonce)),
-                                                                  "ciphertext": .string(Base64.encode(wrapped))])]
+                                            aad: try wrapperAADFor(header, kdf: kdfValue, factors: factors))
+        var password: [String: JSONValue] = ["nonce": .string(Base64.encode(wrapperNonce)), "ciphertext": .string(Base64.encode(wrapped))]
+        if v4 { password["factors"] = .array(factors.map(\.json)) }
+        var wrappers: [String: JSONValue] = ["password": .object(password)]
         if let recovery {
             let metadata: [String: JSONValue] = ["kind": .string(recoveryKind), "salt": .string(Base64.encode(recovery.salt))]
             let recoveryNonce = random.bytes(count: 12)
@@ -210,6 +237,17 @@ public enum DesktopVaultFile {
     /// vault throws `FactorError.required` (a stored password key never carries factors).
     public static func openPayload(_ data: Data, passwordKey: PasswordKey) throws -> (payload: [String: JSONValue], recoveryEnrolled: Bool) {
         try openPayload(data, unlock: .passwordKey(passwordKey))
+    }
+
+    /// The catalog of a vault opened with the master password and factor secrets already known (32 bytes each, in the
+    /// vault's list order): the self-check of a backup this Mac just sealed with `seal(factors:factorSecrets:)`, so no
+    /// YubiKey is asked twice. The secrets must match the vault's factors exactly: none for a vault without factors,
+    /// else `FactorError.required` / `.mismatch` before Argon2id.
+    public static func openPayload(_ data: Data, password: String, factorSecrets: [[UInt8]]) throws
+        -> (payload: [String: JSONValue], recoveryEnrolled: Bool) {
+        let specs = try self.factors(in: data)
+        guard specs.count == factorSecrets.count else { throw FactorError.required(specs.map(\.kind)) }
+        return try openPayload(data, unlock: .password(password, secrets: factorSecrets))
     }
 
     /// The live records of a vault that may have key-file / YubiKey factors (format 4, a `.lgkfull` made on Windows).

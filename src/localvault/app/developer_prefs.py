@@ -12,7 +12,9 @@ switches reads them all as off.
 
 Migration: older versions kept the switches in the plain settings file. The first unlock of a (non-duress) vault
 that has no stored switches copies them into the vault (all off when the file has none), and the plain copies are
-then removed from the file. From then on that vault never takes a switch from the file.
+then removed from the file. From then on that vault never takes a switch from the file. A record stored before
+"Allow commands that receive secrets" existed reads that switch as its "Allow AI agents" value
+(``settings.agent_switch_upgrade``), so a configured run keeps working and nothing else is turned on.
 Backups never carry the switches (``backup_single.strip_device_local_preferences``).
 
 Unlock prompt hints: while locked every switch reads as off, so a request on the command line, SSH agent or agent
@@ -29,6 +31,7 @@ from typing import Any
 
 from ..settings import (
     VAULT_SWITCHES,
+    agent_switch_upgrade,
     drop_legacy_vault_switches,
     legacy_vault_switches,
     validated_prompt_hints,
@@ -55,7 +58,7 @@ def stored(session: Any) -> dict[str, Any] | None:
     value = session._read_prefs().get(PREF_KEY)
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         return None
-    return {**off(), **validated_vault_switches(value)}
+    return {**off(), **validated_vault_switches(value), **agent_switch_upgrade(value)}
 
 
 def _is_decoy(session: Any) -> bool:
@@ -105,7 +108,8 @@ def load(controller: Any) -> None:
             elif not _is_decoy(session):
                 # Stored even when every switch is off: once a vault holds the record, the settings file is never
                 # read for it again, so values written to that file later are not adopted at a later unlock.
-                values = {**off(), **legacy_vault_switches()}
+                legacy = legacy_vault_switches()
+                values = {**off(), **legacy, **agent_switch_upgrade(legacy)}
                 session._commit_prefs({PREF_KEY: {"schema": SCHEMA, **values}})
             if not _is_decoy(session):
                 try:

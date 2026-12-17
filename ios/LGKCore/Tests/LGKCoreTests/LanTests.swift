@@ -607,8 +607,13 @@ final class LanTests: XCTestCase {
             let key = try checkConnection(c)
             let request = try messagePlain(c, "request", key: key), response = try messagePlain(c, "response", key: key)
             let hello = obj(c["hello"])
+            // LanClient.request draws, in order: the session id, the hello nonce and ephemeral key
+            // (SessionHello.make), then the 32-byte sealing key x_i (SealedHello.sealInitiator, LAN v3).
+            // The recorded version-2 exchange has no x_i, so a fixed one is queued; the test compares the
+            // unsigned hello and the plaintexts, not the sealed bytes.
+            let sealEphemeral = [UInt8](repeating: 0x42, count: 32)
             let random = QueueRandom([Vectors.hex(str(c["session_id"])), Vectors.hex(str(obj(hello["initiator"])["nonce_hex"])),
-                                      Vectors.hex(str(obj(hello["initiator"])["ephemeral_private_hex"]))])
+                                      Vectors.hex(str(obj(hello["initiator"])["ephemeral_private_hex"])), sealEphemeral])
             let client = LanClient(identity: a, groupKey: try groupKey(),
                                    counters: HelloCounterSource(store: MemoryCounterStore(), clock: FixedClock(now: 0)),
                                    random: random, clock: FixedClock(now: 0))
@@ -620,7 +625,7 @@ final class LanTests: XCTestCase {
             let got = try await client.request(request, peer: try pinned("B"), connection: conn)
             XCTAssertEqual(got, response)
             XCTAssertEqual(seen, request)
-            XCTAssertTrue(random.isEmpty, "the session id, nonce and ephemeral key were all used")
+            XCTAssertTrue(random.isEmpty, "the session id, nonce, ephemeral key and sealing key were all used")
             XCTAssertEqual(random.extraReads, 0, "and nothing more was read")
             // The recorded version-2 hellos as version 3 (the client now seals a version-3 hello).
             func asV3(_ text: String) throws -> [String: JSONValue] {

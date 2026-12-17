@@ -101,9 +101,12 @@ def _git_bash():
 
 
 BASH = _git_bash()
+SNAPSHOT_SCRIPT = SCRIPTS / "public_snapshot" / "make_snapshot.sh"
 
 
 @pytest.mark.skipif(BASH is None, reason="needs bash")
+@pytest.mark.skipif(not SNAPSHOT_SCRIPT.is_file(),
+                    reason="scripts/public_snapshot is not published; this test runs in the private repository")
 @pytest.mark.parametrize("target", ["home", "repo", "repo_parent", "dot", "nonempty"])
 def test_snapshot_refuses_folders_it_did_not_make(tmp_path, target):
     # Stand-ins for the home folder and the repository: a guard regression can only damage tmp_path.

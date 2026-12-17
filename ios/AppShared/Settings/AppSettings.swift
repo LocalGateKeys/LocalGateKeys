@@ -147,6 +147,8 @@ public final class AppSettings: @unchecked Sendable {
         public static let deviceNicknames = "settings.deviceNicknames"
         /// Mac: where the erase moved the vault's scheduled backups (one path per line; absent once the notice was read).
         public static let syncRemovalKeptBackups = "settings.syncRemovalKeptBackups"
+        /// Mac: how many scheduled backups that erase kept and lost (`RemovalKeepTally`, JSON; absent once the notice was read).
+        public static let syncRemovalKeepCounts = "settings.syncRemovalKeepCounts"
         /// iPhone: the erase in progress (or waiting for its retry) is one after a removal from sync, so its notice is
         /// shown once it succeeds.
         public static let syncRemovalErasePending = "settings.syncRemovalErasePending"
@@ -161,7 +163,7 @@ public final class AppSettings: @unchecked Sendable {
                                  planFullRevision, maxSessionSeconds, lockOnScreenLock, lockOnSleep, touchIDUnlock, factorsAlwaysAsk, rememberKeyFile,
                                  breachCheckEnabled, strictOfflineMode, showItemNamesInReminders, wifiSyncOn, wifiSyncEndpoint, importCardDismissed,
                                  phoneReminderNames, setupDone, setupSeen, setupCardHidden, eraseOnSyncRemoval, syncRemovalErasedAt,
-                                 syncRemovalErasePending, syncRemovalKeptBackups, autoSync, deviceName, deviceNicknames]
+                                 syncRemovalErasePending, syncRemovalKeptBackups, syncRemovalKeepCounts, autoSync, deviceName, deviceNicknames]
     }
 
     /// The app group's defaults (standard defaults when the group is unavailable, e.g. unsigned builds, and in the
@@ -473,6 +475,13 @@ public final class AppSettings: @unchecked Sendable {
     public var syncRemovalKeptBackups: String? {
         get { access(keyPath: \.syncRemovalKeptBackups); return defaults.string(forKey: ProfileScope.key(Key.syncRemovalKeptBackups)) }
         set { withMutation(keyPath: \.syncRemovalKeptBackups) { defaults.set(newValue, forKey: ProfileScope.key(Key.syncRemovalKeptBackups)) } }
+    }
+
+    /// Mac: the kept and lost scheduled-backup counts of that erase (JSON written by the Mac app), until the notice
+    /// was read (nil: none). Counts and backup file names only, never a secret.
+    public var syncRemovalKeepCounts: String? {
+        get { access(keyPath: \.syncRemovalKeepCounts); return defaults.string(forKey: ProfileScope.key(Key.syncRemovalKeepCounts)) }
+        set { withMutation(keyPath: \.syncRemovalKeepCounts) { defaults.set(newValue, forKey: ProfileScope.key(Key.syncRemovalKeepCounts)) } }
     }
 
     /// The erase running or waiting for its retry (`erasePending`) was started by a removal from sync: when it

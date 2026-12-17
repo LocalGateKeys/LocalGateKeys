@@ -195,7 +195,7 @@ class _AppCalls(_ApiCore):
 
     @guarded
     def developer_agents_set(self, key: Any, enabled: Any) -> dict[str, Any]:
-        if key not in ("enabled", "hello") or not isinstance(enabled, bool):
+        if key not in ("enabled", "hello", "passkeys_only", "commands") or not isinstance(enabled, bool):
             raise ApiError("invalid", t("bridge.invalidSwitchValue"))
         return ok(**self._developer.set_agents(key, enabled))
 

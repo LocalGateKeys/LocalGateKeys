@@ -179,6 +179,7 @@
       <form class="group form" onsubmit={submit} aria-label={formTitle}>
         <h3>{formTitle}</h3>
         <p class="note">{formText}</p>
+        {#if form === 'create' || form === 'verify'}<p class="note">{t('recoveryPage.restoreNeeds')}</p>{/if}
         {#if chosen && CHOOSE_FIRST.has(form)}
           <p class="chosen" role="status"><strong>{t('recoveryPage.chosenBackup', { name: chosen.name })}</strong><br />{chosen.key_line}</p>
         {/if}

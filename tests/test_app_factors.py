@@ -309,7 +309,9 @@ def test_always_ask_hides_shortcuts(env, monkeypatch):
     # The sidecars are deleted, not just hidden; the camera's removal rotates with the master password.
     assert [name for name, _args in removed] == ["hello", "fido", "face"]
     assert isinstance(removed[2][1][0], SecretText)
-    assert t("factors.alwaysAskConfirm") in port.texts
+    methods = ", ".join([t("factors.method.hello"), t("factors.method.securityKey"), t("factors.method.camera")])
+    line = t("factors.alwaysAskProfileLine", name=env.controller.profiles.active_profile().name, methods=methods)
+    assert line in port.texts[-1] and t("factors.alwaysAskCameraRotates") in port.texts[-1]
     env.controller.lock()
     state.update(hello=True, fido=True, face=True)  # even if a sidecar were back, nothing is offered
     env.controller._extras_cache = None
@@ -602,7 +604,10 @@ def test_always_ask_removes_other_profiles_sidecars(env, monkeypatch):
     for sidecar in sidecars:
         sidecar.write_bytes(b"sidecar")
     _add_keyfile(env)
+    env.port.passwords.append(MASTER)
+    env.port.texts.clear()
     result = env.service.set_always_ask(True)
+    assert "Other" in env.port.texts[-1] and "No factors" not in env.port.texts[-1]
     assert t("factors.otherProfilesShortcutsRemoved") in result["message"]
     assert "turn it off in that profile" in t("factors.otherProfilesShortcutsRemoved")
     assert [p.exists() for p in sidecars] == [False, False, False, True, True, True]  # only vaults with factors
@@ -616,6 +621,102 @@ def test_always_ask_removes_other_profiles_sidecars(env, monkeypatch):
     env.controller.unlock(MASTER, keyfile_path=str(env.key_path))
     notices = [detail for name, detail in env.bus.events if name == "notice"]
     assert any(t("factors.cameraFinishInSettings") in notice["message"] for notice in notices)
+
+
+def test_always_ask_lists_every_profile_and_cancel_changes_nothing(env, monkeypatch):
+    from localvault import face_unlock, fido_unlock, hello_unlock
+    from localvault.vault import FactorInput, add_factor, create_vault, unlock_with_recovery_phrase
+
+    profiles = env.controller.profiles
+    current = profiles.active_profile()
+    other = profiles.create_profile("Other")
+    other_path = profiles.vault_path(other.id)
+    other_session = create_vault(other_path, MASTER, kdf_overrides=KDF)
+    phrase = other_session.create_recovery_phrase(MASTER)
+    other_session.lock()
+    add_factor(other_path, MASTER, None, FactorInput("keyfile", keyfile_bytes=env.key_path.read_bytes()))
+    _add_keyfile(env)
+    # This profile has Windows Hello (simulated sidecar); the other one has Hello and a security key.
+    current_hello = hello_unlock.envelope_path(env.path)
+    monkeypatch.setattr(hello_unlock, "has_envelope", lambda path, pid: hello_unlock.envelope_path(path).exists())
+    monkeypatch.setattr(hello_unlock, "disable_enrollment",
+                        lambda session: hello_unlock.envelope_path(session.path).unlink(missing_ok=True))
+    other_sidecars = [hello_unlock.envelope_path(other_path), fido_unlock.envelope_path(other_path)]
+    sidecars = [current_hello, *other_sidecars]
+    for sidecar in sidecars:
+        sidecar.write_bytes(b"sidecar")
+    saved = []
+    monkeypatch.setattr(AppSettings, "save", lambda self, path=None: saved.append(self.unlock_factors_always_ask))
+    settings = env.controller.settings
+
+    def unchanged():
+        assert all(p.exists() for p in sidecars) and settings.unlock_factors_always_ask is False and saved == []
+
+    # Cancelled at the password, at the confirmation, or a wrong password: nothing changes anywhere.
+    with pytest.raises(ApiError) as caught:
+        env.service.set_always_ask(True)
+    assert caught.value.code == "cancelled"
+    unchanged()
+    env.port.passwords.append(MASTER)
+    env.port.answers.append(False)
+    with pytest.raises(ApiError) as caught:
+        env.service.set_always_ask(True)
+    assert caught.value.code == "cancelled"
+    unchanged()
+    text = env.port.texts[-1]
+    assert t("factors.alwaysAskProfileLine", name=current.name, methods=t("factors.method.hello")) in text
+    assert t("factors.alwaysAskProfileLine", name="Other", methods=", ".join(
+        [t("factors.method.hello"), t("factors.method.securityKey")])) in text
+    assert text.startswith(t("factors.alwaysAskConfirmList", list="").split("\n")[0])
+    env.port.passwords.append("not the master password")
+    with pytest.raises(ApiError):
+        env.service.set_always_ask(True)
+    unchanged()
+    vault_module._reset_unlock_throttle_state_for_tests()
+
+    # Confirmed: both profiles lose their shortcuts, and the choice is saved.
+    env.port.passwords.append(MASTER)
+    result = env.service.set_always_ask(True)
+    assert result["always_ask"] is True and saved == [True]
+    assert not any(p.exists() for p in sidecars)
+    assert not face_unlock.envelope_path(other_path).exists()
+
+    # After a restart (settings as saved): the master password and key file still open both vaults, no
+    # shortcut is offered, and the other vault's recovery phrase still opens it without the key file.
+    env.controller.lock()
+    restarted = WebController(profiles=profiles, settings=AppSettings(idle_source="vault",
+                                                                      unlock_factors_always_ask=saved[-1]),
+                              bus=Bus(), scheduler=Sched(), create_kwargs={"kdf_overrides": KDF})
+    FactorService(restarted, Port(), Dialogs(), bus=restarted._bus, sleep=lambda seconds: None)
+    for profile in (current, other):
+        restarted.select_profile(profile.id)
+        state = restarted.state()
+        assert (state["hello"], state["camera"], state["security_key"]) == (False, False, False)
+        restarted.unlock(MASTER, keyfile_path=str(env.key_path))
+        assert restarted.is_unlocked()
+        restarted.lock()
+    assert not any(p.exists() for p in sidecars)
+    recovered = unlock_with_recovery_phrase(other_path, phrase)
+    recovered.lock()
+
+
+def test_adding_a_factor_offers_always_ask_but_never_turns_it_on(env, monkeypatch):
+    from localvault import hello_unlock
+
+    assert "offer_always_ask" not in _add_keyfile(env)  # no shortcut: nothing to offer
+    env.port.passwords.append(MASTER)
+    env.service.remove("keyfile")
+    monkeypatch.setattr(hello_unlock, "has_envelope", lambda path, pid: True)
+    result = _add_keyfile(env)
+    assert result["offer_always_ask"] is True
+    assert env.controller.settings.unlock_factors_always_ask is False
+
+
+def test_always_ask_without_any_shortcut_asks_nothing(env):
+    _add_keyfile(env)
+    env.port.asked.clear()
+    assert env.service.set_always_ask(True)["always_ask"] is True
+    assert env.port.asked == []  # nothing is removed anywhere, so there is nothing to confirm
 
 
 def test_lock_cancels_a_pending_touch_promptly(env, monkeypatch):

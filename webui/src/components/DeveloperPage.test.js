@@ -177,6 +177,29 @@ describe('developer page', () => {
     await waitFor(() => expect(api.developer_agents_set).toHaveBeenCalledWith('enabled', false));
   });
 
+  it('test_passkeys_only_and_command_switches_call_developer_agents_set', async () => {
+    const api = mount({
+      developer_status: vi.fn().mockResolvedValue({ ...STATUS, agents: { enabled: true, hello: false, pro: true,
+        passkeys_only: false, commands: true } }),
+      developer_agents_set: vi.fn().mockResolvedValue({ ok: true }),
+    });
+    const passkeys = await screen.findByRole('switch', { name: /^(Passkeys only|agents\.settings\.passkeysOnly)$/ });
+    const commands = screen.getByRole('switch', { name: /^(Allow commands that receive secrets|agents\.settings\.commands)$/ });
+    expect(commands.checked).toBe(true);
+    expect(commands.disabled).toBe(false);
+    await fireEvent.click(commands);
+    await waitFor(() => expect(api.developer_agents_set).toHaveBeenCalledWith('commands', false));
+    await fireEvent.click(passkeys);
+    await waitFor(() => expect(api.developer_agents_set).toHaveBeenCalledWith('passkeys_only', true));
+  });
+
+  it('test_command_switch_is_disabled_while_passkeys_only_is_on', async () => {
+    mount({ developer_status: vi.fn().mockResolvedValue({ ...STATUS, agents: { enabled: true, hello: false, pro: true,
+      passkeys_only: true, commands: true } }) });
+    const commands = await screen.findByRole('switch', { name: /^(Allow commands that receive secrets|agents\.settings\.commands)$/ });
+    expect(commands.disabled).toBe(true);
+  });
+
   it('test_recent_agent_runs_show_the_command_items_and_outcome', async () => {
     mount({ developer_status: vi.fn().mockResolvedValue({ ...STATUS, agents: { enabled: true, hello: false, pro: true, runs: [
       { at: 1700000200, stage: 'finished', agent: 'Claude Code', command: '"C:\\Tools\\deploy.exe" --prod', result: 'ok',

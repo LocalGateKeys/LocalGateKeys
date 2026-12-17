@@ -172,7 +172,7 @@ enum DeviceRemoval {
     static var eraseSettingText: String {
         SyncWording.onDevice(
             phone: DeviceText.isPad ? String(localized: "ipad.settings.eraseOnSyncRemoval.desc", defaultValue: "When another of your devices removes this iPad from sync, this iPad erases its vault the next time LocalGateKeys is unlocked here and reaches the sync folder. Backups you exported are never touched.") : String(localized: "settings.eraseOnSyncRemoval.desc.phone", defaultValue: "When another of your devices removes this iPhone from sync, this iPhone erases its vault the next time LocalGateKeys is unlocked here and reaches the sync folder. Backups you exported are never touched."),
-            mac: String(localized: "settings.eraseOnSyncRemoval.desc.mac", defaultValue: "When another of your devices removes this Mac from sync, this Mac erases its vault the next time it reaches the sync folder. Scheduled backups are kept, because they also need the backup password. It only works if the Mac goes online with LocalGateKeys running. Backups you exported are never touched."))
+            mac: String(localized: "settings.eraseOnSyncRemoval.desc.mac", defaultValue: "When another of your devices removes this Mac from sync, this Mac erases its vault the next time it reaches the sync folder. It only works if the Mac goes online with LocalGateKeys running. Scheduled backups are kept when they can be moved; any that cannot be moved are erased with the vault. What this Mac stored for scheduled backups is erased too, so a kept backup needs the backup password you know. Backups you exported are never touched."))
     }
 
     /// The one-time notice after an erase (Windows `app.erasedTitle` / `app.erasedMessage`).
@@ -186,11 +186,17 @@ enum DeviceRemoval {
             mac: String(localized: "app.erasedMessage.mac", defaultValue: "Another of your devices removed this Mac from sync, so LocalGateKeys erased the vault from this Mac. Your other devices still have it. To use it here again, restore a backup or create a new vault, then join sync with the current sync password."))
     }
 
-    /// The Mac notice plus, when the erase kept scheduled backups (`MacVaultEraser.keepScheduledBackups`), where they
-    /// are (one path per line) and what opens them. The iPhone has no scheduled backups: always the plain notice.
-    static func erasedMessage(keptFolders: String?) -> String {
-        guard let folders = keptFolders, !folders.isEmpty else { return erasedMessage }
-        let kept = String(localized: "app.erasedKeptBackups.mac", defaultValue: "The scheduled backups of this vault were kept, in:\n\(folders)\nTo restore one you need its backup password and the vault's master password.")
-        return erasedMessage + "\n\n" + kept
+    /// The Mac notice plus, when the erase kept scheduled backups (`MacVaultEraser.keep`), where they are (one path per
+    /// line) and what opens them, and how many were kept and how many could not be moved and were erased (desktop
+    /// `app.erasedKeptBackupsCount` / `app.erasedLostBackups`). The iPhone has no scheduled backups: always the plain notice.
+    static func erasedMessage(keptFolders: String?, keptCount: Int = 0, lostCount: Int = 0) -> String {
+        var message = erasedMessage
+        if let folders = keptFolders, !folders.isEmpty {
+            message += "\n\n" + String(localized: "app.erasedKeptBackups.mac", defaultValue: "The scheduled backups of this vault that could be moved were kept, in:\n\(folders)\nWhat this Mac stored for scheduled backups was erased with the vault, so to restore one you need the backup password you chose and the vault's master password.")
+        }
+        if keptCount > 0 || lostCount > 0 {
+            message += "\n\n" + String(localized: "app.erasedBackupCounts.mac", defaultValue: "Scheduled backups kept: \(keptCount). Not moved, so erased with the vault: \(lostCount).")
+        }
+        return message
     }
 }

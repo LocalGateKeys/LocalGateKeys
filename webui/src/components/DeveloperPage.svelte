@@ -148,6 +148,25 @@
             <input type="checkbox" role="switch" aria-label={t('agents.settings.hello')} checked={data.agents.hello}
               onchange={(e) => setAgents('hello', e.currentTarget.checked)} />
           </div>
+          <div class="row">
+            <div class="text">
+              <div class="title">{t('agents.settings.passkeysOnly')}</div>
+              <div class="desc">{t('agents.settings.passkeysOnlyDesc')}</div>
+            </div>
+            <input type="checkbox" role="switch" aria-label={t('agents.settings.passkeysOnly')}
+              checked={data.agents.passkeys_only === true}
+              onchange={(e) => setAgents('passkeys_only', e.currentTarget.checked)} />
+          </div>
+          <div class="row">
+            <div class="text">
+              <div class="title">{t('agents.settings.commands')}</div>
+              <div class="desc">{t('agents.settings.commandsDesc')}</div>
+              {#if data.agents.passkeys_only === true}<div class="desc warn">{t('agents.settings.commandsBlocked')}</div>{/if}
+            </div>
+            <input type="checkbox" role="switch" aria-label={t('agents.settings.commands')}
+              checked={data.agents.commands === true} disabled={data.agents.passkeys_only === true}
+              onchange={(e) => setAgents('commands', e.currentTarget.checked)} />
+          </div>
           {#if data.agents.packaged}<p class="row muted">{t('agents.settings.storeHowTo')}</p>
           {:else}<p class="row muted">{t('agents.settings.howTo')}</p>{/if}
           {#if data.agents.available === false}<p class="row muted">{t('developer.cli.storeUnavailable')}</p>{/if}

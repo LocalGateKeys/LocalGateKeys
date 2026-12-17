@@ -203,6 +203,7 @@ class HelloService(_Methods):
             status, tone = t(HELLO_OFF), "neutral"
         return {"supported": True, "enabled": bound and envelope, "incomplete": bound != envelope,
                 "status": status, "tone": tone, "guidance": t(HELLO_GUIDANCE),
+                "padding_note": hello_unlock.padding_note(self._path(profile), profile.id) if envelope else None,
                 "auto_start": bool(self._controller.settings.hello_auto_start)}
 
     def enable(self) -> dict[str, Any]:

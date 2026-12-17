@@ -929,7 +929,7 @@ def _safe_fromstring(data: bytes, *, doctype_message: str, malformed_message: st
         # LookupError: an XML declaration naming an unknown encoding.
         raise KdbxError(malformed_message) from exc
     try:
-        return ET.fromstring(data)  # noqa: S314 - DOCTYPE/ENTITY declarations rejected by the expat pass above
+        return ET.fromstring(data)  # noqa: S314  # nosec B314 - DOCTYPE/ENTITY declarations rejected by the expat pass above
     except (ET.ParseError, LookupError) as exc:
         raise KdbxError(malformed_message) from exc
 
@@ -940,7 +940,7 @@ def _parse_document(xml_bytes: bytes, *, allow_doctype: bool = False) -> ET.Elem
     if allow_doctype:
         # Only the writer's own freshly built XML takes this path.
         try:
-            root = ET.fromstring(xml_bytes)  # noqa: S314 - local writer output, not imported data
+            root = ET.fromstring(xml_bytes)  # noqa: S314  # nosec B314 - local writer output, not imported data
         except ET.ParseError as exc:
             raise KdbxError("Database XML is malformed") from exc
     else:

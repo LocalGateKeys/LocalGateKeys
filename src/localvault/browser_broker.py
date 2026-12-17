@@ -4,6 +4,7 @@ from __future__ import annotations
 import hmac
 import json
 import secrets
+import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
 
@@ -888,17 +889,72 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         self.guard.revoke_grant(str(request.get("grant", "")))
         return {"ok": True}
 
+    # A save candidate (a captured sign-in waiting for the user's Save) lives at most this long in RAM.
+    PENDING_SAVE_TTL = 90.0
+    # Builds the expiry timer; a test swaps in a fake it fires by hand.
+    _pending_timer_factory = threading.Timer
+    _pending_lock_guard = threading.Lock()
+
+    def _pending_lock(self) -> Any:
+        """The lock for the pending store. Handlers run under the vault lock; the expiry timer does not."""
+        lock = getattr(self, "_browser_pending_lock", None)
+        if lock is None:
+            with BrowserBroker._pending_lock_guard:
+                lock = getattr(self, "_browser_pending_lock", None)
+                if lock is None:
+                    lock = threading.RLock()
+                    self._browser_pending_lock = lock
+        return lock
+
     def _pending_store(self) -> dict[tuple[int, str], dict[str, Any]]:
-        store = getattr(self, "_browser_pending_saves", None)
-        if store is None:
-            store = {}
-            self._browser_pending_saves = store
+        with self._pending_lock():
+            store = getattr(self, "_browser_pending_saves", None)
+            if store is None:
+                store = {}
+                self._browser_pending_saves = store
+            self._expire_pending(store)
+            return store
+
+    def _expire_pending(self, store: dict[tuple[int, str], dict[str, Any]]) -> None:
         now = time.monotonic()
         for key, item in list(store.items()):
-            if now - float(item.get("created", 0.0)) > 90.0:
+            if now - float(item.get("created", 0.0)) >= self.PENDING_SAVE_TTL:
                 item["password"] = ""
                 store.pop(key, None)
-        return store
+
+    def _arm_pending_expiry(self) -> None:
+        """Run a timer to the next candidate's expiry, so it is erased even if no other request comes in."""
+        with self._pending_lock():
+            old = getattr(self, "_browser_pending_timer", None)
+            if old is not None:
+                old.cancel()
+                self._browser_pending_timer = None
+            store = getattr(self, "_browser_pending_saves", None) or {}
+            if not store:
+                return
+            first = min(float(item.get("created", 0.0)) for item in store.values())
+            delay = max(0.0, first + self.PENDING_SAVE_TTL - time.monotonic()) + 0.05
+            timer = self._pending_timer_factory(delay, self._pending_expiry_due)
+            timer.daemon = True
+            self._browser_pending_timer = timer
+            timer.start()
+
+    def _pending_expiry_due(self) -> None:
+        with self._pending_lock():
+            store = getattr(self, "_browser_pending_saves", None)
+            if store:
+                self._expire_pending(store)
+            self._browser_pending_timer = None
+            self._arm_pending_expiry()
+
+    def discard_all_pending_browser(self) -> None:
+        """Erase every save candidate and stop the expiry timer (app shutdown, vault switch)."""
+        with self._pending_lock():
+            store = getattr(self, "_browser_pending_saves", None) or {}
+            for item in store.values():
+                item["password"] = ""
+            store.clear()
+            self._arm_pending_expiry()
 
     @staticmethod
     def _browser_tab_id(context: str) -> int:
@@ -955,6 +1011,11 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
         """
         tab_id = self._browser_tab_id(context)
         document_id = self._browser_document_id(context)
+        with self._pending_lock():
+            return self._pending_lookup(origin, tab_id, document_id)
+
+    def _pending_lookup(self, origin: str, tab_id: int,
+                        document_id: str) -> tuple[dict[str, Any] | None, tuple[int, str] | None]:
         store = self._pending_store()
         key = (tab_id, origin)
         item = store.get(key)
@@ -1026,15 +1087,17 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
                 password = ""
                 return {"ok": True, "stored": False, "status": status}
         token = secrets.token_urlsafe(24)
-        store = self._pending_store()
-        old = store.pop((tab_id, origin), None)
-        if old:
-            old["password"] = ""
-        store[(tab_id, origin)] = {
-            "token": token, "origin": origin, "username": username, "password": password,
-            "status": status, "created": time.monotonic(),
-            "document_id": self._browser_document_id(context),
-        }
+        document_id = self._browser_document_id(context)
+        with self._pending_lock():
+            store = self._pending_store()
+            old = store.pop((tab_id, origin), None)
+            if old:
+                old["password"] = ""
+            store[(tab_id, origin)] = {
+                "token": token, "origin": origin, "username": username, "password": password,
+                "status": status, "created": time.monotonic(), "document_id": document_id,
+            }
+            self._arm_pending_expiry()
         return {"ok": True, "stored": True, "pending_token": token, "token": token, "status": status}
 
     def _pending_browser(self, request, origin, context):
@@ -1159,6 +1222,9 @@ class BrowserBroker(PasskeyBrokerMixin, SystemPasskeyMixin):
             return {"ok": False, "error": "invalid_entry_id"}
         if not self.ensure_unlocked():
             return {"ok": False, "error": "user_cancelled"}
+        if self._pending_store().get(key) is not item:
+            # It expired (or was dismissed) while the unlock prompt was open: its password is already erased.
+            return {"ok": False, "error": "session_changed"}
         lease = self.guard.lease()
         refusal, lookalike_host = self._lookalike_save_refusal(origin, request)
         if refusal is not None:

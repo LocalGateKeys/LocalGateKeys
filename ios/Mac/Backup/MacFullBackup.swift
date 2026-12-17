@@ -150,19 +150,27 @@ final class MacFullBackup {
         busy = true
         defer { busy = false }
         // Checks the master password; with a recovery phrase enrolled, the backup's vault.json opens with it too (Ruling 9).
-        var recoveryKey = try await passwords.recoveryVaultKey(password: masterPassword)
-        defer { recoveryKey?.wipe() }
-        let inventory = try await write(to: url, encryption: .password(backupPassword), vault: .password(masterPassword),
-                                        recovery: recoveryKey, withoutKeptData: withoutKeptData)
+        // A vault with a key file / YubiKey: they are checked too (asked when not held) and the backup's vault.json is
+        // format 4 with the same factors, so a restore needs them as the vault does. A factor that cannot be had stops
+        // the backup (`FactorError`); it never falls back to a backup without the factors.
+        var sealing = try await passwords.backupSealing(password: masterPassword)
+        defer { sealing.clear() }
+        let credential: VaultCredential = sealing.factors.specs.isEmpty
+            ? .password(masterPassword)
+            : .factors(masterPassword, specs: sealing.factors.specs, secrets: sealing.factors.secrets)
+        let inventory = try await write(to: url, encryption: .password(backupPassword), vault: credential,
+                                        recovery: sealing.recovery, withoutKeptData: withoutKeptData)
         message = String(localized: "Full backup saved to \(url.lastPathComponent) and checked.") + " " + Self.otherDeviceNote
         return inventory
     }
 
     /// How the backup's `vault.json` is sealed and opened: the master password, or a key derived from it earlier
-    /// (scheduled backups, which run unattended).
+    /// (scheduled backups, which run unattended), or the master password with the vault's key-file / YubiKey factors
+    /// and their secrets (a manual backup of a vault with factors: format 4, opened with the same secrets).
     enum VaultCredential: Sendable {
         case password(String)
         case key(DesktopVaultFile.PasswordKey)
+        case factors(String, specs: [FactorSpec], secrets: [[UInt8]])
     }
 
     /// How the backup itself is encrypted: a backup password (manual backups, full backup v2, unchanged) or the
@@ -252,6 +260,10 @@ final class MacFullBackup {
             case .key(let key):
                 vault = try DesktopVaultFile.seal(items: backupItems, settings: .object(backupPayload), passwordKey: key,
                                                   random: random, now: created, recovery: backupRecovery)
+            case .factors(let masterPassword, let specs, let secrets):
+                vault = try DesktopVaultFile.seal(items: backupItems, settings: .object(backupPayload), password: masterPassword,
+                                                  random: random, now: created, kdf: vaultKDF, recovery: backupRecovery,
+                                                  factors: specs, factorSecrets: secrets)
             }
             switch encryption {
             case .password(let backupPassword):
@@ -783,6 +795,12 @@ final class MacFullBackup {
         switch credential {
         case .password(let vaultPassword): return try DesktopVaultFile.openPayload(vault, password: vaultPassword)
         case .key(let key): return try DesktopVaultFile.openPayload(vault, passwordKey: key)
+        case .factors(let vaultPassword, let specs, let secrets):
+            // The self-check of a backup sealed with factors: it must list exactly these factors and open with them.
+            guard try DesktopVaultFile.factors(in: vault) == specs else {
+                throw RecoveryError(String(localized: "The recovery backup could not be checked"))
+            }
+            return try DesktopVaultFile.openPayload(vault, password: vaultPassword, factorSecrets: secrets)
         }
     }
 

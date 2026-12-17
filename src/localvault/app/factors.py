@@ -499,6 +499,10 @@ class FactorService:
             extra: dict[str, Any] = {}
             if self._controller.settings.unlock_factors_always_ask and self._shortcuts_present(session):
                 extra = self._remove_shortcuts(session, password)
+            elif self._shortcuts_present(session):
+                # The shortcuts still open the vault without the new factor. "Always ask" is never turned on
+                # here: the page asks, and turning it on goes through its own confirmation.
+                extra = {"offer_always_ask": True}
         finally:
             password.wipe()
         self._changed()
@@ -722,19 +726,25 @@ class FactorService:
         if not safe_specs(session.path):
             raise ApiError("no_factors", t("factors.alwaysAskNeedsFactor"))
         extra: dict[str, Any] = {}
-        if self._shortcuts_present(session):
+        current = self._shortcuts_present(session)
+        affected = self._always_ask_affected(session)
+        if affected:
+            # Nothing changes in any profile before the master password, the list of what each profile
+            # loses, and this vault's password and factors are confirmed.
             title = t("factors.alwaysAskTitle")
             password = self._ask_password(title)
             try:
                 self._controller.require_lease(lease)
-                self._confirm(title, t("factors.alwaysAskConfirm"))
+                self._confirm(title, self._always_ask_text(affected, camera=self._camera_present(session)))
                 self._controller.require_lease(lease)
                 try:
-                    # The camera's data-key rotation renews the YubiKey challenge: the factors must be held.
+                    # The route that stays (password and factors) is proven to work before anything goes.
+                    # The camera's data-key rotation also renews the YubiKey challenge: the factors must be held.
                     verify_password_with_factors(self._controller, session, password)
                 except (VaultError, OSError) as exc:
                     raise api_error(exc) from None
-                extra = self._remove_shortcuts(session, password)
+                if current:
+                    extra = self._remove_shortcuts(session, password)
             finally:
                 password.wipe()
         settings.unlock_factors_always_ask = True
@@ -743,6 +753,59 @@ class FactorService:
             extra.setdefault("notes", []).append(t("factors.otherProfilesShortcutsRemoved"))
         self._changed_settings()
         return {"always_ask": True, **self._result(t("factors.alwaysAskOn"), extra)}
+
+    @staticmethod
+    def _method_names(hello: bool, security_key: bool, camera: bool) -> list[str]:
+        names = []
+        if hello:
+            names.append(t("factors.method.hello"))
+        if security_key:
+            names.append(t("factors.method.securityKey"))
+        if camera:
+            names.append(t("factors.method.camera"))
+        return names
+
+    def _camera_present(self, session: Any) -> bool:
+        from .. import face_unlock
+
+        profile = self._controller.profiles.active_profile()
+        return bool(face_unlock.enrollment_present(session)
+                    or face_unlock.has_envelope(session.path, profile.id if profile else ""))
+
+    def _always_ask_affected(self, session: Any) -> list[tuple[str, list[str]]]:
+        """(profile name, shortcut unlocks it loses) for this profile first, then every other profile on
+        this PC whose vault has a key file / YubiKey and still has a shortcut sidecar."""
+        from .. import face_unlock, fido_unlock, hello_unlock
+
+        profiles = self._controller.profiles
+        active = profiles.active_profile()
+        active_id = active.id if active else ""
+        affected: list[tuple[str, list[str]]] = []
+        names = self._method_names(
+            bool(session.hello_binding() or hello_unlock.has_envelope(session.path, active_id)),
+            bool(session.fido_binding() or fido_unlock.has_envelope(session.path, active_id)),
+            self._camera_present(session))
+        if names:
+            affected.append((active.name if active else "", names))
+        for profile in profiles.list_profiles():
+            path = Path(profiles.vault_path(profile.id))
+            if path == Path(session.path) or not safe_specs(path):
+                continue
+            names = self._method_names(hello_unlock.envelope_path(path).exists(),
+                                       fido_unlock.envelope_path(path).exists(),
+                                       face_unlock.envelope_path(path).exists())
+            if names:
+                affected.append((profile.name, names))
+        return affected
+
+    @staticmethod
+    def _always_ask_text(affected: list[tuple[str, list[str]]], *, camera: bool) -> str:
+        lines = "\n".join(t("factors.alwaysAskProfileLine", name=name, methods=", ".join(methods))
+                          for name, methods in affected)
+        parts = [t("factors.alwaysAskConfirmList", list=lines)]
+        if camera:
+            parts.append(t("factors.alwaysAskCameraRotates"))
+        return "\n\n".join(parts)
 
     def _remove_other_profiles_sidecars(self, current: Path) -> bool:
         """"Always ask" is one switch for this PC: every other profile whose vault has factors loses its

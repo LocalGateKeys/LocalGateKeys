@@ -2,6 +2,8 @@
 *.lgkm binary
 *.bin binary
 tests/vectors/** -text
+# Import and sync fixtures are read byte for byte (keeper.csv has a multi-line quoted field); never convert them.
+tests/fixtures/** -text
 
 ios/** text eol=lf
 ios/**/*.png binary

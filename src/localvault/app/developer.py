@@ -200,12 +200,15 @@ class DeveloperService:
         settings = self._controller.settings
         return {"enabled": getattr(settings, "agents_enabled", False) is True,
                 "hello": getattr(settings, "require_hello_for_agents", False) is True,
+                "passkeys_only": getattr(settings, "agent_passkeys_only", False) is True,
+                "commands": getattr(settings, "agent_commands", False) is True,
                 "pro": _licence_is_pro(),
                 # The Microsoft Store package runs the MCP server as `LocalGateKeysNativeHost.exe mcp`.
                 "available": True, "packaged": distribution.is_packaged()}
 
     def set_agents(self, key: str, enabled: bool) -> dict[str, Any]:
-        """``enabled`` (Allow AI agents) or ``hello`` (Require Windows Hello for each approval)."""
+        """``enabled`` (Allow AI agents), ``hello`` (Require Windows Hello for each approval), ``passkeys_only``
+        (Passkeys only) or ``commands`` (Allow commands that receive secrets)."""
         self._session()
         if key == "enabled":
             from ..agent_gate import _licence_is_pro
@@ -219,6 +222,14 @@ class DeveloperService:
             if not enabled:
                 self._confirm_access()  # turning the Hello check off is more access for the agents
             self._update(require_hello_for_agents=bool(enabled))
+        elif key == "passkeys_only":
+            if not enabled:
+                self._confirm_access()  # leaving "Passkeys only" lets passwords and secrets reach agents again
+            self._update(agent_passkeys_only=bool(enabled))
+        elif key == "commands":
+            if enabled:
+                self._confirm_access()  # commands then receive the real secret values
+            self._update(agent_commands=bool(enabled))
         else:
             raise ApiError("invalid", t("bridge.invalidSwitchValue"))
         return self._agents_state()

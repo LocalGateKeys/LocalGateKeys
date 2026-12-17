@@ -6,6 +6,28 @@ this repository.
 
 ## Unreleased
 
+### Fixes from an outside review of the public source (2026-12-17)
+- **Browser extension and app:** a sign-in captured for the save prompt is erased from the app's memory after 90
+  seconds by a timer, also when nothing else happens, and at once when the prompt is dismissed (Escape, Not now,
+  prompts turned off, Go back on the lookalike warning). The README, security policy, privacy policy and store
+  texts now say what the extension reads: all sites, and with save prompts on the user name and password go to the
+  app on this computer before Save is chosen.
+- **Device removal (Windows):** keeping scheduled backups is retried, also across drives, and the notice says how
+  many were kept and how many were lost. The setting says keeping is best effort.
+- **Extra factor, "Always ask":** the confirmation lists every profile on this PC that loses a shortcut unlock, and
+  Cancel changes nothing. Adding a factor offers the switch and never turns it on.
+- **Windows Hello:** when a PC refuses RSA-OAEP with SHA-256, the setup uses the padding the PC accepts (OAEP with
+  SHA-1, or PKCS#1 v1.5 as the last resort) and Settings > Unlocking now says so. Existing setups keep working.
+- **AI agents:** new switches "Passkeys only" and "Allow commands that receive secrets" (off for new setups), and a
+  command that receives secrets always asks for a fresh Windows Hello check when that check is on.
+- **Backups:** the backup and schedule screens say what a restore needs. Mac (not built yet): a manual full backup
+  of a vault with a key file or YubiKey keeps them, and scheduled backups for such a vault ask first.
+- **Device removal (Mac, not built yet):** the notice counts kept and lost scheduled backups; the texts say keeping
+  is best effort.
+- **Checks:** the public CI failures are fixed (fixture line endings, a private script's tests, the extension
+  install, the Android SDK step); two Swift test fixes wait for a Mac. `docs/RELEASES.md` lists what is recorded
+  for each release.
+
 In the source since 0.4.11. Windows 0.4.12 was sent to Microsoft Store certification on 2026-11-14, and the
 browser extension 0.4.12 is on Edge Add-ons and Firefox Add-ons (Chrome Web Store: in review). The Mac app 1.3 is
 on the Mac App Store (2026-11-14). The Android app is not on Google Play yet.
