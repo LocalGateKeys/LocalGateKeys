@@ -363,6 +363,19 @@ jobs:
           .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev.lock.txt
           .\.venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation -e .
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      # The app window is a built bundle that is not checked in; the frozen build refuses to run without it.
+      - name: Build the app window (WebUI)
+        working-directory: webui
+        run: |
+          npm ci
+          npm run build
+
       # Downloads the two hash-pinned OpenCV Zoo models, freezes both executables,
       # runs their --check-build self-test, produces the SBOM and manifest, and
       # the MSIX packages these executables (Windows ships only through the
